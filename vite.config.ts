@@ -36,13 +36,13 @@ function extractPackToDist(packPath: string, distDir: string, stripBr = false, s
 
 export default defineConfig(() => {
   const envBase = process.env.VITE_BASE_PATH?.trim();
-  const rawBase = envBase && envBase.length > 0 ? envBase : '/';
+  const rawBase = envBase && envBase.length > 0 ? envBase : '/nearfa22/';
   const withLeading = rawBase.startsWith('/') ? rawBase : `/${rawBase}`;
   const basePath = withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
   const escapedBase = basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   return {
-    base: basePath,
+    base: '/nearfa22/',
     plugins: [
       react(),
       tailwindcss(),

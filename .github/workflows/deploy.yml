@@ -28,7 +28,7 @@ jobs:
         run: npm install --legacy-peer-deps
       - name: Build
         env:
-          VITE_BASE_PATH: /nearfa2/
+          VITE_BASE_PATH: /nearfa22/
         run: npm run build
       - name: Setup Pages
         uses: actions/configure-pages@v5
