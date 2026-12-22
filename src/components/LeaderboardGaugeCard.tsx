@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, Headphones, Trophy, UserRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Headphones, Trophy, UserRound } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   formatLeaderboardHours,
@@ -15,46 +15,130 @@ interface LeaderboardGaugeCardProps {
   reduceMotion?: boolean;
 }
 
-const PODIUM_SLOTS = [
-  { rank: 1, num: "01", label: "الأول", dark: true },
-  { rank: 2, num: "02", label: "الثاني", dark: false },
-  { rank: 3, num: "03", label: "الثالث", dark: false },
-] as const;
+const MAX_RANK = 25;
+const MILESTONES = [1, 5, 10, 15, 20, 25];
+const MILESTONE_SET = new Set(MILESTONES);
 
-const GAUGE_LABELS = [
-  { val: "01", x: 54, y: 120 },
-  { val: "05", x: 112, y: 80 },
-  { val: "10", x: 178, y: 58 },
-  { val: "15", x: 262, y: 58 },
-  { val: "20", x: 328, y: 80 },
-  { val: "25", x: 386, y: 120 },
-] as const;
+// Symmetrical quadratic Bézier arch coordinates (viewBox: 0 0 360 104)
+const P0 = { x: 26, y: 78 };
+const P1 = { x: 180, y: 4 };
+const P2 = { x: 334, y: 78 };
+
+function arcPoint(t: number): { x: number; y: number } {
+  const u = 1 - t;
+  return {
+    x: u * u * P0.x + 2 * u * t * P1.x + t * t * P2.x,
+    y: u * u * P0.y + 2 * u * t * P1.y + t * t * P2.y,
+  };
+}
+
+function buildPartialArcPath(endT: number, steps = 32): string {
+  if (endT <= 0.001) return "";
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const p = arcPoint((endT * i) / steps);
+    pts.push(`${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+function formatRankNum(rank: number): string {
+  return String(rank).padStart(2, "0");
+}
+
+function getFallbackRankLabel(rank: number): string {
+  if (rank === 1) return "الأول";
+  if (rank === 2) return "الثاني";
+  if (rank === 3) return "الثالث";
+  return `#${rank}`;
+}
 
 /**
- * Matches the user's exact "المتصدرون" preview card design:
- * - Warm cream bronze-bordered frame
- * - Trophy header + "عرض الكل ←" outlined pill
- * - 3 angled parallelogram podium cards (01 dark espresso, 02 & 03 cream)
- * - Semicircular bronze gauge dial with live needle position based on top entries
+ * Interactive "المتصدرون" card featuring:
+ * - Warm cream bronze-bordered frame with Trophy header & "عرض الكل" link
+ * - 3 angled parallelogram cards dynamically showing ranks 01..25
+ * - Curved / arched tasbih ("سبحة مقوّسة") with 25 sculpted 3D beads along a
+ *   bronze cord — drag left/right or tap any bead to browse ranks 01 to 25.
  */
 export function LeaderboardGaugeCard({
   className,
   reduceMotion = false,
 }: LeaderboardGaugeCardProps) {
-  const [topEntries, setTopEntries] = useState<LeaderboardEntry[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [selectedRank, setSelectedRank] = useState(1);
+  const [isDragging, setIsDragging] = useState(false);
+  const arcRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribeTodayTop300((res) => {
-      setTopEntries(res.entries.slice(0, 3));
-      setTotalCount(res.entries.length);
+      setEntries(res.entries.slice(0, MAX_RANK));
     });
     return () => unsubscribe();
   }, []);
 
-  // Real progress needle sweeps smoothly from left (-58deg) to right (+58deg) based on daily leaderboard activity
-  const clampedCount = Math.max(0, Math.min(25, totalCount > 0 ? totalCount : 13));
-  const needleAngle = -58 + (clampedCount / 25) * 116;
+  const clampRank = (r: number) => Math.max(1, Math.min(MAX_RANK, Math.round(r)));
+
+  const beads = useMemo(() => {
+    return Array.from({ length: MAX_RANK }, (_, i) => {
+      const rank = i + 1;
+      const t = i / (MAX_RANK - 1);
+      const { x, y } = arcPoint(t);
+      // Outward normal angle to tuck milestone labels neatly under/above the curve
+      const dx = 2 * (1 - t) * (P1.x - P0.x) + 2 * t * (P2.x - P1.x);
+      const dy = 2 * (1 - t) * (P1.y - P0.y) + 2 * t * (P2.y - P1.y);
+      const len = Math.hypot(dx, dy) || 1;
+      // Inward/below normal points downward (+y)
+      const nx = -dy / len;
+      const ny = dx / len;
+      return {
+        rank,
+        t,
+        x,
+        y,
+        labelX: x + nx * 19,
+        labelY: y + ny * 19,
+      };
+    });
+  }, []);
+
+  const updateRankFromPointerX = useCallback((clientX: number) => {
+    const el = arcRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    // Map inner horizontal range [P0.x/360 .. P2.x/360] cleanly to [0..1]
+    const minPx = rect.left + (P0.x / 360) * rect.width;
+    const maxPx = rect.left + (P2.x / 360) * rect.width;
+    const ratio = Math.max(0, Math.min(1, (clientX - minPx) / Math.max(1, maxPx - minPx)));
+    setSelectedRank(clampRank(1 + ratio * (MAX_RANK - 1)));
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    updateRankFromPointerX(e.clientX);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    updateRankFromPointerX(e.clientX);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsDragging(false);
+  };
+
+  // Shift the 3-card podium window smoothly across ranks 1..25
+  const windowStart = Math.max(0, Math.min(MAX_RANK - 3, selectedRank - 1));
+  const visibleRanks = [windowStart + 1, windowStart + 2, windowStart + 3];
+  const progressArc = useMemo(
+    () => buildPartialArcPath((selectedRank - 1) / (MAX_RANK - 1)),
+    [selectedRank],
+  );
+  const activeEntry = entries[selectedRank - 1];
 
   return (
     <section
@@ -64,7 +148,7 @@ export function LeaderboardGaugeCard({
         className,
       )}
     >
-      {/* Header Row: Right = Trophy + Title | Left = Outlined "عرض الكل ←" */}
+      {/* Header Row */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Trophy className="size-5 text-[#B48148]" strokeWidth={2.2} />
@@ -84,46 +168,45 @@ export function LeaderboardGaugeCard({
         </Link>
       </div>
 
-      {/* 3 Skewed Parallelogram Podium Cards (01 Dark Espresso, 02 & 03 Cream) */}
+      {/* 3 Skewed Parallelogram Rank Cards shifting dynamically from 01 to 25 */}
       <div className="mt-4 grid grid-cols-3 gap-2 px-1 sm:gap-3 sm:px-2">
-        {PODIUM_SLOTS.map((slot) => {
-          const entry = topEntries[slot.rank - 1];
+        {visibleRanks.map((rank) => {
+          const entry = entries[rank - 1];
+          const isFocused = rank === selectedRank;
           return (
             <Link
-              key={slot.rank}
+              key={rank}
               to="/top-300"
               onMouseEnter={() => prefetchRoute("/top-300")}
               className={cn(
                 "group relative flex min-h-[96px] -skew-x-[10deg] flex-col justify-between overflow-hidden rounded-[12px] border px-2.5 py-2.5 transition duration-200 hover:-translate-y-0.5 active:scale-[0.98] sm:min-h-[104px] sm:px-3.5 sm:py-3",
-                slot.dark
-                  ? "border-[#9E6E46]/80 bg-gradient-to-br from-[#4A301F] to-[#2C1A10] text-[#FAF6EE] shadow-[0_10px_20px_-10px_rgba(59,37,24,0.65)]"
-                  : "border-[#4A3222]/75 bg-[#FAF6EE] text-[#3B2518] hover:border-[#9E6E46]",
+                isFocused
+                  ? "border-[#C99B63] bg-gradient-to-br from-[#4A301F] to-[#2C1A10] text-[#FAF6EE] shadow-[0_10px_20px_-10px_rgba(59,37,24,0.65)]"
+                  : "border-[#4A3222]/65 bg-[#FAF6EE] text-[#3B2518] hover:border-[#9E6E46]",
+                !reduceMotion && "transition-all duration-300",
               )}
             >
-              {/* Un-skew inner content so text & avatars remain razor-sharp */}
               <div className="flex h-full skew-x-[10deg] flex-col items-center justify-between gap-1.5 sm:flex-row sm:gap-2">
-                {/* Rank Badge (Top-Start / Right in RTL) */}
                 <div className="flex w-full items-center justify-between sm:w-auto sm:flex-col sm:items-start sm:self-start">
                   <span
                     dir="ltr"
                     className={cn(
                       "inline-flex items-center justify-center rounded-[7px] border px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums sm:text-[11px]",
-                      slot.dark
-                        ? "border-[#C99B63]/75 bg-[#3B2518]/60 text-[#F4D3A3]"
+                      isFocused
+                        ? "border-[#C99B63]/80 bg-[#3B2518]/70 text-[#F4D3A3]"
                         : "border-[#9E6E46]/55 bg-[#F7F1E3] text-[#9E6E46]",
                     )}
                   >
-                    {slot.num}
+                    {formatRankNum(rank)}
                   </span>
                 </div>
 
-                {/* Circular Avatar Silhouette or Real UserAvatar */}
                 <div
                   className={cn(
                     "grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border-2 sm:size-12",
-                    slot.dark
+                    isFocused
                       ? "border-[#FAF6EE]/90 bg-[#3B2518] text-[#FAF6EE]"
-                      : "border-[#3B2518]/85 bg-[#F7F1E3] text-[#3B2518]",
+                      : "border-[#3B2518]/80 bg-[#F7F1E3] text-[#3B2518]",
                   )}
                 >
                   {entry?.avatarUrl ? (
@@ -132,28 +215,27 @@ export function LeaderboardGaugeCard({
                       name={entry.displayName}
                       className="size-full"
                     />
-                  ) : slot.dark ? (
+                  ) : isFocused ? (
                     <Headphones className="size-5 sm:size-6" strokeWidth={2} />
                   ) : (
                     <UserRound className="size-5 sm:size-6" strokeWidth={2} />
                   )}
                 </div>
 
-                {/* Label & Optional Real Hours */}
                 <div className="min-w-0 text-center sm:flex-1 sm:text-start">
                   <p
                     className={cn(
                       "truncate font-display text-[12px] font-extrabold leading-tight sm:text-[14px]",
-                      slot.dark ? "text-[#FAF6EE]" : "text-[#3B2518]",
+                      isFocused ? "text-[#FAF6EE]" : "text-[#3B2518]",
                     )}
                   >
-                    {entry ? entry.displayName : slot.label}
+                    {entry ? entry.displayName : getFallbackRankLabel(rank)}
                   </p>
                   {entry && (
                     <p
                       className={cn(
                         "mt-0.5 truncate font-mono text-[9px] font-semibold tabular-nums sm:text-[10px]",
-                        slot.dark ? "text-[#F4D3A3]" : "text-[#755B4A]",
+                        isFocused ? "text-[#F4D3A3]" : "text-[#755B4A]",
                       )}
                     >
                       {formatLeaderboardHours(entry.activeSeconds)}
@@ -166,126 +248,224 @@ export function LeaderboardGaugeCard({
         })}
       </div>
 
-      {/* Curved Bronze Semicircular Gauge Dial */}
-      <div className="relative -mx-4 -mb-4 mt-3 sm:-mx-5 sm:-mb-5">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 440 156"
-          className="block h-auto w-full select-none"
+      {/* Curved / Arched Interactive Tasbih ("سبحة مقوّسة") Slider — Zero Knob */}
+      <div className="relative mt-2 pt-1">
+        <div
+          ref={arcRef}
+          dir="ltr"
+          role="slider"
+          tabIndex={0}
+          aria-label="حرّك السبحة المقوّسة لاختيار المركز"
+          aria-valuemin={1}
+          aria-valuemax={MAX_RANK}
+          aria-valuenow={selectedRank}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setSelectedRank((r) => clampRank(r + 1));
+            } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+              e.preventDefault();
+              setSelectedRank((r) => clampRank(r - 1));
+            }
+          }}
+          style={{ touchAction: "pan-y" }}
+          className={cn(
+            "relative mx-auto w-full max-w-[400px] select-none outline-none",
+            isDragging ? "cursor-grabbing" : "cursor-grab",
+          )}
         >
-          <defs>
-            <linearGradient id="lbGaugeBand" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#E6D2B5" stopOpacity="0.25" />
-              <stop offset="50%" stopColor="#C9A27C" stopOpacity="0.45" />
-              <stop offset="100%" stopColor="#E6D2B5" stopOpacity="0.25" />
-            </linearGradient>
-            <linearGradient id="lbNeedleGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#D7A770" />
-              <stop offset="100%" stopColor="#5C3A21" />
-            </linearGradient>
-            <radialGradient id="lbKnobGrad" cx="45%" cy="35%" r="65%">
-              <stop offset="0%" stopColor="#FFFDF8" />
-              <stop offset="70%" stopColor="#F0E3CC" />
-              <stop offset="100%" stopColor="#CBB08E" />
-            </radialGradient>
-          </defs>
-
-          {/* Soft curved recessed track */}
-          <path
-            d="M 16 140 Q 220 10 424 140"
-            fill="none"
-            stroke="url(#lbGaugeBand)"
-            strokeWidth="20"
-            strokeLinecap="round"
-          />
-          {/* Crisp top bronze arc */}
-          <path
-            d="M 14 118 Q 220 -10 426 118"
-            fill="none"
-            stroke="#C99E72"
-            strokeOpacity="0.55"
-            strokeWidth="1.8"
-          />
-          {/* Main scale arc */}
-          <path
-            d="M 24 134 Q 220 16 416 134"
-            fill="none"
-            stroke="#9E6E46"
-            strokeOpacity="0.72"
-            strokeWidth="2"
-          />
-
-          {/* Fine calibration ticks along the arc */}
-          {Array.from({ length: 41 }).map((_, idx) => {
-            const t = idx / 40;
-            const x = (1 - t) * (1 - t) * 44 + 2 * (1 - t) * t * 220 + t * t * 396;
-            const y = (1 - t) * (1 - t) * 124 + 2 * (1 - t) * t * 22 + t * t * 124;
-            const isMajor = idx % 8 === 0;
-            return (
-              <line
-                key={idx}
-                x1={x}
-                y1={y + 4}
-                x2={x}
-                y2={y + (isMajor ? 14 : 10)}
-                stroke="#9E6E46"
-                strokeOpacity={isMajor ? 0.75 : 0.45}
-                strokeWidth={isMajor ? 1.4 : 1}
-              />
-            );
-          })}
-
-          {/* Numbered scale pills: 01, 05, 10, 15, 20, 25 */}
-          {GAUGE_LABELS.map((item) => (
-            <g key={item.val} transform={`translate(${item.x}, ${item.y})`}>
-              <circle
-                cx="0"
-                cy="0"
-                r="13"
-                fill="#FAF6EE"
-                stroke="#C9A27C"
-                strokeWidth="1.4"
-              />
-              <text
-                x="0"
-                y="4"
-                textAnchor="middle"
-                fill="#5C3E2B"
-                fontSize="10"
-                fontWeight="700"
-                fontFamily="monospace"
-              >
-                {item.val}
-              </text>
-            </g>
-          ))}
-
-          {/* Raised Central Dial Knob Housing */}
-          <circle cx="220" cy="116" r="34" fill="none" stroke="#C9A27C" strokeOpacity="0.45" strokeWidth="1.2" />
-          <circle cx="220" cy="116" r="26" fill="url(#lbKnobGrad)" stroke="#C9A27C" strokeWidth="1.6" />
-          <circle cx="220" cy="116" r="19" fill="#FAF6EE" stroke="#E0CAAE" strokeWidth="1" />
-
-          {/* Animated Metallic Bronze Pointer Needle */}
-          <g
-            style={{
-              transformBox: "view-box",
-              transformOrigin: "220px 116px",
-              transform: `rotate(${needleAngle}deg)`,
-              transition: reduceMotion ? "none" : "transform 0.9s cubic-bezier(0.22, 1, 0.36, 1)",
-            }}
+          <svg
+            viewBox="0 0 360 106"
+            className="block h-auto w-full overflow-visible"
+            aria-hidden="true"
           >
-            <path
-              d="M 215.5 116 L 220 44 L 224.5 116 Z"
-              fill="url(#lbNeedleGrad)"
-              stroke="#3B2518"
-              strokeWidth="0.6"
-              strokeLinejoin="round"
-            />
-          </g>
+            <defs>
+              <radialGradient id="tasbihBeadActive" cx="32%" cy="28%" r="72%">
+                <stop offset="0%" stopColor="#FFF2D6" />
+                <stop offset="42%" stopColor="#C48844" />
+                <stop offset="100%" stopColor="#3B2518" />
+              </radialGradient>
+              <radialGradient id="tasbihBeadPassed" cx="34%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#E6C396" />
+                <stop offset="60%" stopColor="#8F5F37" />
+                <stop offset="100%" stopColor="#3B2518" />
+              </radialGradient>
+              <radialGradient id="tasbihBeadIdle" cx="34%" cy="30%" r="70%">
+                <stop offset="0%" stopColor="#FFF9EF" />
+                <stop offset="58%" stopColor="#D8BD9B" />
+                <stop offset="100%" stopColor="#946842" />
+              </radialGradient>
+              <filter id="tasbihBeadShadow" x="-40%" y="-40%" width="180%" height="180%">
+                <feDropShadow dx="0" dy="1.8" stdDeviation="1.6" floodColor="#2C1A10" floodOpacity="0.32" />
+              </filter>
+            </defs>
 
-          {/* Center Pin */}
-          <circle cx="220" cy="116" r="6" fill="#5C3A21" stroke="#E2B887" strokeWidth="1.4" />
-        </svg>
+            {/* Soft decorative double-arc frame echoing the original gauge curvature */}
+            <path
+              d="M 14 82 Q 180 -6 346 82"
+              fill="none"
+              stroke="#C9A27C"
+              strokeOpacity="0.32"
+              strokeWidth="1"
+              strokeDasharray="2 4"
+            />
+
+            {/* Braided bronze cord carrying the 25 curved beads */}
+            <path
+              d={`M ${P0.x} ${P0.y} Q ${P1.x} ${P1.y} ${P2.x} ${P2.y}`}
+              fill="none"
+              stroke="#A37449"
+              strokeOpacity="0.55"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+            />
+
+            {/* Warm golden cord shine up to the active bead */}
+            {progressArc && (
+              <path
+                d={progressArc}
+                fill="none"
+                stroke="#4A301F"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            )}
+
+            {/* Small braided tassel knots at both ends of the tasbih */}
+            <circle cx={P0.x - 7} cy={P0.y + 4} r="3" fill="#7C502E" opacity="0.85" />
+            <circle cx={P2.x + 7} cy={P2.y + 4} r="3" fill="#7C502E" opacity="0.85" />
+
+            {/* 25 Sculpted Beads along the Curved Arch */}
+            {beads.map((b) => {
+              const dist = Math.abs(b.rank - selectedRank);
+              const isActive = b.rank === selectedRank;
+              const isNear = dist === 1;
+              const isPassed = b.rank < selectedRank;
+              const isMilestone = MILESTONE_SET.has(b.rank);
+              const radius = isActive
+                ? 10.5
+                : isNear
+                  ? 7.2
+                  : isMilestone
+                    ? 6.4
+                    : 4.5;
+
+              return (
+                <g
+                  key={b.rank}
+                  className={cn(!isDragging && !reduceMotion && "transition-all duration-200 ease-out")}
+                  style={{ cursor: "pointer" }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedRank(b.rank);
+                  }}
+                >
+                  {/* Soft halo ring behind active bead */}
+                  {isActive && (
+                    <circle
+                      cx={b.x}
+                      cy={b.y}
+                      r={14.5}
+                      fill="#C99B63"
+                      fillOpacity="0.26"
+                      stroke="#9E6E46"
+                      strokeWidth="1"
+                      strokeOpacity="0.55"
+                    />
+                  )}
+
+                  {/* Sculpted 3D Tasbih Bead */}
+                  <circle
+                    cx={b.x}
+                    cy={b.y}
+                    r={radius}
+                    fill={
+                      isActive
+                        ? "url(#tasbihBeadActive)"
+                        : isPassed || isNear
+                          ? "url(#tasbihBeadPassed)"
+                          : "url(#tasbihBeadIdle)"
+                    }
+                    stroke={isActive ? "#F4D3A3" : isPassed ? "#4A301F" : "#8A623F"}
+                    strokeWidth={isActive ? 1.5 : 0.9}
+                    filter="url(#tasbihBeadShadow)"
+                  />
+
+                  {/* Crisp specular dot on larger beads */}
+                  {(isActive || isNear || isMilestone) && (
+                    <circle
+                      cx={b.x - radius * 0.3}
+                      cy={b.y - radius * 0.3}
+                      r={Math.max(1.1, radius * 0.2)}
+                      fill="#FFF8EB"
+                      fillOpacity={isActive ? 0.88 : 0.6}
+                    />
+                  )}
+
+                  {/* Milestone rank label tucked cleanly beneath the arc */}
+                  {isMilestone && (
+                    <g
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedRank(b.rank);
+                      }}
+                    >
+                      <text
+                        x={b.labelX}
+                        y={b.labelY + 3.5}
+                        textAnchor="middle"
+                        className="font-mono text-[9.5px] font-extrabold tabular-nums"
+                        fill={isActive ? "#3B2518" : "#755B4A"}
+                      >
+                        {formatRankNum(b.rank)}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {/* Minimal inline counter & gentle left/right steppers tucked under the arch */}
+        <div className="mt-1 flex items-center justify-center gap-2.5">
+          <button
+            type="button"
+            aria-label="السابق"
+            onClick={() => setSelectedRank((r) => clampRank(r - 1))}
+            disabled={selectedRank <= 1}
+            className="grid size-7 place-items-center rounded-full border border-[#9E6E46]/45 bg-[#FAF6EE] text-[#3B2518] shadow-xs transition hover:bg-white active:scale-90 disabled:opacity-35"
+          >
+            <ChevronRight className="size-3.5" strokeWidth={2.4} />
+          </button>
+
+          <span
+            dir="ltr"
+            className="inline-flex min-w-[78px] items-center justify-center gap-1 rounded-full border border-[#9E6E46]/45 bg-[#3B2518] px-3 py-0.5 font-mono text-[10.5px] font-extrabold tabular-nums text-[#F4D3A3] shadow-sm"
+          >
+            #{formatRankNum(selectedRank)} / {MAX_RANK}
+          </span>
+
+          {activeEntry && (
+            <span className="max-w-[120px] truncate text-[11px] font-bold text-[#3B2518]">
+              {activeEntry.displayName}
+            </span>
+          )}
+
+          <button
+            type="button"
+            aria-label="التالي"
+            onClick={() => setSelectedRank((r) => clampRank(r + 1))}
+            disabled={selectedRank >= MAX_RANK}
+            className="grid size-7 place-items-center rounded-full border border-[#9E6E46]/45 bg-[#FAF6EE] text-[#3B2518] shadow-xs transition hover:bg-white active:scale-90 disabled:opacity-35"
+          >
+            <ChevronLeft className="size-3.5" strokeWidth={2.4} />
+          </button>
+        </div>
       </div>
     </section>
   );

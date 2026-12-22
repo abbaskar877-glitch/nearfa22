@@ -6374,8 +6374,11 @@ async function startServer() {
     res.send(buf);
   };
 
-  app.get("/images/*", (req, res, next) => {
-    const rel = req.path.replace(/^\/+/, "");
+  const stripBasePrefix = (p: string): string =>
+    p.replace(/^\/nearfa22(?=\/)/i, "").replace(/^\/+/, "");
+
+  app.get(["/images/*", "/nearfa22/images/*"], (req, res, next) => {
+    const rel = stripBasePrefix(req.path);
     if (!rel || rel.includes("..")) return next();
     const buf = readFromNamedPack("public-images.pack", rel);
     if (!buf) return next();
@@ -6383,8 +6386,8 @@ async function startServer() {
     sendPackBuf(req, res, buf, MIME_BY_EXT[ext] ?? "application/octet-stream", false);
   });
 
-  app.get("/assets/*", (req, res, next) => {
-    const rel = req.path.replace(/^\/+/, "");
+  app.get(["/assets/*", "/nearfa22/assets/*"], (req, res, next) => {
+    const rel = stripBasePrefix(req.path);
     if (!rel || rel.includes("..")) return next();
     const buf = readFromNamedPack("public-assets.pack", rel);
     if (!buf) return next();
@@ -6392,7 +6395,7 @@ async function startServer() {
     sendPackBuf(req, res, buf, MIME_BY_EXT[ext] ?? "application/octet-stream", false);
   });
 
-  app.get("/ui-i18n/:filename", (req, res, next) => {
+  app.get(["/ui-i18n/:filename", "/nearfa22/ui-i18n/:filename"], (req, res, next) => {
     const rawName = path.basename(req.params.filename || "");
     if (!rawName || !/^[a-z0-9._-]+\.json$/i.test(rawName)) return next();
     const staticBr = readFromNamedPack("public-static.pack", `ui-i18n/${rawName}.br`);
@@ -6408,13 +6411,13 @@ async function startServer() {
     next();
   });
 
-  app.get("/sentence-attributions.txt", (req, res, next) => {
+  app.get(["/sentence-attributions.txt", "/nearfa22/sentence-attributions.txt"], (req, res, next) => {
     const br = readFromNamedPack("public-static.pack", "sentence-attributions.txt.br");
     if (!br) return next();
     sendPackBuf(req, res, br, MIME_BY_EXT[".txt"], true);
   });
 
-  app.get("/grammar/:filename", (req, res, next) => {
+  app.get(["/grammar/:filename", "/nearfa22/grammar/:filename"], (req, res, next) => {
     const rawName = path.basename(req.params.filename || "");
     if (!rawName || !/^[a-z0-9-]+\.json$/i.test(rawName)) return next();
     const br = readFromNamedPack("curriculum-packs.pack", `grammar/${rawName}.br`);
@@ -6422,7 +6425,7 @@ async function startServer() {
     sendPackBuf(req, res, br, MIME_BY_EXT[".json"], true);
   });
 
-  app.get("/pronunciation/:filename", (req, res, next) => {
+  app.get(["/pronunciation/:filename", "/nearfa22/pronunciation/:filename"], (req, res, next) => {
     const rawName = path.basename(req.params.filename || "");
     if (!rawName || !/^[a-z0-9-]+\.json$/i.test(rawName)) return next();
     const br = readFromNamedPack("curriculum-packs.pack", `pronunciation/${rawName}.br`);
@@ -6451,18 +6454,22 @@ async function startServer() {
       ? path.join(distDir, "index.html")
       : path.join(__dirname, "index.html");
 
-    app.use(
-      express.static(distDir, {
-        index: "index.html",
-        setHeaders(res, filePath) {
-          if (filePath.endsWith(`${path.sep}index.html`) || path.basename(filePath) === "index.html") {
-            res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-          }
-        },
-      }),
-    );
+    const staticOpts: Parameters<typeof express.static>[1] = {
+      index: "index.html",
+      setHeaders(res, filePath) {
+        if (filePath.endsWith(`${path.sep}index.html`) || path.basename(filePath) === "index.html") {
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        } else if (
+          filePath.includes(`${path.sep}assets${path.sep}`) ||
+          filePath.includes(`${path.sep}images${path.sep}`) ||
+          /\.(?:webp|png|jpe?g|svg|ico)$/i.test(filePath)
+        ) {
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        }
+      },
+    };
+    app.use("/nearfa22", express.static(distDir, staticOpts));
+    app.use(express.static(distDir, staticOpts));
 
     app.get("/", (_req, res) => {
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");

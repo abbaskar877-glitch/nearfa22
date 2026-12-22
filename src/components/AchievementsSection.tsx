@@ -22,6 +22,8 @@ import {
   type AchievementIconKind,
   type AchievementTier,
 } from "../lib/achievements";
+import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import { getLangInfo, getLocalizedLangName, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import { lazy, Suspense } from "react";
@@ -126,6 +128,8 @@ function AchievementBadgeIcon3D({
 }
 
 export function AchievementsSection({ variant = "card" }: { variant?: "card" | "row" } = {}) {
+  const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
   const [prefs] = usePrefs();
   const { badges, unlockedCount, totalCount } = useAchievements(prefs.active);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -183,7 +187,7 @@ export function AchievementsSection({ variant = "card" }: { variant?: "card" | "
             onClose={() => setSheetOpen(false)}
           />
         )}
-        {wardrobeOpen && (
+        {isDev && wardrobeOpen && (
           <Suspense fallback={null}>
             <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
           </Suspense>
@@ -201,14 +205,16 @@ export function AchievementsSection({ variant = "card" }: { variant?: "card" | "
             · {unlockedCount}/{totalCount}
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => setWardrobeOpen(true)}
-          className="inline-flex items-center gap-1 text-[11px] font-bold text-primary"
-        >
-          <Palette className="size-3.5" />
-          <span>خزانة نا وني</span>
-        </button>
+        {isDev && (
+          <button
+            type="button"
+            onClick={() => setWardrobeOpen(true)}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-primary"
+          >
+            <Palette className="size-3.5" />
+            <span>خزانة نا وني</span>
+          </button>
+        )}
       </div>
 
       <div className="surface rounded-2xl p-3">
@@ -282,7 +288,7 @@ export function AchievementsSection({ variant = "card" }: { variant?: "card" | "
           onClose={() => setSheetOpen(false)}
         />
       )}
-      {wardrobeOpen && (
+      {isDev && wardrobeOpen && (
         <Suspense fallback={null}>
           <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
         </Suspense>

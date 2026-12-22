@@ -43,6 +43,7 @@ export interface StudioHomeHeroProps {
   onOpenNi?: () => void;
   onToggleNiHidden: () => void;
   onOpenCustomize: () => void;
+  isDeveloper?: boolean;
   onGoogleSignIn: () => Promise<string | null>;
 }
 
@@ -114,6 +115,7 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
     niHidden,
     onToggleNiHidden,
     onOpenCustomize,
+    isDeveloper = false,
     onGoogleSignIn,
   } = props;
 
@@ -189,16 +191,18 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              aria-label="تخصيص الواجهة"
-              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:text-foreground active:scale-95"
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </button>
-          </div>
+          {isDeveloper && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenCustomize}
+                aria-label="تخصيص الواجهة"
+                className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:text-foreground active:scale-95"
+              >
+                <SlidersHorizontal className="size-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Raycast Command Launch Card */}
@@ -316,14 +320,16 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
               <span aria-hidden="true">{uiLangFlag}</span>
               <span data-no-ui-translate="true">{uiLangNative}</span>
             </Link>
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              aria-label="تخصيص الواجهة"
-              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-foreground shadow-xs transition hover:border-primary/35 active:scale-95"
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </button>
+            {isDeveloper && (
+              <button
+                type="button"
+                onClick={onOpenCustomize}
+                aria-label="تخصيص الواجهة"
+                className="grid size-8 place-items-center rounded-lg border border-border bg-card text-foreground shadow-xs transition hover:border-primary/35 active:scale-95"
+              >
+                <SlidersHorizontal className="size-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -412,14 +418,16 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              aria-label="تخصيص التطبيق"
-              className="grid size-10 place-items-center rounded-full bg-card text-foreground shadow-[0_1px_4px_rgba(0,0,0,0.08)] transition hover:opacity-85 active:scale-95"
-            >
-              <SlidersHorizontal className="size-[17px]" />
-            </button>
+            {isDeveloper && (
+              <button
+                type="button"
+                onClick={onOpenCustomize}
+                aria-label="تخصيص التطبيق"
+                className="grid size-10 place-items-center rounded-full bg-card text-foreground shadow-[0_1px_4px_rgba(0,0,0,0.08)] transition hover:opacity-85 active:scale-95"
+              >
+                <SlidersHorizontal className="size-[17px]" />
+              </button>
+            )}
             <Link
               to="/profile"
               onMouseEnter={() => prefetchRoute("/profile")}
@@ -552,14 +560,16 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              aria-label="تخصيص التصميم"
-              className="grid size-10 place-items-center rounded-2xl border-2 border-border bg-card text-foreground transition active:translate-y-[1px]"
-            >
-              <SlidersHorizontal className="size-4" />
-            </button>
+            {isDeveloper && (
+              <button
+                type="button"
+                onClick={onOpenCustomize}
+                aria-label="تخصيص التصميم"
+                className="grid size-10 place-items-center rounded-2xl border-2 border-border bg-card text-foreground transition active:translate-y-[1px]"
+              >
+                <SlidersHorizontal className="size-4" />
+              </button>
+            )}
             <Link
               to="/profile"
               aria-label="الملف الشخصي"
@@ -671,14 +681,16 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
               <Compass className="size-3.5 text-primary" />
               <span>دلّيني</span>
             </Link>
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              aria-label="تخصيص الواجهة"
-              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-foreground/25 hover:text-foreground"
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </button>
+            {isDeveloper && (
+              <button
+                type="button"
+                onClick={onOpenCustomize}
+                aria-label="تخصيص الواجهة"
+                className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition hover:border-foreground/25 hover:text-foreground"
+              >
+                <SlidersHorizontal className="size-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -763,15 +775,17 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
             <Link to="/guide" className="transition hover:text-foreground">
               دلّيني
             </Link>
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              aria-label="تخصيص المظهر"
-              className="inline-flex items-center gap-1 transition hover:text-foreground"
-            >
-              <SlidersHorizontal className="size-3.5" />
-              <span className="hidden sm:inline">تخصيص</span>
-            </button>
+            {isDeveloper && (
+              <button
+                type="button"
+                onClick={onOpenCustomize}
+                aria-label="تخصيص المظهر"
+                className="inline-flex items-center gap-1 transition hover:text-foreground"
+              >
+                <SlidersHorizontal className="size-3.5" />
+                <span className="hidden sm:inline">تخصيص</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -857,16 +871,18 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenCustomize}
-              aria-label="تخصيص الواجهة"
-              className="grid size-9 place-items-center rounded-full bg-secondary text-foreground transition hover:bg-accent"
-            >
-              <SlidersHorizontal className="size-4" />
-            </button>
-          </div>
+          {isDeveloper && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenCustomize}
+                aria-label="تخصيص الواجهة"
+                className="grid size-9 place-items-center rounded-full bg-secondary text-foreground transition hover:bg-accent"
+              >
+                <SlidersHorizontal className="size-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Iconic Spotify 2-Column Quick-Jump Grid */}
@@ -965,14 +981,16 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
           </span>
         </Link>
 
-        <button
-          type="button"
-          onClick={onOpenCustomize}
-          aria-label="تخصيص شكل التطبيق"
-          className="grid size-12 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground shadow-[0_2px_8px_rgba(0,0,0,0.06)] transition hover:bg-muted active:scale-95"
-        >
-          <SlidersHorizontal className="size-4" />
-        </button>
+        {isDeveloper && (
+          <button
+            type="button"
+            onClick={onOpenCustomize}
+            aria-label="تخصيص شكل التطبيق"
+            className="grid size-12 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground shadow-[0_2px_8px_rgba(0,0,0,0.06)] transition hover:bg-muted active:scale-95"
+          >
+            <SlidersHorizontal className="size-4" />
+          </button>
+        )}
 
         <Link
           to="/profile"

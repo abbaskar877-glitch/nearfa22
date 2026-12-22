@@ -331,8 +331,20 @@ export function lookupUiTranslation(
     return dict[normalized];
   }
 
+  // 2b. Bullet separator normalization (· vs •)
+  const bulletSwapped = normalized.includes("•")
+    ? normalized.replace(/\s*•\s*/g, " · ")
+    : normalized.includes("·")
+      ? normalized.replace(/\s*·\s*/g, " • ")
+      : "";
+  if (bulletSwapped && dict[bulletSwapped]) {
+    return dict[bulletSwapped];
+  }
+
   // 3. Core static dictionary & numeric pattern templates
-  const coreHit = lookupCoreUiTranslation(code, normalized, dict);
+  const coreHit =
+    lookupCoreUiTranslation(code, normalized, dict) ??
+    (bulletSwapped ? lookupCoreUiTranslation(code, bulletSwapped, dict) : undefined);
   if (coreHit) return coreHit;
 
   // 4. Trailing punctuation fallback (e.g. "اللغة النشطة:" -> "App Language:")

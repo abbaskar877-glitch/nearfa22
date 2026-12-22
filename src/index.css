@@ -2423,29 +2423,14 @@ a.surface:active,
   animation: 1.6s ease-in-out infinite bob;
 }
 
-@keyframes splash-disc-in {
+@keyframes splash-emblem-in {
   0% {
     opacity: 0;
-    transform: scale(0.9);
+    transform: translate3d(0, 14px, 0) scale(0.84);
   }
-  100% {
+  65% {
     opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes splash-headband-in {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, -34%, 0) scale(0.94);
-  }
-  22% {
-    opacity: 1;
-    transform: translate3d(0, -30%, 0) scale(0.96);
-  }
-  84% {
-    opacity: 1;
-    transform: translate3d(0, 1.2%, 0) scale(1.01);
+    transform: translate3d(0, -3px, 0) scale(1.025);
   }
   100% {
     opacity: 1;
@@ -2453,175 +2438,86 @@ a.surface:active,
   }
 }
 
-@keyframes splash-cup-left-in {
+@keyframes splash-ring-turn {
   0% {
     opacity: 0;
-    transform: translate3d(-8%, 36%, 0) rotate(-6deg) scale(0.92);
+    transform: scale(0.88) rotate(-52deg);
   }
-  25% {
+  38% {
     opacity: 1;
-    transform: translate3d(-7%, 31%, 0) rotate(-5deg) scale(0.95);
-  }
-  85% {
-    opacity: 1;
-    transform: translate3d(0, -1.2%, 0) rotate(0.5deg) scale(1.01);
   }
   100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 0.94;
+    transform: scale(1) rotate(18deg);
   }
 }
 
-@keyframes splash-cup-right-in {
+@keyframes splash-shimmer-sweep {
   0% {
     opacity: 0;
-    transform: translate3d(8%, 36%, 0) rotate(6deg) scale(0.92);
-  }
-  25% {
-    opacity: 1;
-    transform: translate3d(7%, 31%, 0) rotate(5deg) scale(0.95);
-  }
-  85% {
-    opacity: 1;
-    transform: translate3d(0, -1.2%, 0) rotate(-0.5deg) scale(1.01);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
-  }
-}
-
-@keyframes splash-sun-in {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, -24%, 0) scale(0.66);
-  }
-  68% {
-    opacity: 1;
-    transform: translate3d(0, 1.4%, 0) scale(1.06);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes splash-hills-in {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 7%, 0) scale(0.96);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-@keyframes splash-road-in {
-  0% {
-    opacity: 0;
-    clip-path: inset(86% 0 0 0);
-    transform: translate3d(0, 3%, 0);
+    transform: translateX(-115%);
   }
   20% {
     opacity: 1;
   }
   100% {
+    opacity: 0;
+    transform: translateX(115%);
+  }
+}
+
+@keyframes splash-wordmark-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  100% {
     opacity: 1;
-    clip-path: inset(0% 0 0 0);
     transform: translate3d(0, 0, 0);
   }
 }
 
-@keyframes splash-trees-in {
+@keyframes splash-line-draw {
   0% {
     opacity: 0;
-    transform: translate3d(0, 7%, 0) scaleY(0.55);
-  }
-  72% {
-    opacity: 1;
-    transform: translate3d(0, -1%, 0) scaleY(1.04);
+    transform: scaleX(0);
   }
   100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scaleY(1);
+    opacity: 0.9;
+    transform: scaleX(1);
   }
 }
 
-@keyframes splash-lock-in {
-  0% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
+.splash-emblem-enter {
+  animation: splash-emblem-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes splash-settle-pulse {
-  0%, 100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.022);
-  }
+.splash-ring-spin {
+  animation: splash-ring-turn 0.98s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
 }
 
-.splash-disc {
-  animation: splash-disc-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+.splash-shimmer {
+  animation: splash-shimmer-sweep 0.88s cubic-bezier(0.4, 0, 0.2, 1) 0.44s 1 both;
 }
 
-.splash-headband {
-  animation: splash-headband-in 0.92s cubic-bezier(0.22, 1, 0.36, 1) 0s both;
+.splash-wordmark-enter {
+  animation: splash-wordmark-rise 0.54s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
 }
 
-.splash-cup-left {
-  animation: splash-cup-left-in 1.04s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
-}
-
-.splash-cup-right {
-  animation: splash-cup-right-in 1.04s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
-}
-
-.splash-sun {
-  animation: splash-sun-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) 0.96s both;
-}
-
-.splash-hills {
-  animation: splash-hills-in 0.58s cubic-bezier(0.22, 1, 0.36, 1) 1.52s both;
-}
-
-.splash-road {
-  animation: splash-road-in 0.64s cubic-bezier(0.22, 1, 0.36, 1) 1.74s both;
-}
-
-.splash-trees {
-  transform-origin: 50% 52%;
-  animation: splash-trees-in 0.56s cubic-bezier(0.22, 1, 0.36, 1) 1.98s both;
-}
-
-.splash-final-image {
-  animation: splash-lock-in 0.35s ease-out 2.48s both;
-}
-
-.splash-stage-pulse {
-  animation: splash-settle-pulse 0.55s cubic-bezier(0.22, 1, 0.36, 1) 2.52s 1 both;
+.splash-line-expand {
+  transform-origin: center;
+  animation: splash-line-draw 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.46s both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .splash-disc,
-  .splash-headband,
-  .splash-cup-left,
-  .splash-cup-right,
-  .splash-sun,
-  .splash-hills,
-  .splash-road,
-  .splash-trees,
-  .splash-final-image,
-  .splash-stage-pulse {
+  .splash-emblem-enter,
+  .splash-ring-spin,
+  .splash-shimmer,
+  .splash-wordmark-enter,
+  .splash-line-expand {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
-    clip-path: none !important;
   }
 }
 

@@ -24,6 +24,7 @@ import {
 import type { AuthUser, UserProfile } from "../lib/auth";
 import { AVAILABLE_LANGS, LANGUAGES, usePrefs } from "../lib/prefs";
 import { isRtlUiLang, UI_LANGUAGES } from "../lib/uiLanguages";
+import { assetUrl } from "../lib/assetUrl";
 import { applyStudyPlanPreset } from "../lib/goals";
 import { prefetchUiLanguageBundle } from "./UiTranslator";
 
@@ -79,12 +80,12 @@ export function resetOnboardingProfile(uid: string) {
 }
 
 const STEP_IMAGES = [
-  "/src/assets/images/onboarding_welcome_girl_1797338043709.jpg",
-  "/src/assets/images/onboarding_native_lang_girl_1797338041398.jpg",
-  "/src/assets/images/onboarding_target_lang_girl_1797338043647.jpg",
-  "/src/assets/images/onboarding_goal_girl_1797338046023.jpg",
-  "/src/assets/images/onboarding_specialty_girl_1797338048540.jpg",
-  "/src/assets/images/onboarding_ready_girl_1797338049894.jpg",
+  assetUrl("/src/assets/images/onboarding_welcome_girl_1797338043709.jpg"),
+  assetUrl("/src/assets/images/onboarding_native_lang_girl_1797338041398.jpg"),
+  assetUrl("/src/assets/images/onboarding_target_lang_girl_1797338043647.jpg"),
+  assetUrl("/src/assets/images/onboarding_goal_girl_1797338046023.jpg"),
+  assetUrl("/src/assets/images/onboarding_specialty_girl_1797338048540.jpg"),
+  assetUrl("/src/assets/images/onboarding_ready_girl_1797338049894.jpg"),
 ] as const;
 
 const FEATURED_UI_CODES = [

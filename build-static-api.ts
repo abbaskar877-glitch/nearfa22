@@ -76,6 +76,10 @@ import {
 } from './server/pathStoriesService.ts';
 import { convertWordTupleToBritish } from './server/britishEnglish.ts';
 import { getAvailableRealCartoonLanguages } from './server/foreignCartoonsService.ts';
+import {
+  getListeningEpisodesForLang,
+  getListeningSeriesMeta,
+} from './server/multilingualCartoonsService.ts';
 
 type WordTuple = [string, string, string, number];
 interface SentenceRecord {
@@ -673,6 +677,59 @@ async function main() {
     track(writeJson('real-cartoons-languages.json', { languages: getAvailableRealCartoonLanguages() }));
   } catch (err) {
     console.warn('[static-api] real-cartoons-languages skipped:', err);
+  }
+
+  // 13. Real Cartoons (2,000 real Archive.org episodes) & Daily Listening
+  try {
+    const rc = readJsonCompressedStrict<{
+      totalEpisodes?: number;
+      totalClips?: number;
+      levelCounts?: number[];
+      series?: unknown[];
+      episodes?: Array<{ id?: string; [k: string]: unknown }>;
+    }>(path.join(DATA_DIR, 'real-cartoons.json'));
+    const episodes = Array.isArray(rc.episodes) ? rc.episodes : [];
+    track(
+      writeGzJson('real-cartoons.gzbin', {
+        totalEpisodes: rc.totalEpisodes ?? episodes.length,
+        totalClips: rc.totalClips ?? episodes.length,
+        levelCounts: rc.levelCounts ?? [],
+        series: rc.series ?? [],
+        episodes,
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] real-cartoons skipped:', err);
+  }
+
+  try {
+    const full = await getListeningEpisodesForLang('en');
+    const levelCounts: [number, number, number, number] = [0, 0, 0, 0];
+    const items = full.map(({ parts: _p, prevId: _pr, nextId: _nx, ...sum }) => {
+      if (sum.level >= 0 && sum.level <= 3) levelCounts[sum.level]++;
+      return sum;
+    });
+    const detailsById: Record<string, unknown> = {};
+    full.forEach((ep, idx) => {
+      detailsById[ep.id] = {
+        ...ep,
+        prevId: idx > 0 ? full[idx - 1].id : null,
+        nextId: idx + 1 < full.length ? full[idx + 1].id : null,
+      };
+    });
+    const catalog = {
+      items,
+      total: items.length,
+      totalEpisodes: full.length,
+      totalClips: full.length,
+      page: 0,
+      pageSize: items.length || 10,
+      series: [getListeningSeriesMeta('en')],
+      levelCounts,
+    };
+    track(writeGzJson('listening.gzbin', { catalog, detailsById }));
+  } catch (err) {
+    console.warn('[static-api] listening skipped:', err);
   }
 
   const elapsed = ((Date.now() - t0) / 1000).toFixed(1);

@@ -5,15 +5,15 @@ const VISITOR_ID_KEY = "nearfa-visitor-id";
 const VISITOR_REG_KEY = "nearfa-visitor-registered";
 const DAILY_CHECKIN_KEY = "nearfa-daily-checkin";
 const PENDING_USAGE_KEY = "nearfa-pending-usage-sec";
-const STATS_CACHE_KEY = "nearfa-analytics-cache-v1";
+const STATS_CACHE_KEY = "nearfa-analytics-cache-v2";
 const ID_PATTERN = /^[a-zA-Z0-9_-]{10,80}$/;
 const STATS_EVENT = "nearfa-analytics-updated";
 
-const BASELINE_DATE = "2026-11-27";
-const BASELINE_TOTAL_USERS = 4279;
-const BASELINE_DAILY_USERS = 132;
-const BASELINE_DAILY_USAGE_SECONDS = 32580; // 9 hours 3 minutes
-const BASELINE_TOTAL_USAGE_SECONDS = 1584180; // 440 hours 3 minutes
+const BASELINE_DATE = "2026-12-22";
+const BASELINE_TOTAL_USERS = 0;
+const BASELINE_DAILY_USERS = 0;
+const BASELINE_DAILY_USAGE_SECONDS = 0;
+const BASELINE_TOTAL_USAGE_SECONDS = 0;
 
 interface ServerStatsResponse {
   dateKey: string;
@@ -415,25 +415,25 @@ export function useAppUserStats(): AppUserStats {
     const applySnapshot = (data: Partial<ServerStatsResponse>) => {
       if (!mounted || !data) return;
       if (data.dateKey && data.dateKey !== dateKey) return;
-      if (typeof data.totalUsers === "number" && Number.isFinite(data.totalUsers) && data.totalUsers > 0) {
-        setTotalUsers((prev) => Math.max(prev, Math.floor(data.totalUsers!)));
+      if (typeof data.totalUsers === "number" && Number.isFinite(data.totalUsers) && data.totalUsers >= 0) {
+        setTotalUsers(Math.floor(data.totalUsers));
       }
       if (typeof data.dailyUsers === "number" && Number.isFinite(data.dailyUsers) && data.dailyUsers >= 0) {
-        setDailyUsers((prev) => Math.max(prev, Math.floor(data.dailyUsers!)));
+        setDailyUsers(Math.floor(data.dailyUsers));
       }
       if (
         typeof data.totalUsageSeconds === "number" &&
         Number.isFinite(data.totalUsageSeconds) &&
-        data.totalUsageSeconds > 0
+        data.totalUsageSeconds >= 0
       ) {
-        setTotalUsageSeconds((prev) => Math.max(prev, Math.floor(data.totalUsageSeconds!)));
+        setTotalUsageSeconds(Math.floor(data.totalUsageSeconds));
       }
       if (
         typeof data.dailyUsageSeconds === "number" &&
         Number.isFinite(data.dailyUsageSeconds) &&
         data.dailyUsageSeconds >= 0
       ) {
-        setDailyUsageSeconds((prev) => Math.max(prev, Math.floor(data.dailyUsageSeconds!)));
+        setDailyUsageSeconds(Math.floor(data.dailyUsageSeconds));
       }
       setError((prev) => (prev ? false : prev));
     };

@@ -1343,7 +1343,9 @@ function VideoCartoonPlayerImpl({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
-  const [useDirectUrl, setUseDirectUrl] = useState(false);
+  const [useDirectUrl, setUseDirectUrl] = useState(
+    () => typeof window !== "undefined" && /(^|\.)github\.io$/i.test(window.location.hostname),
+  );
   const [absTime, setAbsTime] = useState(0);
   const [speed, setSpeed] = useState<0.75 | 1 | 1.25>(1);
   const [audioEnabled, setAudioEnabled] = useState(true);

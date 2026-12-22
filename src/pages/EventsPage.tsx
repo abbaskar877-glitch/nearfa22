@@ -187,6 +187,24 @@ export function EventsPage() {
     }
   };
 
+  if (!isDev) {
+    return (
+      <main className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-6 text-center">
+        <h1 className="text-lg font-extrabold text-foreground">الأحداث والفعاليات غير متاحة حالياً</h1>
+        <p className="mt-2 text-xs text-muted-foreground">
+          هذا القسم مخفي مؤقتاً للمستخدمين وسيتم تفعيله قريباً.
+        </p>
+        <Link
+          to="/"
+          className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-primary-foreground"
+        >
+          <ArrowRight className="size-4" />
+          <span>العودة للرئيسية</span>
+        </Link>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto min-h-screen max-w-2xl px-4 pb-24 pt-5 sm:px-5">
       <header className="mb-4 flex items-center justify-between gap-2">
@@ -212,15 +230,13 @@ export function EventsPage() {
             <Crown className="size-3.5" />
             <span>نير باس</span>
           </Link>
-          {isDev && (
-            <Link
-              to="/dev/events"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-extrabold text-primary-foreground shadow-xs transition hover:bg-primary/90"
-            >
-              <Shield className="size-3.5" />
-              <span>إدارة الأحداث</span>
-            </Link>
-          )}
+          <Link
+            to="/dev/events"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-extrabold text-primary-foreground shadow-xs transition hover:bg-primary/90"
+          >
+            <Shield className="size-3.5" />
+            <span>إدارة الأحداث</span>
+          </Link>
           <button
             type="button"
             onClick={() => setWardrobeOpen(true)}

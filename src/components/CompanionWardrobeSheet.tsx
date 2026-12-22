@@ -94,7 +94,7 @@ export function CompanionWardrobeSheet({
     [appearance, previewPatch],
   );
 
-  if (!open) return null;
+  if (!open || !isAdmin) return null;
 
   const tryEquip = (
     unlocked: boolean,

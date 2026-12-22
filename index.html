@@ -16,7 +16,9 @@
     <meta name="twitter:card" content="summary" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800&family=Amiri:wght@400;700&family=Cairo:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" />
+    <link rel="preload" as="image" href="./app-logo.webp" fetchpriority="high" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800&family=Amiri:wght@400;700&family=Cairo:wght@500;600;700;800&family=Cormorant+Garamond:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800&family=Amiri:wght@400;700&family=Cairo:wght@500;600;700;800&family=Cormorant+Garamond:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" /></noscript>
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="icon" href="./favicon.ico" type="image/x-icon" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
@@ -58,78 +60,6 @@
           document.documentElement.dataset.uiLang = uiLang;
         }
       } catch (e) {}
-
-      (function () {
-        var shown = false;
-        function rootIsEmpty() {
-          var r = document.getElementById("root");
-          return !r || r.childNodes.length === 0;
-        }
-        function showBootError(title, detail) {
-          if (shown) return;
-          shown = true;
-          try {
-            var box = document.createElement("div");
-            box.id = "nearfa-boot-fallback";
-            box.setAttribute("dir", "rtl");
-            box.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;background:#FAF6EE;color:#3B2518;font-family:sans-serif;text-align:center;";
-            var card = document.createElement("div");
-            card.style.cssText = "max-width:420px;width:100%;background:#F7F1E3;border:1px solid rgba(158,110,70,0.45);border-radius:18px;padding:22px;box-shadow:0 12px 32px rgba(59,37,24,0.12);";
-            var h = document.createElement("h2");
-            h.textContent = title;
-            h.style.cssText = "margin:0 0 10px;font-size:18px;font-weight:700;";
-            var p = document.createElement("pre");
-            p.textContent = detail || "حدث خطأ غير متوقع أثناء التشغيل.";
-            p.setAttribute("dir", "ltr");
-            p.style.cssText = "margin:0 0 16px;padding:10px;background:#EFE6D5;border-radius:10px;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;text-align:left;max-height:220px;overflow:auto;";
-            var btn = document.createElement("button");
-            btn.textContent = "مسح الكاش وإعادة التحميل";
-            btn.style.cssText = "width:100%;height:44px;border:0;border-radius:12px;background:#4A3222;color:#FAF6EE;font-size:14px;font-weight:700;cursor:pointer;";
-            btn.onclick = function () {
-              var go = function () { location.reload(); };
-              try {
-                var p1 = ("serviceWorker" in navigator)
-                  ? navigator.serviceWorker.getRegistrations().then(function (regs) {
-                      return Promise.all(regs.map(function (reg) { return reg.unregister(); }));
-                    })
-                  : Promise.resolve();
-                var p2 = ("caches" in window)
-                  ? caches.keys().then(function (keys) {
-                      return Promise.all(keys.map(function (k) { return caches.delete(k); }));
-                    })
-                  : Promise.resolve();
-                Promise.all([p1, p2]).then(go, go);
-              } catch (e) { go(); }
-            };
-            card.appendChild(h);
-            card.appendChild(p);
-            card.appendChild(btn);
-            box.appendChild(card);
-            (document.body || document.documentElement).appendChild(box);
-          } catch (e) {}
-        }
-        window.addEventListener("error", function (ev) {
-          if (!rootIsEmpty()) return;
-          var msg = (ev && (ev.message || (ev.error && ev.error.stack))) || "Script load error";
-          var src = ev && ev.filename ? "\n" + ev.filename + ":" + (ev.lineno || 0) + ":" + (ev.colno || 0) : "";
-          var target = ev && ev.target;
-          if (!ev.message && target && (target.src || target.href)) {
-            msg = "Failed to load resource: " + (target.src || target.href);
-          }
-          showBootError("تعذّر تشغيل التطبيق", String(msg) + src);
-        }, true);
-        window.addEventListener("unhandledrejection", function (ev) {
-          if (!rootIsEmpty()) return;
-          var reason = ev && ev.reason;
-          var msg = reason ? (reason.stack || reason.message || String(reason)) : "Unhandled promise rejection";
-          showBootError("تعذّر تشغيل التطبيق", String(msg));
-        });
-        window.setTimeout(function () {
-          if (rootIsEmpty()) {
-            showBootError("تأخّر تحميل التطبيق", "لم يبدأ التطبيق بالعرض. جرّب مسح الكاش وإعادة التحميل.");
-          }
-        }, 7000);
-      })();
     </script>
   </head>
   <body>

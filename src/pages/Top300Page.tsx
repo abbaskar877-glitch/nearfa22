@@ -22,6 +22,7 @@ import { Button } from "../components/ui/button";
 import { getLearningSummary } from "../lib/achievements";
 import { getTodayDateKey, useAppUserStats } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import { getCurrentUiLang, getLangInfo, getLocalizedLangName } from "../lib/prefs";
 import {
   fetchTodayTop300,
@@ -93,6 +94,7 @@ function formatCompactDuration(sec: number): string {
 export function Top300Page() {
   const navigate = useNavigate();
   const { user, profile, signInWithGoogle, signInQuick } = useAuth();
+  const isDev = isDeveloperAdmin(user);
   const tracker = useRealStudyTrackerState();
   const appStats = useAppUserStats();
   const [privacy, updatePrivacy] = useTop300PrivacyPrefs();
@@ -681,7 +683,7 @@ export function Top300Page() {
           <span className="font-display font-bold tabular-nums text-[#4A3222]">
             {visibleEntries.length.toLocaleString("en-US")} من 300
           </span>
-          {period === "daily" && (
+          {isDev && period === "daily" && (
             <>
               <span className="text-[#C9A27C]">·</span>
               <span

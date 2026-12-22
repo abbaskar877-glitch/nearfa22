@@ -1,3 +1,4 @@
+import { assetUrl } from "./assetUrl";
 import { useEffect, useState } from "react";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -77,107 +78,107 @@ export type AiIllustrationId =
 
 export const AI_STORY_IMAGES: Record<AiIllustrationId, { src: string; altAr: string }> = {
   zero_morning_cat: {
-    src: "/src/assets/images/story_zero_morning_cat_1796713969601.jpg",
+    src: assetUrl("/src/assets/images/story_zero_morning_cat_1796713969601.jpg"),
     altAr: "قطة برتقالية ناعمة تجلس قرب نافذة مشمسة مع كوب حليب ونبتة خضراء",
   },
   zero_garden_rabbit: {
-    src: "/src/assets/images/story_zero_garden_rabbit_1796713969140.jpg",
+    src: assetUrl("/src/assets/images/story_zero_garden_rabbit_1796713969140.jpg"),
     altAr: "أرنب صغير لطيف وعصفور أصفر في مرج أخضر هادئ تحت شجرة",
   },
   a1_bakery_bicycle: {
-    src: "/src/assets/images/story_a1_bakery_bicycle_1796713969214.jpg",
+    src: assetUrl("/src/assets/images/story_a1_bakery_bicycle_1796713969214.jpg"),
     altAr: "مخبز هادئ ودراجة نعناعية صغيرة في شارع صباحي لطيف",
   },
   a1_rainy_umbrella: {
-    src: "/src/assets/images/story_a1_rainy_umbrella_1796713969626.jpg",
+    src: assetUrl("/src/assets/images/story_a1_rainy_umbrella_1796713969626.jpg"),
     altAr: "طفل بمظلة صفراء وجرو بني صغير ينظران إلى قوس قزح في بركة ماء",
   },
   a2_seaside_train: {
-    src: "/src/assets/images/story_a2_seaside_train_1796713969726.jpg",
+    src: assetUrl("/src/assets/images/story_a2_seaside_train_1796713969726.jpg"),
     altAr: "قطار لطيف يسير بهدوء على تلال خضراء مطلة على خليج بحري هادئ",
   },
   a2_lantern_fox: {
-    src: "/src/assets/images/story_a2_lantern_fox_1796713969843.jpg",
+    src: assetUrl("/src/assets/images/story_a2_lantern_fox_1796713969843.jpg"),
     altAr: "ثعلب أحمر لطيف يشاهد فانوساً ورقياً دافئاً تحت سماء الليل والهلال",
   },
   cozy_tea_book: {
-    src: "/src/assets/images/story_cozy_tea_book_1796720318163.jpg",
+    src: assetUrl("/src/assets/images/story_cozy_tea_book_1796720318163.jpg"),
     altAr: "كوب شاي دافئ بجانب كتاب قصص مفتوح على طاولة خشبية قرب نافذة مشمسة",
   },
   calm_sailboat_sea: {
-    src: "/src/assets/images/story_calm_sailboat_sea_1796720318875.jpg",
+    src: assetUrl("/src/assets/images/story_calm_sailboat_sea_1796720318875.jpg"),
     altAr: "قارب شراعي أبيض صغير يبحر بهدوء على ماء فيروزي لطيف تحت غيمتين",
   },
   park_bench_bird: {
-    src: "/src/assets/images/story_park_bench_bird_1796720318682.jpg",
+    src: assetUrl("/src/assets/images/story_park_bench_bird_1796720318682.jpg"),
     altAr: "مقعد خشبي هادئ في المنتزه تحت شجرة خضراء وعصفور أصفر صغير",
   },
   warm_kitchen_bread: {
-    src: "/src/assets/images/story_warm_kitchen_bread_1796720319768.jpg",
+    src: assetUrl("/src/assets/images/story_warm_kitchen_bread_1796720319768.jpg"),
     altAr: "رغيف خبز ذهبي مستدير وإناء فخاري صغير في مطبخ مشمس هادئ",
   },
   autumn_apple_basket: {
-    src: "/src/assets/images/story_autumn_apple_basket_1796720319176.jpg",
+    src: assetUrl("/src/assets/images/story_autumn_apple_basket_1796720319176.jpg"),
     altAr: "سلة قش فيها ثلاث تفاحات حمراء على العشب مع ورقتي خريف",
   },
   night_moon_window: {
-    src: "/src/assets/images/story_night_moon_window_1796720320313.jpg",
+    src: assetUrl("/src/assets/images/story_night_moon_window_1796720320313.jpg"),
     altAr: "نافذة غرفة هادئة تطل على هلالٍ مضيء وثلاث نجوم في سماء الليل",
   },
   sunny_dog_meadow: {
-    src: "/src/assets/images/story_sunny_dog_meadow_1796880355353.jpg",
+    src: assetUrl("/src/assets/images/story_sunny_dog_meadow_1796880355353.jpg"),
     altAr: "كلب بني لطيف يجلس في مرجٍ أخضر مزهر تحت شمس الصباح الدافئة",
   },
   yellow_bus_road: {
-    src: "/src/assets/images/story_yellow_bus_road_1796880355400.jpg",
+    src: assetUrl("/src/assets/images/story_yellow_bus_road_1796880355400.jpg"),
     altAr: "حافلة صفراء لطيفة تسير بهدوء على طريقٍ ريفي بين الأشجار الخضراء",
   },
   calm_fish_pond: {
-    src: "/src/assets/images/story_calm_fish_pond_1796880356343.jpg",
+    src: assetUrl("/src/assets/images/story_calm_fish_pond_1796880356343.jpg"),
     altAr: "سمكتان ذهبيتان تسبحان بهدوء في بركة فيروزية صافية بين أوراق اللوتس",
   },
   birthday_cake_table: {
-    src: "/src/assets/images/story_birthday_cake_table_1796880356015.jpg",
+    src: assetUrl("/src/assets/images/story_birthday_cake_table_1796880356015.jpg"),
     altAr: "كعكة فواكه صغيرة بشمعة مضيئة وكوبان للشاي على طاولة خشبية قرب النافذة",
   },
   blooming_flower_pot: {
-    src: "/src/assets/images/story_blooming_flower_pot_1796880359008.jpg",
+    src: assetUrl("/src/assets/images/story_blooming_flower_pot_1796880359008.jpg"),
     altAr: "ثلاثة أصص فخارية فيها زهور متفتحة ومرشّ ماءٍ نعناعي على شرفة مشمسة",
   },
   quiet_music_piano: {
-    src: "/src/assets/images/story_quiet_music_piano_1796880369700.jpg",
+    src: assetUrl("/src/assets/images/story_quiet_music_piano_1796880369700.jpg"),
     altAr: "بيانو خشبي دافئ قرب نافذة الحديقة المفتوحة وعصفور صغير على الحافة",
   },
   handwritten_letter_desk: {
-    src: "/src/assets/images/story_handwritten_letter_desk_1796880370535.jpg",
+    src: assetUrl("/src/assets/images/story_handwritten_letter_desk_1796880370535.jpg"),
     altAr: "مكتب خشبي هادئ مع ظرف رسالة وقلم ومصباح دافئ بجانب نافذة ممطرة",
   },
   morning_sun_cottage: {
-    src: "/src/assets/images/story_morning_sun_cottage_1796880371404.jpg",
+    src: assetUrl("/src/assets/images/story_morning_sun_cottage_1796880371404.jpg"),
     altAr: "بيت ريفي دافئ بسقفٍ قرميدي وشجرة زيتون خضراء تحت شروق الشمس",
   },
   hallway_bag_shoes: {
-    src: "/src/assets/images/story_hallway_bag_shoes_1796880371015.jpg",
+    src: assetUrl("/src/assets/images/story_hallway_bag_shoes_1796880371015.jpg"),
     altAr: "حقيبة زرقاء وحذاء أصفر وساعة خشبية في ممرٍ منزلي مشمس وهادئ",
   },
   starry_lantern_street: {
-    src: "/src/assets/images/story_starry_lantern_street_1796880371684.jpg",
+    src: assetUrl("/src/assets/images/story_starry_lantern_street_1796880371684.jpg"),
     altAr: "زقاق قرية مسائي هادئ تضيئه الفوانيس الورقية تحت النجوم والهلال",
   },
   sunny_green_tree: {
-    src: "/src/assets/images/story_sunny_green_tree_1796880383736.jpg",
+    src: assetUrl("/src/assets/images/story_sunny_green_tree_1796880383736.jpg"),
     altAr: "شجرة بلوط خضراء كبيرة على تلٍ مشمس هادئ مع فراشات لطيفة",
   },
   soft_rain_puddle: {
-    src: "/src/assets/images/story_soft_rain_puddle_1796880386052.jpg",
+    src: assetUrl("/src/assets/images/story_soft_rain_puddle_1796880386052.jpg"),
     altAr: "ممر حديقة حجري هادئ في المطر اللطيف مع برك ماء صافية ومقعد خشبي",
   },
   open_book_window: {
-    src: "/src/assets/images/story_open_book_window_1796880384594.jpg",
+    src: assetUrl("/src/assets/images/story_open_book_window_1796880384594.jpg"),
     altAr: "كرسي قراءة مريح وكتاب مفتوح بجانب نافذة واسعة تطل على تلال خضراء",
   },
   evening_sunset_hill: {
-    src: "/src/assets/images/story_evening_sunset_hill_1796880386488.jpg",
+    src: assetUrl("/src/assets/images/story_evening_sunset_hill_1796880386488.jpg"),
     altAr: "تلال خضراء هادئة عند الغروب الذهبي مع بيت بعيد وطيور عائدة",
   },
 };

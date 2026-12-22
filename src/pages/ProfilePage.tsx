@@ -53,6 +53,7 @@ import {
 import { useAuth } from "../lib/auth";
 import {
   isCommunityStoryAuthor,
+  isDeveloperAdmin,
   listCommunityStories,
   type CommunityStorySummary,
 } from "../lib/communityStories";
@@ -134,6 +135,7 @@ export function ProfilePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [prefs, setPrefs] = usePrefs();
   const { user, profile, ready, signInWithGoogle, signInQuick, saveProfile } = useAuth();
+  const isDev = isDeveloperAdmin(user);
   const { progress: pathProgress } = usePathProgress(prefs.active);
   const {
     progress: oxfordProgress,
@@ -1033,24 +1035,26 @@ export function ProfilePage() {
               </span>
             </div>
 
-            <div className="mt-3.5 flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                onClick={() => setWardrobeOpen(true)}
-                className="h-10 rounded-xl px-4 text-xs font-bold"
-              >
-                <Palette className="size-4" />
-                <span>خزانة تخصيص نا وني</span>
-              </Button>
-              <Link
-                to="/events"
-                onMouseEnter={() => prefetchRoute("/events")}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-bold text-foreground transition hover:bg-secondary/80"
-              >
-                <CalendarClock className="size-4 text-primary" />
-                <span>الأحداث والفعاليات</span>
-              </Link>
-            </div>
+            {isDev && (
+              <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={() => setWardrobeOpen(true)}
+                  className="h-10 rounded-xl px-4 text-xs font-bold"
+                >
+                  <Palette className="size-4" />
+                  <span>خزانة تخصيص نا وني</span>
+                </Button>
+                <Link
+                  to="/events"
+                  onMouseEnter={() => prefetchRoute("/events")}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-bold text-foreground transition hover:bg-secondary/80"
+                >
+                  <CalendarClock className="size-4 text-primary" />
+                  <span>الأحداث والفعاليات</span>
+                </Link>
+              </div>
+            )}
           </div>
 
           {ACHIEVEMENT_TIERS.map((tierMeta) => {
@@ -1139,7 +1143,7 @@ export function ProfilePage() {
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          {badge.unlocked && (
+                          {isDev && badge.unlocked && (
                             <button
                               type="button"
                               onClick={() => setWardrobeOpen(true)}
@@ -1160,7 +1164,7 @@ export function ProfilePage() {
         </section>
       )}
 
-      {wardrobeOpen && (
+      {isDev && wardrobeOpen && (
         <Suspense fallback={null}>
           <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
         </Suspense>

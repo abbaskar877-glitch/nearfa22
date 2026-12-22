@@ -12,6 +12,7 @@ import {
   Globe,
   Heart,
   Languages,
+  Laptop,
   Link2,
   LoaderCircle,
   LogOut,
@@ -21,6 +22,7 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   SlidersHorizontal,
   Smartphone,
@@ -76,12 +78,14 @@ import { useGoals } from "../lib/goals";
 import { requestUserLocationPermission, useUserLocation } from "../lib/locationPresence";
 import { checkIsModeratorAdmin } from "../lib/moderationAdmin";
 import {
+  getDeviceKindLabelAr,
   getLangInfo,
   getLocalizedLangName,
   isLangAvailable,
   LANGUAGES,
   stopAllSpeech,
   usePrefs,
+  type DevicePreference,
 } from "../lib/prefs";
 import { useTop300PrivacyPrefs } from "../lib/realStudyTracker";
 import { recordStudyActivity } from "../lib/studyActivity";
@@ -222,7 +226,76 @@ export function SettingsPage() {
       {/* Compact Account Banner */}
       <AccountSection />
 
-      {/* Developer Command Center — Pinned to Very Top for Admin Only */}
+      {/* Top Priority Section: Contact Developer + Telegram Channel & Developer Account Cards */}
+      <section aria-label="التواصل مع المطور" className="mt-4 space-y-2">
+        <button
+          type="button"
+          onClick={() => setSheet("developer-chat")}
+          className="surface flex min-h-[54px] w-full items-center gap-3 rounded-2xl border border-primary/35 bg-primary/8 px-3.5 py-2.5 text-right transition hover:bg-primary/14 active:scale-[0.99]"
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+            <MessageCircle className="size-4.5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13.5px] font-extrabold text-foreground">
+              {isSupportAdmin ? "رسائل المستخدمين (المطوّر)" : "راسل المطور"}
+            </span>
+            <span className="block truncate text-[11px] text-muted-foreground">
+              {isSupportAdmin
+                ? adminUnreadCount > 0
+                  ? `${adminUnreadCount} رسالة جديدة في صندوق الوارد`
+                  : "افتح صندوق الوارد للرد على المستخدمين"
+                : userHasUnreadReply
+                  ? "لديك رد جديد من المطوّر"
+                  : "أرسل اقتراحاً أو مشكلة أو صورة مباشرة"}
+            </span>
+          </span>
+          <ChevronLeft className="size-4 shrink-0 text-primary" />
+        </button>
+
+        {/* Two Friendly Rectangular Quick-Link Cards Directly Below */}
+        <div className="grid grid-cols-2 gap-2">
+          <a
+            href="https://t.me/langab1"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="surface flex min-h-[52px] items-center gap-2.5 rounded-2xl border border-border px-3 py-2.5 text-right transition hover:border-primary/45 hover:bg-muted/40 active:scale-[0.98]"
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+              <Send className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[12px] font-extrabold text-foreground">
+                قناة التلگرام
+              </span>
+              <span dir="ltr" className="block truncate text-[10.5px] text-muted-foreground">
+                @langab1
+              </span>
+            </span>
+          </a>
+
+          <a
+            href="https://t.me/vio4e"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="surface flex min-h-[52px] items-center gap-2.5 rounded-2xl border border-border px-3 py-2.5 text-right transition hover:border-primary/45 hover:bg-muted/40 active:scale-[0.98]"
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+              <MessageCircle className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[12px] font-extrabold text-foreground">
+                حساب المطور
+              </span>
+              <span dir="ltr" className="block truncate text-[10.5px] text-muted-foreground">
+                @vio4e
+              </span>
+            </span>
+          </a>
+        </div>
+      </section>
+
+      {/* Developer Command Center — Admin Only */}
       {isSupportAdmin && (
         <SettingsGroup title="لوحة المطوّر (حصرية)">
           <Link
@@ -238,16 +311,6 @@ export function SettingsPage() {
             </span>
             <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
           </Link>
-          <SettingsRow
-            icon={<MessageCircle className="text-primary" />}
-            label="رسائل المستخدمين (المطوّر)"
-            value={
-              adminUnreadCount > 0
-                ? `${adminUnreadCount} رسالة جديدة`
-                : "صندوق الوارد"
-            }
-            onClick={() => setSheet("developer-chat")}
-          />
           <SettingsRow
             icon={<Radio className="text-emerald-500" />}
             label="المتصلون الآن وبيانات المواقع"
@@ -289,92 +352,111 @@ export function SettingsPage() {
           value={`${goalsSummary.config.levelCode} · ${goalsSummary.activeXpTarget} XP`}
           onClick={() => setSheet("goals")}
         />
-        <Link
-          to="/events"
-          className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
-        >
-          <IconBox>
-            <CalendarClock className="text-primary" />
-          </IconBox>
-          <span className="flex-1 text-[13px] font-medium">الأحداث والفعاليات والجوائز</span>
-          <span className="max-w-[38%] truncate text-[11px] text-muted-foreground">
-            يومي · أسبوعي · شهري
-          </span>
-          <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
-        </Link>
+        {isSupportAdmin && (
+          <Link
+            to="/events"
+            className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+          >
+            <IconBox>
+              <CalendarClock className="text-primary" />
+            </IconBox>
+            <span className="flex-1 text-[13px] font-medium">الأحداث والفعاليات والجوائز</span>
+            <span className="max-w-[38%] truncate text-[11px] text-muted-foreground">
+              للمطور فقط
+            </span>
+            <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+        )}
       </SettingsGroup>
 
       {/* Group 2: Display & Audio */}
       <SettingsGroup title="المظهر والصوت">
-        <SettingsRow
-          icon={<Palette className="text-primary" />}
-          label="خزانة تخصيص نا وني"
-          value="الشعر، القبعات، الأزياء"
-          onClick={() => setWardrobeOpen(true)}
-        />
-        <SettingsRow
-          icon={<SlidersHorizontal />}
-          label="المظهر والخط والواجهة"
-          value={`${getThemeDisplayName(theme)} · ${Math.round(customization.fontScale * 100)}%`}
-          onClick={() => {
-            setCustomizeInitialTab("colors");
-            setSheet("customize");
-          }}
-        />
+        {isSupportAdmin && (
+          <SettingsRow
+            icon={<Palette className="text-primary" />}
+            label="خزانة تخصيص نا وني"
+            value="الشعر، القبعات، الأزياء"
+            onClick={() => setWardrobeOpen(true)}
+          />
+        )}
+        {isSupportAdmin && (
+          <SettingsRow
+            icon={<SlidersHorizontal />}
+            label="المظهر والخط والواجهة"
+            value={`${getThemeDisplayName(theme)} · ${Math.round(customization.fontScale * 100)}%`}
+            onClick={() => {
+              setCustomizeInitialTab("colors");
+              setSheet("customize");
+            }}
+          />
+        )}
         <SettingsRow
           icon={<AudioLines />}
           label="صوت النطق الذكي"
           value={getVoiceTriggerLabel(prefs.ttsVoice)}
           onClick={() => setSheet("voice")}
         />
-        <div className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2 text-right">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <IconBox>
-              {prefs.deviceMode === "tablet" ? <Tablet /> : <Smartphone />}
-            </IconBox>
-            <span className="truncate text-[13px] font-medium">حجم الشاشة</span>
+        <div className="w-full px-3.5 py-2.5 text-right">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <IconBox>
+                {prefs.deviceKind === "laptop" ? (
+                  <Laptop />
+                ) : prefs.deviceKind === "tablet" || prefs.deviceKind === "ipad" ? (
+                  <Tablet />
+                ) : (
+                  <Smartphone />
+                )}
+              </IconBox>
+              <div className="min-w-0">
+                <span className="block truncate text-[13px] font-medium">نوع الجهاز وحجم الشاشة</span>
+                <span className="block truncate text-[10.5px] text-muted-foreground">
+                  {prefs.devicePreference === "auto"
+                    ? `تلقائي · ${getDeviceKindLabelAr(prefs.deviceKind)}`
+                    : `يدوي · ${getDeviceKindLabelAr(prefs.deviceKind)}`}
+                </span>
+              </div>
+            </div>
           </div>
           <div
             role="group"
             aria-label="اختيار نوع الجهاز"
-            className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5"
+            className="mt-2 grid grid-cols-5 gap-1 rounded-xl border border-border bg-muted/60 p-1"
           >
-            <button
-              type="button"
-              aria-pressed={prefs.deviceMode === "phone"}
-              onClick={() => {
-                if (prefs.deviceMode !== "phone") {
-                  updatePrefs({ deviceMode: "phone" });
-                  toast.success("تم التبديل إلى وضع التلفون");
-                }
-              }}
-              className={cn(
-                "inline-flex h-6.5 items-center rounded-md px-2 text-[11px] font-semibold transition whitespace-nowrap",
-                prefs.deviceMode === "phone"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              تلفون
-            </button>
-            <button
-              type="button"
-              aria-pressed={prefs.deviceMode === "tablet"}
-              onClick={() => {
-                if (prefs.deviceMode !== "tablet") {
-                  updatePrefs({ deviceMode: "tablet" });
-                  toast.success("تم تفعيل وضع الآيباد / التابلت");
-                }
-              }}
-              className={cn(
-                "inline-flex h-6.5 items-center rounded-md px-2 text-[11px] font-semibold transition whitespace-nowrap",
-                prefs.deviceMode === "tablet"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              تابلت
-            </button>
+            {(
+              [
+                { id: "auto", label: "تلقائي" },
+                { id: "phone", label: "تلفون" },
+                { id: "ipad", label: "آيباد" },
+                { id: "tablet", label: "تابلت" },
+                { id: "laptop", label: "لابتوب" },
+              ] as Array<{ id: DevicePreference; label: string }>
+            ).map((opt) => {
+              const active = prefs.devicePreference === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    updatePrefs({ devicePreference: opt.id });
+                    if (opt.id === "auto") {
+                      toast.success("تم تفعيل التحديد التلقائي للجهاز");
+                    } else {
+                      toast.success(`تم التبديل إلى وضع ${opt.label}`);
+                    }
+                  }}
+                  className={cn(
+                    "inline-flex h-8 items-center justify-center rounded-lg px-1 text-[11px] font-semibold transition whitespace-nowrap",
+                    active
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
         <ToggleRow
@@ -399,52 +481,6 @@ export function SettingsPage() {
 
       {/* Group 3: Account & App */}
       <SettingsGroup title="الحساب والبيانات">
-        <SettingsRow
-          icon={<MapPin className={userLocation.source === "gps" ? "text-emerald-500" : "text-primary"} />}
-          label="الموقع الجغرافي"
-          value={
-            locating
-              ? "جارٍ التحديد..."
-              : userLocation.source === "gps"
-                ? `${userLocation.flag} ${[userLocation.countryNameAr, userLocation.city].filter(Boolean).join(" · ")}`
-                : `${userLocation.flag} ${userLocation.countryNameAr} (اضغط للتفعيل)`
-          }
-          onClick={async () => {
-            if (locating) return;
-            setLocating(true);
-            try {
-              const res = await requestUserLocationPermission(user);
-              if (res.ok) {
-                const place = [res.location.countryNameAr, res.location.city]
-                  .filter(Boolean)
-                  .join(" · ");
-                toast.success(`تم تفعيل وتحديث موقعك: ${place}`);
-              } else {
-                toast.error(res.error || "تعذّر تفعيل الموقع الجغرافي");
-              }
-            } finally {
-              setLocating(false);
-            }
-          }}
-        />
-        <SettingsRow
-          icon={<Cloud />}
-          label="الحفظ والمزامنة السحابية"
-          value={syncSummaryText}
-          onClick={() => setSheet("sync")}
-        />
-        {!isSupportAdmin && (
-          <SettingsRow
-            icon={<Crown className={isPro ? "text-amber-500" : undefined} />}
-            label="الاشتراك"
-            value={
-              isPro && subscription
-                ? formatSubscriptionPlanAr(subscription.plan)
-                : "مجاني"
-            }
-            onClick={() => setSheet("subscription")}
-          />
-        )}
         <ToggleRow
           icon={<ShieldCheck />}
           label="الظهور في التوب ٣٠٠"
@@ -475,14 +511,6 @@ export function SettingsPage() {
           value="الإضافات"
           onClick={() => setSheet("whats-new")}
         />
-        {!isSupportAdmin && (
-          <SettingsRow
-            icon={<MessageCircle className="text-primary" />}
-            label="تكلّم مع المطور"
-            value={userHasUnreadReply ? "رد جديد من المطوّر" : "أرسل تعديلاً أو صورة"}
-            onClick={() => setSheet("developer-chat")}
-          />
-        )}
         <SettingsRow
           icon={<Heart className="text-rose-500" />}
           label="دعم المطور"
@@ -515,11 +543,13 @@ export function SettingsPage() {
         )}
       </SettingsGroup>
 
-      {/* Compact Live App Stats */}
-      <AppStatsSection
-        isAdmin={isSupportAdmin}
-        onOpenLiveRadar={() => setSheet("admin-live")}
-      />
+      {/* Compact Live App Stats — Strictly Developer Only */}
+      {isSupportAdmin && (
+        <AppStatsSection
+          isAdmin={isSupportAdmin}
+          onOpenLiveRadar={() => setSheet("admin-live")}
+        />
+      )}
 
       <footer className="mt-5 text-center text-[11px] leading-relaxed text-muted-foreground">
         <p>
@@ -985,7 +1015,7 @@ export function SettingsPage() {
         </div>
       )}
 
-      {sheet === "customize" && (
+      {isSupportAdmin && sheet === "customize" && (
         <Suspense fallback={null}>
           <LazyCustomizationSheet
             open={true}
@@ -1017,7 +1047,7 @@ export function SettingsPage() {
       {sheet === "admin-live" && isSupportAdmin && (
         <AdminLiveUsersSheet onClose={() => setSheet(null)} />
       )}
-      {wardrobeOpen && (
+      {isSupportAdmin && wardrobeOpen && (
         <Suspense fallback={null}>
           <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
         </Suspense>

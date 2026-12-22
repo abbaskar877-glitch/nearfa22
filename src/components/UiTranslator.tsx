@@ -96,9 +96,11 @@ export function UiTranslator() {
       try {
         const pack = uiLang === "ar" ? null : getUiPackEntrySync(uiLang);
         const valuesSet = pack?.valuesSet ?? null;
-        // Built-in pre-compiled languages MUST switch purely from the static pack —
-        // never spam live word-by-word translation requests while navigating!
-        const allowQueue = queueMissing && !builtinLang && uiLang !== "ar";
+        const isStaticHost =
+          typeof window !== "undefined" && /(^|\.)github\.io$/i.test(window.location.hostname);
+        // On static hosts (no backend), rely purely on the static pack + core dictionary.
+        // On live backend hosts, allow queuing any newly added missing phrases for instant translation.
+        const allowQueue = queueMissing && uiLang !== "ar" && (!builtinLang || !isStaticHost);
 
         const walkNode = (node: Node) => {
           if (node.nodeType === Node.TEXT_NODE) {
@@ -210,20 +212,24 @@ export function UiTranslator() {
       }
     };
 
-    // Only used as silent fallback for rare custom languages without a pre-built static pack
+    const isStaticHost =
+      typeof window !== "undefined" && /(^|\.)github\.io$/i.test(window.location.hostname);
+    const canLiveFallback = uiLang !== "ar" && (!builtinLang || !isStaticHost);
+
+    // Only used as silent fallback for rare custom languages or newly added phrases on live backend hosts
     const scheduleFallbackFlush = () => {
-      if (builtinLang || uiLang === "ar" || queuedRef.current.size === 0 || flushingRef.current) {
+      if (!canLiveFallback || queuedRef.current.size === 0 || flushingRef.current) {
         return;
       }
       if (flushTimerRef.current !== null) return;
       flushTimerRef.current = window.setTimeout(() => {
         flushTimerRef.current = null;
         void flushFallbackQueue();
-      }, 120);
+      }, 160);
     };
 
     const flushFallbackQueue = async () => {
-      if (builtinLang || uiLang === "ar" || flushingRef.current || queuedRef.current.size === 0) {
+      if (!canLiveFallback || flushingRef.current || queuedRef.current.size === 0) {
         return;
       }
       flushingRef.current = true;
@@ -273,7 +279,8 @@ export function UiTranslator() {
 
       // Apply whatever is already in RAM/localStorage immediately before paint
       if (document.body) {
-        applyTree(document.body, false);
+        applyTree(document.body, packReady && canLiveFallback);
+        if (packReady && canLiveFallback) scheduleFallbackFlush();
       }
 
       if (!packReady) {
@@ -283,8 +290,8 @@ export function UiTranslator() {
           packReady = true;
           const t = lookupUiTranslation(uiLang, DEFAULT_TITLE_AR, getUiPackEntrySync(uiLang));
           if (t && document.title !== t) document.title = t;
-          applyTree(document.body, !builtinLang);
-          if (!builtinLang) scheduleFallbackFlush();
+          applyTree(document.body, canLiveFallback);
+          if (canLiveFallback) scheduleFallbackFlush();
         });
       }
     } else {
@@ -306,9 +313,9 @@ export function UiTranslator() {
       }
       if (targets.size === 0) return;
       targets.forEach((n) => {
-        if (document.body?.contains(n)) applyTree(n, packReady && !builtinLang);
+        if (document.body?.contains(n)) applyTree(n, packReady && canLiveFallback);
       });
-      if (packReady && !builtinLang) scheduleFallbackFlush();
+      if (packReady && canLiveFallback) scheduleFallbackFlush();
     });
 
     if (document.body) {

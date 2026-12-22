@@ -1,3 +1,4 @@
+import { assetUrl } from "./assetUrl";
 import type { BoneRecord, BoneRegionId } from "./anatomyData";
 import type { MuscleRecord, MuscleRegionId } from "./muscleData";
 import type { NerveRecord, NerveRegionId } from "./nerveData";
@@ -23,7 +24,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== SKELETAL SYSTEM ========================
   bone_long_plate: {
     id: "bone_long_plate",
-    src: "/images/anatomy/bone-long-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-long-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "مقطع تشريحي",
     badgeEn: "Long Bone Cutaway",
@@ -37,7 +38,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_compact_plate: {
     id: "bone_compact_plate",
-    src: "/images/anatomy/bone-compact-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-compact-openstax.jpg"),
     kind: "micro",
     badgeAr: "العظمون وقناة هافرس",
     badgeEn: "Compact Bone & Osteon",
@@ -51,7 +52,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_spongy_plate: {
     id: "bone_spongy_plate",
-    src: "/images/anatomy/bone-spongy-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-spongy-openstax.jpg"),
     kind: "micro",
     badgeAr: "العظم الإسفنجي",
     badgeEn: "Spongy Trabeculae",
@@ -65,7 +66,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_flat_plate: {
     id: "bone_flat_plate",
-    src: "/images/anatomy/bone-flat-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-flat-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "مقطع العظم المسطح",
     badgeEn: "Flat Bone Diploë",
@@ -79,7 +80,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_skull_plate: {
     id: "bone_skull_plate",
-    src: "/images/anatomy/bone-skull-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-skull-openstax.jpg"),
     kind: "regional",
     badgeAr: "أطلس الجمجمة",
     badgeEn: "Skull Plate",
@@ -93,7 +94,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_spine_plate: {
     id: "bone_spine_plate",
-    src: "/images/anatomy/bone-spine-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-spine-openstax.jpg"),
     kind: "regional",
     badgeAr: "العمود الفقري",
     badgeEn: "Vertebral Column",
@@ -107,7 +108,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_vertebra_plate: {
     id: "bone_vertebra_plate",
-    src: "/images/anatomy/bone-vertebra-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-vertebra-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "تشريح الفقرة",
     badgeEn: "Typical Vertebra",
@@ -121,7 +122,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_thorax_plate: {
     id: "bone_thorax_plate",
-    src: "/images/anatomy/bone-thorax-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-thorax-openstax.jpg"),
     kind: "regional",
     badgeAr: "القفص الصدري",
     badgeEn: "Thoracic Cage",
@@ -135,7 +136,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_upper_plate: {
     id: "bone_upper_plate",
-    src: "/images/anatomy/bone-upper-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-upper-openstax.jpg"),
     kind: "regional",
     badgeAr: "الطرف العلوي",
     badgeEn: "Upper Limb",
@@ -149,7 +150,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_pelvis_plate: {
     id: "bone_pelvis_plate",
-    src: "/images/anatomy/bone-pelvis-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-pelvis-openstax.jpg"),
     kind: "regional",
     badgeAr: "الحوض",
     badgeEn: "Pelvic Girdle",
@@ -163,7 +164,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_lower_plate: {
     id: "bone_lower_plate",
-    src: "/images/anatomy/bone-lower-openstax.jpg",
+    src: assetUrl("/images/anatomy/bone-lower-openstax.jpg"),
     kind: "regional",
     badgeAr: "الطرف السفلي",
     badgeEn: "Femur & Patella",
@@ -177,7 +178,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_real_femur_cut: {
     id: "bone_real_femur_cut",
-    src: "/images/anatomy/bone-real-femur-cut.jpg",
+    src: assetUrl("/images/anatomy/bone-real-femur-cut.jpg"),
     kind: "specimen",
     badgeAr: "عينة حقيقية مقطوعة",
     badgeEn: "Real Bone Specimen",
@@ -192,7 +193,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_real_skull: {
     id: "bone_real_skull",
-    src: "/images/anatomy/bone-real-skull.jpg",
+    src: assetUrl("/images/anatomy/bone-real-skull.jpg"),
     kind: "specimen",
     badgeAr: "جمجمة حقيقية",
     badgeEn: "Real Skull Specimen",
@@ -207,7 +208,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_real_osteon_micro: {
     id: "bone_real_osteon_micro",
-    src: "/images/anatomy/bone-real-osteon-micro.jpg",
+    src: assetUrl("/images/anatomy/bone-real-osteon-micro.jpg"),
     kind: "specimen",
     badgeAr: "صورة مجهرية حقيقية",
     badgeEn: "Real Osteon Micrograph",
@@ -221,7 +222,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   bone_real_skeleton: {
     id: "bone_real_skeleton",
-    src: "/images/anatomy/bone-real-skeleton.jpg",
+    src: assetUrl("/images/anatomy/bone-real-skeleton.jpg"),
     kind: "specimen",
     badgeAr: "هيكل حقيقي",
     badgeEn: "Real Skeleton Specimen",
@@ -237,7 +238,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== MUSCULAR SYSTEM ========================
   muscle_org_plate: {
     id: "muscle_org_plate",
-    src: "/images/anatomy/muscle-org-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-org-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "الليفة والقسيم العضلي",
     badgeEn: "Fiber & Sarcomere",
@@ -251,7 +252,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_sarcomere_plate: {
     id: "muscle_sarcomere_plate",
-    src: "/images/anatomy/muscle-sarcomere-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-sarcomere-openstax.jpg"),
     kind: "micro",
     badgeAr: "الأكتين والميوسين",
     badgeEn: "Actin & Myosin",
@@ -265,7 +266,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_fibers_plate: {
     id: "muscle_fibers_plate",
-    src: "/images/anatomy/muscle-fibers-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-fibers-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "طبقات الأغمدة العضلية",
     badgeEn: "Muscle Sheaths",
@@ -279,7 +280,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_head_plate: {
     id: "muscle_head_plate",
-    src: "/images/anatomy/muscle-head-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-head-openstax.jpg"),
     kind: "regional",
     badgeAr: "عضلات الرأس والعنق",
     badgeEn: "Head & Facial Muscles",
@@ -293,7 +294,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_thorax_plate: {
     id: "muscle_thorax_plate",
-    src: "/images/anatomy/muscle-thorax-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-thorax-openstax.jpg"),
     kind: "regional",
     badgeAr: "عضلات الصدر والبطن",
     badgeEn: "Thorax & Trunk",
@@ -307,7 +308,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_back_plate: {
     id: "muscle_back_plate",
-    src: "/images/anatomy/muscle-back-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-back-openstax.jpg"),
     kind: "regional",
     badgeAr: "عضلات الظهر والعنق",
     badgeEn: "Back & Shoulder",
@@ -321,7 +322,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_upper_plate: {
     id: "muscle_upper_plate",
-    src: "/images/anatomy/muscle-upper-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-upper-openstax.jpg"),
     kind: "regional",
     badgeAr: "عضلات الكتف والعضد",
     badgeEn: "Shoulder & Arm",
@@ -335,7 +336,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_forearm_plate: {
     id: "muscle_forearm_plate",
-    src: "/images/anatomy/muscle-forearm-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-forearm-openstax.jpg"),
     kind: "regional",
     badgeAr: "عضلات الساعد",
     badgeEn: "Forearm Muscles",
@@ -349,7 +350,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_thigh_plate: {
     id: "muscle_thigh_plate",
-    src: "/images/anatomy/muscle-thigh-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-thigh-openstax.jpg"),
     kind: "regional",
     badgeAr: "عضلات الحوض والفخذ",
     badgeEn: "Pelvis & Thigh",
@@ -363,7 +364,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_leg_plate: {
     id: "muscle_leg_plate",
-    src: "/images/anatomy/muscle-leg-openstax.jpg",
+    src: assetUrl("/images/anatomy/muscle-leg-openstax.jpg"),
     kind: "regional",
     badgeAr: "عضلات الساق والقدم",
     badgeEn: "Leg & Foot",
@@ -377,7 +378,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_real_histology: {
     id: "muscle_real_histology",
-    src: "/images/anatomy/muscle-real-histology.jpg",
+    src: assetUrl("/images/anatomy/muscle-real-histology.jpg"),
     kind: "specimen",
     badgeAr: "شريحة مجهرية حقيقية",
     badgeEn: "Real Muscle Histology",
@@ -391,7 +392,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   muscle_real_micrograph: {
     id: "muscle_real_micrograph",
-    src: "/images/anatomy/muscle-real-micrograph.jpg",
+    src: assetUrl("/images/anatomy/muscle-real-micrograph.jpg"),
     kind: "specimen",
     badgeAr: "نسيج عضلي حقيقي",
     badgeEn: "Multinucleate Micrograph",
@@ -407,7 +408,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== NERVOUS SYSTEM ========================
   nerve_brain_lobes_plate: {
     id: "nerve_brain_lobes_plate",
-    src: "/images/anatomy/nerve-brain-lobes-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-brain-lobes-openstax.jpg"),
     kind: "regional",
     badgeAr: "فصوص المخ",
     badgeEn: "Cerebral Lobes",
@@ -421,7 +422,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_brainstem_plate: {
     id: "nerve_brainstem_plate",
-    src: "/images/anatomy/nerve-brainstem-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-brainstem-openstax.jpg"),
     kind: "regional",
     badgeAr: "جذع الدماغ",
     badgeEn: "Brain Stem",
@@ -435,7 +436,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_spinal_cross_plate: {
     id: "nerve_spinal_cross_plate",
-    src: "/images/anatomy/nerve-spinal-cross-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-spinal-cross-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "مقطع النخاع الشوكي",
     badgeEn: "Spinal Cord Cross Section",
@@ -449,7 +450,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_meninges_plate: {
     id: "nerve_meninges_plate",
-    src: "/images/anatomy/nerve-meninges-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-meninges-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "السحايا والـ CSF",
     badgeEn: "Meningeal Layers",
@@ -463,7 +464,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_cranial_plate: {
     id: "nerve_cranial_plate",
-    src: "/images/anatomy/nerve-cranial-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-cranial-openstax.jpg"),
     kind: "regional",
     badgeAr: "الأعصاب القحفية I–XII",
     badgeEn: "Cranial Nerves I–XII",
@@ -477,7 +478,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_autonomic_plate: {
     id: "nerve_autonomic_plate",
-    src: "/images/anatomy/nerve-autonomic-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-autonomic-openstax.jpg"),
     kind: "regional",
     badgeAr: "الجهاز العصبي الذاتي",
     badgeEn: "Autonomic Chains",
@@ -491,7 +492,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_brachial_plate: {
     id: "nerve_brachial_plate",
-    src: "/images/anatomy/nerve-brachial-gray.png",
+    src: assetUrl("/images/anatomy/nerve-brachial-gray.png"),
     kind: "regional",
     badgeAr: "الضفيرة العضدية",
     badgeEn: "Brachial Plexus (Gray)",
@@ -505,7 +506,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_lumbosacral_plate: {
     id: "nerve_lumbosacral_plate",
-    src: "/images/anatomy/nerve-lumbosacral-gray.png",
+    src: assetUrl("/images/anatomy/nerve-lumbosacral-gray.png"),
     kind: "regional",
     badgeAr: "الضفيرة القطنية العجزية",
     badgeEn: "Lumbosacral Plexus",
@@ -519,7 +520,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_neuron_plate: {
     id: "nerve_neuron_plate",
-    src: "/images/anatomy/nerve-neuron-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-neuron-openstax.jpg"),
     kind: "micro",
     badgeAr: "العصبون والميالين",
     badgeEn: "Multipolar Neuron",
@@ -533,7 +534,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_trunk_plate: {
     id: "nerve_trunk_plate",
-    src: "/images/anatomy/nerve-trunk-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-trunk-openstax.jpg"),
     kind: "cutaway",
     badgeAr: "مقطع العصب المحيطي",
     badgeEn: "Peripheral Nerve Trunk",
@@ -547,7 +548,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_real_brain_sagittal: {
     id: "nerve_real_brain_sagittal",
-    src: "/images/anatomy/nerve-real-brain-sagittal.jpg",
+    src: assetUrl("/images/anatomy/nerve-real-brain-sagittal.jpg"),
     kind: "specimen",
     badgeAr: "عينة دماغ حقيقية",
     badgeEn: "Real Brain Specimen",
@@ -561,7 +562,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_real_peripheral_micro: {
     id: "nerve_real_peripheral_micro",
-    src: "/images/anatomy/nerve-real-peripheral-micro.jpg",
+    src: assetUrl("/images/anatomy/nerve-real-peripheral-micro.jpg"),
     kind: "specimen",
     badgeAr: "شريحة عصب حقيقية",
     badgeEn: "Real Nerve Micrograph",
@@ -575,7 +576,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_real_spinal_micro: {
     id: "nerve_real_spinal_micro",
-    src: "/images/anatomy/nerve-real-spinal-micro.jpg",
+    src: assetUrl("/images/anatomy/nerve-real-spinal-micro.jpg"),
     kind: "specimen",
     badgeAr: "نخاع شوكي حقيقي",
     badgeEn: "Real Spinal Cord Slide",
@@ -589,7 +590,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   nerve_tissue_micro_plate: {
     id: "nerve_tissue_micro_plate",
-    src: "/images/anatomy/nerve-tissue-micro-openstax.jpg",
+    src: assetUrl("/images/anatomy/nerve-tissue-micro-openstax.jpg"),
     kind: "specimen",
     badgeAr: "نسيج عصبي مجهري",
     badgeEn: "Nervous Tissue Slide",
@@ -605,7 +606,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== 4. CARDIOVASCULAR SYSTEM ========================
   cv_heart_anatomy_plate: {
     id: "cv_heart_anatomy_plate",
-    src: "/images/anatomy/cv-openstax-heart-anatomy.jpg",
+    src: assetUrl("/images/anatomy/cv-openstax-heart-anatomy.jpg"),
     kind: "regional",
     badgeAr: "تموضع القلب والمنصف",
     badgeEn: "Heart in Thorax",
@@ -619,7 +620,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   cv_heart_internal_plate: {
     id: "cv_heart_internal_plate",
-    src: "/images/anatomy/cv-openstax-heart-internal.jpg",
+    src: assetUrl("/images/anatomy/cv-openstax-heart-internal.jpg"),
     kind: "cutaway",
     badgeAr: "الحجرات والصمامات",
     badgeEn: "Internal Heart Cutaway",
@@ -633,7 +634,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   cv_coronary_plate: {
     id: "cv_coronary_plate",
-    src: "/images/anatomy/cv-openstax-coronary.jpg",
+    src: assetUrl("/images/anatomy/cv-openstax-coronary.jpg"),
     kind: "regional",
     badgeAr: "التروية التاجية",
     badgeEn: "Coronary Vessels",
@@ -647,7 +648,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   cv_circulation_plate: {
     id: "cv_circulation_plate",
-    src: "/images/anatomy/cv-openstax-circulation.jpg",
+    src: assetUrl("/images/anatomy/cv-openstax-circulation.jpg"),
     kind: "regional",
     badgeAr: "الشجرة الوعائية الكبرى",
     badgeEn: "Systemic Arterial Tree",
@@ -661,7 +662,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   cv_real_cardiac_micro: {
     id: "cv_real_cardiac_micro",
-    src: "/images/anatomy/cv-real-cardiac-histology.jpg",
+    src: assetUrl("/images/anatomy/cv-real-cardiac-histology.jpg"),
     kind: "specimen",
     badgeAr: "شريحة عضلة القلب",
     badgeEn: "Cardiac Muscle Slide",
@@ -677,7 +678,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== 5. RESPIRATORY SYSTEM ========================
   resp_upper_airway_plate: {
     id: "resp_upper_airway_plate",
-    src: "/images/anatomy/resp-openstax-upper-airway.jpg",
+    src: assetUrl("/images/anatomy/resp-openstax-upper-airway.jpg"),
     kind: "regional",
     badgeAr: "المسالك التنفسية العلوية",
     badgeEn: "Upper Airway",
@@ -691,7 +692,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   resp_larynx_trachea_plate: {
     id: "resp_larynx_trachea_plate",
-    src: "/images/anatomy/resp-openstax-larynx-trachea.jpg",
+    src: assetUrl("/images/anatomy/resp-openstax-larynx-trachea.jpg"),
     kind: "cutaway",
     badgeAr: "الحنجرة والرغامى",
     badgeEn: "Larynx & Trachea",
@@ -705,7 +706,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   resp_lungs_gross_plate: {
     id: "resp_lungs_gross_plate",
-    src: "/images/anatomy/resp-openstax-lungs-gross.jpg",
+    src: assetUrl("/images/anatomy/resp-openstax-lungs-gross.jpg"),
     kind: "regional",
     badgeAr: "الرئتان والفصوص",
     badgeEn: "Gross Anatomy of Lungs",
@@ -719,7 +720,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   resp_alveoli_plate: {
     id: "resp_alveoli_plate",
-    src: "/images/anatomy/resp-openstax-alveoli.jpg",
+    src: assetUrl("/images/anatomy/resp-openstax-alveoli.jpg"),
     kind: "micro",
     badgeAr: "الأسناخ والغشاء التنفسي",
     badgeEn: "Respiratory Zone & Alveoli",
@@ -733,7 +734,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   resp_real_lung_micro: {
     id: "resp_real_lung_micro",
-    src: "/images/anatomy/resp-real-lung-histology.jpg",
+    src: assetUrl("/images/anatomy/resp-real-lung-histology.jpg"),
     kind: "specimen",
     badgeAr: "شريحة رئة حقيقية",
     badgeEn: "Real Lung Histology",
@@ -749,7 +750,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== 6. URINARY SYSTEM ========================
   urin_overview_plate: {
     id: "urin_overview_plate",
-    src: "/images/anatomy/urin-openstax-overview.jpg",
+    src: assetUrl("/images/anatomy/urin-openstax-overview.jpg"),
     kind: "regional",
     badgeAr: "الموقع خلف الصفاق",
     badgeEn: "Retroperitoneal Kidneys",
@@ -763,7 +764,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   urin_kidney_plate: {
     id: "urin_kidney_plate",
-    src: "/images/anatomy/urin-openstax-kidney.jpg",
+    src: assetUrl("/images/anatomy/urin-openstax-kidney.jpg"),
     kind: "cutaway",
     badgeAr: "مقطع الكلية الطولي",
     badgeEn: "Kidney Internal Cutaway",
@@ -777,7 +778,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   urin_nephron_plate: {
     id: "urin_nephron_plate",
-    src: "/images/anatomy/urin-openstax-nephron.jpg",
+    src: assetUrl("/images/anatomy/urin-openstax-nephron.jpg"),
     kind: "micro",
     badgeAr: "النفرون والأوعية الكلوية",
     badgeEn: "Cortical vs Juxtamedullary Nephron",
@@ -791,7 +792,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   urin_real_glomerulus_micro: {
     id: "urin_real_glomerulus_micro",
-    src: "/images/anatomy/urin-real-glomerulus-micro.jpg",
+    src: assetUrl("/images/anatomy/urin-real-glomerulus-micro.jpg"),
     kind: "specimen",
     badgeAr: "شريحة كبيبة حقيقية",
     badgeEn: "Real Glomerulus Micrograph",
@@ -807,7 +808,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== 7. ENDOCRINE SYSTEM ========================
   endo_overview_plate: {
     id: "endo_overview_plate",
-    src: "/images/anatomy/endo-openstax-overview.jpg",
+    src: assetUrl("/images/anatomy/endo-openstax-overview.jpg"),
     kind: "regional",
     badgeAr: "خريطة الغدد الصماء",
     badgeEn: "Endocrine System Map",
@@ -821,7 +822,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   endo_pituitary_plate: {
     id: "endo_pituitary_plate",
-    src: "/images/anatomy/endo-openstax-pituitary.jpg",
+    src: assetUrl("/images/anatomy/endo-openstax-pituitary.jpg"),
     kind: "cutaway",
     badgeAr: "المحور الوطائي النخامي",
     badgeEn: "Hypothalamus–Pituitary Axis",
@@ -835,7 +836,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   endo_thyroid_plate: {
     id: "endo_thyroid_plate",
-    src: "/images/anatomy/endo-openstax-thyroid.jpg",
+    src: assetUrl("/images/anatomy/endo-openstax-thyroid.jpg"),
     kind: "cutaway",
     badgeAr: "الدرقية وجارات الدرقية",
     badgeEn: "Thyroid & Parathyroids",
@@ -849,7 +850,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   endo_adrenal_plate: {
     id: "endo_adrenal_plate",
-    src: "/images/anatomy/endo-openstax-adrenal.jpg",
+    src: assetUrl("/images/anatomy/endo-openstax-adrenal.jpg"),
     kind: "cutaway",
     badgeAr: "الكظرية (GFR)",
     badgeEn: "Adrenal Cortex & Medulla",
@@ -863,7 +864,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   endo_real_thyroid_micro: {
     id: "endo_real_thyroid_micro",
-    src: "/images/anatomy/endo-real-thyroid-micro.jpg",
+    src: assetUrl("/images/anatomy/endo-real-thyroid-micro.jpg"),
     kind: "specimen",
     badgeAr: "شريحة درقية حقيقية",
     badgeEn: "Real Thyroid Histology",
@@ -879,7 +880,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== 8. LYMPHATIC & IMMUNE SYSTEM ========================
   lymph_overview_plate: {
     id: "lymph_overview_plate",
-    src: "/images/anatomy/lymph-openstax-overview.jpg",
+    src: assetUrl("/images/anatomy/lymph-openstax-overview.jpg"),
     kind: "regional",
     badgeAr: "الشبكة اللمفاوية الكبرى",
     badgeEn: "Lymphatic System Map",
@@ -893,7 +894,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   lymph_node_plate: {
     id: "lymph_node_plate",
-    src: "/images/anatomy/lymph-openstax-node.jpg",
+    src: assetUrl("/images/anatomy/lymph-openstax-node.jpg"),
     kind: "cutaway",
     badgeAr: "العقدة اللمفاوية",
     badgeEn: "Lymph Node Cutaway",
@@ -907,7 +908,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   lymph_spleen_plate: {
     id: "lymph_spleen_plate",
-    src: "/images/anatomy/lymph-openstax-spleen.jpg",
+    src: assetUrl("/images/anatomy/lymph-openstax-spleen.jpg"),
     kind: "cutaway",
     badgeAr: "الطحال (اللب الأبيض والأحمر)",
     badgeEn: "Spleen Cutaway",
@@ -921,7 +922,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   lymph_real_node_micro: {
     id: "lymph_real_node_micro",
-    src: "/images/anatomy/lymph-real-node-micro.jpg",
+    src: assetUrl("/images/anatomy/lymph-real-node-micro.jpg"),
     kind: "specimen",
     badgeAr: "شريحة عقدة لمفية",
     badgeEn: "Real Lymph Node Slide",
@@ -937,7 +938,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== 9. REPRODUCTIVE SYSTEM ========================
   repro_male_plate: {
     id: "repro_male_plate",
-    src: "/images/anatomy/repro-openstax-male.jpg",
+    src: assetUrl("/images/anatomy/repro-openstax-male.jpg"),
     kind: "regional",
     badgeAr: "التشريح الحوضي الذكري",
     badgeEn: "Male Reproductive System",
@@ -951,7 +952,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   repro_female_plate: {
     id: "repro_female_plate",
-    src: "/images/anatomy/repro-openstax-female.jpg",
+    src: assetUrl("/images/anatomy/repro-openstax-female.jpg"),
     kind: "cutaway",
     badgeAr: "الرحم والمبيض والبوق",
     badgeEn: "Female Pelvis & Histology",
@@ -965,7 +966,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   repro_ovary_follicle_plate: {
     id: "repro_ovary_follicle_plate",
-    src: "/images/anatomy/repro-openstax-ovary-uterus.jpg",
+    src: assetUrl("/images/anatomy/repro-openstax-ovary-uterus.jpg"),
     kind: "micro",
     badgeAr: "تطور الجريبات المبيضية",
     badgeEn: "Folliculogenesis & Ovulation",
@@ -979,7 +980,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   repro_real_testis_micro: {
     id: "repro_real_testis_micro",
-    src: "/images/anatomy/repro-real-testis-micro.jpg",
+    src: assetUrl("/images/anatomy/repro-real-testis-micro.jpg"),
     kind: "specimen",
     badgeAr: "شريحة خصية حقيقية",
     badgeEn: "Real Testis Histology",
@@ -995,7 +996,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   // ======================== 10. INTEGUMENTARY SYSTEM ========================
   integ_skin_layers_plate: {
     id: "integ_skin_layers_plate",
-    src: "/images/anatomy/integ-openstax-skin-layers.jpg",
+    src: assetUrl("/images/anatomy/integ-openstax-skin-layers.jpg"),
     kind: "cutaway",
     badgeAr: "مقطع الجلد ثلاثي الطبقات",
     badgeEn: "3D Skin Cutaway",
@@ -1009,7 +1010,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   integ_epidermis_plate: {
     id: "integ_epidermis_plate",
-    src: "/images/anatomy/integ-openstax-epidermis.jpg",
+    src: assetUrl("/images/anatomy/integ-openstax-epidermis.jpg"),
     kind: "micro",
     badgeAr: "طبقات البشرة الخمس",
     badgeEn: "5 Strata of Epidermis",
@@ -1023,7 +1024,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   integ_glands_plate: {
     id: "integ_glands_plate",
-    src: "/images/anatomy/integ-openstax-glands.jpg",
+    src: assetUrl("/images/anatomy/integ-openstax-glands.jpg"),
     kind: "cutaway",
     badgeAr: "جريب الشعر والغدد",
     badgeEn: "Hair Follicle & Glands",
@@ -1037,7 +1038,7 @@ const ATLAS_LIBRARY: Record<string, UniversityAtlasImage> = {
   },
   integ_real_skin_micro: {
     id: "integ_real_skin_micro",
-    src: "/images/anatomy/integ-real-skin-micro.jpg",
+    src: assetUrl("/images/anatomy/integ-real-skin-micro.jpg"),
     kind: "specimen",
     badgeAr: "شريحة جلد حقيقية",
     badgeEn: "Real Skin Histology",

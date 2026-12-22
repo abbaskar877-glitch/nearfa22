@@ -13,7 +13,12 @@ import {
  * Clean, respectful Location Activation modal shown once after sign-in
  * when Geolocation permission has not yet been granted.
  */
-export function LocationPermissionPrompt({ user }: { user: AuthUser | null }) {
+export function LocationPermissionPrompt(_props: { user: AuthUser | null }) {
+  return null;
+}
+
+export function unusedLocationPrompt(_props: { user: AuthUser | null }) {
+  const { user } = _props;
   const location = useUserLocation();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);

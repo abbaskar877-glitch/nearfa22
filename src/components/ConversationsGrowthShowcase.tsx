@@ -1,8 +1,9 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { assetUrl } from "../lib/assetUrl";
 import { prefetchRoute } from "../lib/routePrefetch";
 
-const IMAGE_SRC = "/assets/aistudio/1797852786999_a2004c1b.jpg";
+const IMAGE_SRC = assetUrl("/assets/aistudio/1797852786999_a2004c1b.jpg");
 const IMAGE_W = 1728;
 const IMAGE_H = 2304;
 

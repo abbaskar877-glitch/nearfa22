@@ -7,6 +7,7 @@ import {
   useTransform,
 } from "motion/react";
 import { Link } from "react-router-dom";
+import { assetUrl } from "../lib/assetUrl";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 
@@ -276,7 +277,7 @@ export function GreetingsHeroCarousel({
                       >
                         {/* Exact original Girl & Cat artwork (only the moving hand slot is cleared cleanly) */}
                         <img
-                          src="/assets/greetings/girl-cat-base.jpg"
+                          src={assetUrl("/assets/greetings/girl-cat-base.jpg")}
                           alt="الفتاة ترتدي السماعة وتلوّح مع القط بالتحية"
                           draggable={false}
                           className="pointer-events-none block size-full object-contain"
@@ -284,7 +285,7 @@ export function GreetingsHeroCarousel({
 
                         {/* Exact original waving hand gently rotating from inside her ribbed cuff */}
                         <motion.img
-                          src="/assets/greetings/girl-wave-hand.png"
+                          src={assetUrl("/assets/greetings/girl-wave-hand.png")}
                           alt=""
                           aria-hidden="true"
                           draggable={false}

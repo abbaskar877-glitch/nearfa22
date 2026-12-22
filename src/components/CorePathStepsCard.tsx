@@ -1,13 +1,14 @@
 import React from "react";
 import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
+import { assetUrl } from "../lib/assetUrl";
 import { prefetchRoute } from "../lib/routePrefetch";
 
 export interface CorePathStepsCardProps {
   placementCefr?: string | null;
 }
 
-const IMAGE_SRC = "/assets/aistudio/1797852086793_43bd0a68.jpg";
+const IMAGE_SRC = assetUrl("/assets/aistudio/1797852086793_43bd0a68.jpg");
 const IMAGE_W = 2688;
 const IMAGE_H = 1512;
 

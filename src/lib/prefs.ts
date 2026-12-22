@@ -1002,37 +1002,65 @@ function speakWithBrowserFallback(
     }
     return;
   }
-  window.speechSynthesis.cancel();
-  const utt = new SpeechSynthesisUtterance(text);
-  activeUtterance = utt;
-  const langKey = normalizeSpeechLangKey(lang);
-  const voiceInfo = getAiVoiceInfo(getActiveTtsVoiceId());
-  utt.lang = SPEECH_LOCALE[langKey] ?? SPEECH_LOCALE[lang] ?? "en-US";
-  const voice = pickBestSpeechVoice(
-    window.speechSynthesis.getVoices(),
-    utt.lang,
-    voiceInfo.gender,
-  );
-  if (voice) utt.voice = voice;
-  utt.pitch = voiceInfo.gender === "female" ? 1.04 : 0.94;
-  utt.rate = rate;
-  utt.onend = () => {
-    if (activeUtterance === utt) activeUtterance = null;
-    if (activeSpeakToken === myToken) {
-      speechState.isPlaying = false;
-      speechState.activeKey = null;
-      emitSpeechState();
+
+  const synth = window.speechSynthesis;
+  try {
+    synth.cancel();
+  } catch {
+    // ignore
+  }
+
+  const cleanText = text.replace(/\s*\/\s*/g, ", ").trim();
+  if (!cleanText) return;
+  const wordCount = cleanText.split(/\s+/).length;
+  const spokenText =
+    wordCount <= 3 && !/[.!?؟。！？;:]$/.test(cleanText)
+      ? `${cleanText}.`
+      : cleanText;
+
+  const dispatchUtterance = () => {
+    if (activeSpeakToken !== myToken) return;
+    const utt = new SpeechSynthesisUtterance(spokenText);
+    activeUtterance = utt;
+    const langKey = normalizeSpeechLangKey(lang);
+    const voiceInfo = getAiVoiceInfo(getActiveTtsVoiceId());
+    utt.lang = SPEECH_LOCALE[langKey] ?? SPEECH_LOCALE[lang] ?? "en-US";
+    const voice = pickBestSpeechVoice(
+      synth.getVoices(),
+      utt.lang,
+      voiceInfo.gender,
+    );
+    if (voice) utt.voice = voice;
+    utt.pitch = voiceInfo.gender === "female" ? 1.03 : 0.96;
+    // Deliberate, clear rate so consonants never clip on mobile synthesizers
+    const baseRate = wordCount <= 2 ? Math.min(rate, 0.86) : Math.min(rate, 0.94);
+    utt.rate = Math.max(0.72, Math.min(1.15, baseRate));
+    utt.onend = () => {
+      if (activeUtterance === utt) activeUtterance = null;
+      if (activeSpeakToken === myToken) {
+        speechState.isPlaying = false;
+        speechState.activeKey = null;
+        emitSpeechState();
+      }
+    };
+    utt.onerror = () => {
+      if (activeUtterance === utt) activeUtterance = null;
+      if (activeSpeakToken === myToken) {
+        speechState.isPlaying = false;
+        speechState.activeKey = null;
+        emitSpeechState();
+      }
+    };
+    try {
+      synth.resume();
+    } catch {
+      // ignore
     }
+    synth.speak(utt);
   };
-  utt.onerror = () => {
-    if (activeUtterance === utt) activeUtterance = null;
-    if (activeSpeakToken === myToken) {
-      speechState.isPlaying = false;
-      speechState.activeKey = null;
-      emitSpeechState();
-    }
-  };
-  window.speechSynthesis.speak(utt);
+
+  // Brief delay after cancel() prevents Android Chromium/Brave from clipping the first syllable
+  window.setTimeout(dispatchUtterance, 55);
 }
 
 function computeCleanPlaybackRate(rate: number): number {
@@ -1265,6 +1293,8 @@ export function speakSequence(
 }
 
 export type DeviceMode = "phone" | "tablet";
+export type DeviceKind = "phone" | "ipad" | "tablet" | "laptop";
+export type DevicePreference = "auto" | DeviceKind;
 export type PathLayoutMode = "rows" | "winding";
 
 export interface Prefs {
@@ -1277,8 +1307,55 @@ export interface Prefs {
   haptics: boolean;
   level: string;
   deviceMode: DeviceMode;
+  devicePreference: DevicePreference;
+  deviceKind: DeviceKind;
   pathLayout: PathLayoutMode;
   ttsVoice: TtsVoiceId;
+}
+
+export function detectDeviceKind(): DeviceKind {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return "phone";
+  const ua = navigator.userAgent || "";
+  const width = window.innerWidth || 0;
+  const maxTouch = navigator.maxTouchPoints || 0;
+  const platform = navigator.platform || "";
+
+  if (/iPad/i.test(ua) || (platform === "MacIntel" && maxTouch > 1)) {
+    return "ipad";
+  }
+  if (/iPhone|iPod|Windows Phone|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return "phone";
+  }
+  if (/Android/i.test(ua)) {
+    return /Mobile/i.test(ua) && width < 768 ? "phone" : "tablet";
+  }
+  if (/Tablet|PlayBook|Silk/i.test(ua)) {
+    return "tablet";
+  }
+  if (width >= 1024) {
+    return "laptop";
+  }
+  if (width >= 640) {
+    return maxTouch > 1 ? "tablet" : "laptop";
+  }
+  return "phone";
+}
+
+export function getDeviceKindLabelAr(kind: DeviceKind): string {
+  switch (kind) {
+    case "phone":
+      return "تلفون";
+    case "ipad":
+      return "آيباد";
+    case "tablet":
+      return "تابلت";
+    case "laptop":
+      return "لابتوب";
+  }
+}
+
+export function resolveDeviceMode(kind: DeviceKind): DeviceMode {
+  return kind === "phone" ? "phone" : "tablet";
 }
 
 const DEFAULT_PREFS: Prefs = {
@@ -1291,6 +1368,8 @@ const DEFAULT_PREFS: Prefs = {
   haptics: true,
   level: "مبتدئ",
   deviceMode: "phone",
+  devicePreference: "auto",
+  deviceKind: "phone",
   pathLayout: "winding",
   ttsVoice: "m1",
 };
@@ -1298,9 +1377,12 @@ const DEFAULT_PREFS: Prefs = {
 const PREFS_KEY = "lugha-prefs";
 const PREFS_EVENT = "lugha-prefs-change";
 
-export function applyDeviceModeAttribute(mode: DeviceMode) {
+export function applyDeviceModeAttribute(mode: DeviceMode, kind?: DeviceKind) {
   if (typeof document !== "undefined") {
     document.documentElement.dataset.device = mode === "tablet" ? "tablet" : "phone";
+    if (kind) {
+      document.documentElement.dataset.deviceKind = kind;
+    }
   }
 }
 
@@ -1313,15 +1395,27 @@ export function applyUiLangAttributes(uiLang: string) {
   }
 }
 
+function isDevicePreference(v: unknown): v is DevicePreference {
+  return v === "auto" || v === "phone" || v === "ipad" || v === "tablet" || v === "laptop";
+}
+
 function sanitizePrefs(p: Prefs): Prefs {
   const filtered = p.learning.filter(isLangAvailable);
   const learning = filtered.length ? filtered : [...AVAILABLE_LANGS];
+  const devicePreference: DevicePreference = isDevicePreference(p.devicePreference)
+    ? p.devicePreference
+    : "auto";
+  const detected = detectDeviceKind();
+  const deviceKind: DeviceKind = devicePreference === "auto" ? detected : devicePreference;
+  const deviceMode: DeviceMode = resolveDeviceMode(deviceKind);
   return {
     ...p,
     learning,
     active: isLangAvailable(p.active) ? p.active : learning[0],
     uiLang: normalizeUiLangCode(p.uiLang),
-    deviceMode: p.deviceMode === "tablet" ? "tablet" : "phone",
+    devicePreference,
+    deviceKind,
+    deviceMode,
     pathLayout: p.pathLayout === "winding" ? "winding" : "rows",
     ttsVoice: isValidTtsVoiceId(p.ttsVoice) ? p.ttsVoice : "m1",
   };
@@ -1332,7 +1426,7 @@ function readPrefs(): Prefs {
     const raw = localStorage.getItem(PREFS_KEY);
     return sanitizePrefs(raw ? { ...DEFAULT_PREFS, ...JSON.parse(raw) } : DEFAULT_PREFS);
   } catch {
-    return DEFAULT_PREFS;
+    return sanitizePrefs(DEFAULT_PREFS);
   }
 }
 
@@ -1345,27 +1439,49 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const initial = readPrefs();
-    setPrefsState(initial);
-    applyDeviceModeAttribute(initial.deviceMode);
-    applyUiLangAttributes(initial.uiLang);
-    setReady(true);
-    const onChange = () => {
+    const syncLatest = () => {
       const latest = readPrefs();
       setPrefsState(latest);
-      applyDeviceModeAttribute(latest.deviceMode);
+      applyDeviceModeAttribute(latest.deviceMode, latest.deviceKind);
       applyUiLangAttributes(latest.uiLang);
     };
-    window.addEventListener(PREFS_EVENT, onChange);
-    window.addEventListener("storage", onChange);
+    syncLatest();
+    setReady(true);
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const current = readPrefs();
+        if (current.devicePreference === "auto") {
+          setPrefsState((prev) => {
+            if (prev.deviceKind === current.deviceKind && prev.deviceMode === current.deviceMode) {
+              return prev;
+            }
+            applyDeviceModeAttribute(current.deviceMode, current.deviceKind);
+            return current;
+          });
+        }
+      }, 180);
+    };
+
+    window.addEventListener(PREFS_EVENT, syncLatest);
+    window.addEventListener("storage", syncLatest);
+    window.addEventListener("resize", onResize);
     return () => {
-      window.removeEventListener(PREFS_EVENT, onChange);
-      window.removeEventListener("storage", onChange);
+      if (resizeTimer) clearTimeout(resizeTimer);
+      window.removeEventListener(PREFS_EVENT, syncLatest);
+      window.removeEventListener("storage", syncLatest);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
 
   const updatePrefs = (patch: Partial<Prefs>) => {
-    const next = sanitizePrefs({ ...readPrefs(), ...patch });
+    const merged: Prefs = { ...readPrefs(), ...patch };
+    if (patch.deviceMode !== undefined && patch.devicePreference === undefined) {
+      merged.devicePreference = patch.deviceMode === "tablet" ? "tablet" : "phone";
+    }
+    const next = sanitizePrefs(merged);
     if (patch.active && !next.learning.includes(patch.active)) {
       next.learning = [...next.learning, patch.active];
     }
@@ -1381,7 +1497,7 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
     } catch {
       // ignore storage errors
     }
-    applyDeviceModeAttribute(next.deviceMode);
+    applyDeviceModeAttribute(next.deviceMode, next.deviceKind);
     applyUiLangAttributes(next.uiLang);
     setPrefsState(next);
     window.dispatchEvent(new Event(PREFS_EVENT));

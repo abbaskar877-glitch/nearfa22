@@ -31,6 +31,8 @@ import {
   Wrench,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import type { HomeItemId } from "../lib/customization";
 import { useNirPass } from "../lib/nirPass";
 import { prefetchRoute } from "../lib/routePrefetch";
@@ -74,6 +76,8 @@ export function LearnPracticeHub({
   hiddenItems,
   hasWallpaper = false,
 }: LearnPracticeHubProps) {
+  const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
   const [activeTab, setActiveTab] = useState<LearnHubTabId>("start");
   const nirPass = useNirPass();
 
@@ -102,13 +106,17 @@ export function LearnPracticeHub({
             ? nirPass.claimableCount + nirPass.claimableMissionsCount
             : undefined,
       },
-      {
-        id: "events",
-        to: "/events",
-        title: "الأحداث والفعاليات اليومية",
-        sub: "مهام أسبوعية وشهرية وتعاونية بجوائز وتصاميم نا وني",
-        icon: Trophy,
-      },
+      ...(isDev
+        ? [
+            {
+              id: "events",
+              to: "/events",
+              title: "الأحداث والفعاليات اليومية",
+              sub: "مهام أسبوعية وشهرية وتعاونية بجوائز وتصاميم نا وني",
+              icon: Trophy,
+            },
+          ]
+        : []),
       {
         id: "level_zero",
         homeItemId: "level_zero",

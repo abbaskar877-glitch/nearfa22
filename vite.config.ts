@@ -98,6 +98,7 @@ export default defineConfig(() => {
             'favicon.ico',
             'icon.svg',
             'pwa-*.png',
+            'app-logo.webp',
             'apple-touch-icon.png',
             'assets/index-*.{js,css}',
           ],
@@ -107,10 +108,22 @@ export default defineConfig(() => {
           skipWaiting: true,
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [
-            new RegExp(`^${escapedBase}(?:api|models|draco)/`),
+            new RegExp(`^${escapedBase}(?:api|models|draco|images|src/assets|assets/(?:aistudio|greetings|splash))/`),
             /^\/api\//,
           ],
           runtimeCaching: [
+            {
+              urlPattern: new RegExp(`^https?://[^/]+${escapedBase}.*\\.(?:png|jpe?g|webp|svg|ico)(?:\\?.*)?$`, 'i'),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'app-images-cache',
+                expiration: {
+                  maxEntries: 120,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+                cacheableResponse: {statuses: [0, 200]},
+              },
+            },
             {
               urlPattern: new RegExp(`^https?://[^/]+${escapedBase}assets/.*\\.(?:js|css)(?:\\?.*)?$`, 'i'),
               handler: 'CacheFirst',

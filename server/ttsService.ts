@@ -770,15 +770,15 @@ export async function synthesizeMaleSpeech(opts: {
         ? "-18%"
         : speedTier === "fast"
           ? "+0%"
-          : "-12%"
+          : "-14%"
     : speedTier === "vslow"
       ? "-20%"
       : speedTier === "slow"
-        ? "-10%"
+        ? "-12%"
         : speedTier === "fast"
-          ? "+10%"
-          : "+0%";
-  const cacheKey = `v3|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
+          ? "+8%"
+          : "-4%";
+  const cacheKey = `v4|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
 
   const cached = audioCache.get(cacheKey);
   if (cached) {
@@ -827,14 +827,23 @@ export async function synthesizeMaleSpeech(opts: {
               ? langVoices.f2
               : langVoices.f1;
       const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
+      const clearEnglishMaleFallbacks =
+        langCode === "en" || langCode === "en-gb"
+          ? ["en-US-GuyNeural", "en-US-ChristopherNeural", "en-US-AndrewNeural", "en-US-EricNeural"]
+          : [];
       const cleanNativeFallback = voiceId.startsWith("f")
         ? "en-US-AriaNeural"
         : "en-US-GuyNeural";
-      const candidates = [
-        sameGenderFallback.voice !== primarySpec.voice ? sameGenderFallback.voice : null,
-        oppositeDefault.voice !== primarySpec.voice ? oppositeDefault.voice : null,
-        cleanNativeFallback,
-      ].filter((v): v is string => Boolean(v));
+      const candidates = Array.from(
+        new Set(
+          [
+            sameGenderFallback.voice !== primarySpec.voice ? sameGenderFallback.voice : null,
+            ...clearEnglishMaleFallbacks,
+            oppositeDefault.voice !== primarySpec.voice ? oppositeDefault.voice : null,
+            cleanNativeFallback,
+          ].filter((v): v is string => Boolean(v)),
+        ),
+      );
 
       for (const fallbackVoice of candidates) {
         try {
@@ -847,24 +856,13 @@ export async function synthesizeMaleSpeech(opts: {
           setCachedAudio(cacheKey, backup);
           return backup;
         } catch {
-          // try next fallback
+          // try next free Edge voice fallback
         }
       }
     }
 
-    const geminiResult = await synthesizeWithGemini(
-      cleanText,
-      slow,
-      langCode,
-      voiceId,
-      podcastMode,
-    );
-    if (geminiResult) {
-      setCachedAudio(cacheKey, geminiResult);
-      return geminiResult;
-    }
-
-    throw new Error("TTS synthesis unavailable");
+    // Never fall back to paid Gemini TTS here so word/sentence reading consumes zero AI credits
+    throw new Error("Free Edge TTS synthesis unavailable");
   })();
 
   inFlightRequests.set(cacheKey, job);

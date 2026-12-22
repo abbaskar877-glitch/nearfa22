@@ -19,11 +19,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../data");
 const STATE_FILE = path.join(DATA_DIR, "analytics-state.json");
 
-const BASELINE_DATE = "2026-11-27";
-const BASELINE_TOTAL_USERS = 4279;
-const BASELINE_DAILY_USERS = 132;
-const BASELINE_DAILY_USAGE_SECONDS = 32580; // 9 hours 3 minutes
-const BASELINE_TOTAL_USAGE_SECONDS = 1584180; // 440 hours 3 minutes
+const BASELINE_DATE = "2026-12-22";
+const BASELINE_TOTAL_USERS = 0;
+const BASELINE_DAILY_USERS = 0;
+const BASELINE_DAILY_USAGE_SECONDS = 0;
+const BASELINE_TOTAL_USAGE_SECONDS = 0;
 
 const ID_PATTERN = /^[a-zA-Z0-9_-]{10,80}$/;
 const DATE_PATTERN = /^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
@@ -327,70 +327,9 @@ function hasPendingDeltas(): boolean {
   return false;
 }
 
-export function triggerFirestoreReadSyncIfDue(dateKey = getTodayDateKeyServer()): void {
-  const now = Date.now();
-  if (firestorePermissionBlocked) return;
-  if (now < firestoreCooldownUntil) return;
-  if (now - lastFirestoreReadAt < FIRESTORE_READ_INTERVAL_MS) return;
-  if (inFlightFirestoreRead) return;
-
-  const db = getServerFirestore();
-  if (!db) return;
-
-  const safeKey = DATE_PATTERN.test(dateKey) ? dateKey : getTodayDateKeyServer();
-  lastFirestoreReadAt = now;
-
-  inFlightFirestoreRead = (async () => {
-    try {
-      const [globalSnap, dailySnap, usageGlobalSnap, usageDailySnap] = await Promise.all([
-        getDoc(doc(db, "analytics", "global")),
-        getDoc(doc(db, "analytics_daily", safeKey)),
-        getDoc(doc(db, "analytics_usage", "global")),
-        getDoc(doc(db, "analytics_usage_daily", safeKey)),
-      ]);
-
-      const fsTotalUsers = globalSnap.exists() ? Math.floor(Number(globalSnap.data()?.totalUsers) || 0) : 0;
-      const fsDailyUsers = dailySnap.exists() ? Math.floor(Number(dailySnap.data()?.count) || 0) : 0;
-      const fsTotalSec = usageGlobalSnap.exists()
-        ? Math.floor(Number(usageGlobalSnap.data()?.totalSeconds) || 0)
-        : 0;
-      const fsDailySec = usageDailySnap.exists()
-        ? Math.floor(Number(usageDailySnap.data()?.totalSeconds) || 0)
-        : 0;
-
-      const bucket = ensureDailyBucket(safeKey);
-      let changed = false;
-
-      if (fsTotalUsers > state.totalUsers) {
-        state.totalUsers = fsTotalUsers;
-        changed = true;
-      }
-      if (fsDailyUsers > bucket.users) {
-        bucket.users = fsDailyUsers;
-        changed = true;
-      }
-      if (fsTotalSec > state.totalUsageSeconds) {
-        state.totalUsageSeconds = fsTotalSec;
-        changed = true;
-      }
-      if (fsDailySec > bucket.usageSeconds) {
-        bucket.usageSeconds = fsDailySec;
-        changed = true;
-      }
-
-      if (changed) {
-        schedulePersist();
-      }
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        firestorePermissionBlocked = true;
-      } else if (isQuotaExceededError(error)) {
-        firestoreCooldownUntil = Date.now() + FIRESTORE_QUOTA_COOLDOWN_MS;
-      }
-    } finally {
-      inFlightFirestoreRead = null;
-    }
-  })();
+export function triggerFirestoreReadSyncIfDue(_dateKey = getTodayDateKeyServer()): void {
+  // Analytics were reset to 0 by the developer; avoid restoring pre-reset inflated totals.
+  return;
 }
 
 export async function flushPendingAnalyticsToFirestore(): Promise<void> {

@@ -17,6 +17,9 @@ import {
   Ticket,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { assetUrl } from "../lib/assetUrl";
+import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 import { TileIcon3D } from "./Icon3D";
@@ -193,7 +196,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
             aria-label="المقاطع الكرتونية - تعلّم اللغة من خلال الرسوم المتحركة والقصص المصورة"
           >
             <image
-              href="/assets/aistudio/1797782260611_9653e829.jpg"
+              href={assetUrl("/assets/aistudio/1797782260611_9653e829.jpg")}
               x="0"
               y="0"
               width="2304"
@@ -431,7 +434,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         className="group relative block overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-200 hover:-translate-y-0.5 hover:border-[#E5CB8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]"
       >
         <img
-          src="/assets/aistudio/1797797604019_99c51323.jpg"
+          src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
           alt="الموسم الأول - نير باس المجاني"
           className="block h-auto w-full transition-transform duration-300 group-hover:scale-[1.015]"
           loading="lazy"
@@ -468,29 +471,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         <h3 className="px-1 font-display text-[14px] font-extrabold text-[#4A3222]">
           أقسام أخرى
         </h3>
-        <div className="grid grid-cols-2 gap-2.5">
-          {[
-            { to: "/dictation", title: "إملاء الجمل السريع", sub: "استمع واكتب بالسرعة الطبيعية", icon: "dictation" as const },
-            { to: "/events", title: "الفعاليات والمكافآت", sub: "تحديات وأوسمة موسمية", icon: "events" as const },
-          ].map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              {...hoverPrefetch(item.to)}
-              className="group flex min-h-[70px] items-center gap-2.5 rounded-[18px] border border-[#9E6E46]/32 bg-[#F7F1E3] p-3 text-[#3B2518] transition hover:-translate-y-0.5 hover:border-[#9E6E46]/70 hover:bg-[#FAF6EE] active:scale-[0.98]"
-            >
-              <TileIcon3D name={item.icon} size="sm" />
-              <div className="min-w-0">
-                <h4 className="truncate font-display text-[12.5px] font-extrabold text-[#3B2518]">
-                  {item.title}
-                </h4>
-                <p className="mt-0.5 truncate text-[10.5px] text-[#755B4A]">
-                  {item.sub}
-                </p>
-              </div>
-            </Link>
-          ))}
-        </div>
+        <EventsProtectedQuickGrid hoverPrefetch={hoverPrefetch} />
 
         {isEnglishLang && (
           <Link
@@ -518,3 +499,55 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
     </section>
   );
 });
+
+function EventsProtectedQuickGrid({
+  hoverPrefetch,
+}: {
+  hoverPrefetch: (to: string) => {
+    onMouseEnter: () => void;
+    onTouchStart: () => void;
+  };
+}) {
+  const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
+  const items = [
+    {
+      to: "/dictation",
+      title: "إملاء الجمل السريع",
+      sub: "استمع واكتب بالسرعة الطبيعية",
+      icon: "dictation" as const,
+    },
+    ...(isDev
+      ? [
+          {
+            to: "/events",
+            title: "الفعاليات والمكافآت",
+            sub: "تحديات وأوسمة موسمية",
+            icon: "events" as const,
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <div className={cn("grid gap-2.5", items.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+      {items.map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          {...hoverPrefetch(item.to)}
+          className="group flex min-h-[70px] items-center gap-2.5 rounded-[18px] border border-[#9E6E46]/32 bg-[#F7F1E3] p-3 text-[#3B2518] transition hover:-translate-y-0.5 hover:border-[#9E6E46]/70 hover:bg-[#FAF6EE] active:scale-[0.98]"
+        >
+          <TileIcon3D name={item.icon} size="sm" />
+          <div className="min-w-0">
+            <h4 className="truncate font-display text-[12.5px] font-extrabold text-[#3B2518]">
+              {item.title}
+            </h4>
+            <p className="mt-0.5 truncate text-[10.5px] text-[#755B4A]">{item.sub}</p>
+          </div>
+        </Link>
+      ))}
+    </div>
+  );
+}
+

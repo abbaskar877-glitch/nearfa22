@@ -1146,6 +1146,113 @@ export async function resolveStaticApiFallback(
       return jsonResponse(await loadJson(nativeFetch, 'real-cartoons-languages.json'));
     }
 
+    if (path === '/api/real-cartoons') {
+      const data = await loadGzJson<{
+        totalEpisodes: number;
+        totalClips: number;
+        levelCounts: number[];
+        series: unknown[];
+        episodes: Array<{
+          id?: string;
+          index?: number;
+          seriesId?: string;
+          level?: number;
+          title?: string;
+          arabicTitle?: string;
+          parts?: unknown;
+          [k: string]: unknown;
+        }>;
+      }>(nativeFetch, 'real-cartoons.gzbin');
+      const series = (q.get('series') ?? 'all').trim();
+      const level = Number(q.get('level') ?? -1);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = Math.min(40, Math.max(6, Number(q.get('pageSize') ?? 16) || 16));
+      let pool = data.episodes;
+      if (series && series !== 'all') pool = pool.filter((e) => e.seriesId === series);
+      if (level >= 0) pool = pool.filter((e) => Number(e.level) === level);
+      if (search) {
+        pool = pool.filter(
+          (e) =>
+            String(e.title ?? '').toLowerCase().includes(search) ||
+            String(e.arabicTitle ?? '').toLowerCase().includes(search) ||
+            String(e.seriesEn ?? '').toLowerCase().includes(search) ||
+            String(e.seriesAr ?? '').toLowerCase().includes(search),
+        );
+      }
+      const total = pool.length;
+      const items = pool.slice(page * pageSize, (page + 1) * pageSize).map(({ parts: _p, ...summary }) => summary);
+      return jsonResponse({
+        items,
+        total,
+        totalEpisodes: data.totalEpisodes,
+        totalClips: data.totalClips,
+        page,
+        pageSize,
+        series: data.series,
+        levelCounts: data.levelCounts,
+      });
+    }
+
+    const rcDetailMatch = path.match(/^\/api\/real-cartoons\/([^/]+)$/);
+    if (rcDetailMatch) {
+      const id = decodeURIComponent(rcDetailMatch[1]);
+      const data = await loadGzJson<{
+        episodes: Array<{ id?: string; [k: string]: unknown }>;
+      }>(nativeFetch, 'real-cartoons.gzbin');
+      const idx = data.episodes.findIndex((e) => e.id === id);
+      if (idx < 0) return jsonResponse({ error: 'المقطع غير موجود' }, 404);
+      const ep = data.episodes[idx];
+      return jsonResponse({
+        ...ep,
+        prevId: idx > 0 ? data.episodes[idx - 1].id ?? null : null,
+        nextId: idx + 1 < data.episodes.length ? data.episodes[idx + 1].id ?? null : null,
+      });
+    }
+
+    if (path === '/api/listening') {
+      const data = await loadGzJson<{
+        catalog: {
+          items: Array<{ level?: number; title?: string; arabicTitle?: string; [k: string]: unknown }>;
+          totalEpisodes?: number;
+          totalClips?: number;
+          levelCounts?: number[];
+          series?: unknown[];
+        };
+      }>(nativeFetch, 'listening.gzbin');
+      const level = Number(q.get('level') ?? -1);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = Math.max(1, Number(q.get('pageSize') ?? 10) || 10);
+      let pool = data.catalog.items ?? [];
+      if (level >= 0) pool = pool.filter((e) => Number(e.level) === level);
+      if (search) {
+        pool = pool.filter(
+          (e) =>
+            String(e.title ?? '').toLowerCase().includes(search) ||
+            String(e.arabicTitle ?? '').toLowerCase().includes(search),
+        );
+      }
+      return jsonResponse({
+        ...data.catalog,
+        items: pool.slice(page * pageSize, (page + 1) * pageSize),
+        total: pool.length,
+        page,
+        pageSize,
+      });
+    }
+
+    const listenDetailMatch = path.match(/^\/api\/listening\/([^/]+)$/);
+    if (listenDetailMatch) {
+      const id = decodeURIComponent(listenDetailMatch[1]);
+      const data = await loadGzJson<{ detailsById: Record<string, unknown> }>(
+        nativeFetch,
+        'listening.gzbin',
+      );
+      const found = data.detailsById[id];
+      return found ? jsonResponse(found) : jsonResponse({ error: 'المقطع غير موجود' }, 404);
+    }
+
     // ── Graceful empty responses for backend-only read endpoints on static hosts ──
     if (path === '/api/analytics/stats') {
       return jsonResponse({ totalVisits: 0, onlineNow: 0, dailyVisits: [] });

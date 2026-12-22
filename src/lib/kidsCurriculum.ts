@@ -1,3 +1,4 @@
+import { assetUrl } from "./assetUrl";
 import type { KidSoundEffectKind } from "./kidSounds";
 
 export type SpeechMilestoneId = "babble" | "first-words" | "basics" | "sentences" | "conversation";
@@ -171,7 +172,7 @@ export interface DailyDialogueScenario {
   }>;
 }
 
-export const KIDS_HERO_IMAGE = "/src/assets/images/kids_academy_hero_1796395895329.jpg";
+export const KIDS_HERO_IMAGE = assetUrl("/src/assets/images/kids_academy_hero_1796395895329.jpg");
 
 export const SPEECH_MILESTONES: SpeechMilestone[] = [
   {
@@ -1260,7 +1261,7 @@ export const EXPLORE_SCENES: InteractiveScene[] = [
     id: "farm",
     titleAr: "المزرعة السعيدة",
     subtitleAr: "المس أي حيوان أو شجرة داخل الرسمة لتسمع صوته واسمه",
-    imageSrc: "/src/assets/images/kids_scene_farm_1796395895682.jpg",
+    imageSrc: assetUrl("/src/assets/images/kids_scene_farm_1796395895682.jpg"),
     imageAlt: "رسمة المزرعة السعيدة مع بقرة وخروف وبطة وشجرة تفاح وشمس",
     hotspots: [
       { id: "f-sun", xPct: 24, yPct: 14, wordAr: "شمس", wordEn: "Sun", soundHintAr: "شمس مشرقة", artId: "sun", soundEffect: "bell" },
@@ -1275,7 +1276,7 @@ export const EXPLORE_SCENES: InteractiveScene[] = [
     id: "home",
     titleAr: "غرفة اللعب والبيت",
     subtitleAr: "اضغط على القطار أو الدبدوب أو الفواكه داخل الغرفة",
-    imageSrc: "/src/assets/images/kids_scene_home_1796395896444.jpg",
+    imageSrc: assetUrl("/src/assets/images/kids_scene_home_1796395896444.jpg"),
     imageAlt: "غرفة لعب دافئة فيها طفلة وقطار خشبي ودبدوب وتفاحة وموزة",
     hotspots: [
       { id: "h-girl", xPct: 28, yPct: 56, wordAr: "بنت", wordEn: "Girl", soundHintAr: "تلعب بمرح", artId: "girl", soundEffect: "pop" },
@@ -1289,7 +1290,7 @@ export const EXPLORE_SCENES: InteractiveScene[] = [
     id: "park",
     titleAr: "الحديقة والشارع",
     subtitleAr: "اكتشف الحافلة الصفراء والسيارة والكلب والبالونات",
-    imageSrc: "/src/assets/images/kids_scene_park_1796395895982.jpg",
+    imageSrc: assetUrl("/src/assets/images/kids_scene_park_1796395895982.jpg"),
     imageAlt: "حديقة مشمسة فيها حافلة مدرسية صفراء وسيارة حمراء وكلب وبالونات ملونة",
     hotspots: [
       { id: "p-bus", xPct: 35, yPct: 51, wordAr: "حافلة", wordEn: "School Bus", soundHintAr: "بيب بيب", artId: "bus", soundEffect: "bus" },
@@ -1308,11 +1309,11 @@ export const KID_STORIES: KidStory[] = [
     titleAr: "الأرنب والقمر المبتسم",
     titleEn: "The Bunny & The Smiling Moon",
     ageLabel: "١.٥ – ٥ سنوات",
-    coverSrc: "/src/assets/images/kids_story_moon_1796395896418.jpg",
+    coverSrc: assetUrl("/src/assets/images/kids_story_moon_1796395896418.jpg"),
     summaryAr: "قصة دافئة قبل النوم لتعلّم كلمات الليل والقمر والهدوء.",
     pages: [
       {
-        imageSrc: "/src/assets/images/kids_story_moon_1796395896418.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_story_moon_1796395896418.jpg"),
         textAr: "حلّ الليل وارتدى الأرنب الصغير بيجامة النجوم الزرقاء ونام في سريره الدافئ.",
         textEn: "Night came, and the little bunny put on starry pajamas in his warm bed.",
         focusWordAr: "سرير",
@@ -1320,7 +1321,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "bed",
       },
       {
-        imageSrc: "/src/assets/images/kids_story_moon_1796395896418.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_story_moon_1796395896418.jpg"),
         textAr: "نظر الأرنب من النافذة فرأى القمر الذهبي يبتسم له وسط النجوم اللامعة.",
         textEn: "The bunny looked out the window and saw the golden moon smiling among the stars.",
         focusWordAr: "قمر",
@@ -1328,7 +1329,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "moon",
       },
       {
-        imageSrc: "/src/assets/images/kids_story_moon_1796395896418.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_story_moon_1796395896418.jpg"),
         textAr: "رفع الأرنب يده ولوّح بلطف وقال: تصبح على خير يا قمر، وتصبحون على خير يا نجوم!",
         textEn: "The bunny waved gently and said: Good night Moon, and good night Stars!",
         focusWordAr: "تصبح على خير",
@@ -1348,11 +1349,11 @@ export const KID_STORIES: KidStory[] = [
     titleAr: "نزهة الثعلب والعصفور",
     titleEn: "The Fox & Bird Picnic",
     ageLabel: "٢ – ٥ سنوات",
-    coverSrc: "/src/assets/images/kids_story_sharing_1796395896107.jpg",
+    coverSrc: assetUrl("/src/assets/images/kids_story_sharing_1796395896107.jpg"),
     summaryAr: "قصة لطيفة عن المشاركة والطعام الصحي وألوان قوس المطر.",
     pages: [
       {
-        imageSrc: "/src/assets/images/kids_story_sharing_1796395896107.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_story_sharing_1796395896107.jpg"),
         textAr: "في يوم مشمس جميل، خرج الثعلب الصغير مع صديقه العصفور الأزرق في نزهة إلى المرج.",
         textEn: "On a sunny day, the little fox and the blue bird went on a picnic.",
         focusWordAr: "عصفور",
@@ -1360,7 +1361,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "bird",
       },
       {
-        imageSrc: "/src/assets/images/kids_story_sharing_1796395896107.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_story_sharing_1796395896107.jpg"),
         textAr: "أحضر الصديقان سلة فيها تفاح أحمر وموز أصفر وزجاجة حليب طازج.",
         textEn: "They brought a basket with red apples, yellow bananas, and fresh milk.",
         focusWordAr: "تفاحة",
@@ -1368,7 +1369,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "apple",
       },
       {
-        imageSrc: "/src/assets/images/kids_story_sharing_1796395896107.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_story_sharing_1796395896107.jpg"),
         textAr: "نظر الثعلب إلى السماء فرأى قوس المطر الملوّن، وقال للعصفور: شكراً على هذه النزهة الرائعة!",
         textEn: "They looked up at the colorful rainbow and said: Thank you for a wonderful picnic!",
         focusWordAr: "قوس المطر",
@@ -1388,11 +1389,11 @@ export const KID_STORIES: KidStory[] = [
     titleAr: "صباح الخير في المزرعة",
     titleEn: "Good Morning on the Farm",
     ageLabel: "١ – ٤ سنوات",
-    coverSrc: "/src/assets/images/kids_scene_farm_1796395895682.jpg",
+    coverSrc: assetUrl("/src/assets/images/kids_scene_farm_1796395895682.jpg"),
     summaryAr: "نتعرف فيها على أصوات الحيوانات والتحية الصباحية.",
     pages: [
       {
-        imageSrc: "/src/assets/images/kids_scene_farm_1796395895682.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_scene_farm_1796395895682.jpg"),
         textAr: "أشرقت الشمس الدافئة في الصباح، وقالت البقرة بصوت سعيد: مووو! صباح الخير!",
         textEn: "The warm sun came up, and the happy cow said: Moo! Good morning!",
         focusWordAr: "بقرة",
@@ -1400,7 +1401,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "cow",
       },
       {
-        imageSrc: "/src/assets/images/kids_scene_farm_1796395895682.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_scene_farm_1796395895682.jpg"),
         textAr: "وفي البحيرة الصغيرة سبحت البطة الصفراء وقالت: واك واك! الماء بارد ومنعش!",
         textEn: "In the pond, the yellow duck swam and said: Quack quack! The water is fresh!",
         focusWordAr: "بطة",
@@ -1408,7 +1409,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "duck",
       },
       {
-        imageSrc: "/src/assets/images/kids_scene_farm_1796395895682.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_scene_farm_1796395895682.jpg"),
         textAr: "ركض الخروف الأبيض نحو شجرة التفاح وقال: أريد تفاحة حمراء لذيذة، من فضلك!",
         textEn: "The white sheep ran to the apple tree and said: A red apple, please!",
         focusWordAr: "خروف",
@@ -1428,11 +1429,11 @@ export const KID_STORIES: KidStory[] = [
     titleAr: "رحلة إلى الحديقة",
     titleEn: "A Trip to the Park",
     ageLabel: "٢.٥ – ٥ سنوات",
-    coverSrc: "/src/assets/images/kids_scene_park_1796395895982.jpg",
+    coverSrc: assetUrl("/src/assets/images/kids_scene_park_1796395895982.jpg"),
     summaryAr: "تعلّم المحادثة واللعب الجماعي ومشاركة الكرة.",
     pages: [
       {
-        imageSrc: "/src/assets/images/kids_scene_park_1796395895982.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_scene_park_1796395895982.jpg"),
         textAr: "وصلت الحافلة الصفراء إلى الحديقة، ونزل الأطفال وهم يبتسمون ويقولون: أهلاً!",
         textEn: "The yellow bus arrived at the park, and the children smiled and said: Hello!",
         focusWordAr: "حافلة",
@@ -1440,7 +1441,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "bus",
       },
       {
-        imageSrc: "/src/assets/images/kids_scene_park_1796395895982.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_scene_park_1796395895982.jpg"),
         textAr: "جاء الكلب الذهبي يركض نحو الكرة الحمراء ويقول: هوهو! هيا نلعب معاً!",
         textEn: "The golden dog ran to the red ball: Woof! Let's play together!",
         focusWordAr: "كلب",
@@ -1448,7 +1449,7 @@ export const KID_STORIES: KidStory[] = [
         artId: "dog",
       },
       {
-        imageSrc: "/src/assets/images/kids_scene_park_1796395895982.jpg",
+        imageSrc: assetUrl("/src/assets/images/kids_scene_park_1796395895982.jpg"),
         textAr: "حملت البنات البالونات الملونة، وقلن للجميع: ما أجمل اللعب والمشاركة!",
         textEn: "The girls held colorful balloons and said: Sharing and playing together is fun!",
         focusWordAr: "كرة",

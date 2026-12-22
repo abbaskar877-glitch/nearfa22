@@ -15,6 +15,7 @@ import {
   Crown,
   Film,
   Flame,
+  Gem,
   GitCompare,
   GraduationCap,
   Hand,
@@ -36,6 +37,7 @@ import {
   SpellCheck,
   Star,
   Target,
+  Ticket,
   Trophy,
   UserRound,
   Volume2,
@@ -45,6 +47,7 @@ import {
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Suspense } from "react";
+import { assetUrl } from "../lib/assetUrl";
 import { lazyWithRetry } from "../lib/lazyRetry";
 import { FeaturedSpotlightCard } from "../components/FeaturedSpotlightCard";
 import { LearnPracticeHub } from "../components/LearnPracticeHub";
@@ -71,6 +74,8 @@ import { PathBuddyCompanion } from "../components/PathBuddyCompanion";
 import { UserAvatar } from "../components/UserAvatar";
 import { useAppUserStats } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
+import { useStageKeys } from "../lib/stageKeys";
 import {
   DEFAULT_MEDICAL_SPECIALTIES,
   getLocalizedDomainLabel,
@@ -150,6 +155,8 @@ function getTimeGreetingAr(): string {
 export function HomePage() {
   const [prefs] = usePrefs();
   const { user, profile, signInQuick, signInWithGoogle } = useAuth();
+  const isDev = isDeveloperAdmin(user);
+  const stageKeys = useStageKeys(prefs.active);
   const langInfo = getLangInfo(prefs.active);
   const uiLangInfo = getUiLangInfo(prefs.uiLang);
   const { progress } = usePathProgress(prefs.active);
@@ -1222,6 +1229,7 @@ export function HomePage() {
             todayActiveSeconds={studyTracker.todayActiveSeconds}
             isRegisteredUser={studyTracker.isRegisteredUser}
             globalDailyUsageSeconds={appStats.dailyUsageSeconds}
+            showGlobalUsage={isDev}
             onQuickRegister={(name) => signInQuick({ name, provider: "email" })}
             onGoogleSignIn={signInWithGoogle}
           />
@@ -1365,20 +1373,20 @@ export function HomePage() {
 
     return (
       <main className="mx-auto min-h-screen max-w-xl px-4 pb-24 pt-3 md:max-w-3xl lg:max-w-5xl lg:px-8">
-        {/* 1. Top Header: User Avatar + Name + Streak | Active Language & Level | Quick Actions */}
+        {/* 1. Minimal Top Header: User Avatar + Name | Compact Language Pill | Dev-Only Vouchers & Gems */}
         <header
           style={{ "--stagger-idx": 0 } as React.CSSProperties}
           className="stagger-in mb-4 flex items-center justify-between gap-2"
         >
-          {/* User Photo, Name & Study Streak */}
+          {/* User Photo & Name Only */}
           <Link
             to="/profile"
             onMouseEnter={() => prefetchRoute("/profile")}
             onTouchStart={() => prefetchRoute("/profile")}
             aria-label="الملف الشخصي"
-            className="group flex min-w-0 items-center gap-2.5 transition active:scale-95"
+            className="group flex min-w-0 items-center gap-2 transition active:scale-95"
           >
-            <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full border border-[#9E6E46]/45 bg-[#4A3222] text-[#FAF6EE] shadow-sm transition group-hover:border-[#9E6E46]">
+            <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border border-[#9E6E46]/45 bg-[#4A3222] text-[#FAF6EE] shadow-sm transition group-hover:border-[#9E6E46]">
               {user && profile?.avatarSrc ? (
                 <UserAvatar
                   src={profile.avatarSrc}
@@ -1389,34 +1397,12 @@ export function HomePage() {
                 <span className="font-display text-sm font-extrabold">{initialLetter}</span>
               )}
             </span>
-            <span className="min-w-0">
-              <span className="block truncate font-display text-[13.5px] font-extrabold text-[#3B2518]">
-                {displayName}
-              </span>
-              <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-[#755B4A] tabular-nums">
-                <Icon3D name="flame" className="size-4" />
-                <span>
-                  {activityStreak > 0 ? `${activityStreak} يوم` : `${todayMinutes} د اليوم`}
-                </span>
-              </span>
+            <span className="truncate font-display text-[13.5px] font-extrabold text-[#3B2518]">
+              {displayName}
             </span>
           </Link>
 
-          {/* Active Learning Language & CEFR Level Selector */}
-          <Link
-            to="/settings?open=langs"
-            onMouseEnter={() => prefetchRoute("/settings")}
-            className="inline-flex min-h-[40px] max-w-[190px] sm:max-w-none items-center gap-1.5 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3]/95 px-3 py-1.5 text-[11.5px] font-semibold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46]/65 active:scale-95"
-          >
-            <span aria-hidden="true" className="text-sm leading-none">
-              {langInfo.flag}
-            </span>
-            <span className="truncate">
-              {activeLangName} · {levelInfo.name} ({levelInfo.code})
-            </span>
-          </Link>
-
-          {/* Customization & NI/NA Actions */}
+          {/* Compact Language + Dev-Only Vouchers & Gems */}
           <div className="flex shrink-0 items-center gap-1.5">
             {!niHidden && (
               <div className="pointer-events-none hidden items-center gap-1 sm:flex">
@@ -1424,24 +1410,41 @@ export function HomePage() {
                 <div data-ni-home="true" aria-hidden="true" className="h-[26px] w-[34px]" />
               </div>
             )}
-            {niHidden && (
-              <button
-                type="button"
-                onClick={() => writeNiHidden(false)}
-                aria-label="إظهار ني ونا"
-                className="inline-flex min-h-[40px] items-center justify-center rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-3 font-display text-[11px] font-extrabold text-[#3B2518] transition hover:border-[#9E6E46] hover:bg-[#EFE6D3] active:scale-95 whitespace-nowrap"
-              >
-                إظهار Ni·NA
-              </button>
+
+            {isDev && (
+              <>
+                <Link
+                  to="/nir-pass"
+                  onMouseEnter={() => prefetchRoute("/nir-pass")}
+                  aria-label="القسائم"
+                  className="inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 text-[10.5px] font-extrabold tabular-nums text-[#3B2518] transition hover:border-[#9E6E46]"
+                >
+                  <Ticket className="size-3 text-[#9E6E46]" strokeWidth={2.2} />
+                  <span>{stageKeys.keys}</span>
+                </Link>
+                <Link
+                  to="/nir-pass"
+                  onMouseEnter={() => prefetchRoute("/nir-pass")}
+                  aria-label="الجواهر"
+                  className="inline-flex h-8 items-center gap-1 rounded-full border border-[#0E5A8A]/25 bg-[#EFF7FC] px-2 text-[10.5px] font-extrabold tabular-nums text-[#0E5A8A] transition hover:border-[#0E5A8A]/50"
+                >
+                  <Gem className="size-3" strokeWidth={2.2} />
+                  <span>{stageKeys.gems}</span>
+                </Link>
+              </>
             )}
-            <button
-              type="button"
-              onClick={() => setCustomizeOpen(true)}
-              aria-label="تخصيص التصميم والألوان"
-              className="grid size-10 shrink-0 place-items-center rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] text-[#3B2518] transition hover:border-[#9E6E46] active:scale-95"
+
+            <Link
+              to="/settings?open=langs"
+              onMouseEnter={() => prefetchRoute("/settings")}
+              aria-label="تغيير اللغة"
+              className="inline-flex h-8 max-w-[108px] items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3]/95 px-2.5 text-[10.5px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46]/65 active:scale-95 whitespace-nowrap"
             >
-              <Icon3D name="sliders" className="size-5" />
-            </button>
+              <span aria-hidden="true" className="text-xs leading-none">
+                {langInfo.flag}
+              </span>
+              <span className="truncate">{activeLangName}</span>
+            </Link>
           </div>
         </header>
 
@@ -1648,7 +1651,7 @@ export function HomePage() {
                 aria-label="فتاة تشير إلى سحابة المعلومة"
               >
                 <image
-                  href="/assets/aistudio/1797783901977_a9cfbf8e.jpg"
+                  href={assetUrl("/assets/aistudio/1797783901977_a9cfbf8e.jpg")}
                   x="0"
                   y="0"
                   width="2304"
@@ -2008,15 +2011,17 @@ export function HomePage() {
               >
                 {niHidden ? "إظهار ني ونا" : "إخفاء"}
               </button>
-              <button
-                type="button"
-                onClick={() => setCustomizeOpen(true)}
-                aria-label="تخصيص المظهر والواجهة"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/25 bg-[#F7B986] px-3 text-[11.5px] font-extrabold text-[#1D1C2B] transition hover:opacity-95 active:scale-95 whitespace-nowrap"
-              >
-                <SlidersHorizontal className="size-3.5" strokeWidth={2.2} />
-                <span>التخصيص</span>
-              </button>
+              {isDev && (
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  aria-label="تخصيص المظهر والواجهة"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-white/25 bg-[#F7B986] px-3 text-[11.5px] font-extrabold text-[#1D1C2B] transition hover:opacity-95 active:scale-95 whitespace-nowrap"
+                >
+                  <SlidersHorizontal className="size-3.5" strokeWidth={2.2} />
+                  <span>التخصيص</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2121,14 +2126,16 @@ export function HomePage() {
           >
             <span>القاموس</span>
           </Link>
-          <Link
-            to="/events"
-            onMouseEnter={() => prefetchRoute("/events")}
-            className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
-          >
-            <Trophy className="size-3.5" strokeWidth={2.1} />
-            <span>الفعاليات</span>
-          </Link>
+          {isDev && (
+            <Link
+              to="/events"
+              onMouseEnter={() => prefetchRoute("/events")}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
+            >
+              <Trophy className="size-3.5" strokeWidth={2.1} />
+              <span>الفعاليات</span>
+            </Link>
+          )}
           <Link
             to="/guide"
             onMouseEnter={() => prefetchRoute("/guide")}
@@ -2335,9 +2342,11 @@ export function HomePage() {
                   <p className="font-display mt-0.5 truncate text-[14.5px] font-extrabold text-foreground tabular-nums">
                     {todayMinutes} د اليوم
                   </p>
-                  <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground tabular-nums">
-                    نشاط المنصة {formatDailyHoursNumeric(appStats.dailyUsageSeconds)} س
-                  </p>
+                  {isDev && (
+                    <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground tabular-nums">
+                      نشاط المنصة {formatDailyHoursNumeric(appStats.dailyUsageSeconds)} س
+                    </p>
+                  )}
                 </div>
               </Link>
 
@@ -2462,17 +2471,19 @@ export function HomePage() {
           <Goals />
         </div>
 
-        {/* Crisp Ink-Outlined Footer Customization Pill */}
-        <div className="mt-8 flex justify-center">
-          <button
-            type="button"
-            onClick={() => setCustomizeOpen(true)}
-            className="surface surface-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2 text-[12px] font-extrabold text-foreground"
-          >
-            <SlidersHorizontal className="size-3.5 text-foreground" strokeWidth={2.1} />
-            <span>تخصيص الألوان وتصميم الواجهة · {activeDesignMeta.name}</span>
-          </button>
-        </div>
+        {/* Crisp Ink-Outlined Footer Customization Pill — Developer Only */}
+        {isDev && (
+          <div className="mt-8 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen(true)}
+              className="surface surface-interactive inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 py-2 text-[12px] font-extrabold text-foreground"
+            >
+              <SlidersHorizontal className="size-3.5 text-foreground" strokeWidth={2.1} />
+              <span>تخصيص الألوان وتصميم الواجهة · {activeDesignMeta.name}</span>
+            </button>
+          </div>
+        )}
 
         {/* Coming Soon Features at the Very Bottom */}
         <section
@@ -2547,7 +2558,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {customizeOpen && (
+        {isDev && customizeOpen && (
           <Suspense fallback={null}>
             <LazyCustomizationSheet
               open={customizeOpen}
@@ -2584,7 +2595,10 @@ export function HomePage() {
           dailyHoursFormatted={formatDailyHoursNumeric(appStats.dailyUsageSeconds)}
           niHidden={niHidden}
           onToggleNiHidden={() => writeNiHidden(!niHidden)}
-          onOpenCustomize={() => setCustomizeOpen(true)}
+          onOpenCustomize={() => {
+            if (isDev) setCustomizeOpen(true);
+          }}
+          isDeveloper={isDev}
           onGoogleSignIn={signInWithGoogle}
         />
       ) : designId === "bento" ? (
@@ -3417,7 +3431,9 @@ export function HomePage() {
                 <span>{completedStages.length} مراحل</span>
                 <span>{learnedWordsCount} كلمات</span>
                 <span>{todayMinutes} دقيقة</span>
-                <span>{formatDailyHoursNumeric(appStats.dailyUsageSeconds)} ساعة اليوم</span>
+                {isDev && (
+                  <span>{formatDailyHoursNumeric(appStats.dailyUsageSeconds)} ساعة اليوم</span>
+                )}
               </div>
             )}
 
@@ -3515,20 +3531,22 @@ export function HomePage() {
         );
       })}
 
-      {/* Quick Live Home Customization Trigger */}
-      <div className="mt-6 flex justify-center">
-        <button
-          type="button"
-          onClick={() => setCustomizeOpen(true)}
-          className={cn(
-            "surface inline-flex min-h-[42px] items-center gap-2 border border-border/70 px-4 py-2 text-xs font-semibold text-muted-foreground transition hover:text-foreground active:scale-95",
-            designId === "editorial" ? "rounded-xl" : "rounded-full",
-          )}
-        >
-          <SlidersHorizontal className="size-3.5 text-primary" />
-          <span>تخصيص شكل وترتيب الرئيسية · {activeDesignMeta.name}</span>
-        </button>
-      </div>
+      {/* Quick Live Home Customization Trigger — Developer Only */}
+      {isDev && (
+        <div className="mt-6 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen(true)}
+            className={cn(
+              "surface inline-flex min-h-[42px] items-center gap-2 border border-border/70 px-4 py-2 text-xs font-semibold text-muted-foreground transition hover:text-foreground active:scale-95",
+              designId === "editorial" ? "rounded-xl" : "rounded-full",
+            )}
+          >
+            <SlidersHorizontal className="size-3.5 text-primary" />
+            <span>تخصيص شكل وترتيب الرئيسية · {activeDesignMeta.name}</span>
+          </button>
+        </div>
+      )}
 
       {/* Coming Soon Features at the Very Bottom */}
       <section aria-label="قريباً" className="mt-8 border-t border-border/70 pt-5">
@@ -3570,7 +3588,7 @@ export function HomePage() {
         </div>
       </section>
 
-      {customizeOpen && (
+      {isDev && customizeOpen && (
         <Suspense fallback={null}>
           <LazyCustomizationSheet
             open={customizeOpen}
@@ -4347,12 +4365,14 @@ function Top300HomeCard({
   todayActiveSeconds,
   isRegisteredUser,
   globalDailyUsageSeconds,
+  showGlobalUsage = false,
   onQuickRegister,
   onGoogleSignIn,
 }: {
   todayActiveSeconds: number;
   isRegisteredUser: boolean;
   globalDailyUsageSeconds: number | null;
+  showGlobalUsage?: boolean;
   onQuickRegister: (name: string) => Promise<string | null>;
   onGoogleSignIn: () => Promise<string | null>;
 }) {
@@ -4386,9 +4406,11 @@ function Top300HomeCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <p className="text-sm font-bold">التوب ٣٠٠ اليوم</p>
-            <span className="font-display text-[11px] font-semibold tabular-nums text-muted-foreground">
-              · {formatDailyHoursNumeric(globalDailyUsageSeconds)} س الكل
-            </span>
+            {showGlobalUsage && (
+              <span className="font-display text-[11px] font-semibold tabular-nums text-muted-foreground">
+                · {formatDailyHoursNumeric(globalDailyUsageSeconds)} س الكل
+              </span>
+            )}
           </div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {todayActiveSeconds > 0

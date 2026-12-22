@@ -36,6 +36,8 @@ import {
   type HomeItemId,
   type StudioAppDesignId,
 } from "../lib/customization";
+import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import { THEMES, useTheme } from "../lib/themes";
 import { cn } from "../lib/utils";
 
@@ -99,7 +101,10 @@ export function CustomizationSheet({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
+
+  if (!open || !isDev) return null;
 
   const filteredThemes = THEMES.filter((opt) => {
     if (themeFilter === "new") return Boolean(opt.isNew);

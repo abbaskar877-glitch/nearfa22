@@ -650,19 +650,23 @@ export const NiRobot = React.memo(function NiRobot({
         )}
         {/* Solid legs */}
         <path
+          className={`nr-leg-l-${uid}`}
           d="M46 109 C45 115 44 121 44 126 C44 130 47 133 52 133 C56 133 58 130 58 126 C58 121 57 115 56 109 Z"
           fill={sliceFill}
         />
         <path
+          className={`nr-leg-r-${uid}`}
           d="M68 109 C67 115 66 121 66 126 C66 130 68 133 72 133 C76 133 80 131 80 127 C80 123 79 117 78 109 Z"
           fill={sliceFill}
         />
         {/* Solid arms */}
         <path
+          className={`nr-arm-l-${uid}`}
           d="M39 81 C30 84 24 92 25 101 C25.6 105.5 29.8 107.8 33.8 106.2 C37.2 104.8 38.4 100.5 39 95.5 C39.6 90.5 41.2 86.5 43.5 83.5 Z"
           fill={sliceFill}
         />
         <path
+          className={cn(`nr-arm-r-${uid}`, isWaving && `nr-wave-arm-${uid}`)}
           d="M85 81 C94 84 100 92 99 101 C98.4 105.5 94.2 107.8 90.2 106.2 C86.8 104.8 85.6 100.5 85 95.5 C84.4 90.5 82.8 86.5 80.5 83.5 Z"
           fill={sliceFill}
         />
@@ -706,32 +710,37 @@ export const NiRobot = React.memo(function NiRobot({
       }}
     >
       <g className={`nr-root-${uid} ${bodyAnim}-${uid}`}>
-        {/* Rear legs & boots */}
-        <path
-          d="M46 109 C45 115 44 121 44 126 C44 130 47 133 52 133 C56 133 58 130 58 126 C58 121 57 115 56 109 Z"
-          fill={`url(#limb-${uid})`}
-          stroke={p.outline}
-          strokeWidth="1.2"
-        />
-        <path
-          d="M68 109 C67 115 66 121 66 126 C66 130 68 133 72 133 C76 133 80 131 80 127 C80 123 79 117 78 109 Z"
-          fill={`url(#limb-${uid})`}
-          stroke={p.outline}
-          strokeWidth="1.2"
-        />
-        {/* Rear arms */}
-        <path
-          d="M39 81 C30 84 24 92 25 101 C25.6 105.5 29.8 107.8 33.8 106.2 C37.2 104.8 38.4 100.5 39 95.5 C39.6 90.5 41.2 86.5 43.5 83.5 Z"
-          fill={`url(#limb-${uid})`}
-          stroke={p.outline}
-          strokeWidth="1.2"
-        />
-        <path
-          d="M85 81 C94 84 100 92 99 101 C98.4 105.5 94.2 107.8 90.2 106.2 C86.8 104.8 85.6 100.5 85 95.5 C84.4 90.5 82.8 86.5 80.5 83.5 Z"
-          fill={`url(#limb-${uid})`}
-          stroke={p.outline}
-          strokeWidth="1.2"
-        />
+        {/* Rear legs & arms (mirrored in SVG space so origins & rotations match the front limbs 1:1 under rotateY(180deg)) */}
+        <g transform="translate(124 0) scale(-1 1)">
+          <path
+            className={`nr-leg-l-${uid}`}
+            d="M46 109 C45 115 44 121 44 126 C44 130 47 133 52 133 C56 133 58 130 58 126 C58 121 57 115 56 109 Z"
+            fill={`url(#limb-${uid})`}
+            stroke={p.outline}
+            strokeWidth="1.2"
+          />
+          <path
+            className={`nr-leg-r-${uid}`}
+            d="M68 109 C67 115 66 121 66 126 C66 130 68 133 72 133 C76 133 80 131 80 127 C80 123 79 117 78 109 Z"
+            fill={`url(#limb-${uid})`}
+            stroke={p.outline}
+            strokeWidth="1.2"
+          />
+          <path
+            className={`nr-arm-l-${uid}`}
+            d="M39 81 C30 84 24 92 25 101 C25.6 105.5 29.8 107.8 33.8 106.2 C37.2 104.8 38.4 100.5 39 95.5 C39.6 90.5 41.2 86.5 43.5 83.5 Z"
+            fill={`url(#limb-${uid})`}
+            stroke={p.outline}
+            strokeWidth="1.2"
+          />
+          <path
+            className={cn(`nr-arm-r-${uid}`, isWaving && `nr-wave-arm-${uid}`)}
+            d="M85 81 C94 84 100 92 99 101 C98.4 105.5 94.2 107.8 90.2 106.2 C86.8 104.8 85.6 100.5 85 95.5 C84.4 90.5 82.8 86.5 80.5 83.5 Z"
+            fill={`url(#limb-${uid})`}
+            stroke={p.outline}
+            strokeWidth="1.2"
+          />
+        </g>
         {/* Sculpted Rear Torso + 3D Mini Jet/Power Pack */}
         <path
           d={

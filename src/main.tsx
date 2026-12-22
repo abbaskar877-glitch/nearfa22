@@ -12,7 +12,7 @@ import {
 const RAW_BASE_URL = import.meta.env.BASE_URL || '/';
 const BASE_PREFIX = RAW_BASE_URL === '/' ? '' : RAW_BASE_URL.replace(/\/$/, '');
 const STATIC_ROOT_RE =
-  /^\/(src\/assets|assets|ui-i18n|grammar|pronunciation|images|models|draco|pwa-|icon\.svg|favicon\.ico|apple-touch-icon\.png|sentence-attributions\.txt)/;
+  /^\/(src\/assets|assets|ui-i18n|grammar|pronunciation|images|models|draco|app-logo|pwa-|icon\.svg|favicon\.ico|apple-touch-icon\.png|sentence-attributions\.txt)/;
 const STORY_COVER_API_RE = /^\/api\/story-cover\//i;
 
 function resolveStaticUrl(raw: string): string {
