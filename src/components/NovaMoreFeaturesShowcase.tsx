@@ -1,10 +1,12 @@
 import React from "react";
 import {
   ArrowLeft,
+  ArrowRight,
   Blocks,
   BookMarked,
   Building2,
   ChevronLeft,
+  ChevronRight,
   Film,
   GraduationCap,
   Headphones,
@@ -19,7 +21,8 @@ import {
 import { Link } from "react-router-dom";
 import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { isDeveloperAdmin, isNirPassVisible } from "../lib/communityStories";
+import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 import { TileIcon3D } from "./Icon3D";
@@ -38,35 +41,45 @@ const TIMELINE_FEATURES = [
     num: "01",
     to: "/sentence-builder",
     title: "مصنع الجمل وأدوات الربط",
+    titleEn: "Sentence Builder",
     sub: "فاعل + فعل + أداة ربط • 1,800 جملة",
+    subEn: "Subject + verb + connector • 1,800 sentences",
     Icon: Puzzle,
   },
   {
     num: "02",
     to: "/cartoons",
     title: "المقاطع الكرتونية",
+    titleEn: "Cartoon Clips",
     sub: "مشاهد مترجمة وحوار تفاعلي",
+    subEn: "Subtitled scenes & interactive dialogue",
     Icon: Film,
   },
   {
     num: "03",
     to: "/listening",
     title: "إستماع يومي",
+    titleEn: "Daily Listening",
     sub: "50 مقطع محادثة لتدريب الأذن",
+    subEn: "50 real conversations for ear training",
     Icon: Headphones,
   },
   {
     num: "04",
     to: "/spelling",
     title: "التدريب على الإملاء",
+    titleEn: "Spelling Practice",
     sub: "اكتب باليد أو اللوحة مع تصحيح فوري",
+    subEn: "Write by hand or keyboard with instant checks",
     Icon: Keyboard,
   },
   {
     num: "05",
     to: "/grammar",
     title: "القواعد الشاملة",
+    titleEn: "Complete Grammar",
     sub: "شرح مبسّط للقواعد والأزمنة • A1–C2",
+    subEn: "Clear grammar & tenses guide • A1–C2",
     Icon: BookMarked,
   },
 ] as const;
@@ -76,7 +89,9 @@ const S_CURVE_FEATURES = [
     num: "01",
     to: "/kids",
     title: "علّم طفلك",
+    titleEn: "Teach Your Child",
     sub: "حروف، كلمات، رسم وقصص مصوّرة للأطفال",
+    subEn: "Letters, words, drawing & kids' picture stories",
     side: "left" as const,
     dark: false,
     Icon: Blocks,
@@ -85,7 +100,9 @@ const S_CURVE_FEATURES = [
     num: "02",
     to: "/nir-pass",
     title: "نير باس المجاني",
+    titleEn: "Free Nir Pass",
     sub: "30 محطة ومهام يومية تفتح لك هدايا وتخصيصات مجانية",
+    subEn: "30 milestones & daily quests unlocking free rewards",
     side: "right" as const,
     dark: true,
     Icon: Ticket,
@@ -94,7 +111,9 @@ const S_CURVE_FEATURES = [
     num: "03",
     to: "/confusables",
     title: "المتشابهات والفروقات",
+    titleEn: "Confusables & Differences",
     sub: "أدق الفروقات في المعنى والنطق والإملاء",
+    subEn: "Subtle differences in meaning, speech & spelling",
     side: "left" as const,
     dark: false,
     iconType: "venn" as const,
@@ -103,7 +122,9 @@ const S_CURVE_FEATURES = [
     num: "04",
     to: "/specialties",
     title: "التخصصات المهنية",
+    titleEn: "Professional Specialties",
     sub: "طب • هندسة • تقنية • أعمال • علوم وقانون",
+    subEn: "Medicine • Engineering • Tech • Business • Law",
     side: "right" as const,
     dark: true,
     Icon: Stethoscope,
@@ -112,7 +133,9 @@ const S_CURVE_FEATURES = [
     num: "05",
     to: "/places",
     title: "مفردات الأماكن",
+    titleEn: "Vocabulary of Places",
     sub: "المطار، المطعم، المستشفى، وأكثر من 20 مكاناً",
+    subEn: "Airport, restaurant, hospital & 20+ real places",
     side: "left" as const,
     dark: false,
     Icon: MapPin,
@@ -121,9 +144,9 @@ const S_CURVE_FEATURES = [
 ] as const;
 
 const CARTOON_BRANCHES = [
-  { to: "/level-zero", label: "المستوى صفر", Icon: AwardZeroIcon },
-  { to: "/tracing", label: "تدريب الكتابة", Icon: PenLine },
-  { to: "/kids", label: "علّم طفلك", Icon: Sparkles },
+  { to: "/level-zero", label: "المستوى صفر", labelEn: "Level Zero", Icon: AwardZeroIcon },
+  { to: "/tracing", label: "تدريب الكتابة", labelEn: "Writing", Icon: PenLine },
+  { to: "/kids", label: "علّم طفلك", labelEn: "For Kids", Icon: Sparkles },
 ] as const;
 
 function AwardZeroIcon({ className }: { className?: string }) {
@@ -167,6 +190,11 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
   isEnglishLang,
   reduceMotion,
 }: NovaMoreFeaturesShowcaseProps) {
+  const { user } = useAuth();
+  const [prefs] = usePrefs();
+  const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
+  const showNirPass = isNirPassVisible(user);
+  const TimelineChevron = isAr ? ChevronLeft : ChevronRight;
   const hoverPrefetch = (to: string) => ({
     onMouseEnter: () => prefetchRoute(to),
     onTouchStart: () => prefetchRoute(to),
@@ -185,7 +213,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         <Link
           to="/cartoons"
           {...hoverPrefetch("/cartoons")}
-          aria-label="المقاطع الكرتونية - شاهد الآن"
+          aria-label={isAr ? "المقاطع الكرتونية - شاهد الآن" : "Cartoon Clips - Watch now"}
           className="group relative block w-full overflow-hidden rounded-[22px] border border-[#4A3222]/55 bg-[#F7F1E3] shadow-[0_14px_30px_-18px_rgba(59,37,24,0.34)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9E6E46] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]"
         >
           {/* Exact user-supplied artwork cropped cleanly to the main card with zero modification */}
@@ -193,7 +221,11 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
             viewBox="118 176 2064 930"
             className="block h-auto w-full transition-transform duration-300 group-hover:scale-[1.012]"
             role="img"
-            aria-label="المقاطع الكرتونية - تعلّم اللغة من خلال الرسوم المتحركة والقصص المصورة"
+            aria-label={
+              isAr
+                ? "المقاطع الكرتونية - تعلّم اللغة من خلال الرسوم المتحركة والقصص المصورة"
+                : "Cartoon Clips - Learn through animated stories and dialogues"
+            }
           >
             <image
               href={assetUrl("/assets/aistudio/1797782260611_9653e829.jpg")}
@@ -204,6 +236,26 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
               preserveAspectRatio="none"
             />
           </svg>
+          {!isAr && (
+            <div
+              dir="ltr"
+              className="pointer-events-none absolute inset-y-0 right-0 flex w-[47%] flex-col items-start justify-center bg-gradient-to-l from-[#F7F1E3] via-[#F7F1E3] to-[#F7F1E3]/92 px-3.5 py-2 text-left sm:px-6"
+            >
+              <span className="rounded-full border border-[#9E6E46]/35 bg-[#EFE6D3] px-2 py-0.5 text-[8.5px] font-bold tracking-wide text-[#755B4A] sm:text-[10px]">
+                Visual Path · Cartoons
+              </span>
+              <h3 className="mt-1 font-display text-[17px] font-black leading-tight text-[#3B2518] sm:text-[24px]">
+                Cartoon Clips
+              </h3>
+              <p className="mt-1 text-[10px] font-medium leading-snug text-[#6F5544] sm:text-[12.5px]">
+                Learn through animated scenes &amp; dialogues
+              </p>
+              <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#4A3222] px-3 py-1 text-[10px] font-extrabold text-[#FAF6EE] shadow-xs sm:px-4 sm:py-1.5 sm:text-[12px]">
+                <span>Watch now</span>
+                <ArrowRight className="size-3" />
+              </span>
+            </div>
+          )}
         </Link>
 
         {/* Live Branching Curved Connector down to 3 Interactive Links */}
@@ -231,13 +283,13 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
             />
           </svg>
 
-          <div dir="rtl" className="grid grid-cols-3 gap-2 sm:gap-3">
-            {CARTOON_BRANCHES.map(({ to, label, Icon }) => (
+          <div dir={isAr ? "rtl" : "ltr"} className="grid grid-cols-3 gap-2 sm:gap-3">
+            {CARTOON_BRANCHES.map(({ to, label, labelEn, Icon }) => (
               <Link
                 key={to}
                 to={to}
                 {...hoverPrefetch(to)}
-                className="group flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-[16px] border-[1.5px] border-[#4A3222]/80 bg-[#F7F1E3] px-2 py-2.5 text-[#3B2518] shadow-[0_6px_14px_-10px_rgba(59,37,24,0.34),inset_0_0_0_1.5px_rgba(158,110,70,0.16)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9E6E46] hover:bg-[#FAF6EE] active:scale-[0.97] sm:min-h-[60px] sm:flex-row sm:gap-2"
+                className="group flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-[16px] border-[1.5px] border-[#4A3222]/80 bg-[#F7F1E3] px-1.5 py-2 text-center text-[#3B2518] shadow-[0_6px_14px_-10px_rgba(59,37,24,0.34),inset_0_0_0_1.5px_rgba(158,110,70,0.16)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9E6E46] hover:bg-[#FAF6EE] active:scale-[0.97] sm:min-h-[60px] sm:flex-row sm:gap-2 sm:px-2.5"
               >
                 {to === "/level-zero" ? (
                   <AwardZeroIcon />
@@ -246,8 +298,8 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                     <Icon className="size-3.5" strokeWidth={2.1} />
                   </span>
                 )}
-                <span className="truncate font-display text-[12px] font-extrabold leading-none text-[#3B2518] sm:text-[14.5px]">
-                  {label}
+                <span className="max-w-full truncate font-display text-[11px] font-extrabold leading-tight text-[#3B2518] sm:text-[13.5px]">
+                  {isAr ? label : labelEn}
                 </span>
               </Link>
             ))}
@@ -262,10 +314,12 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         <div className="mb-3.5 flex items-end justify-between gap-2 px-0.5">
           <div>
             <h2 className="font-display text-[17px] font-extrabold text-[#3B2518] sm:text-[19px]">
-              أقسام التعلّم الأساسية
+              {isAr ? "أقسام التعلّم الأساسية" : "Core Learning Sections"}
             </h2>
             <p className="mt-0.5 text-[11.5px] text-[#755B4A]">
-              خمس محطات رئيسية مرتّبة لإتقان اللغة عملياً
+              {isAr
+                ? "خمس محطات رئيسية مرتّبة لإتقان اللغة عملياً"
+                : "Five structured stations to master the language"}
             </p>
           </div>
           <span className="font-mono text-[11px] font-bold text-[#9E6E46]">01 – 05</span>
@@ -286,7 +340,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
             className="pointer-events-none absolute -bottom-1 start-[22px] size-3.5 -translate-x-1/2 rounded-full bg-[#9E6E46] sm:start-[26px]"
           />
 
-          {TIMELINE_FEATURES.map(({ num, to, title, sub, Icon }) => (
+          {TIMELINE_FEATURES.map(({ num, to, title, titleEn, sub, subEn, Icon }) => (
             <Link
               key={num}
               to={to}
@@ -313,13 +367,13 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                 <div className="relative z-10 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <h3 className="truncate font-display text-[15px] font-extrabold text-[#3B2518] sm:text-[17.5px]">
-                      {title}
+                      {isAr ? title : titleEn}
                     </h3>
                     <p className="mt-0.5 truncate text-[11px] font-medium text-[#755B4A] sm:text-[12.5px]">
-                      {sub}
+                      {isAr ? sub : subEn}
                     </p>
                   </div>
-                  <ChevronLeft className="size-4 shrink-0 text-[#9E6E46] transition group-hover:-translate-x-1 group-hover:text-[#3B2518]" />
+                  <TimelineChevron className="size-4 shrink-0 text-[#9E6E46] transition group-hover:text-[#3B2518]" />
                 </div>
               </div>
             </Link>
@@ -334,13 +388,13 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         <div className="mb-5 flex items-center justify-center gap-2 text-center">
           <Sparkles className="size-4 text-[#C99B63]" />
           <h2 className="font-display text-[19px] font-black text-[#3B2518] sm:text-[22px]">
-            مزايا ومميزات إضافية
+            {isAr ? "مزايا ومميزات إضافية" : "Extra Learning Features"}
           </h2>
           <Sparkles className="size-4 text-[#C99B63]" />
         </div>
 
         <div className="space-y-4">
-          {S_CURVE_FEATURES.map((item) => {
+          {S_CURVE_FEATURES.filter((item) => showNirPass || item.to !== "/nir-pass").map((item) => {
             const isLeft = item.side === "left";
             return (
               <Link
@@ -407,7 +461,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                       item.dark ? "text-[#FAF6EE]" : "text-[#3B2518]",
                     )}
                   >
-                    {item.title}
+                    {isAr ? item.title : item.titleEn}
                   </h3>
                   <p
                     className={cn(
@@ -415,7 +469,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                       item.dark ? "text-[#E9D7C2]/90" : "text-[#755B4A]",
                     )}
                   >
-                    {item.sub}
+                    {isAr ? item.sub : item.subEn}
                   </p>
                 </div>
               </Link>
@@ -425,34 +479,36 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
       </div>
 
       {/* =================================================================== */}
-      {/* 4. NIR PASS SEASON 1 BANNER (Exact Full Astronaut Image — Image 4)  */}
+      {/* 4. NIR PASS SEASON 1 BANNER (Developer & Dev Environment Only)      */}
       {/* =================================================================== */}
-      <Link
-        to="/nir-pass"
-        {...hoverPrefetch("/nir-pass")}
-        aria-label="الموسم الأول - نير باس المجاني"
-        className="group relative block overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-200 hover:-translate-y-0.5 hover:border-[#E5CB8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]"
-      >
-        <img
-          src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
-          alt="الموسم الأول - نير باس المجاني"
-          className="block h-auto w-full transition-transform duration-300 group-hover:scale-[1.015]"
-          loading="lazy"
-        />
+      {showNirPass && (
+        <Link
+          to="/nir-pass"
+          {...hoverPrefetch("/nir-pass")}
+          aria-label="الموسم الأول - نير باس المجاني"
+          className="group relative block overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-200 hover:-translate-y-0.5 hover:border-[#E5CB8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]"
+        >
+          <img
+            src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
+            alt="الموسم الأول - نير باس المجاني"
+            className="block h-auto w-full transition-transform duration-300 group-hover:scale-[1.015]"
+            loading="lazy"
+          />
 
-        {/* Subtle live badge only when the user has unlocked progress or claimable rewards */}
-        {(nirPassTier > 0 || nirPassClaimable > 0) && (
-          <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F1CFA0]/65 bg-[#2A180E]/88 px-2.5 py-1 text-[10.5px] font-extrabold text-[#F4D3A3] backdrop-blur-sm">
-            {nirPassClaimable > 0 ? (
-              <span>{nirPassClaimable} جائزة جاهزة</span>
-            ) : (
-              <span dir="ltr" className="font-mono tabular-nums">
-                {nirPassTier}/30
-              </span>
-            )}
-          </div>
-        )}
-      </Link>
+          {/* Subtle live badge only when the user has unlocked progress or claimable rewards */}
+          {(nirPassTier > 0 || nirPassClaimable > 0) && (
+            <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F1CFA0]/65 bg-[#2A180E]/88 px-2.5 py-1 text-[10.5px] font-extrabold text-[#F4D3A3] backdrop-blur-sm">
+              {nirPassClaimable > 0 ? (
+                <span>{nirPassClaimable} جائزة جاهزة</span>
+              ) : (
+                <span dir="ltr" className="font-mono tabular-nums">
+                  {nirPassTier}/30
+                </span>
+              )}
+            </div>
+          )}
+        </Link>
+      )}
 
       {/* =================================================================== */}
       {/* 5. LEADERBOARD PREVIEW CARD + CURVED GAUGE DIAL (Image 6 Exact)     */}

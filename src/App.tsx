@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Crown, KeyRound } from "lucide-react";
 import { HashRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { BottomNav, hasBottomNav } from "./components/BottomNav";
@@ -21,7 +22,11 @@ import {
   startRealStudyTracking,
 } from "./lib/realStudyTracker";
 import { LazyPages, prewarmCoreRoutes } from "./lib/routePrefetch";
-import { syncTop300RankRewards } from "./lib/stageKeys";
+import {
+  grantCompensationGiftIfEligible,
+  syncTop300RankRewards,
+  type CompensationGiftResult,
+} from "./lib/stageKeys";
 import { useTheme } from "./lib/themes";
 import { HomePage } from "./pages/HomePage";
 
@@ -153,6 +158,14 @@ function AppShell() {
   const onboardingDone = user ? onboardingVersion >= 0 && hasCompletedOnboardingFast(user.id) : true;
   const tourNeeded = user ? hasQueuedGuidedTourFast(user.id) : false;
   const [mountCompanion, setMountCompanion] = useState(false);
+  const [compGift, setCompGift] = useState<CompensationGiftResult | null>(null);
+
+  useEffect(() => {
+    const gift = grantCompensationGiftIfEligible();
+    if (gift.granted) {
+      setCompGift(gift);
+    }
+  }, []);
 
   useEffect(() => {
     prewarmCoreRoutes();
@@ -441,6 +454,49 @@ function AppShell() {
         <Suspense fallback={null}>
           <LazyNiCompanion />
         </Suspense>
+      )}
+      {compGift && !showSplash && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="comp-gift-title"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#2A1B12]/55 p-4 backdrop-blur-[2px]"
+        >
+          <div className="w-full max-w-sm rounded-[28px] border border-[#C99B63]/55 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)] animate-pop">
+            <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-[#6B462B] to-[#362014] text-[#F1CFA0] shadow-md">
+              <Crown className="size-7" />
+            </div>
+            <h2 id="comp-gift-title" className="font-display text-xl font-extrabold">
+              هدية تعويض خاصة لك!
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#755B4A]">
+              نعتذر عن أي خلل واجهته في التحديث السابق. تقديراً لصبرك أضفنا إلى رصيدك الآن:
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] p-3">
+                <KeyRound className="mx-auto size-6 text-[#9E6E46]" />
+                <p className="font-display mt-1.5 text-2xl font-extrabold tabular-nums text-[#3B2518]">
+                  +{compGift.normalAdded}
+                </p>
+                <p className="text-[11px] font-bold text-[#755B4A]">مفتاح عادي</p>
+              </div>
+              <div className="rounded-2xl border border-[#C99B63]/50 bg-[#F6E9CE] p-3">
+                <Crown className="mx-auto size-6 text-[#B67A28]" />
+                <p className="font-display mt-1.5 text-2xl font-extrabold tabular-nums text-[#3B2518]">
+                  +{compGift.goldenAdded}
+                </p>
+                <p className="text-[11px] font-bold text-[#755B4A]">مفاتيح ذهبية</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCompGift(null)}
+              className="mt-5 h-12 w-full rounded-2xl bg-[#4A3222] text-sm font-bold text-[#FAF6EE] shadow-md transition hover:bg-[#3B2518] active:scale-[0.98]"
+            >
+              شكراً! ابدأ التعلّم
+            </button>
+          </div>
+        </div>
       )}
       <Toaster position="top-center" />
     </>

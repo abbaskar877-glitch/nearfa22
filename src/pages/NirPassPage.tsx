@@ -14,8 +14,10 @@ import {
   Unlock,
   X,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
+import { useAuth } from "../lib/auth";
+import { isNirPassVisible } from "../lib/communityStories";
 import goldenKeyArtwork from "../assets/images/nir_pass_golden_key_1797448837059.jpg";
 import grandChestArtwork from "../assets/images/nir_pass_grand_chest_1797448840364.jpg";
 import mysteryCrateArtwork from "../assets/images/nir_pass_mystery_crate_1797448835963.jpg";
@@ -1011,6 +1013,8 @@ function SecondaryWaveRow({
 /* -------------------------------------------------------------------------- */
 
 export function NirPassPage() {
+  const { user } = useAuth();
+  const canViewNirPass = isNirPassVisible(user);
   const pass = useNirPass();
   const levelProgress = useLevelProgress();
   const keysState = useStageKeys();
@@ -1286,6 +1290,10 @@ export function NirPassPage() {
     }
     return selectedTier.reward.shortLabelAr;
   }, [selectedTier]);
+
+  if (!canViewNirPass) {
+    return <Navigate to="/" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF6EE] pb-24 pt-2.5 text-[#3B2518]">

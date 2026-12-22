@@ -21,6 +21,7 @@ export interface AudioCardPalette {
   wave: string;
   waveAlt: string;
   subtitleAr: string;
+  subtitleEn: string;
 }
 
 export const AUDIO_CARD_PALETTES: readonly AudioCardPalette[] = [
@@ -38,6 +39,7 @@ export const AUDIO_CARD_PALETTES: readonly AudioCardPalette[] = [
     wave: "#D6DFF2",
     waveAlt: "#8E9EC6",
     subtitleAr: "بث صوتي · قصص مسموعة",
+    subtitleEn: "Audio series · Spoken stories",
   },
   {
     id: "desert-echo",
@@ -53,6 +55,7 @@ export const AUDIO_CARD_PALETTES: readonly AudioCardPalette[] = [
     wave: "#F6DFC3",
     waveAlt: "#DDA67B",
     subtitleAr: "حوار صوتي · مشاهد واقعية",
+    subtitleEn: "Dialogue · Real scenes",
   },
   {
     id: "olive-lantern",
@@ -68,6 +71,7 @@ export const AUDIO_CARD_PALETTES: readonly AudioCardPalette[] = [
     wave: "#D7D6BF",
     waveAlt: "#9AA083",
     subtitleAr: "بودكاست حواري · تأملات",
+    subtitleEn: "Talk podcast · Reflections",
   },
   {
     id: "sea-stories",
@@ -83,6 +87,7 @@ export const AUDIO_CARD_PALETTES: readonly AudioCardPalette[] = [
     wave: "#D4E8EB",
     waveAlt: "#7CAFC2",
     subtitleAr: "بودكاست روائي · حكايات مسموعة",
+    subtitleEn: "Story podcast · Audio tales",
   },
 ] as const;
 
@@ -751,6 +756,7 @@ interface AudioCoverProps {
   variant?: "card" | "compact";
   size?: "sm" | "md";
   isPlaying?: boolean;
+  uiLang?: string;
   className?: string;
 }
 
@@ -764,8 +770,10 @@ export function AudioCover({
   variant = "card",
   size = "sm",
   isPlaying = false,
+  uiLang,
   className,
 }: AudioCoverProps) {
+  const isNonAr = Boolean(uiLang && uiLang.split("-")[0] !== "ar");
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const palette = getAudioPalette(id, title, episodeNumber);
   const epTag = String(episodeNumber).padStart(2, "0");
@@ -882,7 +890,7 @@ export function AudioCover({
             fontFamily: '"Amiri", Georgia, "IBM Plex Sans Arabic", serif',
           }}
         >
-          {arabicTitle || title}
+          {isNonAr ? title || arabicTitle : arabicTitle || title}
         </p>
         <span
           className={cn(
@@ -891,7 +899,7 @@ export function AudioCover({
           )}
           style={{ color: palette.subtext }}
         >
-          {palette.subtitleAr}
+          {isNonAr ? palette.subtitleEn : palette.subtitleAr}
         </span>
       </div>
 

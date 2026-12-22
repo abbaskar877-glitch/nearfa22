@@ -46,6 +46,7 @@ const WARM_PODCAST_PALETTE: AudioCardPalette = {
   accent: "#F1CFA0",
   ink: "#3B2518",
   subtitleAr: "بودكاست صوتي",
+  subtitleEn: "Audio podcast",
 };
 
 interface PodcastCapsulePlayerProps {
@@ -549,7 +550,13 @@ export function PodcastCapsulePlayer({
 
   if (!activeEpisode) return null;
 
-  const hostsSubtitle = `${activeEpisode.cefrCode} · الحلقة ${activeEpisode.episodeNumber} · ${activeEpisode.hosts.a.name} & ${activeEpisode.hosts.b.name}`;
+  const isNonAr = Boolean(uiLang && uiLang.split("-")[0] !== "ar");
+  const hostsSubtitle = isNonAr
+    ? `${activeEpisode.cefrCode} · Ep ${activeEpisode.episodeNumber} · ${activeEpisode.hosts.a.name} & ${activeEpisode.hosts.b.name}`
+    : `${activeEpisode.cefrCode} · الحلقة ${activeEpisode.episodeNumber} · ${activeEpisode.hosts.a.name} & ${activeEpisode.hosts.b.name}`;
+  const displayEpTitle = isNonAr
+    ? activeEpisode.title || activeEpisode.arabicTitle
+    : activeEpisode.arabicTitle || activeEpisode.title;
 
   return (
     <section
@@ -654,7 +661,7 @@ export function PodcastCapsulePlayer({
                   fontFamily: '"Amiri", Georgia, "IBM Plex Sans Arabic", serif',
                 }}
               >
-                {activeEpisode.arabicTitle || activeEpisode.title}
+                {displayEpTitle}
               </h3>
               <ChevronRight
                 className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5"
@@ -663,7 +670,7 @@ export function PodcastCapsulePlayer({
             </Link>
 
             <p
-              dir="rtl"
+              dir={isNonAr ? "ltr" : "rtl"}
               className="mt-0.5 truncate text-left text-[10px] font-medium sm:text-[10.5px]"
               style={{ color: palette.subtext }}
             >

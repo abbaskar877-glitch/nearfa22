@@ -1232,8 +1232,8 @@ function selectBalancedSeedItems(
   }
 
   if (mode === "adaptive") {
-    // Rich randomized pool: 12 items per level (2 per skill per level) = 72 freshly drawn items across A1..C2
-    // so the real-time adaptive engine can branch up/down smoothly with zero repetition!
+    // Rich randomized pool: draw ALL 18 items per level (3 per skill per level) = 108 items across A1..C2
+    // so the real-time adaptive engine can branch up/down smoothly with maximum variety!
     const pool: SeedPlacementItem[] = [];
     for (let lvl = 0; lvl < 6; lvl++) {
       const levelItems = ALL_PLACEMENT_BANK.filter((s) => s.level === lvl);
@@ -1242,26 +1242,64 @@ function selectBalancedSeedItems(
           levelItems.filter((s) => s.skill === sk),
           `${seed}-adp-${lvl}-${sk}`,
         );
-        pool.push(...shuffled.slice(0, 2));
+        pool.push(...shuffled);
       }
     }
     return pool;
   }
 
-  // "full" backward-compatible mode: 36 randomized questions (6 per level, 1 per skill per level)
+  // "full" comprehensive mode: 100 varied real questions across all 6 CEFR levels (A1..C2)
+  // balanced across all 6 skills ([17, 17, 17, 17, 16, 16] = 100) for accurate real-level placement.
+  const levelQuotas = [17, 17, 17, 17, 16, 16];
   const fullList: SeedPlacementItem[] = [];
   for (let lvl = 0; lvl < 6; lvl++) {
+    const quota = levelQuotas[lvl] ?? 16;
     const levelItems = ALL_PLACEMENT_BANK.filter((s) => s.level === lvl);
-    const skillOrder = deterministicShuffle(PLACEMENT_SKILLS, `${seed}-full-${lvl}`);
-    for (const sk of skillOrder) {
-      const shuffled = deterministicShuffle(
+    const bySkill = PLACEMENT_SKILLS.map((sk) =>
+      deterministicShuffle(
         levelItems.filter((s) => s.skill === sk),
         `${seed}-full-${lvl}-${sk}`,
+      ),
+    );
+    const levelPicked: SeedPlacementItem[] = [];
+    let round = 0;
+    while (levelPicked.length < quota && round < 10) {
+      const order = deterministicShuffle(
+        bySkill.map((_, idx) => idx),
+        `${seed}-full-r-${lvl}-${round}`,
       );
-      if (shuffled[0]) fullList.push(shuffled[0]);
+      let addedAny = false;
+      for (const skIdx of order) {
+        if (levelPicked.length >= quota) break;
+        const candidate = bySkill[skIdx][round];
+        if (candidate) {
+          levelPicked.push(candidate);
+          addedAny = true;
+        }
+      }
+      if (!addedAny) break;
+      round += 1;
     }
+    fullList.push(...levelPicked);
   }
-  return fullList;
+  // Interleave levels in balanced waves of 6 (A1..C2 shuffled per wave) so the 100-question test feels engaging and smooth
+  const waveShuffled: SeedPlacementItem[] = [];
+  const buckets: SeedPlacementItem[][] = [0, 1, 2, 3, 4, 5].map((lvl) =>
+    deterministicShuffle(
+      fullList.filter((item) => item.level === lvl),
+      `${seed}-wave-${lvl}`,
+    ),
+  );
+  let wave = 0;
+  while (waveShuffled.length < fullList.length && wave < 20) {
+    const lvlOrder = deterministicShuffle([0, 1, 2, 3, 4, 5], `${seed}-worder-${wave}`);
+    for (const lvl of lvlOrder) {
+      const next = buckets[lvl][wave];
+      if (next) waveShuffled.push(next);
+    }
+    wave += 1;
+  }
+  return waveShuffled.slice(0, 100);
 }
 
 export interface PlacementTestPayload {

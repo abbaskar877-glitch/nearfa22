@@ -243,6 +243,30 @@ export function isDeveloperAdmin(user: AuthUser | null): boolean {
   );
 }
 
+/** Nir Pass is visible only to the developer account or inside development environments. */
+export function isNirPassVisible(user: AuthUser | null): boolean {
+  if (isDeveloperAdmin(user)) return true;
+  if (import.meta.env.DEV) return true;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host.startsWith("ais-dev-")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isDevEnvironment(): boolean {
+  if (import.meta.env.DEV) return true;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host.startsWith("ais-dev-")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function resolveQuickAuthorId(user: AuthUser | null): string {
   if (user && COMMUNITY_STORY_LIMITS.QUICK_ID_RE.test(user.id)) {
     return user.id;
@@ -406,6 +430,7 @@ export async function checkAuthorBanStatus(
 }
 
 export async function moderateCommunityStoryBeforeSave(params: {
+  user?: AuthUser;
   authorId: string;
   authorName: string;
   authorAvatar?: string;
@@ -419,27 +444,67 @@ export async function moderateCommunityStoryBeforeSave(params: {
   isPublished: boolean;
   chapters: Array<{ title: string; content: string }>;
 }): Promise<{ proofToken: string; deferredAiCheck: boolean }> {
-  const authHeaders = await getVerifiedCallerAuthHeaders(undefined, params.authorId);
-  const res = await fetch("/api/community-stories/moderate", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders },
-    body: JSON.stringify(params),
-    signal: AbortSignal.timeout(16_000),
-  });
+  const { user, ...bodyPayload } = params;
+  const authHeaders = await getVerifiedCallerAuthHeaders(user, params.authorId);
+
+  let res: Response;
+  try {
+    res = await fetch("/api/community-stories/moderate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify(bodyPayload),
+      signal: AbortSignal.timeout(14_000),
+    });
+  } catch {
+    // Network timeout or backend unavailable: defer to server save / Firestore fallback
+    return { proofToken: "", deferredAiCheck: true };
+  }
+
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    // Static host (e.g. GitHub Pages) returns HTML for /api/* — never report as policy violation
+    return { proofToken: "", deferredAiCheck: true };
+  }
+
   const payload = (await res.json().catch(() => ({}))) as {
     approved?: boolean;
+    category?: string;
     reasonAr?: string;
     error?: string;
     proofToken?: string;
     deferredAiCheck?: boolean;
   };
-  if (!res.ok || payload.approved !== true || !payload.proofToken) {
+
+  // Explicit moderation rejection (422 or explicit violation category from backend)
+  if (
+    res.status === 422 ||
+    (payload.approved === false &&
+      (payload.category === "explicit_sexual" ||
+        payload.category === "sexual_innuendo" ||
+        payload.category === "profanity" ||
+        payload.category === "nsfw_image"))
+  ) {
     throw new Error(
       payload.reasonAr ||
         payload.error ||
-        "تم رفض القصة لأنها تخالف معايير الأمان والمحتوى اللائق في التطبيق.",
+        "تم رفض القصة لأنها تحتوي على عبارات أو صورة غير مناسبة لمعايير التطبيق.",
     );
   }
+
+  // Real auth or ban errors (401/403)
+  if (res.status === 401 || res.status === 403) {
+    throw new Error(
+      payload.reasonAr ||
+        payload.error ||
+        "يرجى تسجيل الدخول مجدداً قبل نشر القصة.",
+    );
+  }
+
+  // Transient server error (5xx/404/rate-limit): never show a false policy violation
+  if (!res.ok || !payload.proofToken) {
+    return { proofToken: "", deferredAiCheck: true };
+  }
+
   return {
     proofToken: payload.proofToken,
     deferredAiCheck: Boolean(payload.deferredAiCheck),
@@ -1041,6 +1106,7 @@ export async function saveCommunityStory(params: {
 
   // Fast content & cover image check before saving
   const { proofToken: moderationProof, deferredAiCheck } = await moderateCommunityStoryBeforeSave({
+    user,
     authorId: effectiveAuthorId,
     authorName: clean.cleanAuthorName,
     authorAvatar: clean.cleanAvatar,
@@ -1060,21 +1126,24 @@ export async function saveCommunityStory(params: {
   const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveAuthorId);
   let serverSaved: CommunityStoryDetail | null = null;
   try {
+    const reqHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...authHeaders,
+      "x-owner-key": ownerKey,
+    };
+    if (moderationProof) {
+      reqHeaders["x-moderation-proof"] = moderationProof;
+    }
     const res = await fetch("/api/community-stories", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...authHeaders,
-        "x-owner-key": ownerKey,
-        "x-moderation-proof": moderationProof,
-      },
+      headers: reqHeaders,
       body: JSON.stringify({
         storyId,
         authorId: effectiveAuthorId,
         authorName: clean.cleanAuthorName,
         authorAvatar: clean.cleanAvatar,
         ownerKey,
-        moderationProof,
+        ...(moderationProof ? { moderationProof } : {}),
         deferredAiCheck,
         title: clean.cleanTitle,
         arabicTitle: clean.cleanArabicTitle,

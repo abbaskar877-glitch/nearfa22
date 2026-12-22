@@ -284,7 +284,7 @@ export interface AiVoiceProfile {
 }
 
 export const AI_VOICES: AiVoiceProfile[] = [
-  { id: "m1", name: "آدم", gender: "male", genderLabel: "ولد", tag: "واضح ومتزن" },
+  { id: "m1", name: "آدم", gender: "male", genderLabel: "ولد", tag: "قوي وواضح" },
   { id: "m2", name: "كريم", gender: "male", genderLabel: "ولد", tag: "دافئ وعميق" },
   { id: "m3", name: "طارق", gender: "male", genderLabel: "ولد", tag: "حيوي ونقي" },
   { id: "f1", name: "سارة", gender: "female", genderLabel: "بنت", tag: "نبرة واضحة" },
@@ -305,7 +305,7 @@ const AI_VOICES_I18N: Record<
   Record<string, { name: string; genderLabel: string; tag: string }>
 > = {
   m1: {
-    en: { name: "Adam", genderLabel: "Male", tag: "Clear & balanced" },
+    en: { name: "Adam", genderLabel: "Male", tag: "Strong & clear" },
     de: { name: "Adam", genderLabel: "Mann", tag: "Klar & ausgewogen" },
     ja: { name: "アダム", genderLabel: "男性", tag: "明瞭で落ち着いた声" },
     ko: { name: "아담", genderLabel: "남성", tag: "또렷하고 균형 잡힘" },
@@ -482,11 +482,12 @@ if (typeof window !== "undefined" && window.speechSynthesis) {
 }
 
 const MALE_VOICE_PRIORITY = [
-  "andrew",
-  "brian",
   "christopher",
-  "guy",
+  "eric",
+  "brian",
   "ryan",
+  "andrew",
+  "guy",
   "keita",
   "ichiro",
   "otoya",
@@ -906,7 +907,7 @@ export async function fetchNeuralTtsBlobUrl(
   const slowBucket =
     rate <= 0.68 ? "vslow" : rate <= 0.8 ? "slow" : rate >= 1.12 ? "fast" : "norm";
   const voiceId = resolveRequestedVoiceId(voice);
-  const key = `v3|${langKey}|${slowBucket}|${voiceId}|${style}|${clean}`;
+  const key = `v4|${langKey}|${slowBucket}|${voiceId}|${style}|${clean}`;
 
   const cached = ttsBlobCache.get(key);
   if (cached) return cached;
@@ -920,7 +921,7 @@ export async function fetchNeuralTtsBlobUrl(
       lang: langKey,
       rate: String(rate),
       voice: voiceId,
-      v: "3",
+      v: "4",
     });
     if (style === "podcast") qs.set("style", "podcast");
     const res = await fetch(`/api/tts?${qs.toString()}`);
@@ -1031,9 +1032,9 @@ function speakWithBrowserFallback(
       voiceInfo.gender,
     );
     if (voice) utt.voice = voice;
-    utt.pitch = voiceInfo.gender === "female" ? 1.03 : 0.96;
+    utt.pitch = voiceInfo.gender === "female" ? 1.03 : 0.90;
     // Deliberate, clear rate so consonants never clip on mobile synthesizers
-    const baseRate = wordCount <= 2 ? Math.min(rate, 0.86) : Math.min(rate, 0.94);
+    const baseRate = wordCount <= 2 ? Math.min(rate, 0.88) : Math.min(rate, 0.94);
     utt.rate = Math.max(0.72, Math.min(1.15, baseRate));
     utt.onend = () => {
       if (activeUtterance === utt) activeUtterance = null;

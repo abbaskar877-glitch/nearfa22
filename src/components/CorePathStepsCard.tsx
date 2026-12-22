@@ -1,7 +1,8 @@
 import React from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { assetUrl } from "../lib/assetUrl";
+import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 
 export interface CorePathStepsCardProps {
@@ -24,42 +25,73 @@ interface StepCardDef {
 export const CorePathStepsCard = React.memo(function CorePathStepsCard({
   placementCefr,
 }: CorePathStepsCardProps) {
+  const [prefs] = usePrefs();
+  const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
   const hoverPrefetch = (path: string) => ({
     onMouseEnter: () => prefetchRoute(path),
     onTouchStart: () => prefetchRoute(path),
   });
 
-  const cards: StepCardDef[] = [
-    {
-      to: "/placement",
-      title: "تحديد المستوى",
-      sub: placementCefr ? `مستواك: ${placementCefr}` : "اعرف مستواك A1-C2",
-      badge: "اختبر الآن",
-      viewBox: "1939 561 371 361",
-      label: "بوصلة تحديد المستوى",
-    },
-    {
-      to: "/survival",
-      title: "جمل يومية مهمة",
-      sub: "1,000 عبارة أساسية",
-      badge: "تحدث بثقة",
-      viewBox: "1185 568 319 330",
-      label: "لفافة الجمل اليومية",
-    },
-    {
-      to: "/learn/vocab",
-      title: "مفردات المسار",
-      sub: "بطاقات المراحل",
-      badge: "كلمات شاملة",
-      viewBox: "394 561 335 350",
-      label: "بطاقات مفردات المسار",
-    },
-  ];
+  const cards: StepCardDef[] = isAr
+    ? [
+        {
+          to: "/placement",
+          title: "تحديد المستوى",
+          sub: placementCefr ? `مستواك: ${placementCefr}` : "اعرف مستواك A1-C2",
+          badge: "اختبر الآن",
+          viewBox: "1939 561 371 361",
+          label: "بوصلة تحديد المستوى",
+        },
+        {
+          to: "/survival",
+          title: "جمل يومية مهمة",
+          sub: "1,000 عبارة أساسية",
+          badge: "تحدث بثقة",
+          viewBox: "1185 568 319 330",
+          label: "لفافة الجمل اليومية",
+        },
+        {
+          to: "/learn/vocab",
+          title: "مفردات المسار",
+          sub: "بطاقات المراحل",
+          badge: "كلمات شاملة",
+          viewBox: "394 561 335 350",
+          label: "بطاقات مفردات المسار",
+        },
+      ]
+    : [
+        {
+          to: "/placement",
+          title: "Placement Test",
+          sub: placementCefr ? `Your level: ${placementCefr}` : "Find level A1–C2",
+          badge: "Test now",
+          viewBox: "1939 561 371 361",
+          label: "Placement test compass",
+        },
+        {
+          to: "/survival",
+          title: "Daily Phrases",
+          sub: "1,000 essential phrases",
+          badge: "Speak clearly",
+          viewBox: "1185 568 319 330",
+          label: "Daily phrases scroll",
+        },
+        {
+          to: "/learn/vocab",
+          title: "Path Vocabulary",
+          sub: "Stage flashcards",
+          badge: "Core words",
+          viewBox: "394 561 335 350",
+          label: "Path vocabulary flashcards",
+        },
+      ];
+
+  const ArrowIcon = isAr ? ArrowLeft : ArrowRight;
 
   return (
     <section
-      dir="rtl"
-      aria-label="الخطوات الأساسية للمسار"
+      dir={isAr ? "rtl" : "ltr"}
+      aria-label={isAr ? "الخطوات الأساسية للمسار" : "Core Path Steps"}
       className="rounded-[26px] border border-[#C9A27C]/65 bg-[#FAF6EE] p-3.5 shadow-[0_14px_30px_-20px_rgba(59,37,24,0.32)] sm:p-5"
     >
       {/* Header row */}
@@ -96,7 +128,7 @@ export const CorePathStepsCard = React.memo(function CorePathStepsCard({
             <circle cx="18" cy="18" r="2.2" fill="#6E4425" />
           </svg>
           <h2 className="truncate font-display text-[15.5px] font-black tracking-tight text-[#3B2518] sm:text-[18.5px]">
-            الخطوات الأساسية للمسار
+            {isAr ? "الخطوات الأساسية للمسار" : "Core Path Steps"}
           </h2>
         </div>
 
@@ -105,8 +137,8 @@ export const CorePathStepsCard = React.memo(function CorePathStepsCard({
           {...hoverPrefetch("/learn")}
           className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C9A27C]/75 bg-[#FBF6EB] px-3 py-1.5 text-[11px] font-extrabold text-[#4A3222] transition hover:border-[#9E6E46] hover:bg-[#EFE2CB] active:scale-[0.97] sm:px-3.5 sm:text-[12px]"
         >
-          <span>عرض الكل</span>
-          <ArrowLeft className="size-3 text-[#755B4A] sm:size-3.5" />
+          <span>{isAr ? "عرض الكل" : "View all"}</span>
+          <ArrowIcon className="size-3 text-[#755B4A] sm:size-3.5" />
         </Link>
       </div>
 

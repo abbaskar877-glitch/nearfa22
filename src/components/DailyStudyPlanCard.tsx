@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -7,6 +7,8 @@ import {
   ChevronLeft,
   ChevronUp,
   Compass,
+  Eye,
+  EyeOff,
   Headphones,
   MessageSquareText,
   Route,
@@ -18,6 +20,8 @@ import {
   type GoalTaskKey,
   type useGoals,
 } from "../lib/goals";
+import { readNiHidden, subscribeNiVisibility, writeNiHidden } from "../lib/niCompanion";
+import { usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 
 type GoalsHookResult = ReturnType<typeof useGoals>;
@@ -43,7 +47,15 @@ const TASK_ICON_MAP: Record<GoalTaskKey, { icon: typeof Route; badge?: string; d
  *   and circular task emblems, each with a dark espresso "تعلّم ←" pill button
  */
 export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps) {
+  const [prefs] = usePrefs();
+  const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [niHidden, setNiHidden] = useState<boolean>(() => readNiHidden());
+
+  useEffect(() => {
+    setNiHidden(readNiHidden());
+    return subscribeNiVisibility(setNiHidden);
+  }, []);
 
   const activePlan = goals.activePlan;
   const levelCode = goals.config.levelCode;
@@ -57,50 +69,76 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
         className,
       )}
     >
-      {/* Top Row: Compass Emblem + Title + Level Badge + Edit Level Toggle */}
-      <div className="relative z-10 flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-3">
-          {/* Rich Chocolate Compass Icon Tile */}
-          <div className="grid size-12 shrink-0 place-items-center rounded-[16px] border border-[#C99B63]/50 bg-gradient-to-br from-[#6B462B] to-[#362014] text-[#F1CFA0] shadow-[0_8px_16px_-8px_rgba(59,37,24,0.6),inset_0_1px_0_rgba(255,255,255,0.2)] sm:size-13">
-            <Compass className="size-6 sm:size-7" strokeWidth={1.9} />
+      {/* Top Row: Compass Emblem + Title + Level Badge + Compact Aligned Toggles */}
+      <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {/* Compact Chocolate Compass Icon Tile */}
+          <div className="grid size-10 shrink-0 place-items-center rounded-[13px] border border-[#C99B63]/50 bg-gradient-to-br from-[#6B462B] to-[#362014] text-[#F1CFA0] shadow-[0_6px_14px_-8px_rgba(59,37,24,0.55),inset_0_1px_0_rgba(255,255,255,0.18)]">
+            <Compass className="size-5" strokeWidth={1.9} />
           </div>
 
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <h3 className="font-display text-[15.5px] font-extrabold leading-tight text-[#3B2518] sm:text-[18px]">
+            <div className="flex items-center gap-1.5">
+              <h3 className="truncate font-display text-[13.5px] font-extrabold leading-tight text-[#3B2518] sm:text-[15.5px]">
                 خطة الدراسة اليومية
               </h3>
               <span
                 dir="ltr"
-                className="inline-flex items-center justify-center rounded-full bg-[#A8764A] px-2.5 py-0.5 font-display text-[11px] font-extrabold text-[#FAF6EE] shadow-xs"
+                className="inline-flex shrink-0 items-center justify-center rounded-full bg-[#A8764A] px-2 py-[2px] font-display text-[10px] font-extrabold leading-none text-[#FAF6EE]"
               >
                 {levelCode}
               </span>
             </div>
-            <p className="mt-0.5 truncate text-[11.5px] font-medium text-[#755B4A]">
-              {activePlan ? activePlan.titleAr : "خطة مخصصة حسب مستواك"}
+            <p className="mt-0.5 truncate text-[10.5px] font-medium leading-tight text-[#755B4A]">
+              {activePlan ? activePlan.titleAr : isAr ? "خطة مخصصة حسب مستواك" : "Custom daily plan"}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          aria-expanded={pickerOpen}
-          onClick={() => setPickerOpen((prev) => !prev)}
-          className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition active:scale-95 sm:px-3.5 sm:text-[12px]",
-            pickerOpen
-              ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-              : "border-[#C9A27C]/70 bg-[#FAF6EE] text-[#3B2518] hover:border-[#4A3222]",
-          )}
-        >
-          <span className="whitespace-nowrap">تعديل المستوى</span>
-          {pickerOpen ? (
-            <ChevronUp className="size-3.5" />
-          ) : (
-            <ChevronDown className="size-3.5" />
-          )}
-        </button>
+        <div className="flex shrink-0 flex-col items-stretch gap-1">
+          <button
+            type="button"
+            aria-pressed={!niHidden}
+            onClick={() => writeNiHidden(!niHidden)}
+            className={cn(
+              "inline-flex h-[26px] items-center justify-center gap-1 rounded-full border px-2.5 text-[10px] font-bold leading-none transition active:scale-95 whitespace-nowrap",
+              niHidden
+                ? "border-[#9E6E46]/50 bg-[#EFE3CC] text-[#3B2518] hover:border-[#4A3222]"
+                : "border-[#C9A27C]/70 bg-[#FAF6EE] text-[#6B462B] hover:border-[#4A3222]",
+            )}
+          >
+            {niHidden ? (
+              <>
+                <Eye className="size-3 shrink-0" />
+                <span>{isAr ? "إظهار نا وني" : "Show Ni & Na"}</span>
+              </>
+            ) : (
+              <>
+                <EyeOff className="size-3 shrink-0" />
+                <span>{isAr ? "إخفاء نا وني" : "Hide Ni & Na"}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={pickerOpen}
+            onClick={() => setPickerOpen((prev) => !prev)}
+            className={cn(
+              "inline-flex h-[26px] items-center justify-center gap-1 rounded-full border px-2.5 text-[10px] font-bold leading-none transition active:scale-95 whitespace-nowrap",
+              pickerOpen
+                ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                : "border-[#C9A27C]/70 bg-[#FAF6EE] text-[#3B2518] hover:border-[#4A3222]",
+            )}
+          >
+            <span>تعديل المستوى</span>
+            {pickerOpen ? (
+              <ChevronUp className="size-3 shrink-0" />
+            ) : (
+              <ChevronDown className="size-3 shrink-0" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Expandable Inline Level & Plan Switcher (A1..C2) */}
@@ -153,7 +191,9 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
       <div className="relative z-10 mt-3.5 rounded-[18px] bg-gradient-to-l from-[#362014] via-[#452A1B] to-[#523320] px-4 py-3.5 text-[#FAF6EE] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         <div className="mb-2.5 flex items-center justify-between gap-2 text-[12px] font-extrabold sm:text-[13px]">
           <span className="tabular-nums">
-            أنجزت {goals.completedTasksCount} من {goals.totalTasksCount} مهمات اليوم
+            {isAr
+              ? `أنجزت ${goals.completedTasksCount} من ${goals.totalTasksCount} مهمات اليوم`
+              : `Completed ${goals.completedTasksCount} of ${goals.totalTasksCount} tasks today`}
           </span>
           <span dir="ltr" className="font-display text-[#F7F1E3] tabular-nums">
             {goals.activeXp} / {goals.activeXpTarget} XP

@@ -12,6 +12,7 @@ import {
   Compass,
   Gauge,
   Headphones,
+  HelpCircle,
   Keyboard,
   Layers,
   Lightbulb,
@@ -35,8 +36,10 @@ import {
   computeAdaptivePlacementOutcome,
   computeLevelAuditOutcome,
   createFreshPlacementSeed,
+  DONT_KNOW_VALUE,
   estimateAdaptiveAbility,
   fetchPlacementTestSession,
+  FULL_TOTAL_QUESTIONS,
   isPlacementAnswerCorrect,
   LEVEL_AUDIT_PASS_RATIO,
   pickNextAdaptiveQuestion,
@@ -210,6 +213,7 @@ export function PlacementTestPage() {
   const isCurrentCorrect = currentQuestion
     ? isPlacementAnswerCorrect(currentQuestion, currentAnswer)
     : false;
+  const isCurrentDontKnow = currentAnswer === DONT_KNOW_VALUE;
 
   const answeredSoFar = askedQuestions.filter((q) => Boolean(answers[q.id]) && (q.id !== currentQuestion?.id || submitted));
   const liveEstimate =
@@ -288,7 +292,11 @@ export function PlacementTestPage() {
     const qAtStep = draft.askedQuestions[safeIdx];
     const alreadyAnswered = Boolean(qAtStep && draft.answers?.[qAtStep.id]);
     setSubmitted(alreadyAnswered);
-    setTypedValue(alreadyAnswered && qAtStep ? draft.answers[qAtStep.id] : "");
+    setTypedValue(
+      alreadyAnswered && qAtStep && draft.answers[qAtStep.id] !== DONT_KNOW_VALUE
+        ? draft.answers[qAtStep.id]
+        : "",
+    );
     setPickedTileIndices([]);
     setShowHint(false);
     setOutcome(null);
@@ -379,7 +387,7 @@ export function PlacementTestPage() {
       );
       savePlacementResult(adaptive.result);
       completed = {
-        mode: "adaptive",
+        mode: activeMode === "full" ? "full" : "adaptive",
         recommendedPathLevel: adaptive.result.level,
         result: adaptive.result,
         wrongQuestions: adaptive.wrongQuestions,
@@ -508,9 +516,11 @@ export function PlacementTestPage() {
           <h1 className="truncate text-base font-bold leading-tight">
             {phase === "testing" && activeMode === "level" && typeof activeTargetLevel === "number"
               ? `تدقيق مستوى ${CEFR_LEVELS[activeTargetLevel].code}`
-              : phase === "testing" && activeMode === "adaptive"
-                ? "الاختبار العشوائي الذكي"
-                : "تحديد المستوى وتدقيق المراحل"}
+              : phase === "testing" && activeMode === "full"
+                ? `الاختبار الشامل (${FULL_TOTAL_QUESTIONS} سؤال)`
+                : phase === "testing" && activeMode === "adaptive"
+                  ? "الاختبار العشوائي الذكي"
+                  : "تحديد المستوى وتدقيق المراحل"}
           </h1>
           <p className="truncate text-xs text-muted-foreground">
             {langInfo.flag} {localizedLangName} · معيار CEFR (A1–C2)
@@ -553,7 +563,9 @@ export function PlacementTestPage() {
                   <h2 className="mt-1 text-base font-extrabold text-foreground">
                     {savedDraft.mode === "level" && typeof savedDraft.targetLevel === "number"
                       ? `تدقيق مستوى ${CEFR_LEVELS[savedDraft.targetLevel].code}`
-                      : "الاختبار العشوائي الذكي لتحديد المستوى"}
+                      : savedDraft.mode === "full"
+                        ? `الاختبار الشامل الكامل (${savedDraft.askedQuestions.length} سؤال)`
+                        : "الاختبار العشوائي الذكي لتحديد المستوى"}
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                     توقّفت عند السؤال {savedDraft.stepIdx + 1} من{" "}
@@ -638,14 +650,28 @@ export function PlacementTestPage() {
               ))}
             </div>
 
-            <Button
-              size="lg"
-              className="mt-5 h-13 w-full rounded-2xl text-sm font-bold whitespace-nowrap sm:text-base"
-              onClick={() => launchSession("adaptive")}
-            >
-              <Shuffle className="size-4.5" />
-              ابدأ الاختبار العشوائي الذكي (24 سؤالاً)
-            </Button>
+            <div className="mt-5 grid gap-2.5">
+              <Button
+                size="lg"
+                className="h-13 w-full rounded-2xl text-sm font-bold whitespace-nowrap sm:text-base"
+                onClick={() => launchSession("full")}
+              >
+                <Target className="size-4.5" />
+                الاختبار الشامل الدقيق ({FULL_TOTAL_QUESTIONS} سؤال — كل المستويات)
+              </Button>
+              <Button
+                size="lg"
+                variant="outline"
+                className="h-12 w-full rounded-2xl text-xs font-bold whitespace-nowrap sm:text-sm"
+                onClick={() => launchSession("adaptive")}
+              >
+                <Shuffle className="size-4" />
+                الاختبار العشوائي الذكي السريع (24 سؤالاً)
+              </Button>
+            </div>
+            <p className="mt-2.5 text-center text-[11px] text-muted-foreground">
+              تقدر تخرج بأي وقت وترجع تكمل من نفس السؤال، أو تعيد الاختبار من البداية، ومعاك زر «لا أعلم» بكل سؤال.
+            </p>
 
             {savedPlacement && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-background/60 px-3.5 py-2.5 text-xs">
@@ -794,6 +820,15 @@ export function PlacementTestPage() {
                     {liveEstimate && answeredSoFar.length >= 2
                       ? `المسار التقديري: ${CEFR_LEVELS[liveEstimate.estimatedLevel].code} · ثقة ${liveEstimate.confidence}%`
                       : adaptivePhase.descAr}
+                  </span>
+                </>
+              ) : activeMode === "full" ? (
+                <>
+                  <span className="font-bold text-foreground">
+                    الاختبار الشامل ({totalQuestions} سؤال) · يُحفظ تقدّمك تلقائياً
+                  </span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {progressPct}% مكتمل
                   </span>
                 </>
               ) : (
@@ -1209,6 +1244,18 @@ export function PlacementTestPage() {
                   })}
                 </div>
               )}
+
+              {/* "I don't know" button on every question type so users are never forced to guess */}
+              {!submitted && (
+                <button
+                  type="button"
+                  onClick={() => commitAnswer(DONT_KNOW_VALUE)}
+                  className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-muted/35 px-4 py-2.5 text-xs font-bold text-muted-foreground transition hover:border-primary/50 hover:bg-muted/60 hover:text-foreground active:scale-[0.99]"
+                >
+                  <HelpCircle className="size-4 shrink-0" />
+                  <span>لا أعلم — تخطَّ هذا السؤال وأظهر الإجابة الصحيحة</span>
+                </button>
+              )}
             </div>
 
             {/* Instant Feedback & Next Button */}
@@ -1218,18 +1265,26 @@ export function PlacementTestPage() {
                   "mt-5 rounded-2xl border p-4 animate-rise",
                   isCurrentCorrect
                     ? "border-success/40 bg-success/10"
-                    : "border-destructive/35 bg-destructive/8",
+                    : isCurrentDontKnow
+                      ? "border-[#9E6E46]/40 bg-[#EFE3CC]/75"
+                      : "border-destructive/35 bg-destructive/8",
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {isCurrentCorrect ? (
                       <CheckCircle2 className="size-5 shrink-0 text-success" />
+                    ) : isCurrentDontKnow ? (
+                      <HelpCircle className="size-5 shrink-0 text-[#9E6E46]" />
                     ) : (
                       <XCircle className="size-5 shrink-0 text-destructive" />
                     )}
                     <p className="text-sm font-extrabold">
-                      {isCurrentCorrect ? "إجابة دقيقة!" : "الإجابة الصحيحة:"}
+                      {isCurrentCorrect
+                        ? "إجابة دقيقة!"
+                        : isCurrentDontKnow
+                          ? "لا بأس — تعلّم الإجابة الصحيحة:"
+                          : "الإجابة الصحيحة:"}
                     </p>
                   </div>
                   {currentQuestion.audioText && (
@@ -1265,7 +1320,9 @@ export function PlacementTestPage() {
                       ? "عرض نتيجة تحديد المستوى"
                       : "السؤال التالي"
                     : stepIdx + 1 >= askedQuestions.length
-                      ? "عرض نتيجة تدقيق المستوى"
+                      ? activeMode === "full"
+                        ? "عرض نتيجة الاختبار الشامل"
+                        : "عرض نتيجة تدقيق المستوى"
                       : "السؤال التالي"}
                   <ArrowLeft className="size-4" />
                 </Button>
@@ -1386,12 +1443,14 @@ export function PlacementTestPage() {
             </button>
           </div>
 
-          {/* 6-Band Breakdown (Adaptive mode) */}
-          {outcome.mode === "adaptive" && (
+          {/* 6-Band Breakdown (Adaptive & 100-question Full modes) */}
+          {(outcome.mode === "adaptive" || outcome.mode === "full") && (
             <div className="surface rounded-3xl p-5">
               <h3 className="text-sm font-extrabold">توزيع أدائك عبر مستويات CEFR</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                يعرض هذا الجدول المستويات التي اختبرها النظام التكيّفي لتحديد حدود قدراتك بدقة.
+                {outcome.mode === "full"
+                  ? "يعرض هذا الجدول نتائجك الدقيقة في كل مستوى عبر الاختبار الشامل الكامل."
+                  : "يعرض هذا الجدول المستويات التي اختبرها النظام التكيّفي لتحديد حدود قدراتك بدقة."}
               </p>
               <div className="mt-4 grid grid-cols-3 gap-2.5 sm:grid-cols-6">
                 {CEFR_LEVELS.map((lvl, idx) => {

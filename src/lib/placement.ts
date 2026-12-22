@@ -120,6 +120,8 @@ export const PLACEMENT_EVENT = "nearfa-placement-change";
 export const LEVEL_AUDIT_EVENT = "nearfa-level-audit-change";
 
 export const ADAPTIVE_TOTAL_QUESTIONS = 24;
+export const FULL_TOTAL_QUESTIONS = 100;
+export const DONT_KNOW_VALUE = "__DONT_KNOW__";
 export const LEVEL_AUDIT_PASS_RATIO = 0.75;
 
 export interface PlacementDraftSession {
@@ -430,7 +432,7 @@ export function isPlacementAnswerCorrect(
   q: PlacementQuestion,
   userResponse: string | undefined,
 ): boolean {
-  if (!userResponse || !userResponse.trim()) return false;
+  if (!userResponse || !userResponse.trim() || userResponse === DONT_KNOW_VALUE) return false;
   const skill = q.skill ?? "nuance";
 
   if (skill === "typing") {

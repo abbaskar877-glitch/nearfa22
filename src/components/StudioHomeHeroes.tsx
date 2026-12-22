@@ -17,6 +17,8 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { UserAvatar } from "./UserAvatar";
 import type { StudioAppDesignId } from "../lib/customization";
+import type { AuthUser } from "../lib/auth";
+import { isNirPassVisible } from "../lib/communityStories";
 import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
@@ -260,14 +262,16 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
               <span className="truncate">القصص</span>
               <span className="font-mono text-[10px] text-muted-foreground">02</span>
             </Link>
-            <Link
-              to="/nir-pass"
-              onMouseEnter={() => prefetchRoute("/nir-pass")}
-              className="flex items-center justify-between rounded-lg bg-white/[0.04] px-2.5 py-2 text-[11px] font-semibold text-primary transition hover:bg-white/[0.09] active:scale-95"
-            >
-              <span className="truncate">نير باس</span>
-              <span className="font-mono text-[10px] text-primary/80">30</span>
-            </Link>
+            {isNirPassVisible((user ?? null) as AuthUser | null) && (
+              <Link
+                to="/nir-pass"
+                onMouseEnter={() => prefetchRoute("/nir-pass")}
+                className="flex items-center justify-between rounded-lg bg-white/[0.04] px-2.5 py-2 text-[11px] font-semibold text-primary transition hover:bg-white/[0.09] active:scale-95"
+              >
+                <span className="truncate">نير باس</span>
+                <span className="font-mono text-[10px] text-primary/80">30</span>
+              </Link>
+            )}
           </div>
         </div>
 

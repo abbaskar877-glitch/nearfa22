@@ -47,6 +47,7 @@ interface StoryCoverProps {
   coverShowTitle?: boolean;
   coverGlyph?: string;
   authorName?: string;
+  uiLang?: string;
 }
 
 /**
@@ -72,14 +73,16 @@ export function StoryCover({
   coverShowTitle = true,
   coverGlyph,
   authorName,
+  uiLang,
 }: StoryCoverProps) {
+  const isNonAr = Boolean(uiLang && uiLang.split("-")[0] !== "ar");
   const design = resolveStoryBookDesign(id, title, alt);
   const basePalette = STORY_BOOK_PALETTES[design.palette];
   const customPreset = coverPreset ? getCoverPalette(coverPreset) : null;
   const levelCode = STORY_LEVEL_CODES[level] ?? "A1";
   const minutes = estimateStoryMinutes(wordCount, parts);
-  const displayTitle = (alt || title).trim();
-  const monoLetter = coverGlyph?.trim() ? coverGlyph.trim().slice(0, 2) : design.mono;
+  const displayTitle = isNonAr ? (title || alt).trim() : (alt || title).trim();
+  const monoLetter = coverGlyph?.trim() ? coverGlyph.trim().slice(0, 2) : isNonAr ? (title.trim()[0]?.toUpperCase() || design.mono) : design.mono;
   const hasPhoto = coverType === "image" && Boolean(coverImage);
 
   // Use matte linen palette for curated/default books; honor custom community photo/preset when set
@@ -230,7 +233,11 @@ export function StoryCover({
               )}
               style={{ color: hasPhoto ? "rgba(255,255,255,0.88)" : basePalette.ink }}
             >
-              {authorName ? `${authorName} · ${levelCode}` : `${levelCode} · ${minutes} د`}
+              {authorName
+                ? `${authorName} · ${levelCode}`
+                : isNonAr
+                  ? `${levelCode} · ${minutes} min`
+                  : `${levelCode} · ${minutes} د`}
             </span>
           </div>
         )}

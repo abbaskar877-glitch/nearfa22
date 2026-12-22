@@ -42,6 +42,7 @@ interface StoryCapsulePlayerProps {
   stories: StorySummary[];
   userLevel: number;
   lang: string;
+  uiLang?: string;
   reduceMotion?: boolean;
   className?: string;
 }
@@ -177,9 +178,11 @@ export function StoryCapsulePlayer({
   stories,
   userLevel,
   lang,
+  uiLang,
   reduceMotion = false,
   className,
 }: StoryCapsulePlayerProps) {
+  const isNonAr = Boolean(uiLang && uiLang.split("-")[0] !== "ar");
   const queryClient = useQueryClient();
   const speechLang = SPEECH_LOCALE[lang] ?? lang;
 
@@ -515,7 +518,13 @@ export function StoryCapsulePlayer({
   if (!activeStory) return null;
 
   const levelCode = LEVEL_LABELS[activeStory.level] ?? "A1";
-  const subtitle = `${levelCode} · استماع للقصص · ${Math.max(1, activeStory.wordCount || 0).toLocaleString("en")} كلمة`;
+  const wordCountStr = Math.max(1, activeStory.wordCount || 0).toLocaleString("en");
+  const subtitle = isNonAr
+    ? `${levelCode} · Story Listening · ${wordCountStr} words`
+    : `${levelCode} · استماع للقصص · ${wordCountStr} كلمة`;
+  const displayStoryTitle = isNonAr
+    ? activeStory.title || activeStory.arabicTitle
+    : activeStory.arabicTitle || activeStory.title;
 
   return (
     <section
@@ -612,7 +621,7 @@ export function StoryCapsulePlayer({
                   fontFamily: '"Amiri", Georgia, "IBM Plex Sans Arabic", serif',
                 }}
               >
-                {activeStory.arabicTitle || activeStory.title}
+                {displayStoryTitle}
               </h3>
               <ChevronRight
                 className="size-3.5 shrink-0 transition-transform group-hover:translate-x-0.5"
@@ -621,7 +630,7 @@ export function StoryCapsulePlayer({
             </Link>
 
             <p
-              dir="rtl"
+              dir={isNonAr ? "ltr" : "rtl"}
               className="mt-0.5 truncate text-left text-[10px] font-medium sm:text-[10.5px]"
               style={{ color: WARM_CAPSULE_PALETTE.subtext }}
             >

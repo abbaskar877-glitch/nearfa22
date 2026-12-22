@@ -25,17 +25,17 @@ export function normalizeTtsVoiceId(raw?: string): TtsVoiceId {
 
 const VOICE_MAP_BY_LANG: Record<string, Record<TtsVoiceId, EdgeVoiceSpec>> = {
   en: {
-    m1: { voice: "en-US-GuyNeural", pitch: "+0Hz" },
-    m2: { voice: "en-US-ChristopherNeural", pitch: "+0Hz" },
-    m3: { voice: "en-US-EricNeural", pitch: "+0Hz" },
+    m1: { voice: "en-US-ChristopherNeural", pitch: "-2Hz" },
+    m2: { voice: "en-US-EricNeural", pitch: "-1Hz" },
+    m3: { voice: "en-US-BrianMultilingualNeural", pitch: "+0Hz" },
     f1: { voice: "en-US-AriaNeural", pitch: "+0Hz" },
     f2: { voice: "en-US-MichelleNeural", pitch: "+0Hz" },
     f3: { voice: "en-US-AriaNeural", pitch: "+3Hz" },
   },
   "en-gb": {
-    m1: { voice: "en-GB-RyanNeural", pitch: "+0Hz" },
-    m2: { voice: "en-GB-ThomasNeural", pitch: "+0Hz" },
-    m3: { voice: "en-GB-RyanNeural", pitch: "+4Hz" },
+    m1: { voice: "en-GB-RyanNeural", pitch: "-2Hz" },
+    m2: { voice: "en-GB-ThomasNeural", pitch: "-1Hz" },
+    m3: { voice: "en-GB-RyanNeural", pitch: "+2Hz" },
     f1: { voice: "en-GB-SoniaNeural", pitch: "+0Hz" },
     f2: { voice: "en-GB-LibbyNeural", pitch: "+0Hz" },
     f3: { voice: "en-GB-MaisieNeural", pitch: "+0Hz" },
@@ -765,20 +765,20 @@ export async function synthesizeMaleSpeech(opts: {
   // neural voices pronounce the full word cleanly instead of rushing/clipping consonants.
   const ratePercent = isShortWordItem
     ? speedTier === "vslow"
-      ? "-26%"
+      ? "-24%"
       : speedTier === "slow"
-        ? "-18%"
+        ? "-16%"
         : speedTier === "fast"
-          ? "+0%"
-          : "-14%"
+          ? "+2%"
+          : "-10%"
     : speedTier === "vslow"
-      ? "-20%"
+      ? "-18%"
       : speedTier === "slow"
-        ? "-12%"
+        ? "-10%"
         : speedTier === "fast"
           ? "+8%"
-          : "-4%";
-  const cacheKey = `v4|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
+          : "-2%";
+  const cacheKey = `v5|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
 
   const cached = audioCache.get(cacheKey);
   if (cached) {
@@ -829,11 +829,11 @@ export async function synthesizeMaleSpeech(opts: {
       const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
       const clearEnglishMaleFallbacks =
         langCode === "en" || langCode === "en-gb"
-          ? ["en-US-GuyNeural", "en-US-ChristopherNeural", "en-US-AndrewNeural", "en-US-EricNeural"]
+          ? ["en-US-ChristopherNeural", "en-US-EricNeural", "en-US-BrianMultilingualNeural", "en-GB-RyanNeural"]
           : [];
       const cleanNativeFallback = voiceId.startsWith("f")
         ? "en-US-AriaNeural"
-        : "en-US-GuyNeural";
+        : "en-US-ChristopherNeural";
       const candidates = Array.from(
         new Set(
           [

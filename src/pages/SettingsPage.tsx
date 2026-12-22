@@ -411,9 +411,19 @@ export function SettingsPage() {
               <div className="min-w-0">
                 <span className="block truncate text-[13px] font-medium">نوع الجهاز وحجم الشاشة</span>
                 <span className="block truncate text-[10.5px] text-muted-foreground">
-                  {prefs.devicePreference === "auto"
-                    ? `تلقائي · ${getDeviceKindLabelAr(prefs.deviceKind)}`
-                    : `يدوي · ${getDeviceKindLabelAr(prefs.deviceKind)}`}
+                  {(prefs.uiLang || "ar").split("-")[0] === "ar"
+                    ? prefs.devicePreference === "auto"
+                      ? `تلقائي · ${getDeviceKindLabelAr(prefs.deviceKind)}`
+                      : `يدوي · ${getDeviceKindLabelAr(prefs.deviceKind)}`
+                    : `${prefs.devicePreference === "auto" ? "Auto" : "Manual"} · ${
+                        prefs.deviceKind === "laptop"
+                          ? "Laptop"
+                          : prefs.deviceKind === "ipad"
+                            ? "iPad"
+                            : prefs.deviceKind === "tablet"
+                              ? "Tablet"
+                              : "Phone"
+                      }`}
                 </span>
               </div>
             </div>
@@ -501,7 +511,9 @@ export function SettingsPage() {
           </IconBox>
           <span className="flex-1 text-[13px] font-medium">دلّيني · دليل التائهين</span>
           <span className="max-w-[42%] truncate text-[11px] text-muted-foreground">
-            شرح كل الأقسام
+            {(prefs.uiLang || "ar").split("-")[0] === "ar"
+              ? "شرح كل الأقسام"
+              : "All sections guide"}
           </span>
           <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
         </Link>
@@ -553,7 +565,9 @@ export function SettingsPage() {
 
       <footer className="mt-5 text-center text-[11px] leading-relaxed text-muted-foreground">
         <p>
-          nearfa · الإصدار 1.0 · تصميم عباس كريم{" "}
+          {(prefs.uiLang || "ar").split("-")[0] === "ar"
+            ? "nearfa · الإصدار 1.0 · تصميم عباس كريم "
+            : "nearfa · Version 1.0 · Designed by Abbas Kareem "}
           <a
             href="https://t.me/vio4e"
             target="_blank"
@@ -570,7 +584,9 @@ export function SettingsPage() {
             rel="noopener noreferrer"
             className="font-medium text-primary underline underline-offset-2"
           >
-            قناة التلگرام
+            {(prefs.uiLang || "ar").split("-")[0] === "ar"
+              ? "قناة التلگرام"
+              : "Telegram Channel"}
           </a>
         </p>
       </footer>

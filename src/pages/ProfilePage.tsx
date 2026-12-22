@@ -54,6 +54,7 @@ import { useAuth } from "../lib/auth";
 import {
   isCommunityStoryAuthor,
   isDeveloperAdmin,
+  isNirPassVisible,
   listCommunityStories,
   type CommunityStorySummary,
 } from "../lib/communityStories";
@@ -136,6 +137,7 @@ export function ProfilePage() {
   const [prefs, setPrefs] = usePrefs();
   const { user, profile, ready, signInWithGoogle, signInQuick, saveProfile } = useAuth();
   const isDev = isDeveloperAdmin(user);
+  const showNirPass = isNirPassVisible(user);
   const { progress: pathProgress } = usePathProgress(prefs.active);
   const {
     progress: oxfordProgress,
@@ -583,34 +585,36 @@ export function ProfilePage() {
       {/* Steep XP Leveling System & Beast Tier Rank Ladder */}
       <LevelProgressBanner variant="full" className="mt-4" />
 
-      {/* Nir Pass Seasonal Entry Bar */}
-      <Link
-        to="/nir-pass"
-        onMouseEnter={() => prefetchRoute("/nir-pass")}
-        className="surface mt-3 flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 transition hover:bg-muted/40 active:scale-[0.99]"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <span
-            className="grid size-10 shrink-0 place-items-center rounded-xl"
-            style={{ backgroundColor: "rgba(234, 179, 8, 0.14)", color: "#EAB308" }}
-          >
-            <Crown className="size-5" strokeWidth={1.9} />
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-extrabold text-foreground">
-              نير باس · {nirPass.seasonRank.titleAr} ({nirPass.currentTier}/{nirPass.totalTiers})
-            </p>
-            <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground tabular-nums">
-              {nirPass.claimableCount > 0
-                ? `${nirPass.claimableCount} جائزة جاهزة للاستلام الآن`
-                : nirPass.claimableMissionsCount > 0
-                  ? `${nirPass.claimableMissionsCount} مهمة مكتملة (+${nirPass.claimableMissionsPoints} نقطة)`
-                  : `متبقي ${nirPass.daysRemaining} يوم · ${nirPass.passPoints.toLocaleString("en-US")} نقطة`}
-            </p>
+      {/* Nir Pass Seasonal Entry Bar (Developer & Dev Environment Only) */}
+      {showNirPass && (
+        <Link
+          to="/nir-pass"
+          onMouseEnter={() => prefetchRoute("/nir-pass")}
+          className="surface mt-3 flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 transition hover:bg-muted/40 active:scale-[0.99]"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="grid size-10 shrink-0 place-items-center rounded-xl"
+              style={{ backgroundColor: "rgba(234, 179, 8, 0.14)", color: "#EAB308" }}
+            >
+              <Crown className="size-5" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-extrabold text-foreground">
+                نير باس · {nirPass.seasonRank.titleAr} ({nirPass.currentTier}/{nirPass.totalTiers})
+              </p>
+              <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground tabular-nums">
+                {nirPass.claimableCount > 0
+                  ? `${nirPass.claimableCount} جائزة جاهزة للاستلام الآن`
+                  : nirPass.claimableMissionsCount > 0
+                    ? `${nirPass.claimableMissionsCount} مهمة مكتملة (+${nirPass.claimableMissionsPoints} نقطة)`
+                    : `متبقي ${nirPass.daysRemaining} يوم · ${nirPass.passPoints.toLocaleString("en-US")} نقطة`}
+              </p>
+            </div>
           </div>
-        </div>
-        <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
-      </Link>
+          <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
+      )}
 
       {/* Clean Section Switcher */}
       <nav

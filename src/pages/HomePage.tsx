@@ -74,7 +74,7 @@ import { PathBuddyCompanion } from "../components/PathBuddyCompanion";
 import { UserAvatar } from "../components/UserAvatar";
 import { useAppUserStats } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { isDevEnvironment, isDeveloperAdmin, isNirPassVisible } from "../lib/communityStories";
 import { useStageKeys } from "../lib/stageKeys";
 import {
   DEFAULT_MEDICAL_SPECIALTIES,
@@ -156,6 +156,7 @@ export function HomePage() {
   const [prefs] = usePrefs();
   const { user, profile, signInQuick, signInWithGoogle } = useAuth();
   const isDev = isDeveloperAdmin(user);
+  const showNirPass = isNirPassVisible(user);
   const stageKeys = useStageKeys(prefs.active);
   const langInfo = getLangInfo(prefs.active);
   const uiLangInfo = getUiLangInfo(prefs.uiLang);
@@ -1092,27 +1093,29 @@ export function HomePage() {
                 <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
               </Link>
             )}
-            <Link
-              to="/nir-pass"
-              onMouseEnter={() => prefetchRoute("/nir-pass")}
-              onTouchStart={() => prefetchRoute("/nir-pass")}
-              className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-[11px] font-medium text-reward tabular-nums">
-                  {nirPass.claimableCount > 0
-                    ? `${nirPass.claimableCount} جائزة جاهزة`
-                    : nirPass.claimableMissionsCount > 0
-                      ? `${nirPass.claimableMissionsCount} مهمة مكتملة`
-                      : `المحطة ${nirPass.currentTier}/30`}
-                </p>
-                <p className="mt-0.5 truncate text-xs font-bold sm:text-sm">نير باس المجاني</p>
-                <p className="mt-0.5 truncate text-[10px] text-muted-foreground sm:text-[11px]">
-                  30 محطة · مهام 25 يوماً
-                </p>
-              </div>
-              <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
-            </Link>
+            {showNirPass && (
+              <Link
+                to="/nir-pass"
+                onMouseEnter={() => prefetchRoute("/nir-pass")}
+                onTouchStart={() => prefetchRoute("/nir-pass")}
+                className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-medium text-reward tabular-nums">
+                    {nirPass.claimableCount > 0
+                      ? `${nirPass.claimableCount} جائزة جاهزة`
+                      : nirPass.claimableMissionsCount > 0
+                        ? `${nirPass.claimableMissionsCount} مهمة مكتملة`
+                        : `المحطة ${nirPass.currentTier}/30`}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs font-bold sm:text-sm">نير باس المجاني</p>
+                  <p className="mt-0.5 truncate text-[10px] text-muted-foreground sm:text-[11px]">
+                    30 محطة · مهام 25 يوماً
+                  </p>
+                </div>
+                <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
+              </Link>
+            )}
           </div>
         )}
 
@@ -1463,7 +1466,11 @@ export function HomePage() {
             </span>
           </div>
 
-          <GreetingsHeroCarousel lessonHref="/learn" reduceMotion={reduceMotion} />
+          <GreetingsHeroCarousel
+            lessonHref="/learn"
+            reduceMotion={reduceMotion}
+            showDailyCheckIn={isDevEnvironment()}
+          />
 
           {!user && (
             <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3.5 py-2.5 shadow-[0_6px_18px_-14px_rgba(59,37,24,0.3)]">
@@ -1624,11 +1631,17 @@ export function HomePage() {
 
               <div className="relative z-10">
                 <p className="font-display text-[13px] font-black text-[#4A3222] sm:text-[15px]">
-                  تعلّم بأن:
+                  {(prefs.uiLang || "ar").split("-")[0] === "ar" ? "تعلّم بأن:" : "Learn that:"}
                 </p>
                 <p className="mt-1 font-display text-[16px] font-black leading-snug text-[#3B2518] sm:text-[20px]">
-                  <span className="font-black text-[#3B2518]">{factMeaning}</span>{" "}
-                  <span className="text-[#755B4A]">معناها</span>{" "}
+                  <span className="font-black text-[#3B2518]">
+                    {factMeaning.trim().toLowerCase() === activePair[0].trim().toLowerCase()
+                      ? activePair[1]
+                      : factMeaning}
+                  </span>{" "}
+                  <span className="text-[#755B4A]">
+                    {(prefs.uiLang || "ar").split("-")[0] === "ar" ? "معناها" : "means"}
+                  </span>{" "}
                   <span
                     dir="ltr"
                     className="inline-block font-display font-black text-[#4A3222] underline decoration-[#9E6E46]/70 decoration-2 underline-offset-4"
@@ -1637,7 +1650,9 @@ export function HomePage() {
                   </span>
                 </p>
                 <p className="mt-1 text-[10px] font-bold text-[#9E6E46]">
-                  اضغط لكلمة أخرى
+                  {(prefs.uiLang || "ar").split("-")[0] === "ar"
+                    ? "اضغط لكلمة أخرى"
+                    : "Tap for another word"}
                 </p>
               </div>
             </div>
@@ -1713,6 +1728,7 @@ export function HomePage() {
                     level={story.level}
                     alt={story.arabicTitle || story.title}
                     lang={prefs.active}
+                    uiLang={prefs.uiLang}
                     wordCount={story.wordCount}
                     parts={story.parts}
                     variant="card"
@@ -1754,6 +1770,7 @@ export function HomePage() {
               stories={featuredStories}
               userLevel={userPathLevel}
               lang={prefs.active}
+              uiLang={prefs.uiLang}
               reduceMotion={reduceMotion}
             />
           </div>
@@ -1809,6 +1826,7 @@ export function HomePage() {
                     cefrCode={ep.cefrCode}
                     episodeNumber={ep.episodeNumber}
                     durationSec={ep.durationSec}
+                    uiLang={prefs.uiLang}
                     variant="card"
                     size="sm"
                     className="w-[116px] shadow-[0_10px_22px_-12px_rgba(59,37,24,0.45)] sm:w-[126px]"
@@ -2098,19 +2116,21 @@ export function HomePage() {
           >
             <span>المسار</span>
           </Link>
-          <Link
-            to="/nir-pass"
-            onMouseEnter={() => prefetchRoute("/nir-pass")}
-            className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
-          >
-            <Crown className="size-3.5" strokeWidth={2.1} />
-            <span>نير باس</span>
-            {nirTotalBadge > 0 && (
-              <span className="rounded-full bg-[#1D1C2B] px-1.5 py-0.5 text-[10px] font-extrabold text-[#F7B986] tabular-nums">
-                {nirTotalBadge}
-              </span>
-            )}
-          </Link>
+          {showNirPass && (
+            <Link
+              to="/nir-pass"
+              onMouseEnter={() => prefetchRoute("/nir-pass")}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
+            >
+              <Crown className="size-3.5" strokeWidth={2.1} />
+              <span>نير باس</span>
+              {nirTotalBadge > 0 && (
+                <span className="rounded-full bg-[#1D1C2B] px-1.5 py-0.5 text-[10px] font-extrabold text-[#F7B986] tabular-nums">
+                  {nirTotalBadge}
+                </span>
+              )}
+            </Link>
+          )}
           <Link
             to="/stories"
             onMouseEnter={() => prefetchRoute("/stories")}
@@ -2259,36 +2279,38 @@ export function HomePage() {
               style={{ "--stagger-idx": 3 } as React.CSSProperties}
               className="stagger-in grid grid-cols-2 gap-2.5"
             >
-              {/* Bento 1: Nir Pass Season */}
-              <Link
-                to="/nir-pass"
-                onMouseEnter={() => prefetchRoute("/nir-pass")}
-                onTouchStart={() => prefetchRoute("/nir-pass")}
-                className="surface surface-interactive group flex flex-col justify-between gap-2.5 rounded-[22px] p-3.5 text-start"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="grid size-9 place-items-center rounded-[12px] border-[1.5px] border-foreground bg-accent text-foreground">
-                    <Crown className="size-[17px]" strokeWidth={1.95} />
-                  </span>
-                  <ArrowLeft
-                    className="size-3.5 text-foreground/60 transition-transform duration-150 group-hover:-translate-x-1 group-hover:text-foreground"
-                    aria-hidden="true"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-muted-foreground">نير باس المجاني</p>
-                  <p className="font-display mt-0.5 truncate text-[14.5px] font-extrabold text-foreground tabular-nums">
-                    {nirPass.claimableCount > 0
-                      ? `${nirPass.claimableCount} جائزة جاهزة`
-                      : `المحطة ${nirPass.currentTier}/30`}
-                  </p>
-                  <p className="mt-0.5 truncate text-[10.5px] font-bold text-foreground/75 tabular-nums">
-                    {nirPass.claimableMissionsCount > 0
-                      ? `${nirPass.claimableMissionsCount} مهمة مكتملة`
-                      : "موسم 25 يوماً"}
-                  </p>
-                </div>
-              </Link>
+              {/* Bento 1: Nir Pass Season (Developer & Dev Environment Only) */}
+              {showNirPass && (
+                <Link
+                  to="/nir-pass"
+                  onMouseEnter={() => prefetchRoute("/nir-pass")}
+                  onTouchStart={() => prefetchRoute("/nir-pass")}
+                  className="surface surface-interactive group flex flex-col justify-between gap-2.5 rounded-[22px] p-3.5 text-start"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="grid size-9 place-items-center rounded-[12px] border-[1.5px] border-foreground bg-accent text-foreground">
+                      <Crown className="size-[17px]" strokeWidth={1.95} />
+                    </span>
+                    <ArrowLeft
+                      className="size-3.5 text-foreground/60 transition-transform duration-150 group-hover:-translate-x-1 group-hover:text-foreground"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-muted-foreground">نير باس المجاني</p>
+                    <p className="font-display mt-0.5 truncate text-[14.5px] font-extrabold text-foreground tabular-nums">
+                      {nirPass.claimableCount > 0
+                        ? `${nirPass.claimableCount} جائزة جاهزة`
+                        : `المحطة ${nirPass.currentTier}/30`}
+                    </p>
+                    <p className="mt-0.5 truncate text-[10.5px] font-bold text-foreground/75 tabular-nums">
+                      {nirPass.claimableMissionsCount > 0
+                        ? `${nirPass.claimableMissionsCount} مهمة مكتملة`
+                        : "موسم 25 يوماً"}
+                    </p>
+                  </div>
+                </Link>
+              )}
 
               {/* Bento 2: Words & Smart Review */}
               <Link

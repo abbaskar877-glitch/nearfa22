@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { isDeveloperAdmin, isNirPassVisible } from "../lib/communityStories";
 import type { HomeItemId } from "../lib/customization";
 import { useNirPass } from "../lib/nirPass";
 import { prefetchRoute } from "../lib/routePrefetch";
@@ -78,6 +78,7 @@ export function LearnPracticeHub({
 }: LearnPracticeHubProps) {
   const { user } = useAuth();
   const isDev = isDeveloperAdmin(user);
+  const showNirPass = isNirPassVisible(user);
   const [activeTab, setActiveTab] = useState<LearnHubTabId>("start");
   const nirPass = useNirPass();
 
@@ -90,22 +91,26 @@ export function LearnPracticeHub({
 
   const tabsData: Record<LearnHubTabId, HubItemDef[]> = {
     start: [
-      {
-        id: "nir-pass",
-        to: "/nir-pass",
-        title: "نير باس المجاني · 30 محطة",
-        sub:
-          nirPass.claimableCount > 0
-            ? `${nirPass.claimableCount} جائزة جاهزة للاستلام الآن`
-            : nirPass.claimableMissionsCount > 0
-              ? `${nirPass.claimableMissionsCount} مهمة مكتملة (+${nirPass.claimableMissionsPoints} نقطة)`
-              : `المحطة ${nirPass.currentTier}/30 · مهام يومية وأسبوعية (${nirPass.totalSeasonDays} يوماً)`,
-        icon: Crown,
-        badge:
-          nirPass.claimableCount + nirPass.claimableMissionsCount > 0
-            ? nirPass.claimableCount + nirPass.claimableMissionsCount
-            : undefined,
-      },
+      ...(showNirPass
+        ? [
+            {
+              id: "nir-pass",
+              to: "/nir-pass",
+              title: "نير باس المجاني · 30 محطة",
+              sub:
+                nirPass.claimableCount > 0
+                  ? `${nirPass.claimableCount} جائزة جاهزة للاستلام الآن`
+                  : nirPass.claimableMissionsCount > 0
+                    ? `${nirPass.claimableMissionsCount} مهمة مكتملة (+${nirPass.claimableMissionsPoints} نقطة)`
+                    : `المحطة ${nirPass.currentTier}/30 · مهام يومية وأسبوعية (${nirPass.totalSeasonDays} يوماً)`,
+              icon: Crown,
+              badge:
+                nirPass.claimableCount + nirPass.claimableMissionsCount > 0
+                  ? nirPass.claimableCount + nirPass.claimableMissionsCount
+                  : undefined,
+            },
+          ]
+        : []),
       ...(isDev
         ? [
             {

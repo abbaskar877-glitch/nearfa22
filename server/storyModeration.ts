@@ -327,7 +327,7 @@ Your job has TWO equally important goals:
 1. PROTECT readers by rejecting genuine sexual content, intentional sexual innuendo, vulgar profanity, and NSFW cover images.
 2. NEVER falsely reject clean stories, ordinary fiction, short test stories, or normal artwork.
 
-DEFAULT TO APPROVED (approved = true) unless there is CLEAR, GENUINE evidence of a violation.
+DEFAULT TO APPROVED (approved = true) unless there is CLEAR, GENUINE, HIGH-CONFIDENCE evidence of a violation. When in doubt, ALWAYS approve.
 
 ALWAYS APPROVE (approved = true, category = "clean"):
 - Ordinary stories, essays, dialogues, diaries, language practice paragraphs, and short or simple drafts (even 1 sentence!).
@@ -561,7 +561,7 @@ export async function moderateStoryContent(input: ModerationStoryInput): Promise
     try {
       const parsed = await runAiModerationChunk(client, parts, { fastTimeout: true });
 
-      if (parsed.approved !== true) {
+      if (parsed.approved === false) {
         const cat =
           parsed.category === "explicit_sexual" ||
           parsed.category === "sexual_innuendo" ||

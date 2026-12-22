@@ -316,7 +316,7 @@ function LessonSessionView({
   const [pendingAnswer, setPendingAnswer] = useState<{ ok: boolean; picked: string } | null>(
     null,
   );
-  const [feedback, setFeedback] = useState<{ ok: boolean; praise: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; praise: string; dontKnow?: boolean } | null>(null);
   const finishedRef = useRef(false);
 
   const currentQIdx = queue[pos];
@@ -351,10 +351,11 @@ function LessonSessionView({
   const passed = isPassed(firstTryCount, questions.length);
   const required = getRequiredCorrect(questions.length);
 
-  const submitResult = (ok: boolean) => {
+  const submitResult = (ok: boolean, opts?: { dontKnow?: boolean }) => {
     setFeedback({
       ok,
       praise: PRAISES[Math.floor(Math.random() * PRAISES.length)],
+      ...(opts?.dontKnow ? { dontKnow: true } : {}),
     });
     if (!ok && !isRetryItem) {
       setMissed((prev) => (prev.includes(currentQIdx) ? prev : [...prev, currentQIdx]));
@@ -739,7 +740,9 @@ function LessonSessionView({
           feedback
             ? feedback.ok
               ? "bg-success text-success-foreground"
-              : "bg-destructive text-destructive-foreground"
+              : feedback.dontKnow
+                ? "bg-[#EFE3CC] text-[#3B2518]"
+                : "bg-destructive text-destructive-foreground"
             : "bg-background",
         )}
       >
@@ -747,7 +750,11 @@ function LessonSessionView({
           {feedback && (
             <div className="mb-3 animate-rise">
               <p className="text-lg font-bold">
-                {feedback.ok ? feedback.praise : "مو هيج، الجواب الصحيح:"}
+                {feedback.ok
+                  ? feedback.praise
+                  : feedback.dontKnow
+                    ? "لا بأس — هذه الإجابة الصحيحة:"
+                    : "مو هيج، الجواب الصحيح:"}
               </p>
               {!feedback.ok && currentQ.kind !== "match" && (
                 <p dir="auto" className="mt-1 break-words text-base font-semibold">
@@ -796,13 +803,23 @@ function LessonSessionView({
               اختر كلمة ثم معناها
             </p>
           ) : (
-            <Button
-              disabled={!pendingAnswer}
-              onClick={() => pendingAnswer && submitResult(pendingAnswer.ok)}
-              className="h-14 w-full rounded-2xl text-base font-bold"
-            >
-              تحقّق
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => submitResult(false, { dontKnow: true })}
+                className="h-14 shrink-0 rounded-2xl px-4 text-sm font-bold whitespace-nowrap"
+              >
+                لا أعلم
+              </Button>
+              <Button
+                disabled={!pendingAnswer}
+                onClick={() => pendingAnswer && submitResult(pendingAnswer.ok)}
+                className="h-14 flex-1 rounded-2xl text-base font-bold"
+              >
+                تحقّق
+              </Button>
+            </div>
           )}
         </div>
       </footer>

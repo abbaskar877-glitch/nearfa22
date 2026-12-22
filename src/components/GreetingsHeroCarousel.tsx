@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { ArrowLeft, BookOpen, MessageCircleMore, RefreshCw } from "lucide-react";
+import { ArrowLeft, BookOpen, Flame, MessageCircleMore, RefreshCw } from "lucide-react";
 import {
   motion,
   useMotionValue,
@@ -8,8 +8,11 @@ import {
 } from "motion/react";
 import { Link } from "react-router-dom";
 import { assetUrl } from "../lib/assetUrl";
+import { useDailyCheckIn } from "../lib/dailyCheckIn";
+import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
+import { DailyCheckInModal } from "./DailyCheckInModal";
 
 const BRANCH_ITEMS = [
   {
@@ -42,6 +45,8 @@ interface GreetingsHeroCarouselProps {
   onStartLesson?: () => void;
   /** Respect user prefers-reduced-motion */
   reduceMotion?: boolean;
+  /** Developer-only infinite daily check-in notch & detached circle */
+  showDailyCheckIn?: boolean;
   /** Extra wrapper classes */
   className?: string;
 }
@@ -60,11 +65,19 @@ export function GreetingsHeroCarousel({
   lessonHref = "/learn",
   onStartLesson,
   reduceMotion = false,
+  showDailyCheckIn = false,
   className,
 }: GreetingsHeroCarouselProps) {
   const [hoveredBranch, setHoveredBranch] = useState<string | null>(null);
   const [waveBoost, setWaveBoost] = useState(0);
+  const [checkInOpen, setCheckInOpen] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const [prefs] = usePrefs();
+  const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
+  const checkIn = useDailyCheckIn();
+  const displayStreak = checkIn.claimedToday
+    ? checkIn.effectiveStreak
+    : Math.max(1, checkIn.nextClaimDay);
 
   // Smooth spring-driven 3D tilt + subtle character parallax
   const pointerX = useMotionValue(0);
@@ -125,12 +138,22 @@ export function GreetingsHeroCarousel({
         }
         className="relative mx-auto w-full"
       >
-        {/* Soft Animated Outer Bronze / Caramel Shimmer Border */}
+        {/* Soft Animated Outer Bronze / Caramel Shimmer Border (carved notch when dev daily check-in is active) */}
         <div
+          style={
+            showDailyCheckIn
+              ? {
+                  WebkitMaskImage:
+                    "radial-gradient(circle 43px at 28px 28px, transparent 0, transparent 42px, #000 43px)",
+                  maskImage:
+                    "radial-gradient(circle 43px at 28px 28px, transparent 0, transparent 42px, #000 43px)",
+                }
+              : undefined
+          }
           className={cn(
             "relative overflow-hidden rounded-[28px] bg-[#9E6E46]/30 p-[2px]",
-            "shadow-[0_18px_40px_-24px_rgba(59,37,24,0.34),0_2px_8px_-4px_rgba(158,110,70,0.22)]",
-            "transition-shadow duration-500 hover:shadow-[0_24px_48px_-22px_rgba(59,37,24,0.42)]",
+            !showDailyCheckIn &&
+              "shadow-[0_18px_40px_-24px_rgba(59,37,24,0.34),0_2px_8px_-4px_rgba(158,110,70,0.22)] transition-shadow duration-500 hover:shadow-[0_24px_48px_-22px_rgba(59,37,24,0.42)]",
           )}
         >
           {/* Continuous rotating warm bronze/gold shimmer light beam */}
@@ -316,7 +339,12 @@ export function GreetingsHeroCarousel({
                           <motion.svg
                             viewBox="0 0 24 24"
                             aria-hidden="true"
-                            className="pointer-events-none absolute left-[12%] top-[10%] size-4 text-[#9E6E46] sm:size-5"
+                            className={cn(
+                              "pointer-events-none absolute size-4 text-[#9E6E46] sm:size-5",
+                              showDailyCheckIn
+                                ? "left-[24%] top-[16%]"
+                                : "left-[12%] top-[10%]",
+                            )}
                             animate={{
                               y: [4, -8, -14],
                               opacity: [0, 0.85, 0],
@@ -394,6 +422,147 @@ export function GreetingsHeroCarousel({
             </div>
           </div>
         </div>
+
+        {/* Developer-only sculpted double-rim notch frame + jeweled Daily Check-In medallion */}
+        {showDailyCheckIn && (() => {
+          const cycleSlot = ((displayStreak - 1) % 7) + 1;
+          const rRing = 28.5;
+          const circumference = 2 * Math.PI * rRing;
+          const segGap = 3.2;
+          const segLen = circumference / 7 - segGap;
+          return (
+            <>
+              {/* Double concentric carved bronze arc hugging the concave cutout edge + anchor dots */}
+              <svg
+                aria-hidden="true"
+                width="80"
+                height="80"
+                viewBox="0 0 80 80"
+                className="pointer-events-none absolute left-0 top-0 z-20"
+              >
+                <path
+                  d="M 60.6 0.9 A 43 43 0 0 1 0.9 60.6"
+                  fill="none"
+                  stroke="#9E6E46"
+                  strokeOpacity="0.62"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 68.5 7.5 A 49.5 49.5 0 0 1 7.5 68.5"
+                  fill="none"
+                  stroke="#9E6E46"
+                  strokeOpacity="0.28"
+                  strokeWidth="1.1"
+                  strokeLinecap="round"
+                />
+                <circle cx="60.6" cy="2.2" r="2.2" fill="#9E6E46" fillOpacity="0.72" />
+                <circle cx="2.2" cy="60.6" r="2.2" fill="#9E6E46" fillOpacity="0.72" />
+              </svg>
+
+              {/* Sculpted double-framed Daily Check-In medallion (same 68px size & exact notch position) */}
+              <button
+                type="button"
+                onClick={() => setCheckInOpen(true)}
+                aria-label={
+                  isAr
+                    ? `التسجيل اليومي · اليوم ${displayStreak}`
+                    : `Daily Check-In · Day ${displayStreak}`
+                }
+                className={cn(
+                  "group/checkin absolute -left-[6px] -top-[6px] z-30 grid size-[68px] place-items-center rounded-full p-[3px] text-center transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]",
+                  checkIn.claimedToday
+                    ? "bg-gradient-to-br from-[#C9A882] via-[#9E6E46]/70 to-[#6B462B]/80 shadow-[0_10px_22px_-10px_rgba(59,37,24,0.48),inset_0_1px_1px_rgba(255,255,255,0.45)]"
+                    : "bg-gradient-to-br from-[#E9C98E] via-[#B77E3C] to-[#5D381C] shadow-[0_14px_26px_-10px_rgba(59,37,24,0.58),0_0_0_2.5px_rgba(250,246,238,0.9),0_0_0_4px_rgba(158,110,70,0.28)]",
+                )}
+              >
+                {/* Live shimmer spin on the bronze outer bezel when reward is ready to claim */}
+                {!checkIn.claimedToday && !reduceMotion && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+                  >
+                    <span
+                      className="warm-shimmer-spin absolute -inset-[55%] block"
+                      style={{
+                        background:
+                          "conic-gradient(from 0deg, transparent 0deg, transparent 80deg, rgba(255,244,214,0.92) 115deg, transparent 150deg, transparent 360deg)",
+                      }}
+                    />
+                  </span>
+                )}
+
+                {/* Inner recessed espresso hairline + warm parchment medal face */}
+                <span
+                  className={cn(
+                    "relative z-10 flex size-full flex-col items-center justify-center rounded-full border border-[#4A3222]/35",
+                    checkIn.claimedToday
+                      ? "bg-[radial-gradient(circle_at_35%_28%,#FFFDF7_0%,#F6ECDA_68%,#E8D6BA_100%)]"
+                      : "bg-[radial-gradient(circle_at_35%_26%,#FFFBF0_0%,#F6E3BE_66%,#E7C896_100%)]",
+                    "shadow-[inset_0_2px_4px_rgba(255,255,255,0.65),inset_0_-3px_6px_rgba(93,56,28,0.14)]",
+                  )}
+                >
+                  {/* 7-day cycle segmented progress bezel arc */}
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 64 64"
+                    className="pointer-events-none absolute inset-0 size-full -rotate-90"
+                  >
+                    {Array.from({ length: 7 }).map((_, idx) => {
+                      const isFilled = checkIn.claimedToday
+                        ? idx < cycleSlot
+                        : idx < cycleSlot - 1;
+                      const isCurrent = !checkIn.claimedToday && idx === cycleSlot - 1;
+                      return (
+                        <circle
+                          key={idx}
+                          cx="32"
+                          cy="32"
+                          r={rRing}
+                          fill="none"
+                          stroke={
+                            isFilled
+                              ? "#4A3222"
+                              : isCurrent
+                                ? "#C05A1C"
+                                : "#9E6E46"
+                          }
+                          strokeOpacity={isFilled ? 0.72 : isCurrent ? 0.92 : 0.24}
+                          strokeWidth={isCurrent ? 2.1 : 1.7}
+                          strokeLinecap="round"
+                          strokeDasharray={`${segLen} ${circumference - segLen}`}
+                          strokeDashoffset={-idx * (circumference / 7)}
+                        />
+                      );
+                    })}
+                  </svg>
+
+                  {/* Tiny unclaimed notification dot */}
+                  {!checkIn.claimedToday && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-[5px] top-[5px] z-20 size-2.5 rounded-full bg-[#C85319] ring-2 ring-[#FFFBF0] animate-pulse"
+                    />
+                  )}
+
+                  <Flame
+                    className={cn(
+                      "relative z-10 size-3.5 shrink-0",
+                      checkIn.claimedToday ? "text-[#9E6E46]" : "text-[#C05A1C]",
+                    )}
+                    strokeWidth={2.3}
+                  />
+                  <span className="relative z-10 mt-[1px] font-display text-[15px] font-black leading-none tabular-nums text-[#3B2518]">
+                    {displayStreak}
+                  </span>
+                  <span className="relative z-10 mt-[2px] whitespace-nowrap text-[6.8px] font-extrabold leading-none tracking-tight text-[#5E3B22]">
+                    {isAr ? "التسجيل اليومي" : "Daily"}
+                  </span>
+                </span>
+              </button>
+            </>
+          );
+        })()}
       </motion.div>
 
       {/* Responsive Animated Branching Stem SVG */}
@@ -482,7 +651,7 @@ export function GreetingsHeroCarousel({
         </div>
 
         {/* 3 Real Responsive Branch Buttons (RTL: Right=القاموس, Center=الجمل, Left=المراجعة) */}
-        <div dir="rtl" className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div dir="rtl" className="grid grid-cols-3 gap-1.5 sm:gap-3">
           {BRANCH_ITEMS.map(({ id, to, label, Icon, iconHoverClass }) => {
             const isHovered = hoveredBranch === id;
             return (
@@ -496,8 +665,8 @@ export function GreetingsHeroCarousel({
                 onMouseLeave={() => setHoveredBranch(null)}
                 onTouchStart={() => prefetchRoute(to)}
                 className={cn(
-                  "group relative flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-[18px] sm:min-h-[62px] sm:flex-row sm:gap-2",
-                  "border-[1.5px] bg-[#F7F1E3] px-2 py-2.5 text-[#3B2518]",
+                  "group relative flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-[16px] sm:min-h-[56px] sm:flex-row sm:gap-1.5",
+                  "border-[1.5px] bg-[#F7F1E3] px-1.5 py-2 text-[#3B2518] sm:px-3",
                   isHovered ? "border-[#9E6E46]" : "border-[#4A3222]/80",
                   "shadow-[0_6px_16px_-10px_rgba(59,37,24,0.34),inset_0_0_0_2px_rgba(158,110,70,0.12)]",
                   "transition-all duration-200 ease-out",
@@ -508,12 +677,12 @@ export function GreetingsHeroCarousel({
               >
                 <Icon
                   className={cn(
-                    "size-4 shrink-0 text-[#9E6E46] transition-transform duration-200 sm:size-[18px]",
+                    "size-3.5 shrink-0 text-[#9E6E46] transition-transform duration-200 sm:size-4",
                     iconHoverClass,
                   )}
                   strokeWidth={2.1}
                 />
-                <span className="truncate font-display text-[13.5px] font-extrabold leading-none text-[#3B2518] sm:text-[15.5px]">
+                <span className="whitespace-nowrap font-display text-[11.5px] font-extrabold leading-tight text-[#3B2518] sm:text-[13.5px]">
                   {label}
                 </span>
               </Link>
@@ -521,6 +690,10 @@ export function GreetingsHeroCarousel({
           })}
         </div>
       </div>
+
+      {showDailyCheckIn && (
+        <DailyCheckInModal open={checkInOpen} onClose={() => setCheckInOpen(false)} />
+      )}
     </div>
   );
 }

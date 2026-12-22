@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 export const MAX_KEYS = 15;
+export const COMPENSATION_MAX_KEYS = 200;
 export const FREE_KEYS_CAP = 9;
 export const INITIAL_KEYS = 9;
 export const INITIAL_GOLDEN_KEYS = 2;
@@ -8,6 +9,13 @@ export const STAGE_UNLOCK_COST = 3;
 export const AD_REWARD_KEYS = 2;
 export const MAX_DAILY_REWARDED_ADS = 10;
 export const FREE_KEY_INTERVAL_MS = 15 * 60 * 1000;
+
+export const COMPENSATION_NORMAL_KEYS = 60;
+export const COMPENSATION_GOLDEN_KEYS = 5;
+export const COMPENSATION_CLAIM_KEY = "nearfa-comp-gift-20261222-v1";
+// 3-day window covering Dec 22 through Dec 25, 2026 (through end of day PT)
+export const COMPENSATION_START_MS = Date.UTC(2026, 11, 22, 0, 0, 0);
+export const COMPENSATION_END_MS = Date.UTC(2026, 11, 26, 7, 59, 59);
 
 export const STAGE_KEYS_STORAGE_KEY = "nearfa-stage-keys-v2";
 const LEGACY_STAGE_KEYS_STORAGE_KEY = "nearfa-stage-keys-v1";
@@ -23,6 +31,7 @@ export interface StageKeysStoreState {
   keys: number;
   goldenKeys: number;
   gems: number;
+  vouchers?: number;
   lastFreeKeyAt: number;
   unlockedByLang: Record<string, number[]>;
   dailyTop300Claims: Record<string, DailyTop300ClaimRecord>;
@@ -53,7 +62,7 @@ export function getLocalAdDateKey(now = Date.now()): string {
 function clampKeys(val: unknown, fallback = 0): number {
   const n = Math.floor(Number(val));
   if (!Number.isFinite(n)) return fallback;
-  return Math.min(MAX_KEYS, Math.max(0, n));
+  return Math.min(COMPENSATION_MAX_KEYS, Math.max(0, n));
 }
 
 function clampGoldenKeys(val: unknown, fallback = 0): number {
@@ -190,6 +199,7 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
         keys: clampKeys(parsed.keys, INITIAL_KEYS),
         goldenKeys: clampGoldenKeys(parsed.goldenKeys, INITIAL_GOLDEN_KEYS),
         gems: clampGems(parsed.gems, 0),
+        vouchers: clampGems(parsed.vouchers, 0),
         lastFreeKeyAt:
           Number.isFinite(rawLast) && rawLast > 0 && rawLast <= now + 60_000
             ? rawLast
@@ -278,7 +288,7 @@ export function addNormalKeys(amount: number, now = Date.now()): {
   const current = readAndSyncStageKeys(now);
   if (add <= 0) return { state: current, added: 0 };
 
-  const nextKeys = Math.min(MAX_KEYS, current.keys + add);
+  const nextKeys = Math.max(current.keys, Math.min(MAX_KEYS, current.keys + add));
   const added = nextKeys - current.keys;
   const nextState: StageKeysStoreState = {
     ...current,
@@ -325,6 +335,44 @@ export function addGems(amount: number, now = Date.now()): {
   return { state: nextState, added };
 }
 
+export function addBonusNormalKeys(amount: number, now = Date.now()): {
+  state: StageKeysStoreState;
+  added: number;
+} {
+  const add = Math.max(0, Math.floor(amount));
+  const current = readAndSyncStageKeys(now);
+  if (add <= 0) return { state: current, added: 0 };
+
+  const nextKeys = Math.min(COMPENSATION_MAX_KEYS, current.keys + add);
+  const added = nextKeys - current.keys;
+  const nextState: StageKeysStoreState = {
+    ...current,
+    keys: nextKeys,
+    lastFreeKeyAt: nextKeys >= FREE_KEYS_CAP ? now : current.lastFreeKeyAt,
+  };
+  saveStageKeys(nextState);
+  return { state: nextState, added };
+}
+
+export function addVouchers(amount: number, now = Date.now()): {
+  state: StageKeysStoreState;
+  added: number;
+} {
+  const add = Math.max(0, Math.floor(amount));
+  const current = readAndSyncStageKeys(now);
+  if (add <= 0) return { state: current, added: 0 };
+
+  const curVouchers = clampGems(current.vouchers, 0);
+  const nextVouchers = Math.min(9999, curVouchers + add);
+  const added = nextVouchers - curVouchers;
+  const nextState: StageKeysStoreState = {
+    ...current,
+    vouchers: nextVouchers,
+  };
+  saveStageKeys(nextState);
+  return { state: nextState, added };
+}
+
 export function getDailyAdStats(state: StageKeysStoreState, now = Date.now()): {
   adsWatchedToday: number;
   adsRemainingToday: number;
@@ -364,7 +412,7 @@ export function grantRewardedAdKeys(now = Date.now()): {
     };
   }
 
-  const nextKeys = Math.min(MAX_KEYS, current.keys + AD_REWARD_KEYS);
+  const nextKeys = Math.max(current.keys, Math.min(MAX_KEYS, current.keys + AD_REWARD_KEYS));
   const added = nextKeys - current.keys;
   const nextCount = adsWatchedToday + 1;
   const nextState: StageKeysStoreState = {
@@ -495,7 +543,7 @@ export function syncTop300RankRewards(
     nextGolden = clamped;
     nextGoldenTierGranted = targetGolden;
   } else if (rank >= 4 && rank <= 10) {
-    const clamped = Math.min(MAX_KEYS, nextKeys + 5);
+    const clamped = Math.max(nextKeys, Math.min(MAX_KEYS, nextKeys + 5));
     normalGranted = clamped - nextKeys;
     nextKeys = clamped;
     if (nextKeys >= FREE_KEYS_CAP) {
@@ -525,6 +573,58 @@ export function syncTop300RankRewards(
   }
 
   return { normalGranted, goldenGranted, rank };
+}
+
+export interface CompensationGiftResult {
+  granted: boolean;
+  normalAdded: number;
+  goldenAdded: number;
+}
+
+/**
+ * Grants the one-time 3-day compensation gift (+60 normal keys, +5 golden keys)
+ * to anyone entering the app between Dec 22 and Dec 25, 2026.
+ */
+export function grantCompensationGiftIfEligible(now = Date.now()): CompensationGiftResult {
+  if (typeof window === "undefined") {
+    return { granted: false, normalAdded: 0, goldenAdded: 0 };
+  }
+  if (now < COMPENSATION_START_MS || now > COMPENSATION_END_MS) {
+    return { granted: false, normalAdded: 0, goldenAdded: 0 };
+  }
+  try {
+    if (localStorage.getItem(COMPENSATION_CLAIM_KEY) === "1") {
+      return { granted: false, normalAdded: 0, goldenAdded: 0 };
+    }
+  } catch {
+    return { granted: false, normalAdded: 0, goldenAdded: 0 };
+  }
+
+  const current = readAndSyncStageKeys(now);
+  const nextKeys = Math.min(COMPENSATION_MAX_KEYS, current.keys + COMPENSATION_NORMAL_KEYS);
+  const nextGolden = Math.min(99, current.goldenKeys + COMPENSATION_GOLDEN_KEYS);
+  const normalAdded = Math.max(0, nextKeys - current.keys);
+  const goldenAdded = Math.max(0, nextGolden - current.goldenKeys);
+
+  try {
+    localStorage.setItem(COMPENSATION_CLAIM_KEY, "1");
+  } catch {
+    // ignore storage errors
+  }
+
+  const nextState: StageKeysStoreState = {
+    ...current,
+    keys: nextKeys,
+    goldenKeys: nextGolden,
+    lastFreeKeyAt: nextKeys >= FREE_KEYS_CAP ? now : current.lastFreeKeyAt,
+  };
+  saveStageKeys(nextState);
+
+  return {
+    granted: normalAdded > 0 || goldenAdded > 0,
+    normalAdded,
+    goldenAdded,
+  };
 }
 
 export function useStageKeys(lang = "en") {
@@ -582,6 +682,7 @@ export function useStageKeys(lang = "en") {
     keys: state.keys,
     goldenKeys: state.goldenKeys,
     gems: state.gems,
+    vouchers: state.vouchers ?? 0,
     maxKeys: MAX_KEYS,
     freeKeysCap: FREE_KEYS_CAP,
     unlockCost: STAGE_UNLOCK_COST,

@@ -37,7 +37,7 @@ export function KeysHeaderStrip({
   className,
 }: KeysHeaderStripProps) {
   const freeStopped = isFreeCapReached ?? keys >= freeKeysCap;
-  const displayCap = keys > freeKeysCap ? MAX_KEYS : freeKeysCap;
+  const displayCap = keys > MAX_KEYS ? keys : keys > freeKeysCap ? MAX_KEYS : freeKeysCap;
 
   return (
     <div
@@ -142,7 +142,7 @@ export function UnlockStagePanel({
 }: UnlockStagePanelProps) {
   const hasEnoughKeys = keys >= STAGE_UNLOCK_COST;
   const freeStopped = isFreeCapReached ?? keys >= freeKeysCap;
-  const displayCap = keys > freeKeysCap ? MAX_KEYS : freeKeysCap;
+  const displayCap = keys > MAX_KEYS ? keys : keys > freeKeysCap ? MAX_KEYS : freeKeysCap;
 
   return (
     <div className="mt-5 space-y-3">
