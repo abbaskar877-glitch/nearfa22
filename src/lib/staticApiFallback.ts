@@ -1,0 +1,1179 @@
+/**
+ * Static API fallback for backend-less hosts (e.g. GitHub Pages).
+ * Serves real pre-built data from `${BASE_URL}static-api/` whenever
+ * `/api/*` is absent (404 / HTML fallback / static github.io host).
+ * On AI Studio / Express servers, live `/api/*` remains 100% primary.
+ */
+
+type WordTuple = [string, string, string, number];
+interface SentenceItem {
+  id: number;
+  text: string;
+  meaning: string;
+  pron: string;
+  level: number;
+}
+interface SentencesSnapshot {
+  count: number;
+  levels: number[];
+  items: SentenceItem[];
+}
+interface StorySummary {
+  id: string;
+  level: number;
+  title: string;
+  arabicTitle: string;
+  wordCount: number;
+  parts: number;
+}
+interface StoryFull {
+  id: string;
+  level: number;
+  version: {
+    title: string;
+    lines: string[];
+    pron: string[];
+    wordCount: number;
+    author?: string;
+    illustrator?: string;
+    translator?: string;
+    source?: string;
+  };
+  arabic: {
+    title: string;
+    lines: string[];
+    translator?: string;
+    source?: string;
+  };
+}
+interface StoriesSnapshot {
+  list: StorySummary[];
+  stories: StoryFull[];
+}
+interface OxfordWord {
+  id: string;
+  target: string;
+  pos?: string;
+  posAr?: string;
+  ipa?: string;
+  pronAr?: string;
+  meaningAr: string;
+  explanationAr?: string;
+  level?: number;
+  levelId?: string;
+  rank?: number;
+  [k: string]: unknown;
+}
+interface OxfordUnit {
+  unitId: string;
+  unitNumber: number;
+  levelId: string;
+  words: OxfordWord[];
+  [k: string]: unknown;
+}
+interface OxfordLevelFull {
+  levelId: string;
+  code: string;
+  nameAr: string;
+  tagAr: string;
+  descriptionAr: string;
+  color: string;
+  image: string;
+  wordCount: number;
+  unitCount: number;
+  units: OxfordUnit[];
+}
+interface OxfordSnapshot {
+  overview: {
+    totalWords: number;
+    totalUnits: number;
+    levels: Array<Omit<OxfordLevelFull, 'units'> & { firstUnitId: string }>;
+  };
+  levels: OxfordLevelFull[];
+}
+interface PlaceZoneMeta {
+  id: string;
+  labelAr: string;
+  wordCount: number;
+  sentenceCount: number;
+}
+interface PlaceRecord {
+  id: string;
+  nameAr: string;
+  shortAr: string;
+  icon: string;
+  wordCount: number;
+  sentenceCount: number;
+  zones: PlaceZoneMeta[];
+  words: Array<{ id?: string; word?: string; text?: string; pron?: string; pronAr?: string; meaning?: string; meaningAr?: string; zone?: string; level?: number; [k: string]: unknown }>;
+  sentences: Array<{ id?: string; text?: string; pron?: string; pronAr?: string; meaning?: string; meaningAr?: string; zone?: string; level?: number; [k: string]: unknown }>;
+}
+interface PlacesSnapshot {
+  version?: string;
+  totalWords: number;
+  totalSentences: number;
+  places: PlaceRecord[];
+}
+interface SpecialtyMeta {
+  id: string;
+  domain?: string;
+  nameAr: string;
+  nameEn: string;
+  taglineAr: string;
+  categories: string[];
+  wordCount: number;
+  sentenceCount: number;
+  totalCount: number;
+}
+interface SpecialtyBucket {
+  meta: SpecialtyMeta;
+  words: Array<Array<string | number>>;
+  sentences: Array<Array<string | number>>;
+}
+interface SchoolSnapshot {
+  countries: unknown[];
+  gradesByCountry: Record<string, unknown[]>;
+  resourcesSummaryByCountry: Record<string, Record<string, unknown>>;
+  gradesById: Record<string, {
+    id: string;
+    units?: Array<{
+      id?: string;
+      lessons?: Array<{ id: string; [k: string]: unknown }>;
+      [k: string]: unknown;
+    }>;
+    [k: string]: unknown;
+  }>;
+  resourcesByGradeId: Record<string, {
+    essays?: Array<{ unitNumber?: number; [k: string]: unknown }>;
+    passagesAndStories?: Array<{ unitNumber?: number; [k: string]: unknown }>;
+    activityUnits?: Array<{ unitNumber?: number; [k: string]: unknown }>;
+    [k: string]: unknown;
+  }>;
+}
+
+const RAW_BASE = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+const STATIC_API_BASE = `${RAW_BASE}/static-api`;
+
+const dataCache = new Map<string, Promise<unknown>>();
+let sentenceIndexCache: {
+  sorted: SentenceItem[];
+  byLevel: SentenceItem[][];
+  wordToIdx: Map<string, number[]>;
+} | null = null;
+
+function isKnownStaticHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /(^|\.)github\.io$/i.test(window.location.hostname);
+}
+
+export function isStaticStoryCoverRewriteNeeded(): boolean {
+  return isKnownStaticHost();
+}
+
+export function rewriteStaticStoryCoverUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    const match = parsed.pathname.match(/^\/api\/story-cover\/([^/?#]+)/i);
+    if (!match) return rawUrl;
+    const cleanId = decodeURIComponent(match[1]).replace(/\.svg$/i, '');
+    return `${STATIC_API_BASE}/story-covers/${encodeURIComponent(cleanId)}.svg`;
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function shouldBypassBackendOnStaticHost(pathname: string, method: string): boolean {
+  if (!isKnownStaticHost()) return false;
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  return pathname.startsWith('/api/');
+}
+
+function loadJson<T>(nativeFetch: typeof window.fetch, relPath: string): Promise<T> {
+  const existing = dataCache.get(relPath);
+  if (existing) return existing as Promise<T>;
+  const promise = (async () => {
+    const res = await nativeFetch(`${STATIC_API_BASE}/${relPath}`, { cache: 'force-cache' });
+    if (!res.ok) throw new Error(`Static snapshot missing: ${relPath} (${res.status})`);
+    return (await res.json()) as T;
+  })();
+  promise.catch(() => dataCache.delete(relPath));
+  dataCache.set(relPath, promise);
+  return promise;
+}
+
+async function loadGzJson<T>(nativeFetch: typeof window.fetch, relPath: string): Promise<T> {
+  const existing = dataCache.get(relPath);
+  if (existing) return existing as Promise<T>;
+  const promise = (async () => {
+    const res = await nativeFetch(`${STATIC_API_BASE}/${relPath}`, { cache: 'force-cache' });
+    if (!res.ok) throw new Error(`Static snapshot missing: ${relPath} (${res.status})`);
+    if (res.body && typeof DecompressionStream === 'function') {
+      const ds = new DecompressionStream('gzip');
+      const stream = res.body.pipeThrough(ds);
+      const text = await new Response(stream).text();
+      return JSON.parse(text) as T;
+    }
+    throw new Error('DecompressionStream unavailable');
+  })();
+  promise.catch(() => dataCache.delete(relPath));
+  dataCache.set(relPath, promise);
+  return promise;
+}
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}
+
+function buildSentenceIndex(sentences: SentenceItem[]) {
+  if (sentenceIndexCache) return sentenceIndexCache;
+  const sorted = [...sentences].sort((a, b) => a.level - b.level || a.id - b.id);
+  const byLevel: SentenceItem[][] = [[], [], [], [], [], []];
+  const wordToIdx = new Map<string, number[]>();
+  sorted.forEach((s, idx) => {
+    byLevel[Math.min(5, Math.max(0, s.level))].push(s);
+    const tokens = new Set(
+      s.text
+        .toLowerCase()
+        .split(/[^a-z']+/)
+        .filter((t) => t.length >= 2),
+    );
+    for (const tok of tokens) {
+      let arr = wordToIdx.get(tok);
+      if (!arr) {
+        arr = [];
+        wordToIdx.set(tok, arr);
+      }
+      if (arr.length < 180) arr.push(idx);
+    }
+  });
+  sentenceIndexCache = { sorted, byLevel, wordToIdx };
+  return sentenceIndexCache;
+}
+
+export async function resolveStaticApiFallback(
+  nativeFetch: typeof window.fetch,
+  parsed: URL,
+): Promise<Response | null> {
+  const path = parsed.pathname;
+  const q = parsed.searchParams;
+
+  try {
+    // ── Core Words ────────────────────────────────────────────────────────────
+    if (path === '/api/words') {
+      const words = await loadJson<WordTuple[]>(nativeFetch, 'words.json');
+      return jsonResponse(words);
+    }
+
+    // ── Stories ───────────────────────────────────────────────────────────────
+    if (path === '/api/stories') {
+      const data = await loadJson<StoriesSnapshot>(nativeFetch, 'stories.json');
+      const level = Number(q.get('level') ?? -1);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const filtered = data.list.filter((item) => {
+        if (level >= 0 && item.level !== level) return false;
+        if (!search) return true;
+        return (
+          item.title.toLowerCase().includes(search) ||
+          item.arabicTitle.toLowerCase().includes(search)
+        );
+      });
+      return jsonResponse(filtered);
+    }
+
+    const storyMatch = path.match(/^\/api\/story\/([^/]+)$/);
+    if (storyMatch) {
+      const id = decodeURIComponent(storyMatch[1]);
+      const data = await loadJson<StoriesSnapshot>(nativeFetch, 'stories.json');
+      const found = data.stories.find((s) => s.id === id);
+      return found ? jsonResponse(found) : jsonResponse({ error: 'القصة غير موجودة' }, 404);
+    }
+
+    if (path === '/api/word-lookup') {
+      const word = (q.get('word') ?? '').trim().toLowerCase();
+      if (!word) return jsonResponse({ error: 'الكلمة مطلوبة' }, 400);
+      const words = await loadJson<WordTuple[]>(nativeFetch, 'words.json');
+      const clean = word.replace(/[^a-z'-]/g, '');
+      const hit =
+        words.find((w) => w[0].toLowerCase() === clean) ??
+        words.find((w) => w[0].toLowerCase() === word);
+      return jsonResponse({
+        word: hit?.[0] ?? word,
+        pron: hit?.[1] ?? '',
+        meaning: hit?.[2] ?? 'معنى غير متوفر حالياً',
+      });
+    }
+
+    // ── Illustrated Stories ───────────────────────────────────────────────────
+    if (path === '/api/illustrated-stories') {
+      const data = await loadJson<{
+        catalog: { stories: Array<Record<string, unknown>>; counts: Record<string, number> };
+        detailsById: Record<string, unknown>;
+      }>(nativeFetch, 'illustrated-stories.json');
+      const level = (q.get('level') ?? 'all').trim().toUpperCase();
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const stories = data.catalog.stories.filter((s) => {
+        if (level !== 'ALL' && String(s.level ?? '').toUpperCase() !== level) return false;
+        if (!search) return true;
+        return (
+          String(s.title ?? '').toLowerCase().includes(search) ||
+          String(s.arabicTitle ?? '').toLowerCase().includes(search) ||
+          String(s.themeAr ?? '').toLowerCase().includes(search)
+        );
+      });
+      return jsonResponse({ stories, counts: data.catalog.counts });
+    }
+
+    const illMatch = path.match(/^\/api\/illustrated-stories\/([^/]+)$/);
+    if (illMatch) {
+      const id = decodeURIComponent(illMatch[1]);
+      const data = await loadJson<{ detailsById: Record<string, unknown> }>(
+        nativeFetch,
+        'illustrated-stories.json',
+      );
+      const found = data.detailsById[id];
+      return found ? jsonResponse(found) : jsonResponse({ error: 'القصة المصورة غير موجودة' }, 404);
+    }
+
+    // ── Sentences ─────────────────────────────────────────────────────────────
+    if (path === '/api/sentences') {
+      const data = await loadJson<SentencesSnapshot>(nativeFetch, 'sentences.json');
+      const level = Number(q.get('level') ?? -1);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const sort = q.get('sort') || 'default';
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = 12;
+
+      let pool = data.items;
+      if (level >= 0 && level <= 5) {
+        pool = pool.filter((s) => s.level === level);
+      }
+      if (search) {
+        pool = pool.filter(
+          (s) =>
+            s.text.toLowerCase().includes(search) ||
+            s.meaning.toLowerCase().includes(search) ||
+            s.pron.includes(search),
+        );
+      }
+      if (sort === 'shortest') {
+        pool = [...pool].sort((a, b) => a.text.length - b.text.length || a.id - b.id);
+      }
+      const total = pool.length;
+      const items = pool.slice(page * pageSize, (page + 1) * pageSize);
+      return jsonResponse({
+        items,
+        total,
+        count: data.count,
+        levels: data.levels,
+      });
+    }
+
+    // ── Path Stage (all 780 stages) ───────────────────────────────────────────
+    if (path === '/api/path-stage') {
+      const stage = Number(q.get('stage') ?? 0);
+      if (!Number.isInteger(stage) || stage < 0 || stage >= 780) {
+        return jsonResponse({ error: 'رقم المرحلة غير صالح' }, 400);
+      }
+      if (stage < 26) {
+        const starter = await loadJson<Record<string, unknown>>(
+          nativeFetch,
+          'path-stages-starter.json',
+        );
+        if (starter[String(stage)]) return jsonResponse(starter[String(stage)]);
+      }
+      const [pathWords, sentData] = await Promise.all([
+        loadJson<WordTuple[]>(nativeFetch, 'path-words.json'),
+        loadJson<SentencesSnapshot>(nativeFetch, 'sentences.json'),
+      ]);
+      const idx = buildSentenceIndex(sentData.items);
+      const start = stage * 20;
+      const words = pathWords.slice(start, start + 20).map((w) => ({
+        key: w[0],
+        target: w[0],
+        pron: w[1],
+        gloss: w[2],
+      }));
+      const cefrLevel = Math.min(5, Math.floor(stage / 130));
+      const targetCount = stage % 2 === 0 ? 19 : 20;
+      const seenIds = new Set<number>();
+      const picked: SentenceItem[] = [];
+      const minLen = cefrLevel >= 3 ? 28 : cefrLevel === 2 ? 20 : 8;
+      for (const maxDelta of [1, 2]) {
+        if (picked.length >= targetCount) break;
+        for (const w of words) {
+          const matches = idx.wordToIdx.get(w.target.toLowerCase());
+          if (!matches) continue;
+          for (const sIdx of matches) {
+            const sent = idx.sorted[sIdx];
+            if (seenIds.has(sent.id)) continue;
+            if (Math.abs(sent.level - cefrLevel) <= maxDelta && sent.text.length >= minLen) {
+              seenIds.add(sent.id);
+              picked.push(sent);
+              break;
+            }
+          }
+          if (picked.length >= targetCount) break;
+        }
+      }
+      const pref = [
+        cefrLevel,
+        Math.max(0, cefrLevel - 1),
+        Math.min(5, cefrLevel + 1),
+        Math.max(0, cefrLevel - 2),
+      ];
+      for (const lvl of pref) {
+        if (picked.length >= targetCount) break;
+        const pool = idx.byLevel[lvl];
+        if (!pool.length) continue;
+        const offset = ((stage % 130) * 11) % pool.length;
+        for (let i = 0; i < pool.length && picked.length < targetCount; i++) {
+          const sent = pool[(offset + i) % pool.length];
+          if (!seenIds.has(sent.id) && (cefrLevel < 3 || sent.text.length >= 24)) {
+            seenIds.add(sent.id);
+            picked.push(sent);
+          }
+        }
+      }
+      return jsonResponse({
+        stage,
+        topic: Math.floor(stage / 10),
+        words,
+        sentences: picked.map((s) => ({
+          id: s.id,
+          key: s.text,
+          target: s.text,
+          pron: s.pron,
+          gloss: s.meaning,
+        })),
+      });
+    }
+
+    // ── Path Stories ──────────────────────────────────────────────────────────
+    if (path === '/api/path-stories') {
+      const data = await loadJson<{
+        catalog: Array<Record<string, unknown>>;
+        detailsByUnit: Record<string, unknown>;
+      }>(nativeFetch, 'path-stories.json');
+      const level = Number(q.get('level') ?? -1);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const filtered = data.catalog.filter((s) => {
+        if (level >= 0 && Number(s.level) !== level) return false;
+        if (!search) return true;
+        return (
+          String(s.title ?? '').toLowerCase().includes(search) ||
+          String(s.arabicTitle ?? '').toLowerCase().includes(search) ||
+          String(s.synopsis ?? '').toLowerCase().includes(search)
+        );
+      });
+      return jsonResponse(filtered);
+    }
+
+    const pathStoryMatch = path.match(/^\/api\/path-stories\/(\d+)$/);
+    if (pathStoryMatch) {
+      const data = await loadJson<{ detailsByUnit: Record<string, unknown> }>(
+        nativeFetch,
+        'path-stories.json',
+      );
+      const found = data.detailsByUnit[pathStoryMatch[1]];
+      return found ? jsonResponse(found) : jsonResponse({ error: 'قصة الوحدة غير موجودة' }, 404);
+    }
+
+    // ── Oxford 5000 ───────────────────────────────────────────────────────────
+    if (path === '/api/oxford/levels') {
+      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      return jsonResponse(data.overview);
+    }
+
+    const oxLevelMatch = path.match(/^\/api\/oxford\/level\/([^/]+)$/);
+    if (oxLevelMatch) {
+      const levelId = decodeURIComponent(oxLevelMatch[1]);
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = Math.max(1, Number(q.get('pageSize') ?? 24) || 24);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const globalSearch = q.get('global') === '1';
+      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      const lvl = data.levels.find((l) => l.levelId === levelId) ?? data.levels[0];
+      if (!lvl) return jsonResponse({ error: 'المستوى غير موجود' }, 404);
+      const sourceUnits = globalSearch && search ? data.levels.flatMap((l) => l.units) : lvl.units;
+      const filtered = search
+        ? sourceUnits.filter((u) =>
+            u.words.some(
+              (w) =>
+                String(w.target ?? '').toLowerCase().includes(search) ||
+                String(w.meaningAr ?? '').toLowerCase().includes(search),
+            ),
+          )
+        : sourceUnits;
+      const totalUnits = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(totalUnits / pageSize));
+      const safePage = Math.min(page, totalPages - 1);
+      const { units: _unused, ...levelMeta } = lvl;
+      return jsonResponse({
+        level: { ...levelMeta, firstUnitId: lvl.units[0]?.unitId ?? '' },
+        page: safePage,
+        pageSize,
+        totalUnits,
+        totalPages,
+        units: filtered.slice(safePage * pageSize, (safePage + 1) * pageSize),
+      });
+    }
+
+    const oxUnitMatch = path.match(/^\/api\/oxford\/unit\/([^/]+)$/);
+    if (oxUnitMatch) {
+      const unitId = decodeURIComponent(oxUnitMatch[1]);
+      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      const allUnits = data.levels.flatMap((l) =>
+        l.units.map((u) => ({ level: l, unit: u })),
+      );
+      const idx = allUnits.findIndex((x) => x.unit.unitId === unitId);
+      if (idx < 0) return jsonResponse({ error: 'الوحدة غير موجودة' }, 404);
+      const { level, unit } = allUnits[idx];
+      const { units: _unused, ...levelMeta } = level;
+      const prevUnitId = idx > 0 ? allUnits[idx - 1].unit.unitId : null;
+      const nextUnitId = idx + 1 < allUnits.length ? allUnits[idx + 1].unit.unitId : null;
+      const distractors = allUnits
+        .slice(Math.max(0, idx - 3), Math.min(allUnits.length, idx + 4))
+        .flatMap((x) => x.unit.words)
+        .filter((w) => !unit.words.some((uw) => uw.id === w.id))
+        .slice(0, 16)
+        .map((w) => ({ id: w.id, target: w.target, meaningAr: w.meaningAr, pronAr: w.pronAr ?? '' }));
+      return jsonResponse({
+        level: { ...levelMeta, firstUnitId: level.units[0]?.unitId ?? '' },
+        unit,
+        prevUnitId,
+        nextUnitId,
+        distractors,
+      });
+    }
+
+    const oxReviewMatch = path.match(/^\/api\/oxford\/review\/([^/]+)\/(\d+)$/);
+    if (oxReviewMatch) {
+      const levelId = decodeURIComponent(oxReviewMatch[1]);
+      const groupIdx = Math.max(1, Number(oxReviewMatch[2]) || 1);
+      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      const level = data.levels.find((l) => l.levelId === levelId);
+      if (!level) return jsonResponse({ error: 'المراجعة غير موجودة' }, 404);
+      const start = (groupIdx - 1) * 4;
+      const groupUnits = level.units.slice(start, start + 4);
+      if (!groupUnits.length) return jsonResponse({ error: 'المراجعة غير موجودة' }, 404);
+      const { units: _unused, ...levelMeta } = level;
+      return jsonResponse({
+        reviewId: `${levelId}-r${groupIdx}`,
+        groupIdx,
+        startUnitNumber: groupUnits[0].unitNumber,
+        endUnitNumber: groupUnits[groupUnits.length - 1].unitNumber,
+        level: levelMeta,
+        words: groupUnits.flatMap((u) => u.words),
+      });
+    }
+
+    if (path === '/api/oxford/words') {
+      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      const levelNum = q.has('level') ? Number(q.get('level')) : -1;
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const pos = (q.get('pos') ?? '').trim().toLowerCase();
+      const sort = q.get('sort') || 'rank';
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = Math.max(1, Number(q.get('pageSize') ?? 60) || 60);
+      const allWords = data.levels.flatMap((l, lIdx) =>
+        l.units.flatMap((u) => u.words.map((w) => ({ ...w, level: w.level ?? lIdx, levelId: l.levelId }))),
+      );
+      let pool = allWords;
+      if (levelNum >= 0 && levelNum <= 5) pool = pool.filter((w) => w.level === levelNum);
+      if (pos && pos !== 'all') pool = pool.filter((w) => String(w.pos ?? '').toLowerCase() === pos);
+      if (search) {
+        pool = pool.filter(
+          (w) =>
+            String(w.target ?? '').toLowerCase().includes(search) ||
+            String(w.meaningAr ?? '').toLowerCase().includes(search),
+        );
+      }
+      if (sort === 'shortest') {
+        pool = [...pool].sort((a, b) => String(a.target).length - String(b.target).length);
+      }
+      const total = pool.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages - 1);
+      return jsonResponse({
+        total,
+        totalAll: allWords.length,
+        page: safePage,
+        pageSize,
+        totalPages,
+        items: pool.slice(safePage * pageSize, (safePage + 1) * pageSize),
+      });
+    }
+
+    if (path === '/api/oxford/stories') {
+      const data = await loadJson<{ catalog: Array<Record<string, unknown>> }>(
+        nativeFetch,
+        'oxford-stories.json',
+      );
+      const level = q.has('level') ? Number(q.get('level')) : -1;
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const filtered = data.catalog.filter((s) => {
+        if (level >= 0 && Number(s.level) !== level) return false;
+        if (!search) return true;
+        return (
+          String(s.title ?? '').toLowerCase().includes(search) ||
+          String(s.arabicTitle ?? '').toLowerCase().includes(search)
+        );
+      });
+      return jsonResponse(filtered);
+    }
+
+    const oxStoryMatch = path.match(/^\/api\/oxford\/stories\/([^/]+)\/(\d+)$/);
+    if (oxStoryMatch) {
+      const key = `${decodeURIComponent(oxStoryMatch[1])}:${oxStoryMatch[2]}`;
+      const data = await loadJson<{ detailsByKey: Record<string, unknown> }>(
+        nativeFetch,
+        'oxford-stories.json',
+      );
+      const found = data.detailsByKey[key];
+      return found ? jsonResponse(found) : jsonResponse({ error: 'قصة هذه الوحدة غير موجودة' }, 404);
+    }
+
+    // ── Places ────────────────────────────────────────────────────────────────
+    if (path === '/api/places') {
+      const data = await loadJson<PlacesSnapshot>(nativeFetch, 'places.json');
+      return jsonResponse({
+        totalWords: data.totalWords,
+        totalSentences: data.totalSentences,
+        places: data.places.map(({ words: _w, sentences: _s, ...meta }) => meta),
+      });
+    }
+
+    const placeQuizMatch = path.match(/^\/api\/places\/([^/]+)\/quiz$/);
+    if (placeQuizMatch) {
+      const placeId = decodeURIComponent(placeQuizMatch[1]);
+      const zone = q.get('zone') || 'all';
+      const count = Math.min(20, Math.max(1, Number(q.get('count') ?? 10) || 10));
+      const data = await loadJson<PlacesSnapshot>(nativeFetch, 'places.json');
+      const place = data.places.find((p) => p.id === placeId);
+      if (!place) return jsonResponse({ error: 'المكان غير موجود' }, 404);
+      const pool = zone !== 'all' ? place.words.filter((w) => w.zone === zone) : place.words;
+      const sample = pool.slice(0, count);
+      const questions = sample.map((w, idx) => {
+        const correct = String(w.meaningAr ?? w.meaning ?? '');
+        const distractors: string[] = [];
+        for (let i = 1; distractors.length < 3 && i < place.words.length; i++) {
+          const cand = String(place.words[(idx * 7 + i * 13) % place.words.length].meaningAr ?? place.words[(idx * 7 + i * 13) % place.words.length].meaning ?? '');
+          if (cand && cand !== correct && !distractors.includes(cand)) distractors.push(cand);
+        }
+        const options = [...distractors, correct].sort();
+        const wordText = String(w.word ?? w.text ?? '');
+        return {
+          id: `${placeId}:q:${idx}:${wordText}`,
+          word: wordText,
+          pron: String(w.pronAr ?? w.pron ?? ''),
+          correct,
+          options,
+          zone: String(w.zone ?? ''),
+        };
+      });
+      return jsonResponse({ placeId, lang: 'en', zone, questions });
+    }
+
+    const placeMatch = path.match(/^\/api\/places\/([^/]+)$/);
+    if (placeMatch) {
+      const placeId = decodeURIComponent(placeMatch[1]);
+      const tab = q.get('tab') === 'sentences' || q.get('kind') === 'sentences' ? 'sentences' : 'words';
+      const zone = q.get('zone') || 'all';
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = 30;
+      const data = await loadJson<PlacesSnapshot>(nativeFetch, 'places.json');
+      const place = data.places.find((p) => p.id === placeId);
+      if (!place) return jsonResponse({ error: 'المكان غير موجود' }, 404);
+      let pool = tab === 'sentences' ? place.sentences : place.words;
+      if (zone && zone !== 'all') pool = pool.filter((item) => item.zone === zone);
+      if (search) {
+        pool = pool.filter((item) =>
+          String(item.word ?? item.text ?? '').toLowerCase().includes(search) ||
+          String(item.meaningAr ?? item.meaning ?? '').toLowerCase().includes(search),
+        );
+      }
+      const total = pool.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages - 1);
+      const { words: _w, sentences: _s, ...meta } = place;
+      return jsonResponse({
+        lang: 'en',
+        tab,
+        zone,
+        page: safePage,
+        pageSize,
+        total,
+        totalPages,
+        place: meta,
+        items: pool.slice(safePage * pageSize, (safePage + 1) * pageSize),
+      });
+    }
+
+    // ── School Curriculum (deduplicated .gzbin) ───────────────────────────────
+    if (path.startsWith('/api/school/')) {
+      const data = await loadGzJson<SchoolSnapshot>(nativeFetch, 'school.gzbin');
+      if (path === '/api/school/countries') return jsonResponse(data.countries);
+      if (path === '/api/school/grades') {
+        const country = (q.get('country') ?? 'iq').toLowerCase().trim() || 'iq';
+        return jsonResponse(data.gradesByCountry[country] ?? data.gradesByCountry.iq ?? []);
+      }
+      if (path === '/api/school/resources-summary') {
+        const country = (q.get('country') ?? 'iq').toLowerCase().trim() || 'iq';
+        return jsonResponse(
+          data.resourcesSummaryByCountry[country] ?? data.resourcesSummaryByCountry.iq ?? {},
+        );
+      }
+      const grResMatch = path.match(/^\/api\/school\/grade\/([^/]+)\/resources$/);
+      if (grResMatch) {
+        const id = decodeURIComponent(grResMatch[1]);
+        const found = data.resourcesByGradeId[id];
+        return found ? jsonResponse(found) : jsonResponse({ error: 'موارد هذا الصف غير متوفرة' }, 404);
+      }
+      const grMatch = path.match(/^\/api\/school\/grade\/([^/]+)$/);
+      if (grMatch) {
+        const id = decodeURIComponent(grMatch[1]);
+        const found = data.gradesById[id];
+        return found ? jsonResponse(found) : jsonResponse({ error: 'الصف الدراسي غير موجود' }, 404);
+      }
+      const lessonMatch = path.match(/^\/api\/school\/lesson\/([^/]+)$/);
+      if (lessonMatch) {
+        const lessonId = decodeURIComponent(lessonMatch[1]);
+        for (const [gradeId, grade] of Object.entries(data.gradesById)) {
+          const flat: Array<{
+            unit: NonNullable<typeof grade.units>[number];
+            lesson: NonNullable<NonNullable<typeof grade.units>[number]['lessons']>[number];
+            unitIdx: number;
+          }> = [];
+          (grade.units ?? []).forEach((unit, unitIdx) => {
+            (unit.lessons ?? []).forEach((lesson) => flat.push({ unit, lesson, unitIdx }));
+          });
+          const hitIdx = flat.findIndex((x) => x.lesson.id === lessonId);
+          if (hitIdx >= 0) {
+            const hit = flat[hitIdx];
+            const res = data.resourcesByGradeId[gradeId];
+            const unitNum = hit.unitIdx + 1;
+            return jsonResponse({
+              grade,
+              unit: hit.unit,
+              lesson: hit.lesson,
+              prevLessonId: hitIdx > 0 ? flat[hitIdx - 1].lesson.id : null,
+              nextLessonId: hitIdx + 1 < flat.length ? flat[hitIdx + 1].lesson.id : null,
+              essays: (res?.essays ?? []).filter((e) => e.unitNumber === unitNum),
+              passagesAndStories: (res?.passagesAndStories ?? []).filter((p) => p.unitNumber === unitNum),
+              activityUnit: (res?.activityUnits ?? []).find((a) => a.unitNumber === unitNum) ?? null,
+            });
+          }
+        }
+        return jsonResponse({ error: 'الدرس غير موجود' }, 404);
+      }
+    }
+
+    // ── Specialties (metadata + per-specialty .gzbin) ─────────────────────────
+    if (path === '/api/specialties' || path === '/api/medical/specialties') {
+      const all = await loadJson<SpecialtyMeta[]>(nativeFetch, 'specialties.json');
+      const domain = (q.get('domain') ?? 'all').trim().toLowerCase();
+      const filtered =
+        domain && domain !== 'all' ? all.filter((s) => (s.domain ?? 'medical') === domain) : all;
+      return jsonResponse(filtered);
+    }
+
+    if (path === '/api/specialties/items' || path === '/api/medical/items') {
+      const specialty = q.get('specialty') || 'lab-analysis';
+      const kind = q.get('kind') === 'sentences' ? 'sentences' : 'words';
+      const category = Number(q.get('category') ?? -1);
+      const level = Number(q.get('level') ?? -1);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = 24;
+      const bucket = await loadGzJson<SpecialtyBucket>(
+        nativeFetch,
+        `specialties/${encodeURIComponent(specialty)}.gzbin`,
+      );
+      let pool = bucket[kind];
+      if (category >= 0 && category < bucket.meta.categories.length) {
+        pool = pool.filter((r) => r[4] === category);
+      }
+      if (level >= 0 && level <= 5) pool = pool.filter((r) => r[3] === level);
+      if (search) {
+        pool = pool.filter(
+          (r) =>
+            String(r[0]).toLowerCase().includes(search) ||
+            String(r[2]).toLowerCase().includes(search) ||
+            String(r[1]).includes(search),
+        );
+      }
+      const total = pool.length;
+      const slice = pool.slice(page * pageSize, (page + 1) * pageSize);
+      return jsonResponse({
+        specialty: bucket.meta,
+        kind,
+        items: slice.map((row, idx) => ({
+          id: page * pageSize + idx + 1,
+          text: String(row[0]),
+          pron: String(row[1]),
+          meaning: String(row[2]),
+          level: Number(row[3]),
+          category: Number(row[4]),
+        })),
+        total,
+        pageSize,
+      });
+    }
+
+    if (path === '/api/specialties/stage' || path === '/api/medical/stage') {
+      const specialty = q.get('specialty') || 'lab-analysis';
+      const unit = Number(q.get('unit') ?? 0);
+      const bucket = await loadGzJson<SpecialtyBucket>(
+        nativeFetch,
+        `specialties/${encodeURIComponent(specialty)}.gzbin`,
+      );
+      const wSlice = bucket.words.slice(unit * 20, (unit + 1) * 20);
+      const sSlice = bucket.sentences.slice(unit * 20, (unit + 1) * 20);
+      return jsonResponse({
+        stage: unit,
+        topic: 19,
+        words: wSlice.map((w) => ({
+          key: String(w[0]),
+          target: String(w[0]),
+          pron: String(w[1]),
+          gloss: String(w[2]),
+        })),
+        sentences: sSlice.map((s, idx) => ({
+          id: unit * 20 + idx + 1,
+          key: String(s[0]),
+          target: String(s[0]),
+          pron: String(s[1]),
+          gloss: String(s[2]),
+        })),
+      });
+    }
+
+    // ── Daily Phrases ─────────────────────────────────────────────────────────
+    if (path === '/api/daily-phrases') {
+      const data = await loadJson<{
+        categories: unknown[];
+        numbers: unknown[];
+        items: Array<{ id: string; cat: string; text: string; ar: string; pron: string; urgent?: boolean }>;
+      }>(nativeFetch, 'daily-phrases.json');
+      const cat = (q.get('cat') ?? 'all').trim();
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = Math.min(50, Math.max(10, Number(q.get('pageSize') ?? 24) || 24));
+      const counts: Record<string, number> = { all: data.items.length };
+      for (const it of data.items) counts[it.cat] = (counts[it.cat] ?? 0) + 1;
+      const filtered = data.items.filter((it) => {
+        if (cat && cat !== 'all' && it.cat !== cat) return false;
+        if (!search) return true;
+        return (
+          it.text.toLowerCase().includes(search) ||
+          it.ar.toLowerCase().includes(search) ||
+          it.pron.includes(search)
+        );
+      });
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages - 1);
+      return jsonResponse({
+        lang: q.get('lang') ?? 'en',
+        categories: data.categories,
+        numbers: data.numbers,
+        counts,
+        page: safePage,
+        pageSize,
+        total,
+        totalPages,
+        items: filtered.slice(safePage * pageSize, (safePage + 1) * pageSize),
+      });
+    }
+
+    // ── Confusables ───────────────────────────────────────────────────────────
+    if (path === '/api/confusables') {
+      const data = await loadJson<{
+        categories: unknown[];
+        en: unknown[];
+        ar: unknown[];
+      }>(nativeFetch, 'confusables.json');
+      const rawLang = (q.get('lang') ?? 'en').toLowerCase();
+      const items = rawLang === 'ar' ? data.ar : data.en;
+      return jsonResponse({
+        lang: rawLang,
+        categories: data.categories,
+        items,
+        total: items.length,
+        quizCount: Math.min(12, items.length),
+      });
+    }
+
+    // ── Idioms & Quiz ─────────────────────────────────────────────────────────
+    if (path === '/api/idioms') {
+      const data = await loadJson<{
+        categories: unknown[];
+        items: Array<{ id: string; cat: string; phrase: string; meaningAr: string; literalAr: string; example: string; exampleAr: string; [k: string]: unknown }>;
+      }>(nativeFetch, 'idioms.json');
+      const cat = (q.get('cat') ?? 'all').trim().toLowerCase();
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const favs = new Set((q.get('favs') ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = Math.min(48, Math.max(8, Number(q.get('pageSize') ?? 24) || 24));
+      const counts: Record<string, number> = { all: data.items.length, favorites: 0 };
+      for (const it of data.items) {
+        counts[it.cat] = (counts[it.cat] ?? 0) + 1;
+        if (favs.has(it.id)) counts.favorites += 1;
+      }
+      const filtered = data.items.filter((it) => {
+        if (cat === 'favorites' && !favs.has(it.id)) return false;
+        if (cat !== 'all' && cat !== 'favorites' && it.cat !== cat) return false;
+        if (!search) return true;
+        return (
+          it.phrase.toLowerCase().includes(search) ||
+          it.meaningAr.toLowerCase().includes(search) ||
+          it.literalAr.toLowerCase().includes(search)
+        );
+      });
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages - 1);
+      return jsonResponse({
+        lang: q.get('lang') ?? 'en',
+        cat,
+        page: safePage,
+        pageSize,
+        total,
+        totalPages,
+        categories: data.categories,
+        counts,
+        items: filtered.slice(safePage * pageSize, (safePage + 1) * pageSize),
+      });
+    }
+
+    if (path === '/api/idioms/quiz') {
+      const data = await loadJson<{
+        items: Array<{ id: string; phrase: string; meaningAr: string; literalAr: string; pronAr?: string; example: string; exampleAr: string }>;
+      }>(nativeFetch, 'idioms.json');
+      const count = Math.min(15, Math.max(1, Number(q.get('count') ?? 8) || 8));
+      const questions = data.items.slice(0, count).map((it, idx) => {
+        const opts = [it];
+        for (let i = 1; opts.length < 4 && i < data.items.length; i++) {
+          const cand = data.items[(idx * 17 + i * 29) % data.items.length];
+          if (cand.id !== it.id && !opts.some((o) => o.id === cand.id)) opts.push(cand);
+        }
+        return {
+          id: it.id,
+          meaningAr: it.meaningAr,
+          exampleAr: it.exampleAr,
+          example: it.example,
+          correctId: it.id,
+          options: opts.map((o) => ({
+            id: o.id,
+            phrase: o.phrase,
+            literalAr: o.literalAr,
+            pronAr: o.pronAr ?? '',
+          })),
+        };
+      });
+      return jsonResponse({ lang: q.get('lang') ?? 'en', questions });
+    }
+
+    // ── Verbs Lab, Dictation Phrases, Placement Test ──────────────────────────
+    if (path === '/api/verbs-lab') {
+      return jsonResponse(await loadJson(nativeFetch, 'verbs-lab.json'));
+    }
+
+    if (path === '/api/dictation-phrases') {
+      const data = await loadJson<{
+        lang: string;
+        categories: unknown[];
+        items: unknown[];
+        totalAll: number;
+        totalBatches: number;
+      }>(nativeFetch, 'dictation-phrases.json');
+      const batch = Math.max(0, Number(q.get('batch') ?? 0) || 0);
+      const batchSize = 250;
+      return jsonResponse({
+        ...data,
+        batch,
+        items: data.items.slice(batch * batchSize, (batch + 1) * batchSize),
+      });
+    }
+
+    if (path === '/api/placement-test') {
+      return jsonResponse(await loadJson(nativeFetch, 'placement-test.json'));
+    }
+
+    // ── Roleplay ──────────────────────────────────────────────────────────────
+    if (path.startsWith('/api/roleplay/')) {
+      const data = await loadJson<{
+        categories: unknown[];
+        categoryCounts: Record<string, number>;
+        scenarios: Array<{ id: string; [k: string]: unknown }>;
+        interviewThemes: unknown[];
+        interviewThemeCounts: Record<string, number>;
+        interviewBank: Array<{ theme?: string; [k: string]: unknown }>;
+      }>(nativeFetch, 'roleplay.json');
+      if (path === '/api/roleplay/catalog') {
+        return jsonResponse({
+          lang: q.get('lang') ?? 'en',
+          categories: data.categories,
+          categoryCounts: data.categoryCounts,
+          scenarios: data.scenarios,
+          interviewThemes: data.interviewThemes,
+          interviewThemeCounts: data.interviewThemeCounts,
+          interviewBankTotal: data.interviewBank.length,
+        });
+      }
+      const scMatch = path.match(/^\/api\/roleplay\/scenario\/([^/]+)$/);
+      if (scMatch) {
+        const id = decodeURIComponent(scMatch[1]);
+        const found = data.scenarios.find((s) => s.id === id);
+        return found ? jsonResponse(found) : jsonResponse({ error: 'الموقف غير موجود' }, 404);
+      }
+      if (path === '/api/roleplay/interview-bank') {
+        const theme = (q.get('theme') ?? 'all').trim();
+        const items =
+          theme && theme !== 'all'
+            ? data.interviewBank.filter((x) => x.theme === theme)
+            : data.interviewBank;
+        return jsonResponse({
+          lang: q.get('lang') ?? 'en',
+          themes: data.interviewThemes,
+          themeCounts: data.interviewThemeCounts,
+          total: items.length,
+          items,
+        });
+      }
+      if (path === '/api/roleplay/mock-interview') {
+        return jsonResponse({
+          lang: q.get('lang') ?? 'en',
+          questions: data.interviewBank.slice(0, 6),
+        });
+      }
+    }
+
+    // ── Sentence Builder ──────────────────────────────────────────────────────
+    if (path === '/api/sentence-builder/meta') {
+      const data = await loadJson<{ meta: unknown }>(nativeFetch, 'sentence-builder.json');
+      return jsonResponse(data.meta);
+    }
+
+    if (path === '/api/sentence-builder/drills') {
+      const data = await loadJson<{
+        drillsByLevel: Record<string, Array<{ cat?: string; [k: string]: unknown }>>;
+      }>(nativeFetch, 'sentence-builder.json');
+      const level = (q.get('level') ?? 'A1').toUpperCase();
+      const cat = (q.get('cat') ?? 'all').toLowerCase();
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = 18;
+      const levelPool = data.drillsByLevel[level] ?? data.drillsByLevel.A1 ?? [];
+      const catCounts: Record<string, number> = { all: levelPool.length };
+      for (const d of levelPool) {
+        const c = String(d.cat ?? 'statements');
+        catCounts[c] = (catCounts[c] ?? 0) + 1;
+      }
+      const filtered = cat === 'all' ? levelPool : levelPool.filter((d) => d.cat === cat);
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages - 1);
+      return jsonResponse({
+        lang: q.get('lang') ?? 'en',
+        level,
+        cat,
+        page: safePage,
+        pageSize,
+        total,
+        totalPages,
+        catCounts,
+        items: filtered.slice(safePage * pageSize, (safePage + 1) * pageSize),
+      });
+    }
+
+    // ── Speaking Videos & Podcasts ────────────────────────────────────────────
+    if (path === '/api/speaking-videos') {
+      const data = await loadJson<{ catalog: unknown }>(nativeFetch, 'speaking-videos.json');
+      return jsonResponse(data.catalog);
+    }
+    const spMatch = path.match(/^\/api\/speaking-videos\/([^/]+)$/);
+    if (spMatch) {
+      const id = decodeURIComponent(spMatch[1]);
+      const data = await loadJson<{ detailsById: Record<string, unknown> }>(
+        nativeFetch,
+        'speaking-videos.json',
+      );
+      const found = data.detailsById[id];
+      return found ? jsonResponse(found) : jsonResponse({ error: 'الفيديو غير موجود' }, 404);
+    }
+
+    if (path === '/api/podcasts') {
+      const data = await loadJson<{
+        catalog: { items: Array<{ level?: number; [k: string]: unknown }>; totalEpisodes: number; levelCounts: Record<string, number> };
+      }>(nativeFetch, 'podcasts.json');
+      const level = Number(q.get('level') ?? -1);
+      const search = (q.get('search') ?? '').trim().toLowerCase();
+      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
+      const pageSize = Math.max(1, Number(q.get('pageSize') ?? 15) || 15);
+      const filtered = data.catalog.items.filter((it) => {
+        if (level >= 0 && Number(it.level) !== level) return false;
+        if (!search) return true;
+        return JSON.stringify(it).toLowerCase().includes(search);
+      });
+      return jsonResponse({
+        items: filtered.slice(page * pageSize, (page + 1) * pageSize),
+        total: filtered.length,
+        totalEpisodes: data.catalog.totalEpisodes,
+        levelCounts: data.catalog.levelCounts,
+        page,
+        pageSize,
+      });
+    }
+    const podMatch = path.match(/^\/api\/podcasts\/([^/]+)$/);
+    if (podMatch) {
+      const id = decodeURIComponent(podMatch[1]);
+      const data = await loadJson<{ detailsById: Record<string, unknown> }>(
+        nativeFetch,
+        'podcasts.json',
+      );
+      const found = data.detailsById[id];
+      return found ? jsonResponse(found) : jsonResponse({ error: 'الحلقة غير موجودة' }, 404);
+    }
+
+    // ── Events, Cosmetics, Real Cartoons Languages ────────────────────────────
+    if (path === '/api/events') return jsonResponse(await loadJson(nativeFetch, 'events.json'));
+    if (path === '/api/cosmetics') return jsonResponse(await loadJson(nativeFetch, 'cosmetics.json'));
+    if (path === '/api/real-cartoons/languages') {
+      return jsonResponse(await loadJson(nativeFetch, 'real-cartoons-languages.json'));
+    }
+
+    // ── Graceful empty responses for backend-only read endpoints on static hosts ──
+    if (path === '/api/analytics/stats') {
+      return jsonResponse({ totalVisits: 0, onlineNow: 0, dailyVisits: [] });
+    }
+    if (path.startsWith('/api/leaderboard/')) {
+      return jsonResponse({ items: [], entries: [], me: null, dateKey: '' });
+    }
+    if (path === '/api/subscriptions/me') {
+      return jsonResponse({ active: false, plan: 'free', expiresAt: null });
+    }
+    if (path === '/api/progress/load') {
+      return jsonResponse({ found: false, snapshot: null });
+    }
+    if (path === '/api/duel/stats') {
+      return jsonResponse({ online: 0, activeRooms: 0 });
+    }
+    if (path === '/api/community-stories') {
+      return jsonResponse({ stories: [], total: 0 });
+    }
+    if (path === '/api/community-stories/ban-status') {
+      return jsonResponse({ banned: false });
+    }
+    if (path === '/api/ui-translate/bundle') {
+      return jsonResponse({ lang: q.get('lang') ?? 'ar', translations: {} });
+    }
+  } catch (err) {
+    console.warn('[static-api-fallback] error for', path, err);
+  }
+
+  return null;
+}

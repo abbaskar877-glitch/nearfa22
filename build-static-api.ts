@@ -1,0 +1,687 @@
+import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
+import { fileURLToPath } from 'url';
+import { readJsonCompressed, readJsonCompressedStrict } from './server/compressedFs.ts';
+import { createEnglishDictHelper } from './server/storyWordLookup.ts';
+import { renderStoryCoverSvg } from './server/storyArt.ts';
+import {
+  listIllustratedStories,
+  getIllustratedStoryDetail,
+} from './server/illustratedStoriesService.ts';
+import {
+  getOxfordLevelsOverview,
+  getOxfordRawLevels,
+  enrichPathStageWords,
+} from './server/oxfordService.ts';
+import {
+  getOxfordStoriesCatalog,
+  getOxfordStoryDetail,
+} from './server/oxfordStoriesService.ts';
+import {
+  DAILY_PHRASE_CATEGORIES,
+  DAILY_QUICK_NUMBERS,
+  DAILY_PHRASES_SEED,
+} from './server/dailyPhrasesData.ts';
+import { getExpandedDailyPhrases } from './server/dailyPhrasesExtra.ts';
+import {
+  ENGLISH_CONFUSABLES,
+  NATIVE_LANG_CONFUSABLES,
+} from './server/confusablesData.ts';
+import {
+  IDIOM_CATEGORIES,
+  getEnglishIdiomsMaster,
+} from './server/idiomsMasterData.ts';
+import { getVerbsLabPayload } from './server/verbsLabService.ts';
+import {
+  ROLEPLAY_CATEGORIES,
+  ROLEPLAY_SCENARIOS,
+} from './server/roleplayMasterData.ts';
+import {
+  INTERVIEW_THEMES,
+  INTERVIEW_QA_BANK,
+} from './server/interviewBankData.ts';
+import {
+  CEFR_LEVELS,
+  BUILDER_CATEGORIES,
+  getBaseGrammarBlueprint,
+  getSentenceBuilderPool,
+} from './server/sentenceBuilderMasterData.ts';
+import {
+  getArabCountriesList,
+  getGradesSummaryForCountry,
+  getResourcesSummaryForCountry,
+  getUnifiedSchoolGradeById,
+  getUnifiedSchoolGradeResources,
+} from './server/arabCurriculaService.ts';
+import { buildExpandedSpecialtyBucket } from './server/specialtyExpansion.ts';
+import {
+  getSpeakingVideosCatalog,
+  getSpeakingVideoById,
+} from './server/speakingVideosService.ts';
+import {
+  getPodcastsListResponse,
+  getPodcastEpisodeById,
+} from './server/podcastService.ts';
+import {
+  listEventsForCaller,
+  listPublicCosmetics,
+} from './server/eventsStudioService.ts';
+import { generatePlacementTest } from './server/placementEngine.ts';
+import {
+  TOTAL_PATH_UNITS,
+  getPathStoriesCatalog,
+  getPathStoryDetail,
+  type PathStoriesHostDeps,
+} from './server/pathStoriesService.ts';
+import { convertWordTupleToBritish } from './server/britishEnglish.ts';
+import { getAvailableRealCartoonLanguages } from './server/foreignCartoonsService.ts';
+
+type WordTuple = [string, string, string, number];
+interface SentenceRecord {
+  id: number;
+  text: string;
+  meaning: string;
+  pron: string;
+  level: number;
+  source?: unknown[];
+}
+interface StorySummary {
+  id: string;
+  level: number;
+  title: string;
+  arabicTitle: string;
+  wordCount: number;
+  parts: number;
+}
+interface StoryFull {
+  id: string;
+  level: number;
+  version: {
+    title: string;
+    lines: string[];
+    pron: string[];
+    wordCount: number;
+    author?: string;
+    illustrator?: string;
+    translator?: string;
+    source?: string;
+  };
+  arabic: {
+    title: string;
+    lines: string[];
+    translator?: string;
+    source?: string;
+  };
+}
+interface MedicalSpecialtyMeta {
+  id: string;
+  domain: string;
+  nameAr: string;
+  nameEn: string;
+  taglineAr: string;
+  categories: string[];
+  wordCount: number;
+  sentenceCount: number;
+  totalCount: number;
+}
+interface SpecialtyBucket {
+  meta?: MedicalSpecialtyMeta;
+  words: Array<Array<string | number>>;
+  sentences: Array<Array<string | number>>;
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DATA_DIR = path.join(__dirname, 'data');
+const OUT_DIR = path.join(__dirname, 'dist', 'static-api');
+
+function writeJson(relPath: string, data: unknown): number {
+  const fullPath = path.join(OUT_DIR, relPath);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  const text = JSON.stringify(data);
+  fs.writeFileSync(fullPath, text, 'utf8');
+  return Buffer.byteLength(text, 'utf8');
+}
+
+function writeText(relPath: string, text: string): number {
+  const fullPath = path.join(OUT_DIR, relPath);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  fs.writeFileSync(fullPath, text, 'utf8');
+  return Buffer.byteLength(text, 'utf8');
+}
+
+function writeGzJson(relPath: string, data: unknown): number {
+  const fullPath = path.join(OUT_DIR, relPath);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(data), 'utf8'), { level: 6 });
+  fs.writeFileSync(fullPath, gz);
+  return gz.byteLength;
+}
+
+async function main() {
+  const t0 = Date.now();
+  const distDir = path.join(__dirname, 'dist');
+  if (!fs.existsSync(distDir)) {
+    throw new Error('dist/ does not exist yet. Run vite build first.');
+  }
+  fs.rmSync(OUT_DIR, { recursive: true, force: true });
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+
+  let totalBytes = 0;
+  let fileCount = 0;
+  const track = (bytes: number) => {
+    totalBytes += bytes;
+    fileCount += 1;
+  };
+
+  // 1. Core Words, Path Words, Sentences, Stories
+  const rawWords = readJsonCompressedStrict<WordTuple[]>(path.join(DATA_DIR, 'en-words.json'));
+  const britishWords = rawWords.map((w) => convertWordTupleToBritish(w));
+  const englishDictHelper = createEnglishDictHelper(rawWords, britishWords);
+
+  const stageWordsPool: WordTuple[] =
+    readJsonCompressed<WordTuple[]>(path.join(DATA_DIR, 'regular-path-words.json')) ??
+    rawWords.filter((w) => w[0].length >= 2).sort((a, b) => a[3] - b[3]);
+
+  const rawSentences = readJsonCompressedStrict<SentenceRecord[]>(
+    path.join(DATA_DIR, 'sentences-full.json'),
+  );
+  const compactSentences = rawSentences.map((s) => ({
+    id: s.id,
+    text: s.text,
+    meaning: s.meaning,
+    pron: s.pron,
+    level: s.level,
+  }));
+  const sentenceLevelCounts = [0, 0, 0, 0, 0, 0];
+  for (const s of compactSentences) {
+    if (s.level >= 0 && s.level <= 5) sentenceLevelCounts[s.level]++;
+  }
+
+  const rawStories = readJsonCompressedStrict<{ list: StorySummary[]; stories: StoryFull[] }>(
+    path.join(DATA_DIR, 'stories-full.json'),
+  );
+  const enrichedStories = rawStories.stories.map((story) => ({
+    ...story,
+    version: {
+      ...story.version,
+      pron:
+        Array.isArray(story.version.pron) && story.version.pron.some((p) => p && p.trim())
+          ? story.version.pron
+          : story.version.lines.map((line) => englishDictHelper.pronounceText(line)),
+    },
+  }));
+
+  track(writeJson('words.json', rawWords));
+  track(writeJson('path-words.json', stageWordsPool));
+  track(
+    writeJson('sentences.json', {
+      count: compactSentences.length,
+      levels: sentenceLevelCounts,
+      items: compactSentences,
+    }),
+  );
+  track(writeJson('stories.json', { list: rawStories.list, stories: enrichedStories }));
+
+  // Story SVG covers
+  for (const s of rawStories.list) {
+    const svg = renderStoryCoverSvg({
+      id: s.id,
+      level: s.level,
+      title: s.title,
+      arabicTitle: s.arabicTitle,
+    });
+    track(writeText(`story-covers/${s.id}.svg`, svg));
+  }
+
+  // 2. Illustrated Stories
+  try {
+    const illCatalog = await listIllustratedStories({ level: 'all', search: '', lang: 'en', uiLang: 'ar' });
+    const illDetails: Record<string, unknown> = {};
+    for (const s of illCatalog.stories) {
+      const detail = await getIllustratedStoryDetail({
+        id: s.id,
+        lang: 'en',
+        uiLang: 'ar',
+        englishDictHelper,
+      });
+      if (detail) illDetails[s.id] = detail;
+    }
+    track(writeJson('illustrated-stories.json', { catalog: illCatalog, detailsById: illDetails }));
+  } catch (err) {
+    console.warn('[static-api] illustrated-stories skipped:', err);
+  }
+
+  // 3. Oxford 5000 (overview + full levels/units/words)
+  try {
+    const overview = getOxfordLevelsOverview();
+    const rawLevels = getOxfordRawLevels();
+    track(writeJson('oxford.json', { overview, levels: rawLevels }));
+  } catch (err) {
+    console.warn('[static-api] oxford skipped:', err);
+  }
+
+  // 4. Oxford Stories catalog + details
+  try {
+    const oxCatalog = await getOxfordStoriesCatalog({ lang: 'en', uiLang: 'ar', level: -1, search: '' });
+    const oxDetails: Record<string, unknown> = {};
+    for (const s of oxCatalog) {
+      const det = await getOxfordStoryDetail(s.levelId, s.groupIdx, 'en', 'ar');
+      if (det) oxDetails[`${s.levelId}:${s.groupIdx}`] = det;
+    }
+    track(writeJson('oxford-stories.json', { catalog: oxCatalog, detailsByKey: oxDetails }));
+  } catch (err) {
+    console.warn('[static-api] oxford-stories skipped:', err);
+  }
+
+  // 5. Path Stories catalog (156 units) + helper for stage data
+  const sentencesSorted = [...compactSentences].sort((a, b) => a.level - b.level || a.id - b.id);
+  const sentencesByLevel: typeof compactSentences[] = [[], [], [], [], [], []];
+  for (const s of sentencesSorted) {
+    sentencesByLevel[Math.min(5, Math.max(0, s.level))].push(s);
+  }
+  const wordToSentences = new Map<string, number[]>();
+  sentencesSorted.forEach((s, idx) => {
+    const tokens = new Set(
+      s.text
+        .toLowerCase()
+        .split(/[^a-z']+/)
+        .filter((t) => t.length >= 2),
+    );
+    for (const tok of tokens) {
+      let arr = wordToSentences.get(tok);
+      if (!arr) {
+        arr = [];
+        wordToSentences.set(tok, arr);
+      }
+      if (arr.length < 180) arr.push(idx);
+    }
+  });
+  const getStageDataLocal = (stage: number) => {
+    const start = stage * 20;
+    const words = stageWordsPool.slice(start, start + 20).map((w) => ({
+      key: w[0],
+      target: w[0],
+      pron: w[1],
+      gloss: w[2],
+    }));
+    const cefrLevel = Math.min(5, Math.floor(stage / 130));
+    const targetCount = stage % 2 === 0 ? 19 : 20;
+    const seenIds = new Set<number>();
+    const picked: typeof compactSentences = [];
+    const minLen = cefrLevel >= 3 ? 28 : cefrLevel === 2 ? 20 : 8;
+    for (const maxDelta of [1, 2]) {
+      if (picked.length >= targetCount) break;
+      for (const w of words) {
+        const matches = wordToSentences.get(w.target.toLowerCase());
+        if (!matches) continue;
+        for (const sIdx of matches) {
+          const sent = sentencesSorted[sIdx];
+          if (seenIds.has(sent.id)) continue;
+          if (Math.abs(sent.level - cefrLevel) <= maxDelta && sent.text.length >= minLen) {
+            seenIds.add(sent.id);
+            picked.push(sent);
+            break;
+          }
+        }
+        if (picked.length >= targetCount) break;
+      }
+    }
+    const pref = [
+      cefrLevel,
+      Math.max(0, cefrLevel - 1),
+      Math.min(5, cefrLevel + 1),
+      Math.max(0, cefrLevel - 2),
+    ];
+    for (const lvl of pref) {
+      if (picked.length >= targetCount) break;
+      const pool = sentencesByLevel[lvl];
+      if (!pool.length) continue;
+      const offset = ((stage % 130) * 11) % pool.length;
+      for (let i = 0; i < pool.length && picked.length < targetCount; i++) {
+        const sent = pool[(offset + i) % pool.length];
+        if (!seenIds.has(sent.id) && (cefrLevel < 3 || sent.text.length >= 24)) {
+          seenIds.add(sent.id);
+          picked.push(sent);
+        }
+      }
+    }
+    return {
+      stage,
+      topic: Math.floor(stage / 10),
+      words,
+      sentences: picked.map((s) => ({
+        id: s.id,
+        key: s.text,
+        target: s.text,
+        pron: s.pron,
+        gloss: s.meaning,
+      })),
+    };
+  };
+
+  // Precompute word enrichments for Path Stage (first 60 stages + lightweight lookup for all 780 on client)
+  try {
+    const sampleDeps: PathStoriesHostDeps = {
+      getRawUnitBundle(unitId: number) {
+        const safeUnit = Math.max(0, Math.min(TOTAL_PATH_UNITS - 1, Math.floor(unitId)));
+        const level = Math.floor(safeUnit / 26);
+        const unitInLevel = safeUnit % 26;
+        const firstStage = level * 130 + unitInLevel * 5;
+        const words: Array<{ key: string; target: string; pron: string; gloss: string }> = [];
+        const sentences: Array<{ id: number; key: string; target: string; pron: string; gloss: string }> = [];
+        for (let i = 0; i < 5; i++) {
+          const st = getStageDataLocal(firstStage + i);
+          words.push(...st.words);
+          sentences.push(...st.sentences);
+        }
+        return {
+          unitId: safeUnit,
+          level,
+          unitInLevel,
+          unitNumber: unitInLevel + 1,
+          stageStart: unitInLevel * 5 + 1,
+          stageEnd: unitInLevel * 5 + 5,
+          words,
+          sentences,
+        };
+      },
+      async getLocalizedUnitBundle(unitId: number, lang: string) {
+        return { ...this.getRawUnitBundle(unitId), lang };
+      },
+    };
+    const pathStoriesCatalog = await getPathStoriesCatalog(sampleDeps, {
+      lang: 'en',
+      uiLang: 'ar',
+      level: -1,
+      search: '',
+      getLocalizedTuple: () => null,
+    });
+    const pathStoryDetails: Record<string, unknown> = {};
+    for (let u = 0; u < TOTAL_PATH_UNITS; u++) {
+      pathStoryDetails[String(u)] = await getPathStoryDetail(sampleDeps, u, 'en', 'ar');
+    }
+    track(writeJson('path-stories.json', { catalog: pathStoriesCatalog, detailsByUnit: pathStoryDetails }));
+  } catch (err) {
+    console.warn('[static-api] path-stories skipped:', err);
+  }
+
+  // Enriched stage word metadata for level 0 (first 26 stages)
+  try {
+    const sampleStages: Record<string, unknown> = {};
+    for (let st = 0; st < 26; st++) {
+      const base = getStageDataLocal(st);
+      const enriched = enrichPathStageWords(base.words, 'en', () => []);
+      sampleStages[String(st)] = { ...base, words: enriched };
+    }
+    track(writeJson('path-stages-starter.json', sampleStages));
+  } catch (err) {
+    console.warn('[static-api] path-stages-starter skipped:', err);
+  }
+
+  // 6. Places vocabulary
+  try {
+    const places = readJsonCompressedStrict<unknown>(path.join(DATA_DIR, 'places-vocab.json'));
+    track(writeJson('places.json', places));
+  } catch (err) {
+    console.warn('[static-api] places skipped:', err);
+  }
+
+  // 7. School curriculum (deduplicated: store grades & resources once; reconstruct any lesson on the client)
+  try {
+    const countries = getArabCountriesList();
+    const gradesByCountry: Record<string, unknown[]> = {};
+    const resourcesSummaryByCountry: Record<string, unknown> = {};
+    const gradesById: Record<string, unknown> = {};
+    const resourcesByGradeId: Record<string, unknown> = {};
+
+    for (const c of countries) {
+      const grades = getGradesSummaryForCountry(c.id);
+      gradesByCountry[c.id] = grades;
+      resourcesSummaryByCountry[c.id] = getResourcesSummaryForCountry(c.id);
+      for (const g of grades) {
+        if (!gradesById[g.id]) {
+          const fullGrade = getUnifiedSchoolGradeById(g.id);
+          if (fullGrade) gradesById[g.id] = fullGrade;
+        }
+        if (!resourcesByGradeId[g.id]) {
+          const res = getUnifiedSchoolGradeResources(g.id);
+          if (res) resourcesByGradeId[g.id] = res;
+        }
+      }
+    }
+    track(
+      writeGzJson('school.gzbin', {
+        countries,
+        gradesByCountry,
+        resourcesSummaryByCountry,
+        gradesById,
+        resourcesByGradeId,
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] school skipped:', err);
+  }
+
+  // 8. Specialties metadata + gzipped per-specialty buckets (all 250 specialties, ~18x smaller)
+  try {
+    const specDir = path.join(DATA_DIR, 'specialties');
+    const allSpecs = readJsonCompressedStrict<MedicalSpecialtyMeta[]>(path.join(specDir, 'index.json'));
+    track(writeJson('specialties.json', allSpecs));
+    for (const meta of allSpecs) {
+      const diskBucket = readJsonCompressed<SpecialtyBucket>(path.join(specDir, `${meta.id}.json`));
+      const bucket = diskBucket ?? buildExpandedSpecialtyBucket(meta.id);
+      if (bucket) {
+        track(
+          writeGzJson(`specialties/${meta.id}.gzbin`, {
+            meta,
+            words: bucket.words,
+            sentences: bucket.sentences,
+          }),
+        );
+      }
+    }
+  } catch (err) {
+    console.warn('[static-api] specialties skipped:', err);
+  }
+
+  // 9. Daily phrases, Confusables, Idioms, Verbs Lab, Dictation Phrases
+  try {
+    const expanded = getExpandedDailyPhrases(rawSentences);
+    track(
+      writeJson('daily-phrases.json', {
+        categories: DAILY_PHRASE_CATEGORIES,
+        numbers: DAILY_QUICK_NUMBERS.map((n) => ({ num: n.num, text: n.en, ar: n.ar })),
+        items: expanded.map((p) => ({
+          id: p.id,
+          cat: p.cat,
+          text: p.en,
+          ar: p.ar,
+          pron: p.pronAr,
+          ...(p.urgent ? { urgent: true } : {}),
+        })),
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] daily-phrases skipped:', err);
+  }
+
+  try {
+    track(
+      writeJson('confusables.json', {
+        categories: [
+          { id: 'all', labelAr: 'الكل' },
+          { id: 'meaning', labelAr: 'فروقات المعنى' },
+          { id: 'sound', labelAr: 'النطق والإملاء' },
+          { id: 'traps', labelAr: 'فخاخ شائعة' },
+          { id: 'grammar', labelAr: 'القواعد وحروف الجر' },
+        ],
+        en: ENGLISH_CONFUSABLES,
+        ar: NATIVE_LANG_CONFUSABLES.ar ?? [],
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] confusables skipped:', err);
+  }
+
+  try {
+    track(
+      writeJson('idioms.json', {
+        categories: IDIOM_CATEGORIES,
+        items: getEnglishIdiomsMaster(),
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] idioms skipped:', err);
+  }
+
+  try {
+    const verbsLab = await getVerbsLabPayload('en');
+    track(writeJson('verbs-lab.json', verbsLab));
+  } catch (err) {
+    console.warn('[static-api] verbs-lab skipped:', err);
+  }
+
+  try {
+    const seen = new Set<string>();
+    const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const pool: Array<{ id: string; cat: string; text: string; ar: string; pron: string }> = [];
+    for (const p of DAILY_PHRASES_SEED) {
+      const k = norm(p.en);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      pool.push({ id: `dp-${p.id}`, cat: p.cat, text: p.en, ar: p.ar, pron: p.pronAr });
+    }
+    for (const s of compactSentences) {
+      if (pool.length >= 1000) break;
+      const t = s.text.trim();
+      const k = norm(t);
+      if (!k || seen.has(k) || t.length < 10 || t.length > 68) continue;
+      seen.add(k);
+      pool.push({
+        id: `sn-${s.id}`,
+        cat: t.split(/\s+/).length <= 5 ? 'everyday_short' : 'everyday_general',
+        text: t,
+        ar: s.meaning,
+        pron: s.pron,
+      });
+    }
+    track(
+      writeJson('dictation-phrases.json', {
+        lang: 'en',
+        categories: [
+          ...DAILY_PHRASE_CATEGORIES,
+          { id: 'everyday_short', labelAr: 'جمل يومية قصيرة' },
+          { id: 'everyday_general', labelAr: 'محادثات منوعة' },
+        ],
+        items: pool,
+        totalAll: pool.length,
+        batch: 0,
+        totalBatches: Math.max(1, Math.ceil(pool.length / 250)),
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] dictation-phrases skipped:', err);
+  }
+
+  // 10. Roleplay & Sentence Builder & Placement Test
+  try {
+    const categoryCounts: Record<string, number> = { all: ROLEPLAY_SCENARIOS.length };
+    for (const sc of ROLEPLAY_SCENARIOS) {
+      categoryCounts[sc.category] = (categoryCounts[sc.category] ?? 0) + 1;
+    }
+    const interviewThemeCounts: Record<string, number> = { all: INTERVIEW_QA_BANK.length };
+    for (const qa of INTERVIEW_QA_BANK) {
+      interviewThemeCounts[qa.theme] = (interviewThemeCounts[qa.theme] ?? 0) + 1;
+    }
+    track(
+      writeJson('roleplay.json', {
+        categories: ROLEPLAY_CATEGORIES,
+        categoryCounts,
+        scenarios: ROLEPLAY_SCENARIOS,
+        interviewThemes: INTERVIEW_THEMES,
+        interviewThemeCounts,
+        interviewBank: INTERVIEW_QA_BANK,
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] roleplay skipped:', err);
+  }
+
+  try {
+    const poolByLevel = getSentenceBuilderPool(rawSentences);
+    const totalDrills = Object.values(poolByLevel).reduce((acc, arr) => acc + arr.length, 0);
+    track(
+      writeJson('sentence-builder.json', {
+        meta: {
+          lang: 'en',
+          langNameAr: 'الإنجليزية',
+          totalDrills,
+          levels: CEFR_LEVELS,
+          categories: BUILDER_CATEGORIES,
+          blueprint: getBaseGrammarBlueprint('en', 'الإنجليزية'),
+        },
+        drillsByLevel: poolByLevel,
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] sentence-builder skipped:', err);
+  }
+
+  try {
+    const placement = await generatePlacementTest('en', 'ar', { mode: 'full', seed: '1001' });
+    track(writeJson('placement-test.json', placement));
+  } catch (err) {
+    console.warn('[static-api] placement-test skipped:', err);
+  }
+
+  // 11. Speaking videos & Podcasts
+  try {
+    const spCatalog = await getSpeakingVideosCatalog('en');
+    const spDetails: Record<string, unknown> = {};
+    for (const v of spCatalog.videos) {
+      const det = await getSpeakingVideoById(v.id, 'en');
+      if (det) spDetails[v.id] = det;
+    }
+    track(writeJson('speaking-videos.json', { catalog: spCatalog, detailsById: spDetails }));
+  } catch (err) {
+    console.warn('[static-api] speaking-videos skipped:', err);
+  }
+
+  try {
+    const podList = await getPodcastsListResponse({ lang: 'en', uiLang: 'ar', page: 0, pageSize: 200 });
+    const podDetails: Record<string, unknown> = {};
+    for (const item of podList.items) {
+      const ep = await getPodcastEpisodeById(item.id, 'en', 'ar');
+      if (ep) podDetails[item.id] = ep;
+    }
+    track(writeJson('podcasts.json', { catalog: podList, detailsById: podDetails }));
+  } catch (err) {
+    console.warn('[static-api] podcasts skipped:', err);
+  }
+
+  // 12. Events, Cosmetics, Real Cartoons Languages
+  try {
+    track(writeJson('events.json', listEventsForCaller(null, false)));
+    track(writeJson('cosmetics.json', { items: listPublicCosmetics() }));
+  } catch (err) {
+    console.warn('[static-api] events/cosmetics skipped:', err);
+  }
+
+  try {
+    track(writeJson('real-cartoons-languages.json', { languages: getAvailableRealCartoonLanguages() }));
+  } catch (err) {
+    console.warn('[static-api] real-cartoons-languages skipped:', err);
+  }
+
+  const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+  console.log(
+    `[static-api] Generated ${fileCount} files (${(totalBytes / 1024 / 1024).toFixed(1)} MB) in dist/static-api/ in ${elapsed}s`,
+  );
+}
+
+main().catch((err) => {
+  console.error('[static-api] FATAL:', err);
+  process.exit(1);
+});

@@ -2,14 +2,25 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { getCurrentUiLang } from './lib/prefs.ts';
+import {
+  isStaticStoryCoverRewriteNeeded,
+  resolveStaticApiFallback,
+  rewriteStaticStoryCoverUrl,
+  shouldBypassBackendOnStaticHost,
+} from './lib/staticApiFallback.ts';
 
 const RAW_BASE_URL = import.meta.env.BASE_URL || '/';
 const BASE_PREFIX = RAW_BASE_URL === '/' ? '' : RAW_BASE_URL.replace(/\/$/, '');
 const STATIC_ROOT_RE =
   /^\/(src\/assets|assets|ui-i18n|grammar|pronunciation|images|models|draco|pwa-|icon\.svg|favicon\.ico|apple-touch-icon\.png|sentence-attributions\.txt)/;
+const STORY_COVER_API_RE = /^\/api\/story-cover\//i;
 
 function resolveStaticUrl(raw: string): string {
-  if (!BASE_PREFIX || !raw || raw.startsWith(`${BASE_PREFIX}/`)) return raw;
+  if (!raw) return raw;
+  if (STORY_COVER_API_RE.test(raw) && isStaticStoryCoverRewriteNeeded()) {
+    return rewriteStaticStoryCoverUrl(raw);
+  }
+  if (!BASE_PREFIX || raw.startsWith(`${BASE_PREFIX}/`)) return raw;
   if (STATIC_ROOT_RE.test(raw)) {
     return `${BASE_PREFIX}${raw}`;
   }
@@ -24,7 +35,7 @@ if (typeof window !== 'undefined' && BASE_PREFIX) {
         if (
           (name === 'src' || name === 'href') &&
           typeof value === 'string' &&
-          STATIC_ROOT_RE.test(value)
+          (STATIC_ROOT_RE.test(value) || STORY_COVER_API_RE.test(value))
         ) {
           return nativeSetAttribute.call(this, name, resolveStaticUrl(value));
         }
@@ -91,8 +102,21 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
       if (parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/')) {
         const uiLang = getCurrentUiLang();
         const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+        const isReadOnly = method === 'GET' || method === 'HEAD';
+
+        if (isReadOnly && shouldBypassBackendOnStaticHost(parsed.pathname, method)) {
+          return (async () => {
+            const fallback = await resolveStaticApiFallback(nativeFetch, parsed);
+            if (fallback) return fallback;
+            return new Response(JSON.stringify({ error: 'غير متوفر حالياً' }), {
+              status: 404,
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            });
+          })();
+        }
+
         if (
-          (method === 'GET' || method === 'HEAD') &&
+          isReadOnly &&
           !parsed.pathname.startsWith('/api/ui-translate') &&
           !parsed.searchParams.has('uiLang')
         ) {
@@ -109,10 +133,31 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
             ? parsed.toString()
             : `${parsed.pathname}${parsed.search}${parsed.hash}`;
 
-        if (input instanceof Request) {
-          return nativeFetch(new Request(nextUrl, input), { ...init, headers });
-        }
-        return nativeFetch(nextUrl, { ...init, headers });
+        const reqPromise =
+          input instanceof Request
+            ? nativeFetch(new Request(nextUrl, input), { ...init, headers })
+            : nativeFetch(nextUrl, { ...init, headers });
+
+        if (!isReadOnly) return reqPromise;
+
+        return reqPromise
+          .then(async (res) => {
+            const ct = (res.headers.get('content-type') || '').toLowerCase();
+            const isMissingBackend =
+              res.status === 404 ||
+              res.status === 405 ||
+              res.status === 502 ||
+              res.status === 503 ||
+              (res.ok && ct.includes('text/html') && !parsed.pathname.includes('activity-booklet'));
+            if (!isMissingBackend) return res;
+            const fallback = await resolveStaticApiFallback(nativeFetch, parsed);
+            return fallback ?? res;
+          })
+          .catch(async (err) => {
+            const fallback = await resolveStaticApiFallback(nativeFetch, parsed);
+            if (fallback) return fallback;
+            throw err;
+          });
       }
     } catch {
       // fall back to native fetch
