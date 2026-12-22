@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { HashRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { BottomNav, hasBottomNav } from "./components/BottomNav";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -443,22 +443,13 @@ function AppShell() {
 }
 
 export default function App() {
-  const rawBase = import.meta.env.BASE_URL || "/";
-  const trimmedBase = rawBase === "/" ? "/" : rawBase.replace(/\/$/, "");
-  const routerBasename =
-    trimmedBase !== "/" &&
-    typeof window !== "undefined" &&
-    !window.location.pathname.startsWith(trimmedBase)
-      ? "/"
-      : rawBase;
-
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <BrowserRouter basename={routerBasename}>
+          <HashRouter>
             <AppShell />
-          </BrowserRouter>
+          </HashRouter>
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>

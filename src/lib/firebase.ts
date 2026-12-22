@@ -10,13 +10,34 @@ import {
 } from "firebase/firestore";
 import { ACTIVE_FIREBASE_CONFIG } from "./permanentBackend";
 
-export const app = !getApps().length
-  ? initializeApp(ACTIVE_FIREBASE_CONFIG)
-  : getApps()[0];
+function hasUsableConfig(): boolean {
+  const pid = ACTIVE_FIREBASE_CONFIG?.projectId?.trim();
+  const key = ACTIVE_FIREBASE_CONFIG?.apiKey?.trim();
+  return Boolean(pid && key && pid !== "remixed-project-id");
+}
+
+function initFirebaseAppSafe() {
+  if (!hasUsableConfig()) return null;
+  try {
+    return !getApps().length ? initializeApp(ACTIVE_FIREBASE_CONFIG) : getApps()[0];
+  } catch (err) {
+    console.warn("Firebase app init skipped:", err);
+    return null;
+  }
+}
+
+export const app = initFirebaseAppSafe()!;
 
 function createFirestoreClient(): Firestore {
-  setLogLevel("silent");
-  const databaseId = ACTIVE_FIREBASE_CONFIG.firestoreDatabaseId?.trim() || "(default)";
+  try {
+    setLogLevel("silent");
+  } catch {
+    // ignore
+  }
+  const databaseId = ACTIVE_FIREBASE_CONFIG?.firestoreDatabaseId?.trim() || "(default)";
+  if (!app) {
+    return null as unknown as Firestore;
+  }
   try {
     return initializeFirestore(
       app,
@@ -24,12 +45,24 @@ function createFirestoreClient(): Firestore {
       databaseId,
     );
   } catch {
-    return getFirestore(app, databaseId);
+    try {
+      return getFirestore(app, databaseId);
+    } catch {
+      return null as unknown as Firestore;
+    }
   }
 }
 
 export const db = createFirestoreClient();
-export const auth = getAuth(app);
+export const auth = (() => {
+  if (!app) return null as unknown as ReturnType<typeof getAuth>;
+  try {
+    return getAuth(app);
+  } catch (err) {
+    console.warn("Firebase auth init skipped:", err);
+    return null as unknown as ReturnType<typeof getAuth>;
+  }
+})();
 
 export enum OperationType {
   CREATE = "create",
@@ -136,7 +169,7 @@ async function isConfiguredDatabaseReachable(): Promise<boolean> {
 let connectionTested = false;
 
 export async function testConnection(): Promise<void> {
-  if (connectionTested) return;
+  if (connectionTested || !db) return;
   connectionTested = true;
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -159,11 +192,15 @@ export async function testConnection(): Promise<void> {
       if (isFirestoreOfflineOrUnavailable(retryError) && navigator.onLine !== false) {
         const reachable = await isConfiguredDatabaseReachable();
         if (!reachable) {
-          console.error("Please check your Firebase configuration.");
+          console.warn("Firebase database is currently unreachable.");
         }
       }
     }
   }
 }
 
-void testConnection();
+if (typeof window !== "undefined") {
+  window.setTimeout(() => {
+    void testConnection().catch(() => {});
+  }, 500);
+}

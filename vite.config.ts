@@ -105,17 +105,14 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
-          navigateFallback: `${basePath}index.html`,
+          navigateFallback: 'index.html',
           navigateFallbackDenylist: [
             new RegExp(`^${escapedBase}(?:api|models|draco)/`),
             /^\/api\//,
           ],
           runtimeCaching: [
             {
-              urlPattern: ({request, url}) =>
-                url.origin === self.location.origin &&
-                url.pathname.startsWith(`${basePath}assets/`) &&
-                (request.destination === 'script' || request.destination === 'style'),
+              urlPattern: new RegExp(`^https?://[^/]+${escapedBase}assets/.*\\.(?:js|css)(?:\\?.*)?$`, 'i'),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'app-chunks-cache',
@@ -127,10 +124,7 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: ({url}) =>
-                url.origin === self.location.origin &&
-                url.pathname.startsWith(`${basePath}ui-i18n/`) &&
-                url.pathname.endsWith('.json'),
+              urlPattern: new RegExp(`^https?://[^/]+${escapedBase}ui-i18n/.*\\.json(?:\\?.*)?$`, 'i'),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'ui-i18n-packs-cache',

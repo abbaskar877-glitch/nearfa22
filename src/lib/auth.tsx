@@ -363,17 +363,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setReady(true);
     }, 1200);
 
-    void getRedirectResult(auth)
-      .then((res) => {
-        if (res?.user && !signingOutRef.current) {
-          const { nextUser, nextProfile } = mergeFirebaseUser(res.user);
-          setUser(nextUser);
-          setProfile(nextProfile);
-          writeStoredAuth(nextUser, nextProfile);
-          emitAuthChanged();
-        }
-      })
-      .catch(() => {});
+    if (!auth) {
+      setReady(true);
+      return () => {
+        window.clearTimeout(readyFallbackTimer);
+      };
+    }
+
+    try {
+      void getRedirectResult(auth)
+        .then((res) => {
+          if (res?.user && !signingOutRef.current) {
+            const { nextUser, nextProfile } = mergeFirebaseUser(res.user);
+            setUser(nextUser);
+            setProfile(nextProfile);
+            writeStoredAuth(nextUser, nextProfile);
+            emitAuthChanged();
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // ignore unavailable redirect result
+    }
 
     const onProfileRestored = (ev: Event) => {
       if (signingOutRef.current) return;
@@ -397,28 +408,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener(ACCOUNT_PROFILE_RESTORED_EVENT, onProfileRestored);
 
-    const unsubscribe = onAuthStateChanged(auth, (fbUser: FirebaseUser | null) => {
-      window.clearTimeout(readyFallbackTimer);
-      if (signingOutRef.current) {
-        setReady(true);
-        return;
-      }
-      if (fbUser) {
-        const { nextUser, nextProfile } = mergeFirebaseUser(fbUser);
-        setUser(nextUser);
-        setProfile(nextProfile);
-        writeStoredAuth(nextUser, nextProfile);
-        emitAuthChanged();
-      } else {
-        const currentStored = readStoredAuth();
-        if (currentStored.user?.provider === "google") {
-          writeStoredAuth(null, null);
-          setUser(null);
-          setProfile(null);
+    let unsubscribe: () => void = () => {};
+    try {
+      unsubscribe = onAuthStateChanged(auth, (fbUser: FirebaseUser | null) => {
+        window.clearTimeout(readyFallbackTimer);
+        if (signingOutRef.current) {
+          setReady(true);
+          return;
         }
-      }
+        if (fbUser) {
+          const { nextUser, nextProfile } = mergeFirebaseUser(fbUser);
+          setUser(nextUser);
+          setProfile(nextProfile);
+          writeStoredAuth(nextUser, nextProfile);
+          emitAuthChanged();
+        } else {
+          const currentStored = readStoredAuth();
+          if (currentStored.user?.provider === "google") {
+            writeStoredAuth(null, null);
+            setUser(null);
+            setProfile(null);
+          }
+        }
+        setReady(true);
+      });
+    } catch {
+      window.clearTimeout(readyFallbackTimer);
       setReady(true);
-    });
+    }
 
     return () => {
       window.clearTimeout(readyFallbackTimer);

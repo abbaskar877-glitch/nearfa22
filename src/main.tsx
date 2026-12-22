@@ -29,6 +29,18 @@ if (typeof window !== 'undefined' && BASE_PREFIX) {
     return nativeSetAttribute.call(this, name, value);
   };
 
+  const nativeSetAttributeNS = Element.prototype.setAttributeNS;
+  Element.prototype.setAttributeNS = function (ns: string | null, name: string, value: string) {
+    if (
+      (name === 'href' || name === 'xlink:href' || name === 'src') &&
+      typeof value === 'string' &&
+      STATIC_ROOT_RE.test(value)
+    ) {
+      return nativeSetAttributeNS.call(this, ns, name, resolveStaticUrl(value));
+    }
+    return nativeSetAttributeNS.call(this, ns, name, value);
+  };
+
   const imgSrcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
   if (imgSrcDesc?.set && imgSrcDesc.configurable) {
     Object.defineProperty(HTMLImageElement.prototype, 'src', {
@@ -111,4 +123,12 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  try {
+    createRoot(rootEl).render(<App />);
+  } catch (err) {
+    console.error('Startup render failed:', err);
+    rootEl.textContent = 'تعذّر تشغيل التطبيق مؤقتاً. يرجى إعادة تحميل الصفحة.';
+  }
+}
