@@ -1,0 +1,240 @@
+import { type ComponentType } from "react";
+import { lazyWithRetry, retryDynamicImport } from "./lazyRetry";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyComponent = ComponentType<any>;
+type PageLoader<T extends AnyComponent = AnyComponent> = () => Promise<{
+  default: T;
+}>;
+
+const loadedSet = new Set<string>();
+
+function makeNamedLoader<K extends string, M extends Record<K, AnyComponent>>(
+  importer: () => Promise<M>,
+  exportName: K,
+): PageLoader<M[K]> {
+  return () => retryDynamicImport(importer, { autoReload: false }).then((m) => ({ default: m[exportName] }));
+}
+
+export const ROUTE_LOADERS = {
+  "/learn": makeNamedLoader(() => import("../pages/LearnPage"), "LearnPage"),
+  "/learn/vocab": makeNamedLoader(() => import("../pages/LearnVocabPage"), "LearnVocabPage"),
+  "/level-zero": makeNamedLoader(() => import("../pages/LevelZeroPage"), "LevelZeroPage"),
+  "/level-zero/lesson": makeNamedLoader(
+    () => import("../pages/LevelZeroLessonPage"),
+    "LevelZeroLessonPage",
+  ),
+  "/lesson": makeNamedLoader(() => import("../pages/LessonPage"), "LessonPage"),
+  "/words": makeNamedLoader(() => import("../pages/WordsPage"), "WordsPage"),
+  "/sentences": makeNamedLoader(() => import("../pages/SentencesPage"), "SentencesPage"),
+  "/specialties": makeNamedLoader(() => import("../pages/MedicalHubPage"), "MedicalHubPage"),
+  "/specialties/detail": makeNamedLoader(
+    () => import("../pages/MedicalSpecialtyPage"),
+    "MedicalSpecialtyPage",
+  ),
+  "/specialties/lesson": makeNamedLoader(
+    () => import("../pages/MedicalLessonPage"),
+    "MedicalLessonPage",
+  ),
+  "/stories": makeNamedLoader(() => import("../pages/StoriesPage"), "StoriesPage"),
+  "/stories/write": makeNamedLoader(
+    () => import("../pages/UserStoryComposerPage"),
+    "UserStoryComposerPage",
+  ),
+  "/stories/community": makeNamedLoader(
+    () => import("../pages/CommunityStoryReaderPage"),
+    "CommunityStoryReaderPage",
+  ),
+  "/illustrated-stories/detail": makeNamedLoader(
+    () => import("../pages/IllustratedStoryReaderPage"),
+    "IllustratedStoryReaderPage",
+  ),
+  "/story": makeNamedLoader(() => import("../pages/StoryReaderPage"), "StoryReaderPage"),
+  "/path-story": makeNamedLoader(() => import("../pages/PathStoryReaderPage"), "PathStoryReaderPage"),
+  "/listening": makeNamedLoader(() => import("../pages/ListeningPage"), "ListeningPage"),
+  "/listening/detail": makeNamedLoader(
+    () => import("../pages/ListeningPlayerPage"),
+    "ListeningPlayerPage",
+  ),
+  "/podcasts": makeNamedLoader(() => import("../pages/PodcastsPage"), "PodcastsPage"),
+  "/podcasts/detail": makeNamedLoader(
+    () => import("../pages/PodcastPlayerPage"),
+    "PodcastPlayerPage",
+  ),
+  "/cartoons": makeNamedLoader(() => import("../pages/CartoonsPage"), "CartoonsPage"),
+  "/real-cartoon": makeNamedLoader(
+    () => import("../pages/RealCartoonPlayerPage"),
+    "RealCartoonPlayerPage",
+  ),
+  "/school": makeNamedLoader(() => import("../pages/SchoolHubPage"), "SchoolHubPage"),
+  "/school/grade": makeNamedLoader(() => import("../pages/SchoolGradePage"), "SchoolGradePage"),
+  "/school/lesson": makeNamedLoader(() => import("../pages/SchoolLessonPage"), "SchoolLessonPage"),
+  "/review": makeNamedLoader(() => import("../pages/ReviewPage"), "ReviewPage"),
+  "/ai-coach": makeNamedLoader(() => import("../pages/AiStoryCoachPage"), "AiStoryCoachPage"),
+  "/ni-na-call": makeNamedLoader(() => import("../pages/NiNaDialoguePage"), "NiNaDialoguePage"),
+  "/top-300": makeNamedLoader(() => import("../pages/Top300Page"), "Top300Page"),
+  "/placement": makeNamedLoader(() => import("../pages/PlacementTestPage"), "PlacementTestPage"),
+  "/oxford-path": makeNamedLoader(() => import("../pages/OxfordPathPage"), "OxfordPathPage"),
+  "/oxford/lesson": makeNamedLoader(() => import("../pages/OxfordLessonPage"), "OxfordLessonPage"),
+  "/oxford/story": makeNamedLoader(
+    () => import("../pages/OxfordStoryReaderPage"),
+    "OxfordStoryReaderPage",
+  ),
+  "/sign-language": makeNamedLoader(() => import("../pages/SignLanguagePage"), "SignLanguagePage"),
+  "/sign-language/lesson": makeNamedLoader(
+    () => import("../pages/SignLessonPage"),
+    "SignLessonPage",
+  ),
+  "/tracing": makeNamedLoader(() => import("../pages/TracingPracticePage"), "TracingPracticePage"),
+  "/spelling": makeNamedLoader(() => import("../pages/SpellingPracticePage"), "SpellingPracticePage"),
+  "/translate": makeNamedLoader(() => import("../pages/TranslatePage"), "TranslatePage"),
+  "/vision-vocab": makeNamedLoader(() => import("../pages/VisionVocabPage"), "VisionVocabPage"),
+  "/anatomy": makeNamedLoader(() => import("../pages/Anatomy3DPage"), "Anatomy3DPage"),
+  "/grammar": makeNamedLoader(() => import("../pages/GrammarPage"), "GrammarPage"),
+  "/kids": makeNamedLoader(() => import("../pages/KidsLearningPage"), "KidsLearningPage"),
+  "/notebook": makeNamedLoader(() => import("../pages/NotebookPage"), "NotebookPage"),
+  "/survival": makeNamedLoader(
+    () => import("../pages/SurvivalPhrasebookPage"),
+    "SurvivalPhrasebookPage",
+  ),
+  "/verbs-lab": makeNamedLoader(() => import("../pages/VerbsMasterLabPage"), "VerbsMasterLabPage"),
+  "/confusables": makeNamedLoader(() => import("../pages/ConfusablesPage"), "ConfusablesPage"),
+  "/dictation": makeNamedLoader(() => import("../pages/QuickDictationPage"), "QuickDictationPage"),
+  "/places": makeNamedLoader(() => import("../pages/PlacesHubPage"), "PlacesHubPage"),
+  "/places/detail": makeNamedLoader(() => import("../pages/PlaceDetailPage"), "PlaceDetailPage"),
+  "/roleplay": makeNamedLoader(() => import("../pages/RoleplayPage"), "RoleplayPage"),
+  "/idioms": makeNamedLoader(() => import("../pages/IdiomsPage"), "IdiomsPage"),
+  "/sentence-builder": makeNamedLoader(
+    () => import("../pages/SentenceBuilderPage"),
+    "SentenceBuilderPage",
+  ),
+  "/profile": makeNamedLoader(() => import("../pages/ProfilePage"), "ProfilePage"),
+  "/settings": makeNamedLoader(() => import("../pages/SettingsPage"), "SettingsPage"),
+  "/guide": makeNamedLoader(() => import("../pages/DaliniGuidePage"), "DaliniGuidePage"),
+  "/nir-pass": makeNamedLoader(() => import("../pages/NirPassPage"), "NirPassPage"),
+  "/events": makeNamedLoader(() => import("../pages/EventsPage"), "EventsPage"),
+  "/dev/events": makeNamedLoader(() => import("../pages/DevEventsPage"), "DevEventsPage"),
+} as const;
+
+export type PrefetchRouteKey = keyof typeof ROUTE_LOADERS;
+
+export const LazyPages = {
+  LearnPage: lazyWithRetry(ROUTE_LOADERS["/learn"]),
+  LearnVocabPage: lazyWithRetry(ROUTE_LOADERS["/learn/vocab"]),
+  LevelZeroPage: lazyWithRetry(ROUTE_LOADERS["/level-zero"]),
+  LevelZeroLessonPage: lazyWithRetry(ROUTE_LOADERS["/level-zero/lesson"]),
+  LessonPage: lazyWithRetry(ROUTE_LOADERS["/lesson"]),
+  WordsPage: lazyWithRetry(ROUTE_LOADERS["/words"]),
+  SentencesPage: lazyWithRetry(ROUTE_LOADERS["/sentences"]),
+  MedicalHubPage: lazyWithRetry(ROUTE_LOADERS["/specialties"]),
+  MedicalSpecialtyPage: lazyWithRetry(ROUTE_LOADERS["/specialties/detail"]),
+  MedicalLessonPage: lazyWithRetry(ROUTE_LOADERS["/specialties/lesson"]),
+  StoriesPage: lazyWithRetry(ROUTE_LOADERS["/stories"]),
+  UserStoryComposerPage: lazyWithRetry(ROUTE_LOADERS["/stories/write"]),
+  CommunityStoryReaderPage: lazyWithRetry(ROUTE_LOADERS["/stories/community"]),
+  IllustratedStoryReaderPage: lazyWithRetry(ROUTE_LOADERS["/illustrated-stories/detail"]),
+  StoryReaderPage: lazyWithRetry(ROUTE_LOADERS["/story"]),
+  PathStoryReaderPage: lazyWithRetry(ROUTE_LOADERS["/path-story"]),
+  ListeningPage: lazyWithRetry(ROUTE_LOADERS["/listening"]),
+  ListeningPlayerPage: lazyWithRetry(ROUTE_LOADERS["/listening/detail"]),
+  PodcastsPage: lazyWithRetry(ROUTE_LOADERS["/podcasts"]),
+  PodcastPlayerPage: lazyWithRetry(ROUTE_LOADERS["/podcasts/detail"]),
+  CartoonsPage: lazyWithRetry(ROUTE_LOADERS["/cartoons"]),
+  RealCartoonPlayerPage: lazyWithRetry(ROUTE_LOADERS["/real-cartoon"]),
+  SchoolHubPage: lazyWithRetry(ROUTE_LOADERS["/school"]),
+  SchoolGradePage: lazyWithRetry(ROUTE_LOADERS["/school/grade"]),
+  SchoolLessonPage: lazyWithRetry(ROUTE_LOADERS["/school/lesson"]),
+  ReviewPage: lazyWithRetry(ROUTE_LOADERS["/review"]),
+  AiStoryCoachPage: lazyWithRetry(ROUTE_LOADERS["/ai-coach"]),
+  NiNaDialoguePage: lazyWithRetry(ROUTE_LOADERS["/ni-na-call"]),
+  Top300Page: lazyWithRetry(ROUTE_LOADERS["/top-300"]),
+  PlacementTestPage: lazyWithRetry(ROUTE_LOADERS["/placement"]),
+  OxfordPathPage: lazyWithRetry(ROUTE_LOADERS["/oxford-path"]),
+  OxfordLessonPage: lazyWithRetry(ROUTE_LOADERS["/oxford/lesson"]),
+  OxfordStoryReaderPage: lazyWithRetry(ROUTE_LOADERS["/oxford/story"]),
+  SignLanguagePage: lazyWithRetry(ROUTE_LOADERS["/sign-language"]),
+  SignLessonPage: lazyWithRetry(ROUTE_LOADERS["/sign-language/lesson"]),
+  TracingPracticePage: lazyWithRetry(ROUTE_LOADERS["/tracing"]),
+  SpellingPracticePage: lazyWithRetry(ROUTE_LOADERS["/spelling"]),
+  TranslatePage: lazyWithRetry(ROUTE_LOADERS["/translate"]),
+  VisionVocabPage: lazyWithRetry(ROUTE_LOADERS["/vision-vocab"]),
+  Anatomy3DPage: lazyWithRetry(ROUTE_LOADERS["/anatomy"]),
+  GrammarPage: lazyWithRetry(ROUTE_LOADERS["/grammar"]),
+  KidsLearningPage: lazyWithRetry(ROUTE_LOADERS["/kids"]),
+  NotebookPage: lazyWithRetry(ROUTE_LOADERS["/notebook"]),
+  SurvivalPhrasebookPage: lazyWithRetry(ROUTE_LOADERS["/survival"]),
+  VerbsMasterLabPage: lazyWithRetry(ROUTE_LOADERS["/verbs-lab"]),
+  ConfusablesPage: lazyWithRetry(ROUTE_LOADERS["/confusables"]),
+  QuickDictationPage: lazyWithRetry(ROUTE_LOADERS["/dictation"]),
+  PlacesHubPage: lazyWithRetry(ROUTE_LOADERS["/places"]),
+  PlaceDetailPage: lazyWithRetry(ROUTE_LOADERS["/places/detail"]),
+  RoleplayPage: lazyWithRetry(ROUTE_LOADERS["/roleplay"]),
+  IdiomsPage: lazyWithRetry(ROUTE_LOADERS["/idioms"]),
+  SentenceBuilderPage: lazyWithRetry(ROUTE_LOADERS["/sentence-builder"]),
+  ProfilePage: lazyWithRetry(ROUTE_LOADERS["/profile"]),
+  SettingsPage: lazyWithRetry(ROUTE_LOADERS["/settings"]),
+  DaliniGuidePage: lazyWithRetry(ROUTE_LOADERS["/guide"]),
+  NirPassPage: lazyWithRetry(ROUTE_LOADERS["/nir-pass"]),
+  EventsPage: lazyWithRetry(ROUTE_LOADERS["/events"]),
+  DevEventsPage: lazyWithRetry(ROUTE_LOADERS["/dev/events"]),
+};
+
+function resolveLoaderKey(path: string): PrefetchRouteKey | null {
+  const clean = path.split("?")[0].split("#")[0];
+  if (clean in ROUTE_LOADERS) return clean as PrefetchRouteKey;
+  if (clean.startsWith("/lesson/")) return "/lesson";
+  if (clean.startsWith("/specialties/") || clean.startsWith("/medical/")) {
+    return clean.includes("/lesson/") ? "/specialties/lesson" : "/specialties/detail";
+  }
+  if (clean.startsWith("/story/")) return "/story";
+  if (clean.startsWith("/oxford/lesson/")) return "/oxford/lesson";
+  if (clean.startsWith("/school/grade/")) return "/school/grade";
+  if (clean.startsWith("/school/lesson/")) return "/school/lesson";
+  if (clean.startsWith("/places/")) return "/places/detail";
+  return null;
+}
+
+export function prefetchRoute(path: string): void {
+  const key = resolveLoaderKey(path);
+  if (!key || loadedSet.has(key)) return;
+  loadedSet.add(key);
+  void ROUTE_LOADERS[key]().catch(() => {
+    loadedSet.delete(key);
+  });
+}
+
+let prewarmed = false;
+
+export function prewarmCoreRoutes(): void {
+  if (prewarmed || typeof window === "undefined") return;
+  prewarmed = true;
+
+  // Skip aggressive background prewarming on data-saver or slow mobile networks
+  const nav = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  if (nav.connection?.saveData || /2g/.test(nav.connection?.effectiveType || "")) {
+    return;
+  }
+
+  // Only prewarm the 2 most-used lightweight entry routes; all others load on interaction
+  const targets: PrefetchRouteKey[] = ["/learn", "/specialties"];
+
+  const run = () => {
+    targets.forEach((key, idx) => {
+      window.setTimeout(() => prefetchRoute(key), idx * 900);
+    });
+  };
+
+  const ric = (
+    window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void;
+    }
+  ).requestIdleCallback;
+
+  if (typeof ric === "function") {
+    ric(run, { timeout: 3500 });
+  } else {
+    globalThis.setTimeout(run, 2800);
+  }
+}

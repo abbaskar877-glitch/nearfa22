@@ -1,0 +1,493 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Clock,
+  Globe,
+  Laptop,
+  LoaderCircle,
+  MapPin,
+  Radio,
+  RefreshCw,
+  Search,
+  Smartphone,
+  Tablet,
+  Users,
+  X,
+} from "lucide-react";
+import { UserAvatar } from "./UserAvatar";
+import { useAuth } from "../lib/auth";
+import { getCountryInfo } from "../lib/countryRegions";
+import {
+  fetchAdminLiveUsers,
+  type AdminLiveUserEntry,
+  type AdminLiveUsersData,
+} from "../lib/locationPresence";
+import { cn } from "../lib/utils";
+
+type RadarTab = "online" | "today" | "countries";
+
+const PATH_LABELS_AR: Record<string, string> = {
+  "/": "الشاشة الرئيسية",
+  "/learn": "المسار التعليمي",
+  "/level-zero": "المستوى صفر",
+  "/words": "المفردات",
+  "/sentences": "الجمل اليومية",
+  "/specialties": "التخصصات الـ 250",
+  "/medical": "التخصصات الطبية",
+  "/school": "المنهج المدرسي",
+  "/stories": "مكتبة القصص",
+  "/illustrated-stories": "قصة متدرجة",
+  "/listening": "الاستماع",
+  "/podcasts": "البودكاست",
+  "/cartoons": "الكرتون التعليمي",
+  "/review": "المراجعة الذكية",
+  "/ai-coach": "المدرّب الذكي",
+  "/ni-na-call": "مكالمة NI و NA",
+  "/top-300": "توب ٣٠٠",
+  "/placement": "تحديد المستوى",
+  "/oxford-path": "مسار أكسفورد",
+  "/grammar": "القواعد الشاملة",
+  "/tracing": "التدريب على الخط",
+  "/spelling": "التدريب على الإملاء",
+  "/translate": "الترجمة الفورية",
+  "/profile": "البروفايل",
+  "/settings": "الإعدادات",
+  "/guide": "دلّيني · دليل التائهين",
+};
+
+function formatRouteAr(path: string): string {
+  if (!path || path === "/") return "الشاشة الرئيسية";
+  if (PATH_LABELS_AR[path]) return PATH_LABELS_AR[path];
+  const prefix = "/" + path.split("/").filter(Boolean)[0];
+  return PATH_LABELS_AR[prefix] || path;
+}
+
+function formatRelativeTimeAr(ts: number): string {
+  if (!ts) return "—";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 45) return "الآن";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `منذ ${mins} د`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `منذ ${hrs} س`;
+  const days = Math.floor(hrs / 24);
+  return `منذ ${days} يوم`;
+}
+
+function formatActiveMinutes(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec || 0));
+  const mins = Math.floor(safe / 60);
+  if (mins < 1) return `${safe} ث`;
+  if (mins < 60) return `${mins} د`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs} س ${mins % 60} د`;
+}
+
+function DeviceIcon({ type }: { type: AdminLiveUserEntry["deviceType"] }) {
+  if (type === "desktop") return <Laptop className="size-3" />;
+  if (type === "tablet") return <Tablet className="size-3" />;
+  return <Smartphone className="size-3" />;
+}
+
+function deviceLabelAr(type: AdminLiveUserEntry["deviceType"]): string {
+  if (type === "desktop") return "كمبيوتر";
+  if (type === "tablet") return "تابلت";
+  return "هاتف";
+}
+
+export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
+  const { user } = useAuth();
+  const [data, setData] = useState<AdminLiveUsersData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<RadarTab>("online");
+  const [search, setSearch] = useState("");
+  const [countryFilter, setCountryFilter] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchAdminLiveUsers(user);
+        setData(res);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "تعذّر تحميل بيانات المتصلين الآن.");
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [user],
+  );
+
+  useEffect(() => {
+    void loadData(false);
+    const id = window.setInterval(() => {
+      void loadData(true);
+    }, 20_000);
+    return () => window.clearInterval(id);
+  }, [loadData]);
+
+  const filteredUsers = useMemo(() => {
+    if (!data) return [];
+    const q = search.trim().toLowerCase();
+    return data.users.filter((u) => {
+      if (tab === "online" && !u.isOnline) return false;
+      if (countryFilter && u.countryCode !== countryFilter) return false;
+      if (!q) return true;
+      const hay = [
+        u.displayName,
+        u.email || "",
+        u.userId,
+        u.countryNameAr,
+        u.countryCode,
+        u.city || "",
+        u.region || "",
+        formatRouteAr(u.currentPath),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [data, tab, search, countryFilter]);
+
+  return (
+    <div
+      dir="rtl"
+      className="fixed inset-0 z-50 flex items-end bg-background/75 backdrop-blur-sm sm:items-center sm:justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="المتصلون الآن وبيانات المواقع للمطوّر"
+        onClick={(e) => e.stopPropagation()}
+        className="surface mx-auto flex max-h-[92dvh] w-full max-w-lg animate-rise flex-col overflow-hidden rounded-t-3xl border border-border/80 shadow-2xl sm:rounded-3xl"
+      >
+        <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted-foreground/40 sm:hidden" />
+
+        {/* Header */}
+        <header className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-500/15 text-emerald-500">
+              <Radio className="size-4.5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-extrabold text-foreground">
+                المتصلون الآن وبيانات المواقع
+              </h2>
+              <p className="truncate text-[11px] text-muted-foreground">
+                لوحة خاصة بالمطوّر فقط · تحديث تلقائي كل ٢٠ ثانية
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void loadData(false)}
+              aria-label="تحديث البيانات"
+              className="grid size-8.5 place-items-center rounded-xl bg-muted text-foreground transition hover:bg-muted/80 active:scale-95"
+            >
+              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="إغلاق"
+              className="grid size-8.5 place-items-center rounded-xl bg-muted text-foreground transition hover:bg-muted/80 active:scale-95"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Live KPI Strip */}
+        <div className="grid grid-cols-4 gap-2 border-b border-border/60 bg-muted/25 px-4 py-3 text-center">
+          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-2 py-2">
+            <p className="text-[10px] font-semibold text-emerald-500">متصل الآن</p>
+            <p className="font-display mt-0.5 text-base font-extrabold tabular-nums text-foreground">
+              {data ? data.onlineNowCount : "—"}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/70 bg-background/60 px-2 py-2">
+            <p className="text-[10px] font-semibold text-muted-foreground">نشطو اليوم</p>
+            <p className="font-display mt-0.5 text-base font-extrabold tabular-nums text-foreground">
+              {data ? data.activeTodayCount : "—"}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/70 bg-background/60 px-2 py-2">
+            <p className="text-[10px] font-semibold text-muted-foreground">GPS مفعّل</p>
+            <p className="font-display mt-0.5 text-base font-extrabold tabular-nums text-foreground">
+              {data ? data.gpsEnabledCount : "—"}
+            </p>
+          </div>
+          <div className="rounded-xl border border-border/70 bg-background/60 px-2 py-2">
+            <p className="text-[10px] font-semibold text-muted-foreground">الدول</p>
+            <p className="font-display mt-0.5 text-base font-extrabold tabular-nums text-foreground">
+              {data ? data.countries.length : "—"}
+            </p>
+          </div>
+        </div>
+
+        {/* Segmented Tabs + Search */}
+        <div className="space-y-2.5 border-b border-border/60 px-4 py-3">
+          <div
+            role="tablist"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-border/70 bg-muted/50 p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "online"}
+              onClick={() => setTab("online")}
+              className={cn(
+                "h-8.5 rounded-lg text-xs font-bold transition",
+                tab === "online"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              المتصلون الآن ({data?.onlineNowCount ?? 0})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "today"}
+              onClick={() => setTab("today")}
+              className={cn(
+                "h-8.5 rounded-lg text-xs font-bold transition",
+                tab === "today"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              مستخدمو اليوم ({data?.totalTrackedCount ?? 0})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "countries"}
+              onClick={() => setTab("countries")}
+              className={cn(
+                "h-8.5 rounded-lg text-xs font-bold transition",
+                tab === "countries"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              حسب البلد ({data?.countries.length ?? 0})
+            </button>
+          </div>
+
+          {tab !== "countries" && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="ابحث بالاسم أو البلد أو المدينة أو البريد..."
+                  className="h-9.5 w-full rounded-xl border border-border bg-background/80 pl-3 pr-8.5 text-xs outline-none focus:border-primary"
+                />
+              </div>
+              {countryFilter && (
+                <button
+                  type="button"
+                  onClick={() => setCountryFilter(null)}
+                  className="inline-flex h-9.5 shrink-0 items-center gap-1 rounded-xl border border-primary/40 bg-primary/12 px-2.5 text-[11px] font-bold text-primary"
+                >
+                  <span>{getCountryInfo(countryFilter)?.flag ?? "🌍"}</span>
+                  <span>{getCountryInfo(countryFilter)?.nameAr ?? countryFilter}</span>
+                  <X className="size-3" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto px-4 py-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          {loading && !data ? (
+            <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+              <LoaderCircle className="size-6 animate-spin text-primary" />
+              <p className="mt-2 text-xs font-medium">جارٍ تحميل بيانات المتصلين والمواقع...</p>
+            </div>
+          ) : error ? (
+            <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-center text-xs font-semibold text-destructive">
+              {error}
+            </div>
+          ) : tab === "countries" ? (
+            !data || data.countries.length === 0 ? (
+              <p className="py-10 text-center text-xs text-muted-foreground">
+                لا توجد بيانات دول مسجّلة بعد.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border/70 bg-background/50">
+                {data.countries.map((c) => {
+                  const info = getCountryInfo(c.countryCode) ?? {
+                    code: c.countryCode,
+                    nameAr: c.countryNameAr || "غير محدد",
+                    flag: "🌍",
+                  };
+                  return (
+                    <li key={c.countryCode}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCountryFilter(c.countryCode);
+                          setTab("today");
+                        }}
+                        className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-right transition hover:bg-muted/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="text-xl leading-none" aria-hidden="true">
+                            {info.flag}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-foreground">
+                              {c.countryNameAr || info.nameAr}
+                            </p>
+                            <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+                              اليوم: {c.todayCount} · GPS دقيق: {c.gpsCount}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {c.onlineCount > 0 && (
+                            <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-bold text-emerald-500">
+                              متصل الآن: {c.onlineCount}
+                            </span>
+                          )}
+                          <span className="rounded-lg bg-muted px-2 py-0.5 text-[10.5px] font-bold text-foreground tabular-nums">
+                            {c.totalCount}
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          ) : filteredUsers.length === 0 ? (
+            <div className="py-10 text-center">
+              <Users className="mx-auto size-7 text-muted-foreground/50" />
+              <p className="mt-2 text-xs font-semibold text-muted-foreground">
+                {tab === "online"
+                  ? "لا يوجد مستخدمون متصلون حالياً ضمن هذا الفلتر."
+                  : "لا توجد نتائج مطابقة للبحث."}
+              </p>
+            </div>
+          ) : (
+            <ul className="space-y-2.5">
+              {filteredUsers.map((u) => {
+                const info = getCountryInfo(u.countryCode) ?? {
+                  code: u.countryCode,
+                  nameAr: u.countryNameAr || "غير محدد",
+                  flag: "🌍",
+                };
+                const locationText = [u.countryNameAr || info.nameAr, u.city, u.region]
+                  .filter((p, idx, arr) => Boolean(p) && arr.indexOf(p) === idx)
+                  .join(" · ");
+                return (
+                  <li
+                    key={u.userId}
+                    className="rounded-2xl border border-border/75 bg-background/60 p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <UserAvatar
+                          src={u.avatarUrl}
+                          name={u.displayName}
+                          className="size-10 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate text-xs font-extrabold text-foreground">
+                              {u.displayName}
+                            </p>
+                            <span
+                              className={cn(
+                                "rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                                u.isOnline
+                                  ? "bg-emerald-500/15 text-emerald-500"
+                                  : "bg-muted text-muted-foreground",
+                              )}
+                            >
+                              {u.isOnline ? "متصل الآن" : formatRelativeTimeAr(u.lastSeenAt)}
+                            </span>
+                            <span className="rounded-md bg-muted/80 px-1.5 py-0.5 text-[9.5px] font-semibold text-muted-foreground">
+                              {u.accountType === "google" ? "Google" : "بريد سريع"}
+                            </span>
+                          </div>
+                          {u.email && (
+                            <p
+                              dir="ltr"
+                              className="mt-0.5 truncate text-right font-mono text-[10px] text-muted-foreground"
+                            >
+                              {u.email}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <span className="shrink-0 text-lg leading-none" title={info.nameAr}>
+                        {info.flag}
+                      </span>
+                    </div>
+
+                    {/* Full Location & Activity Details */}
+                    <div className="mt-2.5 grid grid-cols-1 gap-1.5 border-t border-border/60 pt-2.5 text-[11px]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                          <MapPin className="size-3.5 shrink-0 text-primary" />
+                          <span>{locationText || "غير محدد"}</span>
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                            u.locationSource === "gps"
+                              ? "bg-primary/15 text-primary"
+                              : "bg-amber-500/12 text-amber-500",
+                          )}
+                        >
+                          {u.locationSource === "gps"
+                            ? "GPS مفعّل"
+                            : u.permissionState === "denied"
+                              ? "تقديري (رفض GPS)"
+                              : "تقديري (المنطقة الزمنية)"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <Globe className="size-3 text-primary/80" />
+                          <span>{formatRouteAr(u.currentPath)}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <DeviceIcon type={u.deviceType} />
+                          <span>{deviceLabelAr(u.deviceType)}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="size-3" />
+                          <span>اليوم: {formatActiveMinutes(u.todayActiveSeconds)}</span>
+                        </span>
+                        <span className="font-mono uppercase text-[10px]">
+                          {u.learningLang}
+                        </span>
+                        {u.timezone && (
+                          <span dir="ltr" className="font-mono text-[10px]">
+                            {u.timezone}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

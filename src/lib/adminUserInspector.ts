@@ -1,0 +1,483 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  Timestamp,
+} from "firebase/firestore";
+import { getTodayDateKey } from "./analytics";
+import { db } from "./firebase";
+import { getAdminIdToken } from "./moderationAdmin";
+import type { StudyBreakdown } from "./realStudyTracker";
+import type { UserSubscription } from "./subscriptions";
+
+export interface AdminUserDirectoryItem {
+  userId: string;
+  displayName: string;
+  avatarUrl?: string;
+  accountType: "google" | "quick";
+  activeLang: string;
+  xp: number;
+  completedStages: number;
+  streakDays: number;
+  todayStudySeconds: number;
+  isPro: boolean;
+  plan: string;
+  isBanned: boolean;
+  lastSeenAt: number;
+}
+
+export interface AdminInspectedLanguage {
+  lang: string;
+  completedStages: number;
+  totalStars: number;
+  placementLevel?: string;
+  activeDays: number;
+}
+
+export interface AdminInspectedUser {
+  userId: string;
+  displayName: string;
+  avatarUrl?: string;
+  accountType: "google" | "quick";
+  /** Privacy guarantee: user email is never fetched or exposed to admin */
+  emailHidden: true;
+  activeLang: string;
+  learningLangs: string[];
+  dailyGoal: number;
+  xp: number;
+  completedStages: number;
+  totalStars: number;
+  streakDays: number;
+  reviewCount: number;
+  storiesReadCount: number;
+  publishedStoriesCount: number;
+  activeDaysCount: number;
+  languagesDetail: AdminInspectedLanguage[];
+  todayStudySeconds: number;
+  recent7DaysStudySeconds: number;
+  todayBreakdown: StudyBreakdown;
+  dailyHistory: Array<{ dateKey: string; activeSeconds: number }>;
+  subscription: UserSubscription | null;
+  isBanned: boolean;
+  banReason: string;
+  supportMessageCount: number;
+  lastProgressSyncAt: number;
+  lastStudyAt: number;
+  lastSupportAt: number;
+}
+
+const QUICK_ID_RE = /^u_[a-zA-Z0-9_-]{8,78}$/;
+const VALID_UID_RE = /^[a-zA-Z0-9_-]{3,128}$/;
+
+function sanitizeName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/@.*/g, "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 40);
+}
+
+function toMs(val: unknown): number {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (val instanceof Timestamp) return val.toMillis();
+  if (
+    val &&
+    typeof val === "object" &&
+    "toMillis" in val &&
+    typeof (val as { toMillis: unknown }).toMillis === "function"
+  ) {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+function extractProgressDocSummary(data: Record<string, unknown>) {
+  const activeLang = typeof data.activeLang === "string" ? data.activeLang : "en";
+  const learningLangs = Array.isArray(data.learningLangs)
+    ? data.learningLangs.filter((x): x is string => typeof x === "string")
+    : [];
+  const dailyGoal = Math.max(0, Math.floor(Number(data.dailyGoal) || 0));
+  const summary =
+    data.summary && typeof data.summary === "object"
+      ? (data.summary as Record<string, unknown>)
+      : {};
+  const pathByLang =
+    data.pathByLang && typeof data.pathByLang === "object"
+      ? (data.pathByLang as Record<string, Record<string, unknown>>)
+      : {};
+  const activityDaysByLang =
+    data.activityDaysByLang && typeof data.activityDaysByLang === "object"
+      ? (data.activityDaysByLang as Record<string, unknown>)
+      : {};
+  const placementByLang =
+    data.placementByLang && typeof data.placementByLang === "object"
+      ? (data.placementByLang as Record<string, Record<string, unknown>>)
+      : {};
+  const reviewItems = Array.isArray(data.reviewItems) ? data.reviewItems : [];
+  const storyPositions =
+    data.storyPositions && typeof data.storyPositions === "object"
+      ? (data.storyPositions as Record<string, unknown>)
+      : {};
+
+  const langSet = new Set<string>([
+    activeLang,
+    ...learningLangs,
+    ...Object.keys(pathByLang),
+    ...Object.keys(activityDaysByLang),
+  ]);
+
+  const allDays = new Set<string>();
+  const languagesDetail: AdminInspectedLanguage[] = [];
+  let calcStages = 0;
+  let calcStars = 0;
+
+  for (const lang of langSet) {
+    if (!lang) continue;
+    const stagesMap = pathByLang[lang];
+    let langStages = 0;
+    let langStars = 0;
+    if (stagesMap && typeof stagesMap === "object") {
+      for (const st of Object.values(stagesMap)) {
+        if (st && typeof st === "object") {
+          const rec = st as Record<string, unknown>;
+          const stars = Math.max(0, Math.floor(Number(rec.stars) || 0));
+          const completed = Boolean(rec.completed) || stars > 0;
+          if (completed) langStages += 1;
+          langStars += stars;
+        }
+      }
+    }
+    const daysArr = Array.isArray(activityDaysByLang[lang])
+      ? (activityDaysByLang[lang] as unknown[]).filter((d): d is string => typeof d === "string")
+      : [];
+    daysArr.forEach((d) => allDays.add(d));
+    const plc = placementByLang[lang];
+    const placementLevel =
+      plc && typeof plc.level === "string"
+        ? plc.level
+        : plc && typeof plc.cefr === "string"
+          ? plc.cefr
+          : undefined;
+
+    calcStages += langStages;
+    calcStars += langStars;
+    if (lang === activeLang || langStages > 0 || daysArr.length > 0 || learningLangs.includes(lang)) {
+      languagesDetail.push({
+        lang,
+        completedStages: langStages,
+        totalStars: langStars,
+        ...(placementLevel ? { placementLevel } : {}),
+        activeDays: daysArr.length,
+      });
+    }
+  }
+
+  languagesDetail.sort((a, b) => b.completedStages - a.completedStages || b.activeDays - a.activeDays);
+
+  return {
+    activeLang,
+    learningLangs: Array.from(new Set(learningLangs.length > 0 ? learningLangs : [activeLang])),
+    dailyGoal,
+    completedStages: Math.max(calcStages, Math.floor(Number(summary.completedStages) || 0)),
+    totalStars: Math.max(calcStars, Math.floor(Number(summary.totalStars) || 0)),
+    xp: Math.max(0, Math.floor(Number(summary.xp) || 0)),
+    streakDays: Math.max(0, Math.floor(Number(summary.streakDays) || 0)),
+    reviewCount: Math.max(reviewItems.length, Math.floor(Number(summary.reviewCount) || 0)),
+    storiesReadCount: Object.keys(storyPositions).length,
+    activeDaysCount: allDays.size,
+    languagesDetail,
+    updatedAt: toMs(data.updatedAt),
+  };
+}
+
+export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem[]> {
+  const token = await getAdminIdToken();
+  const byUid = new Map<string, AdminUserDirectoryItem>();
+
+  try {
+    const res = await fetch("/api/admin/users", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const payload = (await res.json()) as { users?: AdminUserDirectoryItem[] };
+      if (Array.isArray(payload.users)) {
+        for (const u of payload.users) {
+          byUid.set(u.userId, u);
+        }
+      }
+    }
+  } catch {
+    // fallback to cloud lists below
+  }
+
+  // Also merge Firestore support threads & subscriptions so users from previous remixes appear too
+  const mergeCloudThreadAndSub = async () => {
+    try {
+      const [threadsSnap, subsSnap] = await Promise.all([
+        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(80))),
+        getDocs(query(collection(db, "subscriptions"), limit(100))),
+      ]);
+      threadsSnap.forEach((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const uid = String(data.userId ?? d.id);
+        if (!VALID_UID_RE.test(uid)) return;
+        const prev = byUid.get(uid);
+        const nm = sanitizeName(data.userName) || "متعلّم nearfa";
+        const updatedAt = toMs(data.updatedAt);
+        if (!prev) {
+          byUid.set(uid, {
+            userId: uid,
+            displayName: nm,
+            ...(typeof data.userAvatar === "string" && data.userAvatar
+              ? { avatarUrl: data.userAvatar }
+              : {}),
+            accountType: data.accountType === "google" ? "google" : "quick",
+            activeLang: typeof data.userLang === "string" ? data.userLang : "en",
+            xp: 0,
+            completedStages: 0,
+            streakDays: 0,
+            todayStudySeconds: 0,
+            isPro: false,
+            plan: "free",
+            isBanned: false,
+            lastSeenAt: updatedAt,
+          });
+        } else {
+          if (prev.displayName === "متعلّم nearfa" && nm) prev.displayName = nm;
+          prev.lastSeenAt = Math.max(prev.lastSeenAt, updatedAt);
+        }
+      });
+
+      subsSnap.forEach((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const uid = String(data.userId ?? d.id);
+        if (!VALID_UID_RE.test(uid)) return;
+        const plan = String(data.plan ?? "free");
+        const status = String(data.status ?? "revoked");
+        const expiresAt = Number(data.expiresAt ?? 0) || 0;
+        const isPro =
+          status === "active" &&
+          plan !== "free" &&
+          (plan === "lifetime" || expiresAt === 0 || expiresAt > Date.now());
+        const prev = byUid.get(uid);
+        const nm = sanitizeName(data.userName) || "متعلّم nearfa";
+        const updatedAt = toMs(data.updatedAt);
+        if (!prev) {
+          byUid.set(uid, {
+            userId: uid,
+            displayName: nm,
+            accountType: QUICK_ID_RE.test(uid) ? "quick" : "google",
+            activeLang: "en",
+            xp: 0,
+            completedStages: 0,
+            streakDays: 0,
+            todayStudySeconds: 0,
+            isPro,
+            plan: isPro ? plan : "free",
+            isBanned: false,
+            lastSeenAt: updatedAt,
+          });
+        } else {
+          if (isPro) {
+            prev.isPro = true;
+            prev.plan = plan;
+          }
+          if (prev.displayName === "متعلّم nearfa" && nm) prev.displayName = nm;
+          prev.lastSeenAt = Math.max(prev.lastSeenAt, updatedAt);
+        }
+      });
+    } catch {
+      // ignore offline/quota error; server directory already loaded
+    }
+  };
+
+  await mergeCloudThreadAndSub();
+
+  return Array.from(byUid.values()).sort(
+    (a, b) => b.lastSeenAt - a.lastSeenAt || b.xp - a.xp || b.todayStudySeconds - a.todayStudySeconds,
+  );
+}
+
+export async function inspectUserAccountAdmin(
+  userId: string,
+  hint?: { displayName?: string; avatarUrl?: string; accountType?: "google" | "quick" },
+): Promise<AdminInspectedUser> {
+  const cleanUid = userId.trim();
+  if (!VALID_UID_RE.test(cleanUid) || cleanUid === "guest") {
+    throw new Error("معرّف الحساب غير صالح.");
+  }
+
+  const token = await getAdminIdToken();
+  const todayKey = getTodayDateKey();
+  const isQuick = QUICK_ID_RE.test(cleanUid);
+
+  const emptyBreakdown: StudyBreakdown = {
+    lessons: 0,
+    stories: 0,
+    vocab: 0,
+    specialties: 0,
+    appUsage: 0,
+  };
+
+  let base: AdminInspectedUser = {
+    userId: cleanUid,
+    displayName: sanitizeName(hint?.displayName) || "متعلّم nearfa",
+    ...(hint?.avatarUrl ? { avatarUrl: hint.avatarUrl } : {}),
+    accountType: hint?.accountType ?? (isQuick ? "quick" : "google"),
+    emailHidden: true,
+    activeLang: "en",
+    learningLangs: [],
+    dailyGoal: 0,
+    xp: 0,
+    completedStages: 0,
+    totalStars: 0,
+    streakDays: 0,
+    reviewCount: 0,
+    storiesReadCount: 0,
+    publishedStoriesCount: 0,
+    activeDaysCount: 0,
+    languagesDetail: [],
+    todayStudySeconds: 0,
+    recent7DaysStudySeconds: 0,
+    todayBreakdown: { ...emptyBreakdown },
+    dailyHistory: [],
+    subscription: null,
+    isBanned: false,
+    banReason: "",
+    supportMessageCount: 0,
+    lastProgressSyncAt: 0,
+    lastStudyAt: 0,
+    lastSupportAt: 0,
+  };
+
+  // 1) Fast Express server inspect (0 Firestore reads)
+  try {
+    const res = await fetch(`/api/admin/users/${encodeURIComponent(cleanUid)}/inspect`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const srv = (await res.json()) as Partial<AdminInspectedUser>;
+      base = {
+        ...base,
+        ...srv,
+        displayName:
+          sanitizeName(srv.displayName) ||
+          sanitizeName(hint?.displayName) ||
+          "متعلّم nearfa",
+        avatarUrl: srv.avatarUrl || hint?.avatarUrl,
+        emailHidden: true,
+        todayBreakdown: srv.todayBreakdown ?? base.todayBreakdown,
+        dailyHistory: Array.isArray(srv.dailyHistory) ? srv.dailyHistory : [],
+        languagesDetail: Array.isArray(srv.languagesDetail) ? srv.languagesDetail : [],
+        learningLangs: Array.isArray(srv.learningLangs) ? srv.learningLangs : [],
+      };
+    }
+  } catch {
+    // continue to Firestore cloud inspection
+  }
+
+  // 2) Cloud Firestore inspection (strictly non-PII paths only — NEVER reads account/profile email!)
+  try {
+    const progressRef = isQuick
+      ? doc(db, "quick_sync", cleanUid)
+      : doc(db, "users", cleanUid, "sync", "progress");
+    const studyRef = isQuick
+      ? doc(db, "leaderboard_quick", todayKey, "entries", cleanUid)
+      : doc(db, "users", cleanUid, "daily_study", todayKey);
+    const subRef = doc(db, "subscriptions", cleanUid);
+    const banRef = doc(db, "banned_authors", cleanUid);
+
+    const [progressSnap, studySnap, subSnap, banSnap] = await Promise.all([
+      getDoc(progressRef).catch(() => null),
+      getDoc(studyRef).catch(() => null),
+      getDoc(subRef).catch(() => null),
+      getDoc(banRef).catch(() => null),
+    ]);
+
+    if (progressSnap && progressSnap.exists()) {
+      const parsed = extractProgressDocSummary(progressSnap.data() as Record<string, unknown>);
+      base.activeLang = parsed.activeLang || base.activeLang;
+      base.learningLangs = Array.from(new Set([...base.learningLangs, ...parsed.learningLangs]));
+      base.dailyGoal = Math.max(base.dailyGoal, parsed.dailyGoal);
+      base.xp = Math.max(base.xp, parsed.xp);
+      base.completedStages = Math.max(base.completedStages, parsed.completedStages);
+      base.totalStars = Math.max(base.totalStars, parsed.totalStars);
+      base.streakDays = Math.max(base.streakDays, parsed.streakDays);
+      base.reviewCount = Math.max(base.reviewCount, parsed.reviewCount);
+      base.storiesReadCount = Math.max(base.storiesReadCount, parsed.storiesReadCount);
+      base.activeDaysCount = Math.max(base.activeDaysCount, parsed.activeDaysCount);
+      base.lastProgressSyncAt = Math.max(base.lastProgressSyncAt, parsed.updatedAt);
+
+      // Merge per-language breakdown taking highest progress per language
+      const langMap = new Map<string, AdminInspectedLanguage>();
+      for (const item of base.languagesDetail) langMap.set(item.lang, { ...item });
+      for (const item of parsed.languagesDetail) {
+        const prev = langMap.get(item.lang);
+        if (!prev) {
+          langMap.set(item.lang, { ...item });
+        } else {
+          langMap.set(item.lang, {
+            lang: item.lang,
+            completedStages: Math.max(prev.completedStages, item.completedStages),
+            totalStars: Math.max(prev.totalStars, item.totalStars),
+            placementLevel: item.placementLevel || prev.placementLevel,
+            activeDays: Math.max(prev.activeDays, item.activeDays),
+          });
+        }
+      }
+      base.languagesDetail = Array.from(langMap.values()).sort(
+        (a, b) => b.completedStages - a.completedStages || b.activeDays - a.activeDays,
+      );
+    }
+
+    if (studySnap && studySnap.exists()) {
+      const sd = studySnap.data() as Record<string, unknown>;
+      const sec = Math.max(0, Math.floor(Number(sd.activeSeconds) || 0));
+      base.todayStudySeconds = Math.max(base.todayStudySeconds, sec);
+      base.recent7DaysStudySeconds = Math.max(base.recent7DaysStudySeconds, base.todayStudySeconds);
+      base.lastStudyAt = Math.max(base.lastStudyAt, toMs(sd.updatedAt));
+      if (typeof sd.displayName === "string" && base.displayName === "متعلّم nearfa") {
+        const clean = sanitizeName(sd.displayName);
+        if (clean) base.displayName = clean;
+      }
+      if (typeof sd.learningLang === "string" && sd.learningLang) {
+        base.activeLang = sd.learningLang;
+      }
+    }
+
+    if (subSnap && subSnap.exists()) {
+      const d = subSnap.data() as Record<string, unknown>;
+      const fsSub: UserSubscription = {
+        userId: String(d.userId ?? subSnap.id),
+        plan: (["free", "monthly", "yearly", "lifetime"].includes(String(d.plan))
+          ? String(d.plan)
+          : "free") as UserSubscription["plan"],
+        status: (["active", "expired", "revoked"].includes(String(d.status))
+          ? String(d.status)
+          : "revoked") as UserSubscription["status"],
+        expiresAt: Math.max(0, Math.floor(Number(d.expiresAt) || 0)),
+        ...(typeof d.userName === "string" && d.userName ? { userName: sanitizeName(d.userName) } : {}),
+        ...(typeof d.note === "string" && d.note ? { note: d.note } : {}),
+        grantedBy: String(d.grantedBy ?? ""),
+        createdAt: toMs(d.createdAt),
+        updatedAt: toMs(d.updatedAt),
+      };
+      if (!base.subscription || fsSub.updatedAt >= base.subscription.updatedAt) {
+        base.subscription = fsSub;
+      }
+    }
+
+    if (banSnap && banSnap.exists()) {
+      const bd = banSnap.data() as Record<string, unknown>;
+      base.isBanned = true;
+      base.banReason = String(bd.reason ?? base.banReason ?? "");
+    }
+  } catch {
+    // ignore offline/quota error; server data remains intact
+  }
+
+  return base;
+}

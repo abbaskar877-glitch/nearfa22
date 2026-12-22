@@ -1,0 +1,651 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  collection,
+  doc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  type Timestamp,
+} from "firebase/firestore";
+import type { AuthUser, UserProfile } from "./auth";
+import { getVerifiedCallerAuthHeaders } from "./callerAuth";
+import { detectBrowserCountryCode, getCountryInfo } from "./countryRegions";
+import { auth, db, isFirestoreOfflineOrUnavailable } from "./firebase";
+
+function readActiveLearningLang(): string {
+  try {
+    const raw = localStorage.getItem("nearfa-prefs");
+    if (raw) {
+      const parsed = JSON.parse(raw) as { active?: string };
+      if (typeof parsed.active === "string" && parsed.active.length >= 2) {
+        return parsed.active.slice(0, 12);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return "en";
+}
+
+function resolveCountrySafe(code?: string | null): { code: string; nameAr: string; flag: string } {
+  const clean = (code || "").trim().toUpperCase();
+  const hit = clean ? getCountryInfo(clean) : null;
+  if (hit) {
+    return { code: hit.code, nameAr: hit.nameAr, flag: hit.flag };
+  }
+  return {
+    code: /^[A-Z]{2}$/.test(clean) ? clean : "IQ",
+    nameAr: "غير محدد",
+    flag: "🌍",
+  };
+}
+
+const LOCATION_STORAGE_KEY = "nearfa-user-location-v1";
+const PROMPT_DISMISSED_KEY = "nearfa-location-prompt-dismissed-v1";
+const LOCATION_EVENT = "nearfa-user-location-changed";
+
+export type ClientLocationSource = "gps" | "network" | "timezone";
+export type ClientLocationPermission = "granted" | "denied" | "prompt" | "unsupported";
+export type ClientDeviceType = "phone" | "tablet" | "desktop";
+
+export interface StoredUserLocation {
+  countryCode: string;
+  countryNameAr: string;
+  flag: string;
+  city?: string;
+  region?: string;
+  timezone: string;
+  lat?: number;
+  lng?: number;
+  source: ClientLocationSource;
+  permissionState: ClientLocationPermission;
+  updatedAt: number;
+}
+
+export interface AdminLiveUserEntry {
+  userId: string;
+  displayName: string;
+  avatarUrl?: string;
+  email?: string;
+  accountType: "google" | "quick";
+  countryCode: string;
+  countryNameAr: string;
+  city?: string;
+  region?: string;
+  timezone?: string;
+  lat?: number;
+  lng?: number;
+  locationSource: ClientLocationSource;
+  permissionState: ClientLocationPermission;
+  currentPath: string;
+  learningLang: string;
+  deviceType: ClientDeviceType;
+  dateKey: string;
+  firstSeenTodayAt: number;
+  lastSeenAt: number;
+  isOnline: boolean;
+  todayActiveSeconds: number;
+}
+
+export interface AdminLiveCountrySummary {
+  countryCode: string;
+  countryNameAr: string;
+  onlineCount: number;
+  todayCount: number;
+  totalCount: number;
+  gpsCount: number;
+}
+
+export interface AdminLiveUsersData {
+  generatedAt: number;
+  dateKey: string;
+  onlineNowCount: number;
+  activeTodayCount: number;
+  gpsEnabledCount: number;
+  totalTrackedCount: number;
+  countries: AdminLiveCountrySummary[];
+  users: AdminLiveUserEntry[];
+}
+
+function getBrowserTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+export function detectDeviceType(): ClientDeviceType {
+  if (typeof window === "undefined") return "phone";
+  const w = window.innerWidth;
+  if (w >= 1024) return "desktop";
+  if (w >= 720) return "tablet";
+  return "phone";
+}
+
+function buildFallbackLocation(permissionState: ClientLocationPermission = "prompt"): StoredUserLocation {
+  const code = detectBrowserCountryCode() || "IQ";
+  const info = resolveCountrySafe(code);
+  return {
+    countryCode: info.code,
+    countryNameAr: info.nameAr,
+    flag: info.flag,
+    timezone: getBrowserTimezone(),
+    source: "timezone",
+    permissionState,
+    updatedAt: Date.now(),
+  };
+}
+
+export function getCachedUserLocation(): StoredUserLocation {
+  try {
+    const raw = localStorage.getItem(LOCATION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StoredUserLocation>;
+      if (parsed && typeof parsed.countryCode === "string" && parsed.countryCode.length === 2) {
+        const info = resolveCountrySafe(parsed.countryCode);
+        return {
+          countryCode: info.code,
+          countryNameAr: parsed.countryNameAr || info.nameAr,
+          flag: info.flag,
+          city: typeof parsed.city === "string" ? parsed.city : undefined,
+          region: typeof parsed.region === "string" ? parsed.region : undefined,
+          timezone: typeof parsed.timezone === "string" ? parsed.timezone : getBrowserTimezone(),
+          lat: typeof parsed.lat === "number" ? parsed.lat : undefined,
+          lng: typeof parsed.lng === "number" ? parsed.lng : undefined,
+          source:
+            parsed.source === "gps" || parsed.source === "network" || parsed.source === "timezone"
+              ? parsed.source
+              : "timezone",
+          permissionState:
+            parsed.permissionState === "granted" ||
+            parsed.permissionState === "denied" ||
+            parsed.permissionState === "prompt" ||
+            parsed.permissionState === "unsupported"
+              ? parsed.permissionState
+              : "prompt",
+          updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : Date.now(),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return buildFallbackLocation("prompt");
+}
+
+function saveUserLocation(loc: StoredUserLocation): void {
+  try {
+    localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(loc));
+  } catch {
+    // ignore storage quota errors
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(LOCATION_EVENT, { detail: loc }));
+  }
+}
+
+export function hasDismissedLocationPrompt(): boolean {
+  try {
+    return localStorage.getItem(PROMPT_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function dismissLocationPromptForSession(): void {
+  try {
+    localStorage.setItem(PROMPT_DISMISSED_KEY, "1");
+  } catch {
+    // ignore
+  }
+}
+
+export function useUserLocation(): StoredUserLocation {
+  const [loc, setLoc] = useState<StoredUserLocation>(() => getCachedUserLocation());
+
+  useEffect(() => {
+    const onChange = (evt: Event) => {
+      const detail = (evt as CustomEvent<StoredUserLocation>).detail;
+      if (detail) setLoc(detail);
+      else setLoc(getCachedUserLocation());
+    };
+    window.addEventListener(LOCATION_EVENT, onChange);
+    return () => window.removeEventListener(LOCATION_EVENT, onChange);
+  }, []);
+
+  return loc;
+}
+
+/**
+ * Triggers real browser Geolocation permission prompt, resolves exact country + city + region
+ * via the server proxy, persists locally, and returns the updated location.
+ */
+export async function requestUserLocationPermission(
+  user?: AuthUser | null,
+): Promise<{ ok: boolean; location: StoredUserLocation; error?: string }> {
+  if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+    const unsupported = buildFallbackLocation("unsupported");
+    saveUserLocation(unsupported);
+    return { ok: false, location: unsupported, error: "المتصفح الحالي لا يدعم خدمة الموقع الجغرافي." };
+  }
+
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        let resolved: StoredUserLocation = {
+          ...buildFallbackLocation("granted"),
+          lat: Math.round(lat * 100) / 100,
+          lng: Math.round(lng * 100) / 100,
+          source: "gps",
+          permissionState: "granted",
+          updatedAt: Date.now(),
+        };
+
+        try {
+          const headers = await getVerifiedCallerAuthHeaders(user);
+          const res = await fetch("/api/location/resolve", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...headers,
+            },
+            body: JSON.stringify({ lat, lng }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              countryCode?: string;
+              countryNameAr?: string;
+              city?: string;
+              region?: string;
+              lat?: number;
+              lng?: number;
+            };
+            const code =
+              data.countryCode && /^[A-Z]{2}$/.test(data.countryCode)
+                ? data.countryCode
+                : resolved.countryCode;
+            const info = resolveCountrySafe(code);
+            resolved = {
+              countryCode: info.code,
+              countryNameAr: data.countryNameAr || info.nameAr,
+              flag: info.flag,
+              city: data.city || undefined,
+              region: data.region || undefined,
+              timezone: getBrowserTimezone(),
+              lat: typeof data.lat === "number" ? data.lat : resolved.lat,
+              lng: typeof data.lng === "number" ? data.lng : resolved.lng,
+              source: "gps",
+              permissionState: "granted",
+              updatedAt: Date.now(),
+            };
+          }
+        } catch {
+          // keep GPS granted + timezone country fallback
+        }
+
+        saveUserLocation(resolved);
+        resolve({ ok: true, location: resolved });
+      },
+      (geoErr) => {
+        const denied = geoErr.code === geoErr.PERMISSION_DENIED;
+        const fallback = buildFallbackLocation(denied ? "denied" : "prompt");
+        saveUserLocation(fallback);
+        const msg = denied
+          ? "تم رفض إذن الموقع من المتصفح. يمكنك تفعيله لاحقاً من إعدادات المتصفح."
+          : "تعذّر تحديد الموقع حالياً، حاول مرة أخرى.";
+        resolve({ ok: false, location: fallback, error: msg });
+      },
+      {
+        enableHighAccuracy: false,
+        timeout: 12000,
+        maximumAge: 10 * 60 * 1000,
+      },
+    );
+  });
+}
+
+let lastFirestorePresenceSyncMs = 0;
+
+async function pushPresenceHeartbeat(params: {
+  user: AuthUser;
+  profile: UserProfile | null;
+  location: StoredUserLocation;
+  currentPath: string;
+  offline?: boolean;
+  forceFirestore?: boolean;
+}): Promise<void> {
+  const { user, profile, location, currentPath, offline = false, forceFirestore = false } = params;
+  const activeLang = readActiveLearningLang();
+  const displayName = (profile?.name || user.email?.split("@")[0] || "متعلّم nearfa").trim().slice(0, 40);
+  const avatarUrl = (profile?.avatarSrc || "").slice(0, 16000) || undefined;
+  const deviceType = detectDeviceType();
+  const todayKey = new Date().toISOString().slice(0, 10);
+
+  const payload = {
+    displayName,
+    avatarUrl,
+    email: user.email || undefined,
+    countryCode: location.countryCode,
+    countryNameAr: location.countryNameAr,
+    city: location.city,
+    region: location.region,
+    timezone: location.timezone,
+    lat: location.source === "gps" ? location.lat : undefined,
+    lng: location.source === "gps" ? location.lng : undefined,
+    locationSource: location.source,
+    permissionState: location.permissionState,
+    currentPath: currentPath.slice(0, 80) || "/",
+    learningLang: activeLang,
+    deviceType,
+    offline,
+  };
+
+  try {
+    const headers = await getVerifiedCallerAuthHeaders(user, user.id);
+    if (headers.Authorization) {
+      await fetch("/api/presence/heartbeat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        body: JSON.stringify(payload),
+        keepalive: offline,
+      });
+    }
+  } catch {
+    // ignore transient offline errors
+  }
+
+  // Also sync compact live presence doc to Firestore for verified Google accounts (throttled >= 75s)
+  const fbUser = auth.currentUser;
+  const now = Date.now();
+  if (
+    fbUser &&
+    fbUser.uid === user.id &&
+    fbUser.emailVerified &&
+    !offline &&
+    (forceFirestore || now - lastFirestorePresenceSyncMs >= 75_000)
+  ) {
+    lastFirestorePresenceSyncMs = now;
+    try {
+      const docRef = doc(db, "live_presence", fbUser.uid);
+      await setDoc(
+        docRef,
+        {
+          userId: fbUser.uid,
+          displayName,
+          accountType: "google",
+          countryCode: location.countryCode,
+          countryNameAr: location.countryNameAr.slice(0, 60),
+          city: (location.city || "").slice(0, 80),
+          region: (location.region || "").slice(0, 80),
+          timezone: location.timezone.slice(0, 64),
+          locationSource: location.source,
+          permissionState: location.permissionState,
+          currentPath: currentPath.slice(0, 80) || "/",
+          learningLang: activeLang,
+          deviceType,
+          dateKey: todayKey,
+          lastSeenMs: now,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    } catch (err) {
+      if (!isFirestoreOfflineOrUnavailable(err)) {
+        // Silent best-effort so presence never disrupts learning
+      }
+    }
+  }
+}
+
+/**
+ * Mounts automatic live presence & location sync once a user is signed in.
+ */
+export function useLivePresenceTracker(
+  user: AuthUser | null,
+  profile: UserProfile | null,
+  currentPath: string,
+): void {
+  const location = useUserLocation();
+  const latestRef = useRef({ user, profile, location, currentPath });
+  latestRef.current = { user, profile, location, currentPath };
+
+  // If browser geolocation permission is already granted, silently refresh coordinates once per session
+  const autoCheckedRef = useRef(false);
+  useEffect(() => {
+    if (!user || autoCheckedRef.current) return;
+    autoCheckedRef.current = true;
+
+    const current = getCachedUserLocation();
+    const isFreshGps =
+      current.source === "gps" &&
+      current.permissionState === "granted" &&
+      Date.now() - current.updatedAt < 30 * 60 * 1000;
+    if (isFreshGps) return;
+
+    if (typeof navigator !== "undefined" && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: "geolocation" })
+        .then((status) => {
+          if (status.state === "granted") {
+            void requestUserLocationPermission(user);
+          } else if (status.state === "denied" && current.permissionState !== "denied") {
+            saveUserLocation(buildFallbackLocation("denied"));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [user]);
+
+  // Immediate heartbeat on login / location update / route change + 45s interval
+  useEffect(() => {
+    if (!user) return;
+
+    void pushPresenceHeartbeat({
+      user,
+      profile,
+      location,
+      currentPath,
+      forceFirestore: location.source === "gps",
+    });
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      const cur = latestRef.current;
+      if (!cur.user) return;
+      void pushPresenceHeartbeat({
+        user: cur.user,
+        profile: cur.profile,
+        location: cur.location,
+        currentPath: cur.currentPath,
+      });
+    }, 45_000);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        const cur = latestRef.current;
+        if (!cur.user) return;
+        void pushPresenceHeartbeat({
+          user: cur.user,
+          profile: cur.profile,
+          location: cur.location,
+          currentPath: cur.currentPath,
+        });
+      }
+    };
+
+    const onPageHide = () => {
+      const cur = latestRef.current;
+      if (!cur.user) return;
+      void pushPresenceHeartbeat({
+        user: cur.user,
+        profile: cur.profile,
+        location: cur.location,
+        currentPath: cur.currentPath,
+        offline: true,
+      });
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [user?.id, location.countryCode, location.city, location.permissionState, location.source, currentPath]);
+}
+
+/**
+ * Developer-only live presence & location fetch.
+ * Merges Express server live presence (Google + Quick accounts) with Firestore `/live_presence`
+ * (strictly gated by admin auth on both server and Firestore rules).
+ */
+export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminLiveUsersData> {
+  const headers = await getVerifiedCallerAuthHeaders(user);
+  const res = await fetch("/api/admin/live-users", {
+    headers: {
+      Accept: "application/json",
+      ...headers,
+    },
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(errData?.error || "صلاحية عرض بيانات المتصلين حصرية لمطوّر التطبيق فقط.");
+  }
+
+  const serverData = (await res.json()) as AdminLiveUsersData;
+
+  // Merge Firestore live_presence docs (for multi-instance persistence) if verified admin
+  try {
+    if (auth.currentUser?.emailVerified) {
+      const snap = await getDocs(query(collection(db, "live_presence"), limit(200)));
+      if (!snap.empty) {
+        const merged = new Map<string, AdminLiveUserEntry>();
+        for (const u of serverData.users) merged.set(u.userId, u);
+        const now = Date.now();
+        const todayKey = serverData.dateKey;
+
+        snap.forEach((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const uid = typeof data.userId === "string" ? data.userId : d.id;
+          const tsObj = data.updatedAt as Timestamp | undefined;
+          const lastSeenAt =
+            typeof data.lastSeenMs === "number"
+              ? data.lastSeenMs
+              : tsObj && typeof tsObj.toMillis === "function"
+                ? tsObj.toMillis()
+                : 0;
+          const existing = merged.get(uid);
+          if (!existing || lastSeenAt > existing.lastSeenAt) {
+            const code = typeof data.countryCode === "string" ? data.countryCode : "UN";
+            const info = resolveCountrySafe(code);
+            merged.set(uid, {
+              userId: uid,
+              displayName:
+                typeof data.displayName === "string" && data.displayName
+                  ? data.displayName
+                  : existing?.displayName || "متعلّم nearfa",
+              avatarUrl: existing?.avatarUrl,
+              email: existing?.email,
+              accountType: "google",
+              countryCode: info.code,
+              countryNameAr:
+                typeof data.countryNameAr === "string" && data.countryNameAr
+                  ? data.countryNameAr
+                  : info.nameAr,
+              city: typeof data.city === "string" && data.city ? data.city : existing?.city,
+              region: typeof data.region === "string" && data.region ? data.region : existing?.region,
+              timezone: typeof data.timezone === "string" ? data.timezone : existing?.timezone,
+              locationSource:
+                data.locationSource === "gps" ||
+                data.locationSource === "network" ||
+                data.locationSource === "timezone"
+                  ? data.locationSource
+                  : existing?.locationSource || "timezone",
+              permissionState:
+                data.permissionState === "granted" ||
+                data.permissionState === "denied" ||
+                data.permissionState === "prompt" ||
+                data.permissionState === "unsupported"
+                  ? data.permissionState
+                  : existing?.permissionState || "prompt",
+              currentPath:
+                typeof data.currentPath === "string" ? data.currentPath : existing?.currentPath || "/",
+              learningLang:
+                typeof data.learningLang === "string" ? data.learningLang : existing?.learningLang || "en",
+              deviceType:
+                data.deviceType === "phone" || data.deviceType === "tablet" || data.deviceType === "desktop"
+                  ? data.deviceType
+                  : existing?.deviceType || "phone",
+              dateKey: typeof data.dateKey === "string" ? data.dateKey : todayKey,
+              firstSeenTodayAt: existing?.firstSeenTodayAt || lastSeenAt,
+              lastSeenAt,
+              isOnline: now - lastSeenAt <= 120_000,
+              todayActiveSeconds: existing?.todayActiveSeconds ?? 0,
+            });
+          }
+        });
+
+        const users = Array.from(merged.values()).sort((a, b) => {
+          if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+          return b.lastSeenAt - a.lastSeenAt;
+        });
+
+        const countryMap = new Map<string, AdminLiveCountrySummary>();
+        let onlineNowCount = 0;
+        let activeTodayCount = 0;
+        let gpsEnabledCount = 0;
+
+        for (const u of users) {
+          const isToday = u.dateKey === todayKey || now - u.lastSeenAt <= 24 * 60 * 60 * 1000;
+          if (u.isOnline) onlineNowCount++;
+          if (isToday) activeTodayCount++;
+          if (u.locationSource === "gps" || u.permissionState === "granted") gpsEnabledCount++;
+          const code = u.countryCode || "UN";
+          const agg = countryMap.get(code) ?? {
+            countryCode: code,
+            countryNameAr: u.countryNameAr,
+            onlineCount: 0,
+            todayCount: 0,
+            totalCount: 0,
+            gpsCount: 0,
+          };
+          agg.totalCount++;
+          if (u.isOnline) agg.onlineCount++;
+          if (isToday) agg.todayCount++;
+          if (u.locationSource === "gps" || u.permissionState === "granted") agg.gpsCount++;
+          countryMap.set(code, agg);
+        }
+
+        return {
+          ...serverData,
+          onlineNowCount,
+          activeTodayCount,
+          gpsEnabledCount,
+          totalTrackedCount: users.length,
+          countries: Array.from(countryMap.values()).sort(
+            (a, b) =>
+              b.onlineCount - a.onlineCount ||
+              b.todayCount - a.todayCount ||
+              b.totalCount - a.totalCount,
+          ),
+          users,
+        };
+      }
+    }
+  } catch {
+    // Firestore merge is supplemental; serverData is authoritative
+  }
+
+  return serverData;
+}

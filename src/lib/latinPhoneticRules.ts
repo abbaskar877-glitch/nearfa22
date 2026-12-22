@@ -1,0 +1,892 @@
+// Shared, zero-dependency phonetic rules.
+// Only East Asian romanized languages (zh, yue, ja, ko) keep Latin Pinyin/Jyutping/Romaji even in Arabic UI.
+// All other languages follow the user's selected UI language (Arabic script in Arabic UI, English in English UI, German in German UI, etc.).
+
+export const ROMANIZED_ASIAN_LANGS = new Set<string>(["zh", "yue", "ja", "ko"]);
+
+export const LATIN_PHONETIC_LANGS = ROMANIZED_ASIAN_LANGS;
+
+const ARABIC_CHAR_RE = /[\u0600-\u06FF]/;
+const ARABIC_UI_BASES = new Set(["ar", "fa", "ur", "ckb", "ps", "sd", "ug"]);
+
+export function normalizeLatinPhoneticLangCode(lang: string): string {
+  const clean = (lang || "en").trim().toLowerCase().replace(/_/g, "-");
+  if (!clean) return "en";
+  if (clean === "en-gb" || clean === "en-uk") return "en-gb";
+  if (clean.startsWith("zh-tw") || clean.startsWith("zh-hant")) return "zh";
+  return clean.split("-")[0] || "en";
+}
+
+export function isLatinPhoneticLang(lang: string): boolean {
+  const norm = normalizeLatinPhoneticLangCode(lang);
+  return (
+    ROMANIZED_ASIAN_LANGS.has(norm) ||
+    ROMANIZED_ASIAN_LANGS.has(norm.split("-")[0] || "")
+  );
+}
+
+/**
+ * Extracts clean Latin phonetic spelling from strings shaped like
+ * "ني هاو (nǐ hǎo)" or "أريغاتو — arigatou".
+ */
+export function extractPureLatinTail(rawPron: string): string {
+  const clean = (rawPron || "").trim();
+  if (!clean) return "";
+
+  const parenMatch = /\(([^()]+)\)\s*$/.exec(clean);
+  if (parenMatch?.[1]) {
+    const inside = parenMatch[1].trim();
+    if (
+      inside &&
+      !ARABIC_CHAR_RE.test(inside) &&
+      !/[\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7a3]/.test(inside) &&
+      /[a-zA-ZÀ-ÿāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(inside)
+    ) {
+      return inside;
+    }
+  }
+
+  if (clean.includes(" — ")) {
+    const tail = clean.split(" — ").slice(1).join(" — ").trim();
+    if (
+      tail &&
+      !ARABIC_CHAR_RE.test(tail) &&
+      !/[\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7a3]/.test(tail) &&
+      /[a-zA-ZÀ-ÿāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(tail)
+    ) {
+      return tail;
+    }
+  }
+
+  const anyParenMatch = /\(([^()]{1,60})\)/.exec(clean);
+  if (anyParenMatch?.[1]) {
+    const inside = anyParenMatch[1].trim();
+    if (
+      inside &&
+      !ARABIC_CHAR_RE.test(inside) &&
+      !/[\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7a3]/.test(inside) &&
+      /[a-zA-ZÀ-ÿāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/.test(inside)
+    ) {
+      return inside;
+    }
+  }
+
+  return "";
+}
+
+export function stripArabicCharsClean(raw: string): string {
+  return (raw || "")
+    .replace(/[\u0600-\u06FF\u064B-\u065F\u0670]+/g, " ")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s*[—\-·/]+\s*$/g, "")
+    .replace(/^\s*[—\-·/]+\s*/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function applyLatinWordTransform(text: string, fn: (w: string) => string): string {
+  const tokens = (text || "").trim().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return "";
+  return tokens
+    .map((tok) => {
+      const m =
+        /^([^a-zA-ZÀ-ÿßçğışöüəƏąčęėįšųūžłńśźżćřžáčďéěíňóřšťúůýžăîâșțđơưĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ'ʻ’-]*)([a-zA-ZÀ-ÿßçğışöüəƏąčęėįšųūžłńśźżćřžáčďéěíňóřšťúůýžăîâșțđơưĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ'ʻ’-]+)([^a-zA-ZÀ-ÿßçğışöüəƏąčęėįšųūžłńśźżćřžáčďéěíňóřšťúůýžăîâșțđơưĐƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ'ʻ’-]*)$/.exec(
+          tok,
+        );
+      if (!m) return tok;
+      return `${m[1]}${fn(m[2])}${m[3]}`;
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function europeanTargetToLatinPhonetic(lBaseRaw: string, text: string): string {
+  const lBase = normalizeLatinPhoneticLangCode(lBaseRaw).split("-")[0];
+  const clean = (text || "").trim();
+  if (!clean) return "";
+
+  const adapt = (fn: (w: string) => string) => applyLatinWordTransform(clean, fn);
+
+  switch (lBase) {
+    case "fr":
+      return adapt((word) => {
+        const w = word.toLowerCase();
+        return w
+          .replace(/eaux?/g, "oh")
+          .replace(/au/g, "oh")
+          .replace(/ou/g, "oo")
+          .replace(/oi/g, "wah")
+          .replace(/eu|œu/g, "eu")
+          .replace(/ch/g, "sh")
+          .replace(/gn/g, "ny")
+          .replace(/ph/g, "f")
+          .replace(/qu/g, "k")
+          .replace(/th/g, "t")
+          .replace(/j/g, "zh")
+          .replace(/g(?=[eiyéèê])/g, "zh")
+          .replace(/c(?=[eiyéèê])/g, "s")
+          .replace(/ç/g, "s")
+          .replace(/c/g, "k")
+          .replace(/h/g, "")
+          .replace(/(?<=\w{2})[stdpxz]\b/g, "")
+          .replace(/(?<=\w{2})e\b/g, "");
+      });
+    case "es":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/ll/g, "y")
+          .replace(/ñ/g, "ny")
+          .replace(/qu(?=[eiéí])/g, "k")
+          .replace(/gu(?=[eiéí])/g, "g")
+          .replace(/ch/g, "ch")
+          .replace(/j/g, "kh")
+          .replace(/g(?=[eiéí])/g, "kh")
+          .replace(/z/g, "s")
+          .replace(/c(?=[eiéí])/g, "s")
+          .replace(/c/g, "k")
+          .replace(/h/g, "")
+          .replace(/v/g, "b"),
+      );
+    case "de":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/tsch/g, "ch")
+          .replace(/sch/g, "sh")
+          .replace(/ch/g, "kh")
+          .replace(/qu/g, "kv")
+          .replace(/ß/g, "ss")
+          .replace(/äu|eu/g, "oy")
+          .replace(/ei|ai/g, "eye")
+          .replace(/ie/g, "ee")
+          .replace(/ä/g, "eh")
+          .replace(/ö/g, "oe")
+          .replace(/ü/g, "ue")
+          .replace(/^sp/g, "shp")
+          .replace(/^st/g, "sht")
+          .replace(/w/g, "v")
+          .replace(/v/g, "f")
+          .replace(/z/g, "ts")
+          .replace(/j/g, "y"),
+      );
+    case "it":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/sc(?=[eiéèì])/g, "sh")
+          .replace(/ch(?=[eiéèì])/g, "k")
+          .replace(/gh(?=[eiéèì])/g, "g")
+          .replace(/c(?=[eiéèì])/g, "ch")
+          .replace(/g(?=[eiéèì])/g, "j")
+          .replace(/gn/g, "ny")
+          .replace(/gl(?=[iì])/g, "ly")
+          .replace(/qu/g, "kw")
+          .replace(/z/g, "ts"),
+      );
+    case "pt":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/lh/g, "ly")
+          .replace(/nh/g, "ny")
+          .replace(/ch/g, "sh")
+          .replace(/ção\b/g, "sowng")
+          .replace(/ções\b/g, "soyngsh")
+          .replace(/ç/g, "s")
+          .replace(/j/g, "zh")
+          .replace(/g(?=[eiéêí])/g, "zh")
+          .replace(/rr|^r/g, "h")
+          .replace(/qu(?=[eiéêí])/g, "k"),
+      );
+    case "tr":
+      return adapt((word) =>
+        word
+          .replace(/İ/g, "i")
+          .replace(/I/g, "ı")
+          .toLowerCase()
+          .replace(/ç/g, "ch")
+          .replace(/ş/g, "sh")
+          .replace(/c/g, "j")
+          .replace(/ğ/g, "")
+          .replace(/ı/g, "uh")
+          .replace(/ö/g, "oe")
+          .replace(/ü/g, "ue")
+          .replace(/j/g, "zh"),
+      );
+    case "az":
+      return adapt((word) =>
+        word
+          .replace(/İ/g, "i")
+          .replace(/I/g, "ı")
+          .toLowerCase()
+          .replace(/ə/g, "ae")
+          .replace(/ş/g, "sh")
+          .replace(/ç/g, "ch")
+          .replace(/ğ/g, "gh")
+          .replace(/x/g, "kh")
+          .replace(/j/g, "zh")
+          .replace(/c/g, "j")
+          .replace(/ı/g, "uh")
+          .replace(/ö/g, "oe")
+          .replace(/ü/g, "ue"),
+      );
+    case "nl":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/ij|ei/g, "ay")
+          .replace(/oe/g, "oo")
+          .replace(/eu/g, "eu")
+          .replace(/ui/g, "ow")
+          .replace(/sch/g, "skh")
+          .replace(/ch|g/g, "kh")
+          .replace(/j/g, "y")
+          .replace(/w/g, "v"),
+      );
+    case "af":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/ij|ei/g, "ay")
+          .replace(/oe/g, "oo")
+          .replace(/ui/g, "oy")
+          .replace(/g|ch/g, "kh")
+          .replace(/v/g, "f")
+          .replace(/w/g, "v")
+          .replace(/j/g, "y"),
+      );
+    case "pl":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/cz/g, "ch")
+          .replace(/sz/g, "sh")
+          .replace(/rz|ż/g, "zh")
+          .replace(/dż|dz/g, "j")
+          .replace(/ć|ci/g, "ch")
+          .replace(/ś|si/g, "sh")
+          .replace(/w/g, "v")
+          .replace(/j/g, "y")
+          .replace(/ł/g, "w")
+          .replace(/c/g, "ts"),
+      );
+    case "sv":
+    case "no":
+    case "da":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/sj|skj|stj|sh/g, "sh")
+          .replace(/kj|tj/g, "ch")
+          .replace(/å/g, "aw")
+          .replace(/ä|æ/g, "eh")
+          .replace(/ö|ø/g, "eu")
+          .replace(/j/g, "y"),
+      );
+    case "fi":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/ä/g, "ae")
+          .replace(/ö/g, "oe")
+          .replace(/y/g, "yu")
+          .replace(/j/g, "y"),
+      );
+    case "cs":
+    case "sk":
+    case "hr":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/č/g, "ch")
+          .replace(/š/g, "sh")
+          .replace(/ž/g, "zh")
+          .replace(/ř/g, "rzh")
+          .replace(/đ/g, "j")
+          .replace(/j/g, "y")
+          .replace(/c/g, "ts"),
+      );
+    case "hu":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/cs/g, "ch")
+          .replace(/sz/g, "s")
+          .replace(/zs/g, "zh")
+          .replace(/gy/g, "dy")
+          .replace(/ny/g, "ny")
+          .replace(/ly|j/g, "y")
+          .replace(/s/g, "sh"),
+      );
+    case "ro":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/ș|ş/g, "sh")
+          .replace(/ț|ţ/g, "ts")
+          .replace(/ch(?=[ei])/g, "k")
+          .replace(/gh(?=[ei])/g, "g")
+          .replace(/c(?=[ei])/g, "ch")
+          .replace(/g(?=[ei])/g, "j")
+          .replace(/ă|â|î/g, "uh"),
+      );
+    case "sq":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/gj/g, "j")
+          .replace(/xh/g, "j")
+          .replace(/sh/g, "sh")
+          .replace(/zh/g, "zh")
+          .replace(/dh/g, "dh")
+          .replace(/th/g, "th")
+          .replace(/q|ç/g, "ch")
+          .replace(/c/g, "ts")
+          .replace(/j/g, "y")
+          .replace(/ë/g, "uh")
+          .replace(/y/g, "ue"),
+      );
+    case "vi":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/ngh/g, "ng")
+          .replace(/nh/g, "ny")
+          .replace(/ng/g, "ng")
+          .replace(/kh/g, "kh")
+          .replace(/ph/g, "f")
+          .replace(/th/g, "th")
+          .replace(/tr|ch/g, "ch")
+          .replace(/gi/g, "z")
+          .replace(/qu/g, "kw")
+          .replace(/đ/g, "d")
+          .replace(/^d/g, "z")
+          .replace(/x/g, "s")
+          .replace(/s/g, "sh"),
+      );
+    case "id":
+    case "ms":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/sy/g, "sh")
+          .replace(/kh/g, "kh")
+          .replace(/ny/g, "ny")
+          .replace(/ng/g, "ng")
+          .replace(/c/g, "ch"),
+      );
+    case "sw":
+    case "tl":
+    case "zu":
+    case "so":
+      return adapt((word) => word.toLowerCase().replace(/ng'/g, "ng"));
+    case "uz":
+      return adapt((word) =>
+        word
+          .toLowerCase()
+          .replace(/o[ʻ'’`]/g, "o")
+          .replace(/g[ʻ'’`]/g, "gh")
+          .replace(/sh/g, "sh")
+          .replace(/ch/g, "ch")
+          .replace(/x/g, "kh")
+          .replace(/q/g, "k"),
+      );
+    default:
+      return "";
+  }
+}
+
+const EURO_ARABIC_WORD_OVERRIDES: Record<string, Record<string, string>> = {
+  fr: {
+    bonjour: "بونجور",
+    bonsoir: "بونسوار",
+    merci: "ميرسي",
+    oui: "وي",
+    non: "نو",
+    le: "لو",
+    la: "لا",
+    les: "ليه",
+    de: "دو",
+    du: "ديو",
+    des: "ديه",
+    un: "أن",
+    une: "أون",
+    est: "إيه",
+    et: "إيه",
+    dans: "دان",
+    pour: "پور",
+    avec: "أڤيك",
+    vous: "ڤو",
+    nous: "نو",
+    je: "جو",
+    tu: "تو",
+    il: "إيل",
+    elle: "إل",
+    cela: "سلا",
+    ceci: "سسي",
+    ça: "سا",
+    pas: "پا",
+    ou: "أو",
+    être: "إيتر",
+    avoir: "أڤوار",
+    comment: "كومان",
+    au: "أو",
+    revoir: "روڤوار",
+    salut: "سالو",
+    pardon: "پاردون",
+    eau: "أو",
+    bien: "بيان",
+    très: "تريه",
+    plus: "پلو",
+    tout: "تو",
+    faire: "فير",
+    maison: "ميزون",
+    temps: "تان",
+  },
+  de: {
+    hallo: "هالو",
+    danke: "دانكيه",
+    bitte: "بيتيه",
+    ja: "يا",
+    nein: "ناين",
+    tschüss: "تشوس",
+    der: "دير",
+    die: "دي",
+    das: "داس",
+    und: "أوند",
+    ist: "إست",
+    sind: "زيند",
+    sein: "زاين",
+    nicht: "نيخت",
+    für: "فور",
+    von: "فون",
+    zu: "تسو",
+    in: "إن",
+    mit: "ميت",
+    auf: "أوف",
+    aus: "أوس",
+    ich: "إيخ",
+    du: "دو",
+    wir: "ڤير",
+    sie: "زي",
+    es: "إس",
+    ein: "آين",
+    eine: "آينيه",
+    gut: "غوت",
+    wasser: "ڤاسر",
+    freund: "فرويند",
+    haus: "هاوس",
+  },
+  es: {
+    hola: "أولا",
+    gracias: "غراسياس",
+    sí: "سي",
+    no: "نو",
+    adiós: "أديوس",
+    buenos: "بوينوس",
+    días: "دياس",
+    el: "إل",
+    la: "لا",
+    de: "ديه",
+    en: "إن",
+    con: "كون",
+    para: "پارا",
+    por: "پور",
+    es: "إس",
+    son: "سون",
+    ser: "سير",
+    tú: "تو",
+    yo: "يو",
+    agua: "آغوا",
+    amigo: "أميغو",
+    casa: "كاسا",
+    bien: "بيين",
+    muy: "موي",
+  },
+  it: {
+    ciao: "تشاو",
+    grazie: "غراتسيه",
+    prego: "پريغو",
+    sì: "سي",
+    no: "نو",
+    buongiorno: "بونجورنو",
+    arrivederci: "أريڤيديرتشي",
+    il: "إيل",
+    la: "لا",
+    di: "دي",
+    con: "كون",
+    per: "پير",
+    è: "إيه",
+    sono: "سونو",
+    tu: "تو",
+    io: "إيو",
+    acqua: "أكوا",
+    amico: "أميكو",
+    casa: "كاسا",
+    bene: "بينيه",
+  },
+  tr: {
+    merhaba: "ميرهابا",
+    teşekkürler: "تيشيكولير",
+    teşekkür: "تيشيكور",
+    evet: "إيڤيت",
+    hayır: "هاير",
+    lütfen: "لوتفين",
+    günaydın: "غونايدن",
+    iyiyim: "إييم",
+    su: "سو",
+    ben: "بين",
+    sen: "سين",
+    o: "أو",
+    biz: "بيز",
+    siz: "سيز",
+    ve: "ڤيه",
+    bir: "بير",
+    bu: "بو",
+    ne: "نيه",
+    var: "ڤار",
+    yok: "يوك",
+  },
+};
+
+function readableLatinTokenToArabic(token: string): string {
+  const clean = token
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!clean) return "";
+  return clean
+    .replace(/shch/g, "شتش")
+    .replace(/tsch/g, "تش")
+    .replace(/sch/g, "ش")
+    .replace(/rzh/g, "رژ")
+    .replace(/sh/g, "ش")
+    .replace(/ch/g, "تش")
+    .replace(/zh/g, "ژ")
+    .replace(/kh/g, "خ")
+    .replace(/gh/g, "غ")
+    .replace(/th/g, "ث")
+    .replace(/dh/g, "ذ")
+    .replace(/ng/g, "نغ")
+    .replace(/ny/g, "ني")
+    .replace(/ly/g, "لي")
+    .replace(/dy/g, "دي")
+    .replace(/ts/g, "تس")
+    .replace(/kw/g, "كو")
+    .replace(/kv/g, "كڤ")
+    .replace(/eye/g, "آي")
+    .replace(/owng/g, "اونغ")
+    .replace(/oyng/g, "وينغ")
+    .replace(/wah/g, "وا")
+    .replace(/oo/g, "و")
+    .replace(/ee/g, "ي")
+    .replace(/oh/g, "أو")
+    .replace(/eh/g, "إيه")
+    .replace(/uh/g, "آه")
+    .replace(/aw/g, "أو")
+    .replace(/oy/g, "أوي")
+    .replace(/ay/g, "اي")
+    .replace(/ai/g, "آي")
+    .replace(/ow|au/g, "أو")
+    .replace(/eu|oe|ue/g, "أو")
+    .replace(/ae/g, "إيه")
+    .replace(/ph/g, "ف")
+    .replace(/qu/g, "كو")
+    .replace(/b/g, "ب")
+    .replace(/c/g, "ك")
+    .replace(/d/g, "د")
+    .replace(/f/g, "ف")
+    .replace(/g/g, "غ")
+    .replace(/h/g, "هـ")
+    .replace(/j/g, "ج")
+    .replace(/k/g, "ك")
+    .replace(/l/g, "ل")
+    .replace(/m/g, "م")
+    .replace(/n/g, "ن")
+    .replace(/p/g, "پ")
+    .replace(/q/g, "ك")
+    .replace(/r/g, "ر")
+    .replace(/s/g, "س")
+    .replace(/t/g, "ت")
+    .replace(/v/g, "ڤ")
+    .replace(/w/g, "و")
+    .replace(/x/g, "كس")
+    .replace(/y/g, "ي")
+    .replace(/z/g, "ز")
+    .replace(/^a/, "آ")
+    .replace(/a/g, "ا")
+    .replace(/^e/, "إي")
+    .replace(/e$/g, "يه")
+    .replace(/e/g, "ي")
+    .replace(/^i/, "إي")
+    .replace(/i/g, "ي")
+    .replace(/^o/, "أو")
+    .replace(/o/g, "و")
+    .replace(/^u/, "أو")
+    .replace(/u/g, "و");
+}
+
+export function europeanTargetToArabicPhonetic(lBaseRaw: string, text: string): string {
+  const lBase = normalizeLatinPhoneticLangCode(lBaseRaw).split("-")[0];
+  const clean = (text || "").trim();
+  if (!clean) return "";
+
+  const overrides = EURO_ARABIC_WORD_OVERRIDES[lBase];
+  return applyLatinWordTransform(clean, (word) => {
+    const low = word.toLowerCase();
+    if (overrides && overrides[low]) return overrides[low];
+    const latPhon = europeanTargetToLatinPhonetic(lBase, word) || low;
+    return readableLatinTokenToArabic(latPhon);
+  });
+}
+
+const CLIENT_EN_PHONETIC_DICT: Record<string, string> = {
+  a: "uh",
+  an: "an",
+  the: "dhuh",
+  and: "and",
+  or: "awr",
+  but: "buht",
+  i: "ai",
+  you: "yoo",
+  he: "hee",
+  she: "shee",
+  it: "it",
+  we: "wee",
+  they: "dhay",
+  my: "mai",
+  your: "yor",
+  his: "hiz",
+  her: "her",
+  is: "iz",
+  are: "ar",
+  am: "am",
+  was: "wuz",
+  were: "wer",
+  hello: "huh-loh",
+  hi: "hai",
+  bye: "bai",
+  goodbye: "gud-bai",
+  please: "pleez",
+  thank: "thangk",
+  thanks: "thangks",
+  sorry: "sor-ee",
+  yes: "yes",
+  no: "noh",
+  ok: "oh-kay",
+  okay: "oh-kay",
+  good: "gud",
+  morning: "mawr-ning",
+  afternoon: "af-ter-noon",
+  evening: "eev-ning",
+  night: "nait",
+  day: "day",
+  today: "tuh-day",
+  tomorrow: "tuh-mor-oh",
+  water: "waw-ter",
+  bread: "bred",
+  food: "food",
+  milk: "milk",
+  tea: "tee",
+  coffee: "kof-ee",
+  apple: "ap-uhl",
+  book: "buk",
+  house: "hows",
+  home: "hohm",
+  family: "fam-uh-lee",
+  friend: "frend",
+  school: "skool",
+  name: "naym",
+  love: "luhv",
+  help: "help",
+  how: "how",
+  what: "wuht",
+  where: "wair",
+  when: "wen",
+  who: "hoo",
+  why: "wai",
+  one: "wuhn",
+  two: "too",
+  three: "three",
+  four: "fawr",
+  five: "faiv",
+  six: "siks",
+  seven: "sev-uhn",
+  eight: "ayt",
+  nine: "nain",
+  ten: "ten",
+  mother: "muh-dher",
+  father: "fah-dher",
+  brother: "bruh-dher",
+  sister: "sis-ter",
+  happy: "hap-ee",
+  welcome: "wel-kuhm",
+  excuse: "ik-skyooz",
+};
+
+export function englishToReadableLatinClient(text: string): string {
+  const clean = (text || "").trim();
+  if (!clean) return "";
+  return clean
+    .split(/\s+/)
+    .map((tok) => {
+      const m = /^([^A-Za-z']*)([A-Za-z']+)([^A-Za-z']*)$/.exec(tok);
+      if (!m) return tok;
+      const [, pre, core, post] = m;
+      const hit = CLIENT_EN_PHONETIC_DICT[core.toLowerCase()];
+      if (hit) return `${pre}${hit}${post}`;
+      const approx = core
+        .toLowerCase()
+        .replace(/tion\b/g, "shuhn")
+        .replace(/sion\b/g, "zhuhn")
+        .replace(/ough/g, "aw")
+        .replace(/igh/g, "ai")
+        .replace(/ph/g, "f")
+        .replace(/sh/g, "sh")
+        .replace(/ch/g, "ch")
+        .replace(/th/g, "th")
+        .replace(/kn/g, "n")
+        .replace(/wr/g, "r")
+        .replace(/qu/g, "kw")
+        .replace(/ee/g, "ee")
+        .replace(/oo/g, "oo")
+        .replace(/ou|ow/g, "ow")
+        .replace(/ai|ay/g, "ay")
+        .replace(/c(?=[eiy])/g, "s")
+        .replace(/c(?![h])/g, "k");
+      return `${pre}${approx}${post}`;
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const KO_INITIALS = [
+  "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s",
+  "ss", "", "j", "jj", "ch", "k", "t", "p", "h",
+];
+const KO_MEDIALS = [
+  "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa",
+  "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i",
+];
+const KO_FINALS = [
+  "", "k", "k", "k", "n", "n", "n", "t", "l", "k",
+  "m", "p", "l", "l", "p", "l", "m", "p", "p", "t",
+  "t", "ng", "t", "t", "k", "t", "p", "t",
+];
+
+export function hangulToRomajiClient(text: string): string {
+  const out: string[] = [];
+  for (const ch of text || "") {
+    const code = ch.charCodeAt(0);
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      const idx = code - 0xac00;
+      const l = Math.floor(idx / 588);
+      const v = Math.floor((idx % 588) / 28);
+      const t = idx % 28;
+      out.push(`${KO_INITIALS[l] ?? ""}${KO_MEDIALS[v] ?? ""}${KO_FINALS[t] ?? ""}`);
+    } else if (!ARABIC_CHAR_RE.test(ch)) {
+      out.push(ch);
+    }
+  }
+  return out.join("").replace(/\s+/g, " ").trim();
+}
+
+function resolveDefaultClientUiLang(): string {
+  if (typeof window === "undefined") return "ar";
+  try {
+    const raw = window.localStorage.getItem("lugha-prefs");
+    if (raw) {
+      const parsed = JSON.parse(raw) as { uiLang?: string };
+      if (typeof parsed?.uiLang === "string" && parsed.uiLang.trim()) {
+        return parsed.uiLang.trim().toLowerCase();
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return "ar";
+}
+
+export function localizeClientPhonetic(
+  rawPhonetic: string,
+  targetText: string,
+  lang: string,
+  opts?: {
+    uiLang?: string;
+    zhPinyin?: (text: string) => string;
+    jaRomaji?: (text: string) => string;
+  },
+): string {
+  const cleanRaw = (rawPhonetic || "").trim();
+  const uiBase = (opts?.uiLang || resolveDefaultClientUiLang()).split("-")[0] || "ar";
+  const arabicUi = ARABIC_UI_BASES.has(uiBase);
+  const alwaysLatin = isLatinPhoneticLang(lang); // zh, yue, ja, ko only
+
+  const lNorm = normalizeLatinPhoneticLangCode(lang);
+  const lBase = lNorm.split("-")[0] || "en";
+
+  const cleanTarget = (targetText || "")
+    .replace(/\([^)]*[\u0600-\u06FF][^)]*\)/g, " ")
+    .replace(/[\u0600-\u06FF]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Arabic UI & non-CJK language: prefer/produce Arabic script phonetics
+  if (arabicUi && !alwaysLatin) {
+    if (cleanRaw && ARABIC_CHAR_RE.test(cleanRaw)) {
+      if (cleanRaw.includes(" — ")) {
+        const head = cleanRaw.split(" — ")[0]?.trim();
+        if (head && ARABIC_CHAR_RE.test(head)) return head;
+      }
+      return cleanRaw;
+    }
+    if (cleanTarget && lNorm !== "en" && lNorm !== "en-gb") {
+      const arEuro = europeanTargetToArabicPhonetic(lBase, cleanTarget);
+      if (arEuro && ARABIC_CHAR_RE.test(arEuro)) return arEuro;
+    }
+    return cleanRaw;
+  }
+
+  // Non-Arabic UI OR CJK (zh, yue, ja, ko): produce pure Latin phonetics
+  const tail = extractPureLatinTail(cleanRaw);
+  if (tail && !ARABIC_CHAR_RE.test(tail)) {
+    return tail;
+  }
+
+  if (cleanRaw && !ARABIC_CHAR_RE.test(cleanRaw)) {
+    return cleanRaw;
+  }
+
+  if (lBase === "zh" && cleanTarget) {
+    if (opts?.zhPinyin && /[\u4e00-\u9fff]/.test(cleanTarget)) {
+      const py = opts.zhPinyin(cleanTarget).replace(/\s+/g, " ").trim();
+      if (py && !ARABIC_CHAR_RE.test(py)) return py;
+    }
+  }
+  if (lBase === "ja" && cleanTarget) {
+    if (opts?.jaRomaji) {
+      const rm = opts.jaRomaji(cleanTarget).replace(/\s+/g, " ").trim();
+      if (rm && !ARABIC_CHAR_RE.test(rm) && !/[\u3040-\u30ff]/.test(rm)) return rm;
+    }
+  }
+  if (lBase === "ko" && cleanTarget) {
+    const rm = hangulToRomajiClient(cleanTarget);
+    if (rm && !ARABIC_CHAR_RE.test(rm)) return rm;
+  }
+  if (lNorm === "en" || lNorm === "en-gb") {
+    const enPhon = englishToReadableLatinClient(cleanTarget);
+    if (enPhon) return enPhon;
+  }
+  if (cleanTarget) {
+    const eu = europeanTargetToLatinPhonetic(lBase, cleanTarget);
+    if (eu && !ARABIC_CHAR_RE.test(eu)) return eu;
+  }
+
+  const stripped = stripArabicCharsClean(cleanRaw);
+  if (stripped && !ARABIC_CHAR_RE.test(stripped)) return stripped;
+  return cleanTarget && !ARABIC_CHAR_RE.test(cleanTarget) ? cleanTarget : "";
+}
+

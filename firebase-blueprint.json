@@ -1,0 +1,1162 @@
+{
+  "entities": {
+    "GlobalStats": {
+      "title": "GlobalStats",
+      "description": "Cumulative real user count since app launch.",
+      "type": "object",
+      "properties": {
+        "totalUsers": {
+          "type": "integer",
+          "description": "Total unique users recorded across all time."
+        },
+        "lastVisitorId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Visitor ID of the latest newly registered user for atomic verification."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last increment."
+        }
+      },
+      "required": ["totalUsers", "lastVisitorId", "updatedAt"]
+    },
+    "DailyStats": {
+      "title": "DailyStats",
+      "description": "Real active unique user count for a single UTC calendar day.",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "UTC date key in YYYY-MM-DD format."
+        },
+        "count": {
+          "type": "integer",
+          "description": "Unique users active on this date."
+        },
+        "lastVisitorId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Visitor ID of the latest daily check-in for atomic verification."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last daily increment."
+        }
+      },
+      "required": ["dateKey", "count", "lastVisitorId", "updatedAt"]
+    },
+    "VisitorRegistration": {
+      "title": "VisitorRegistration",
+      "description": "Deduplication marker ensuring each unique user/device is counted once in totalUsers.",
+      "type": "object",
+      "properties": {
+        "visitorId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique opaque visitor identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first seen."
+        }
+      },
+      "required": ["visitorId", "createdAt"]
+    },
+    "DailyCheckin": {
+      "title": "DailyCheckin",
+      "description": "Deduplication marker ensuring each unique user/device is counted once per UTC day.",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "UTC date key in YYYY-MM-DD format."
+        },
+        "visitorId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique opaque visitor identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of daily check-in."
+        }
+      },
+      "required": ["dateKey", "visitorId", "createdAt"]
+    },
+    "UsageGlobalStats": {
+      "title": "UsageGlobalStats",
+      "description": "Cumulative real active time (in seconds) spent by all users since app launch.",
+      "type": "object",
+      "properties": {
+        "totalSeconds": {
+          "type": "integer",
+          "description": "Cumulative active usage seconds across all users and days."
+        },
+        "lastDeltaSeconds": {
+          "type": "integer",
+          "description": "Incremental active seconds added in the latest heartbeat (1-300)."
+        },
+        "lastVisitorId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Visitor ID associated with the latest heartbeat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest usage update."
+        }
+      },
+      "required": ["totalSeconds", "lastDeltaSeconds", "lastVisitorId", "updatedAt"]
+    },
+    "UsageDailyStats": {
+      "title": "UsageDailyStats",
+      "description": "Total real active time (in seconds) spent by all users on a single UTC calendar day.",
+      "type": "object",
+      "properties": {
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "UTC date key in YYYY-MM-DD format."
+        },
+        "totalSeconds": {
+          "type": "integer",
+          "description": "Total active usage seconds accumulated on this date."
+        },
+        "lastDeltaSeconds": {
+          "type": "integer",
+          "description": "Incremental active seconds added in the latest heartbeat (1-300)."
+        },
+        "lastVisitorId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Visitor ID associated with the latest daily heartbeat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest daily usage update."
+        }
+      },
+      "required": ["dateKey", "totalSeconds", "lastDeltaSeconds", "lastVisitorId", "updatedAt"]
+    },
+    "LeaderboardDailyEntry": {
+      "title": "LeaderboardDailyEntry",
+      "description": "Privacy-safe public daily active learning entry for Top 300 real registered users (contains zero PII).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "UTC date key in YYYY-MM-DD format."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public display name or privacy nickname (never an email)."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 16000,
+          "description": "Optional public avatar URL or compressed thumbnail."
+        },
+        "learningLang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$",
+          "description": "Active target language code being studied."
+        },
+        "activeSeconds": {
+          "type": "integer",
+          "description": "Verified non-idle active learning seconds accumulated today (1 to 86400)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Must be true for public leaderboard visibility."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the daily entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest verified study update."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "displayName",
+        "learningLang",
+        "activeSeconds",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuickLeaderboardDailyEntry": {
+      "title": "QuickLeaderboardDailyEntry",
+      "description": "Privacy-safe public daily active learning entry for quick-registered app users (zero PII, email-free, monotonic delta-guarded).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^u_[a-zA-Z0-9_\\-]+$",
+          "description": "Quick account UID matching the document ID."
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "UTC date key in YYYY-MM-DD format."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public display name or privacy nickname (never an email)."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 16000,
+          "description": "Optional public avatar URL or compressed thumbnail."
+        },
+        "learningLang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$",
+          "description": "Active target language code being studied."
+        },
+        "activeSeconds": {
+          "type": "integer",
+          "description": "Verified non-idle active learning seconds accumulated today (1 to 86400)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Must be true for public leaderboard visibility."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the daily quick entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest verified study update."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "displayName",
+        "learningLang",
+        "activeSeconds",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateDailyStudy": {
+      "title": "PrivateDailyStudy",
+      "description": "Owner-only private daily study record and Top 300 privacy preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "UTC date key in YYYY-MM-DD format."
+        },
+        "learningLang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$",
+          "description": "Active target language code."
+        },
+        "activeSeconds": {
+          "type": "integer",
+          "description": "Verified non-idle active learning seconds accumulated today (0 to 86400)."
+        },
+        "showInTop300": {
+          "type": "boolean",
+          "description": "Whether the user opts into appearing in the public Top 300."
+        },
+        "hideAvatarInTop300": {
+          "type": "boolean",
+          "description": "Whether to hide the user's personal avatar in the public Top 300."
+        },
+        "privacyDisplayName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional privacy alias shown on the public leaderboard."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "learningLang",
+        "activeSeconds",
+        "showInTop300",
+        "hideAvatarInTop300",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProgressBackup": {
+      "title": "UserProgressBackup",
+      "description": "Owner-only full learning progress snapshot (path, stars, XP, SRS review deck, streaks, school, specialties, level zero, placement, daily routine) for cross-device and version-upgrade continuity.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "version": {
+          "type": "integer",
+          "description": "Schema version of the progress backup payload (1 to 100)."
+        },
+        "activeLang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$",
+          "description": "Active target language code."
+        },
+        "learningLangs": {
+          "type": "array",
+          "description": "List of target language codes enabled by the user."
+        },
+        "dailyGoal": {
+          "type": "integer",
+          "description": "Daily study goal in minutes (1 to 180)."
+        },
+        "deviceMode": {
+          "type": "string",
+          "enum": ["phone", "tablet"],
+          "description": "Preferred device layout mode."
+        },
+        "prefs": {
+          "type": "object",
+          "description": "Sound, reminder, haptics, and level preferences."
+        },
+        "pathByLang": {
+          "type": "object",
+          "description": "CEFR path progress map keyed by language code."
+        },
+        "pathLevelByLang": {
+          "type": "object",
+          "description": "Selected CEFR level index map keyed by language code."
+        },
+        "levelZeroByLang": {
+          "type": "object",
+          "description": "Level Zero alphabet & starter progress map keyed by language code."
+        },
+        "schoolByLang": {
+          "type": "object",
+          "description": "School curriculum progress map keyed by language code."
+        },
+        "specialtiesByLang": {
+          "type": "object",
+          "description": "Specialty unit stars map keyed by language code."
+        },
+        "activeSpecialtyByLang": {
+          "type": "object",
+          "description": "Active specialty ID map keyed by language code."
+        },
+        "activityDaysByLang": {
+          "type": "object",
+          "description": "Study streak calendar dates map keyed by language code."
+        },
+        "reviewItems": {
+          "type": "array",
+          "description": "Spaced repetition (SRS) review deck items (max 1500)."
+        },
+        "storyPositions": {
+          "type": "object",
+          "description": "Saved reading line positions per story and language."
+        },
+        "cartoonProgress": {
+          "type": "object",
+          "description": "Completed cartoon scenes and resume state."
+        },
+        "placementByLang": {
+          "type": "object",
+          "description": "Placement test results keyed by language code."
+        },
+        "dailyRoutine": {
+          "type": "object",
+          "description": "Daily routine completion state keyed by date and language."
+        },
+        "summary": {
+          "type": "object",
+          "description": "Cached aggregate stats (completedStages, totalStars, xp, streakDays)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud backup was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest cloud sync."
+        }
+      },
+      "required": [
+        "userId",
+        "version",
+        "activeLang",
+        "learningLangs",
+        "dailyGoal",
+        "pathByLang",
+        "reviewItems",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityStory": {
+      "title": "CommunityStory",
+      "description": "User-published story or multi-chapter novel metadata with customizable editorial or photo cover (zero PII).",
+      "type": "object",
+      "properties": {
+        "storyId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique story identifier matching the document ID."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated author Firebase UID."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public author display name (never an email)."
+        },
+        "authorAvatar": {
+          "type": "string",
+          "maxLength": 16000,
+          "description": "Optional compressed author avatar URL or data URL."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Primary story or novel title."
+        },
+        "arabicTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional Arabic or subtitle translation for the cover."
+        },
+        "synopsis": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Short summary/blurb of the story or novel."
+        },
+        "lang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$",
+          "description": "Target language code of the story text."
+        },
+        "level": {
+          "type": "integer",
+          "description": "CEFR difficulty level index (0=A1 .. 5=C2)."
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional literary genre tag."
+        },
+        "coverType": {
+          "type": "string",
+          "enum": ["preset", "image"],
+          "description": "Cover artwork mode: editorial typographic preset or user-uploaded image."
+        },
+        "coverPreset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Palette identifier matching curated book cover themes."
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 220000,
+          "description": "Optional compressed 3:4 JPEG cover data URL uploaded by the author."
+        },
+        "coverShowTitle": {
+          "type": "boolean",
+          "description": "Whether the story title overlay renders on the cover artwork."
+        },
+        "coverGlyph": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Optional custom emblem/monogram character shown on preset covers."
+        },
+        "chaptersCount": {
+          "type": "integer",
+          "description": "Total number of chapters (1 to 40)."
+        },
+        "wordCount": {
+          "type": "integer",
+          "description": "Total word count across all chapters."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Public likes count atomically synced with likes subcollection."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "True when published to the community catalog; false for author-only draft."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the story was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storyId",
+        "authorId",
+        "authorName",
+        "title",
+        "lang",
+        "level",
+        "coverType",
+        "coverPreset",
+        "coverShowTitle",
+        "chaptersCount",
+        "wordCount",
+        "likesCount",
+        "isPublished",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityChapter": {
+      "title": "CommunityChapter",
+      "description": "Individual chapter document belonging to a user-published story or novel.",
+      "type": "object",
+      "properties": {
+        "chapterId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Chapter document identifier."
+        },
+        "storyId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent story identifier."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated author Firebase UID matching the parent story."
+        },
+        "order": {
+          "type": "integer",
+          "description": "Zero-based chapter sequence index (0 to 39)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Chapter heading or title."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 45000,
+          "description": "Plain text body of the chapter."
+        },
+        "wordCount": {
+          "type": "integer",
+          "description": "Word count of this chapter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the chapter was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest chapter edit."
+        }
+      },
+      "required": [
+        "chapterId",
+        "storyId",
+        "authorId",
+        "order",
+        "title",
+        "content",
+        "wordCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityStoryLike": {
+      "title": "CommunityStoryLike",
+      "description": "Unique user like marker keyed by userId inside a community story likes subcollection.",
+      "type": "object",
+      "properties": {
+        "storyId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent story identifier."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when liked."
+        }
+      },
+      "required": ["storyId", "userId", "createdAt"]
+    },
+    "QuickCommunityStory": {
+      "title": "QuickCommunityStory",
+      "description": "User-published story or novel metadata for quick-registered accounts persisted permanently across Cloud Run restarts (zero PII).",
+      "type": "object",
+      "properties": {
+        "storyId": { "type": "string", "minLength": 10, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 10, "maxLength": 80, "pattern": "^u_[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorAvatar": { "type": "string", "maxLength": 16000 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "arabicTitle": { "type": "string", "maxLength": 120 },
+        "synopsis": { "type": "string", "maxLength": 400 },
+        "lang": { "type": "string", "minLength": 2, "maxLength": 12, "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$" },
+        "level": { "type": "integer" },
+        "genre": { "type": "string", "maxLength": 40 },
+        "coverType": { "type": "string", "enum": ["preset", "image"] },
+        "coverPreset": { "type": "string", "minLength": 1, "maxLength": 24, "pattern": "^[a-z0-9\\-]+$" },
+        "coverImage": { "type": "string", "maxLength": 220000 },
+        "coverShowTitle": { "type": "boolean" },
+        "coverGlyph": { "type": "string", "maxLength": 8 },
+        "chaptersCount": { "type": "integer" },
+        "wordCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "storyId", "authorId", "authorName", "title", "lang", "level",
+        "coverType", "coverPreset", "coverShowTitle", "chaptersCount", "wordCount",
+        "likesCount", "isPublished", "createdAt", "updatedAt"
+      ]
+    },
+    "QuickCommunityChapter": {
+      "title": "QuickCommunityChapter",
+      "description": "Chapter belonging to a quick-registered user story.",
+      "type": "object",
+      "properties": {
+        "chapterId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storyId": { "type": "string", "minLength": 10, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 10, "maxLength": 80, "pattern": "^u_[a-zA-Z0-9_\\-]+$" },
+        "order": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 45000 },
+        "wordCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chapterId", "storyId", "authorId", "order", "title", "content", "wordCount", "createdAt", "updatedAt"]
+    },
+    "QuickCommunityStoryLike": {
+      "title": "QuickCommunityStoryLike",
+      "description": "Unique viewer like marker inside a quick-account story likes subcollection.",
+      "type": "object",
+      "properties": {
+        "storyId": { "type": "string", "minLength": 10, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storyId", "userId", "createdAt"]
+    },
+    "QuickProgressBackup": {
+      "title": "QuickProgressBackup",
+      "description": "Zero-PII full learning progress cloud snapshot keyed by opaque quick account UID so non-Google accounts persist across restarts.",
+      "type": "object",
+      "properties": {
+        "ownerKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 80,
+          "pattern": "^u_[a-zA-Z0-9_\\-]+$",
+          "description": "Opaque quick account UID matching the document ID."
+        },
+        "version": { "type": "integer" },
+        "activeLang": { "type": "string", "minLength": 2, "maxLength": 12, "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$" },
+        "learningLangs": { "type": "array" },
+        "dailyGoal": { "type": "integer" },
+        "deviceMode": { "type": "string", "enum": ["phone", "tablet"] },
+        "prefs": { "type": "object" },
+        "pathByLang": { "type": "object" },
+        "pathLevelByLang": { "type": "object" },
+        "levelZeroByLang": { "type": "object" },
+        "schoolByLang": { "type": "object" },
+        "specialtiesByLang": { "type": "object" },
+        "activeSpecialtyByLang": { "type": "object" },
+        "activityDaysByLang": { "type": "object" },
+        "reviewItems": { "type": "array" },
+        "storyPositions": { "type": "object" },
+        "cartoonProgress": { "type": "object" },
+        "placementByLang": { "type": "object" },
+        "dailyRoutine": { "type": "object" },
+        "summary": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerKey", "version", "activeLang", "learningLangs", "dailyGoal",
+        "pathByLang", "reviewItems", "createdAt", "updatedAt"
+      ]
+    },
+    "SyncCodeBackup": {
+      "title": "SyncCodeBackup",
+      "description": "Zero-PII cloud progress snapshot keyed by NF-XXXX-XXXX transfer/sync code for cross-device and cross-version restoration.",
+      "type": "object",
+      "properties": {
+        "syncCode": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 12,
+          "pattern": "^NF-[A-Z2-9]{4}-[A-Z2-9]{4}$",
+          "description": "Transfer sync code matching the document ID."
+        },
+        "version": { "type": "integer" },
+        "activeLang": { "type": "string", "minLength": 2, "maxLength": 12, "pattern": "^[a-z]{2,4}(-[a-z]{2,4})?$" },
+        "learningLangs": { "type": "array" },
+        "dailyGoal": { "type": "integer" },
+        "deviceMode": { "type": "string", "enum": ["phone", "tablet"] },
+        "prefs": { "type": "object" },
+        "pathByLang": { "type": "object" },
+        "pathLevelByLang": { "type": "object" },
+        "levelZeroByLang": { "type": "object" },
+        "schoolByLang": { "type": "object" },
+        "specialtiesByLang": { "type": "object" },
+        "activeSpecialtyByLang": { "type": "object" },
+        "activityDaysByLang": { "type": "object" },
+        "reviewItems": { "type": "array" },
+        "storyPositions": { "type": "object" },
+        "cartoonProgress": { "type": "object" },
+        "placementByLang": { "type": "object" },
+        "dailyRoutine": { "type": "object" },
+        "summary": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "syncCode", "version", "activeLang", "learningLangs", "dailyGoal",
+        "pathByLang", "reviewItems", "createdAt", "updatedAt"
+      ]
+    },
+    "UserAccountProfile": {
+      "title": "UserAccountProfile",
+      "description": "Owner-only Google account profile, avatar, cover photo, visual appearance, and cross-remix database registry.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Account email address (strictly owner-only)."
+        },
+        "avatarSrc": {
+          "type": "string",
+          "maxLength": 160000,
+          "description": "Profile avatar URL or compressed JPEG data URL."
+        },
+        "coverSrc": {
+          "type": "string",
+          "maxLength": 350000,
+          "description": "Profile cover banner compressed JPEG data URL."
+        },
+        "nameCustom": { "type": "boolean" },
+        "avatarCustom": { "type": "boolean" },
+        "emailCustom": { "type": "boolean" },
+        "theme": { "type": "string", "maxLength": 32 },
+        "customTheme": { "type": "object" },
+        "uiLang": { "type": "string", "maxLength": 12 },
+        "ttsVoice": { "type": "string", "maxLength": 16 },
+        "pathLayout": { "type": "string", "enum": ["rows", "winding"] },
+        "fontScale": { "type": "number" },
+        "homeLayout": { "type": "object" },
+        "wallpaperDim": { "type": "number" },
+        "wallpaperBlur": { "type": "boolean" },
+        "syncCode": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 12,
+          "pattern": "^NF-[A-Z2-9]{4}-[A-Z2-9]{4}$"
+        },
+        "lastKnownDbId": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "profileUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized community moderator UID granted by the primary developer admin.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": { "type": "string", "maxLength": 160 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "addedBy", "createdAt"]
+    },
+    "BannedAuthor": {
+      "title": "BannedAuthor",
+      "description": "Author banned by the developer/admin from publishing or editing community stories.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "bannedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bannedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "reason", "bannedBy", "createdAt", "updatedAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Direct user-to-developer support conversation thread for Google-verified users.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "userAvatar": { "type": "string", "maxLength": 16000 },
+        "userLang": { "type": "string", "maxLength": 12 },
+        "userCountry": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^[A-Z]{2}$" },
+        "accountType": { "type": "string", "enum": ["google", "quick"] },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "lastMessagePreview": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "lastSenderRole": { "type": "string", "enum": ["user", "admin"] },
+        "messageCount": { "type": "integer" },
+        "unreadByAdmin": { "type": "boolean" },
+        "unreadByUser": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "threadId", "userId", "userName", "accountType", "status",
+        "lastMessagePreview", "lastSenderRole", "messageCount",
+        "unreadByAdmin", "unreadByUser", "createdAt", "updatedAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Individual message (text and/or compressed image) inside a developer support thread.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "senderRole": { "type": "string", "enum": ["user", "admin"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "imageDataUrl": { "type": "string", "maxLength": 350000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "threadId", "senderId", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "Cloud subscription record persisted per account UID across devices and remixes, writable exclusively by verified developer admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plan": { "type": "string", "enum": ["free", "monthly", "yearly", "lifetime"] },
+        "status": { "type": "string", "enum": ["active", "expired", "revoked"] },
+        "expiresAt": { "type": "integer", "description": "Epoch milliseconds expiration timestamp (0 for lifetime or free)." },
+        "userName": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 200 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "plan", "status", "expiresAt", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "StoryReport": {
+      "title": "StoryReport",
+      "description": "User-submitted issue or moderation report for any story, readable and manageable exclusively by verified developer admins.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "minLength": 8, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storyKey": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "storyId": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "storyKind": { "type": "string", "enum": ["community", "novel", "illustrated", "path", "oxford"] },
+        "storyTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "storyUrl": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "authorName": { "type": "string", "maxLength": 60 },
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "reason": { "type": "string", "enum": ["inappropriate", "offensive", "text_error", "technical", "other"] },
+        "details": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "storyKey", "storyId", "storyKind", "storyTitle", "storyUrl", "reporterId", "reporterName", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "LiveUserPresence": {
+      "title": "LiveUserPresence",
+      "description": "Real-time user online presence and country/city location metadata, writable only by the authenticated owner and listable/readable across users exclusively by verified developer admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "accountType": { "type": "string", "enum": ["google", "quick"] },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 2, "pattern": "^[A-Z]{2}$" },
+        "countryNameAr": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 80 },
+        "region": { "type": "string", "maxLength": 80 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "locationSource": { "type": "string", "enum": ["gps", "network", "timezone"] },
+        "permissionState": { "type": "string", "enum": ["granted", "denied", "prompt", "unsupported"] },
+        "currentPath": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "learningLang": { "type": "string", "minLength": 2, "maxLength": 12 },
+        "deviceType": { "type": "string", "enum": ["phone", "tablet", "desktop"] },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+        "lastSeenMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "displayName", "accountType", "countryCode", "countryNameAr",
+        "city", "region", "timezone", "locationSource", "permissionState",
+        "currentPath", "learningLang", "deviceType", "dateKey", "lastSeenMs", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/analytics/{docId}": {
+      "schema": { "$ref": "#/entities/GlobalStats" },
+      "description": "Stores the singleton 'global' document tracking real cumulative users."
+    },
+    "/analytics_daily/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyStats" },
+      "description": "Stores one document per YYYY-MM-DD UTC date tracking real daily unique users."
+    },
+    "/visitor_registrations/{visitorId}": {
+      "schema": { "$ref": "#/entities/VisitorRegistration" },
+      "description": "Immutable registration record per unique visitor ID."
+    },
+    "/daily_checkins/{checkinId}": {
+      "schema": { "$ref": "#/entities/DailyCheckin" },
+      "description": "Immutable daily check-in record keyed by {dateKey}_{visitorId}."
+    },
+    "/analytics_usage/{docId}": {
+      "schema": { "$ref": "#/entities/UsageGlobalStats" },
+      "description": "Stores the singleton 'global' document tracking total active time in seconds across all days."
+    },
+    "/analytics_usage_daily/{dateKey}": {
+      "schema": { "$ref": "#/entities/UsageDailyStats" },
+      "description": "Stores one document per YYYY-MM-DD UTC date tracking daily total active time in seconds."
+    },
+    "/leaderboard_days/{dateKey}/entries/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardDailyEntry" },
+      "description": "Public daily leaderboard entries for opted-in Google-verified users (zero PII, monotonic delta-guarded)."
+    },
+    "/leaderboard_quick/{dateKey}/entries/{quickId}": {
+      "schema": { "$ref": "#/entities/QuickLeaderboardDailyEntry" },
+      "description": "Public daily leaderboard entries for opted-in quick-registered app users (zero PII, monotonic delta-guarded)."
+    },
+    "/users/{userId}/daily_study/{dateKey}": {
+      "schema": { "$ref": "#/entities/PrivateDailyStudy" },
+      "description": "Strictly owner-only daily active study record and privacy preferences."
+    },
+    "/users/{userId}/sync/{docId}": {
+      "schema": { "$ref": "#/entities/UserProgressBackup" },
+      "description": "Strictly owner-only full learning progress cloud backup at docId 'progress'."
+    },
+    "/users/{userId}/account/{docId}": {
+      "schema": { "$ref": "#/entities/UserAccountProfile" },
+      "description": "Strictly owner-only Google account profile, avatar, cover, appearance, and cross-remix DB sync at docId 'profile'."
+    },
+    "/community_stories/{storyId}": {
+      "schema": { "$ref": "#/entities/CommunityStory" },
+      "description": "Publicly readable (when published) or author-only (when draft) user stories and novels metadata."
+    },
+    "/community_stories/{storyId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/CommunityChapter" },
+      "description": "Ordered chapters belonging to a user-published story or novel."
+    },
+    "/community_stories/{storyId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/CommunityStoryLike" },
+      "description": "Owner-verified like marker per user for atomic like count tracking."
+    },
+    "/community_stories_quick/{storyId}": {
+      "schema": { "$ref": "#/entities/QuickCommunityStory" },
+      "description": "Publicly readable (when published) or author-scoped user stories and novels metadata for quick-registered users."
+    },
+    "/community_stories_quick/{storyId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/QuickCommunityChapter" },
+      "description": "Ordered chapters belonging to a quick-registered user's story or novel."
+    },
+    "/community_stories_quick/{storyId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/QuickCommunityStoryLike" },
+      "description": "Viewer like marker per user inside quick-account story likes subcollection."
+    },
+    "/quick_sync/{quickId}": {
+      "schema": { "$ref": "#/entities/QuickProgressBackup" },
+      "description": "Zero-PII full learning progress backup keyed by opaque quick account UID."
+    },
+    "/sync_codes/{syncCode}": {
+      "schema": { "$ref": "#/entities/SyncCodeBackup" },
+      "description": "Zero-PII full learning progress backup keyed by NF-XXXX-XXXX sync code."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized developer/moderator UIDs managed exclusively by the primary developer admin."
+    },
+    "/banned_authors/{authorId}": {
+      "schema": { "$ref": "#/entities/BannedAuthor" },
+      "description": "Author ban registry enforced across Firestore rules to block publishing/editing by banned users."
+    },
+    "/support_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/SupportThread" },
+      "description": "Direct user-to-developer support threads (strictly owner + developer admin)."
+    },
+    "/support_threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Messages and optional compressed image attachments inside a support thread."
+    },
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/UserSubscription" },
+      "description": "Cloud subscription status per user UID, readable by owner or primary developer admin and writable exclusively by the verified primary developer admin."
+    },
+    "/story_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/StoryReport" },
+      "description": "Story issue and abuse reports submitted by readers, readable and manageable exclusively by verified developer admins."
+    },
+    "/live_presence/{userId}": {
+      "schema": { "$ref": "#/entities/LiveUserPresence" },
+      "description": "Live user online status and geolocation metadata; writable only by owner and listable exclusively by verified developer admins."
+    }
+  }
+}

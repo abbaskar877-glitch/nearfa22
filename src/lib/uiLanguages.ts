@@ -1,0 +1,607 @@
+export interface UiLanguageItem {
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  native: string;
+  flag: string;
+  dir: "rtl" | "ltr";
+  countries: string[];
+}
+
+export const UI_LANGUAGES: UiLanguageItem[] = [
+  {
+    code: "ar",
+    nameAr: "العربية",
+    nameEn: "Arabic",
+    native: "العربية",
+    flag: "🇮🇶",
+    dir: "rtl",
+    countries: ["العراق", "السعودية", "مصر", "الأردن", "الإمارات", "الكويت", "المغرب", "الجزائر", "سوريا", "لبنان", "Iraq", "Saudi Arabia", "Egypt", "UAE", "Jordan", "Morocco"],
+  },
+  {
+    code: "en",
+    nameAr: "الإنجليزية",
+    nameEn: "English",
+    native: "English",
+    flag: "🇺🇸",
+    dir: "ltr",
+    countries: ["أمريكا", "بريطانيا", "كندا", "أستراليا", "USA", "UK", "United States", "United Kingdom", "Canada", "Australia"],
+  },
+  {
+    code: "de",
+    nameAr: "الألمانية",
+    nameEn: "German",
+    native: "Deutsch",
+    flag: "🇩🇪",
+    dir: "ltr",
+    countries: ["ألمانيا", "النمسا", "سويسرا", "Germany", "Austria", "Switzerland"],
+  },
+  {
+    code: "ja",
+    nameAr: "اليابانية",
+    nameEn: "Japanese",
+    native: "日本語",
+    flag: "🇯🇵",
+    dir: "ltr",
+    countries: ["اليابان", "Japan"],
+  },
+  {
+    code: "ko",
+    nameAr: "الكورية",
+    nameEn: "Korean",
+    native: "한국어",
+    flag: "🇰🇷",
+    dir: "ltr",
+    countries: ["كوريا", "كوريا الجنوبية", "Korea", "South Korea"],
+  },
+  {
+    code: "fr",
+    nameAr: "الفرنسية",
+    nameEn: "French",
+    native: "Français",
+    flag: "🇫🇷",
+    dir: "ltr",
+    countries: ["فرنسا", "بلجيكا", "كندا", "سويسرا", "France", "Belgium", "Canada"],
+  },
+  {
+    code: "es",
+    nameAr: "الإسبانية",
+    nameEn: "Spanish",
+    native: "Español",
+    flag: "🇪🇸",
+    dir: "ltr",
+    countries: ["إسبانيا", "المكسيك", "الأرجنتين", "كولومبيا", "Spain", "Mexico", "Argentina", "Colombia"],
+  },
+  {
+    code: "zh",
+    nameAr: "الصينية (المبسطة)",
+    nameEn: "Chinese (Simplified)",
+    native: "中文 (简体)",
+    flag: "🇨🇳",
+    dir: "ltr",
+    countries: ["الصين", "سنغافورة", "China", "Singapore"],
+  },
+  {
+    code: "zh-tw",
+    nameAr: "الصينية (التقليدية)",
+    nameEn: "Chinese (Traditional)",
+    native: "中文 (繁體)",
+    flag: "🇹🇼",
+    dir: "ltr",
+    countries: ["تايوان", "هونغ كونغ", "Taiwan", "Hong Kong"],
+  },
+  {
+    code: "tr",
+    nameAr: "التركية",
+    nameEn: "Turkish",
+    native: "Türkçe",
+    flag: "🇹🇷",
+    dir: "ltr",
+    countries: ["تركيا", "قبرص", "Turkey", "Türkiye"],
+  },
+  {
+    code: "fa",
+    nameAr: "الفارسية",
+    nameEn: "Persian",
+    native: "فارسی",
+    flag: "🇮🇷",
+    dir: "rtl",
+    countries: ["إيران", "أفغانستان", "طاجيكستان", "Iran", "Afghanistan"],
+  },
+  {
+    code: "ckb",
+    nameAr: "الكردية (السورانية)",
+    nameEn: "Kurdish (Sorani)",
+    native: "کوردی (سۆرانی)",
+    flag: "☀️",
+    dir: "rtl",
+    countries: ["كردستان", "العراق", "إيران", "Kurdistan", "Iraq"],
+  },
+  {
+    code: "ku",
+    nameAr: "الكردية (الكرمانجية)",
+    nameEn: "Kurdish (Kurmanji)",
+    native: "Kurdî (Kurmancî)",
+    flag: "☀️",
+    dir: "ltr",
+    countries: ["كردستان", "تركيا", "سوريا", "Kurdistan", "Turkey"],
+  },
+  {
+    code: "ru",
+    nameAr: "الروسية",
+    nameEn: "Russian",
+    native: "Русский",
+    flag: "🇷🇺",
+    dir: "ltr",
+    countries: ["روسيا", "بيلاروسيا", "كازاخستان", "Russia", "Belarus"],
+  },
+  {
+    code: "it",
+    nameAr: "الإيطالية",
+    nameEn: "Italian",
+    native: "Italiano",
+    flag: "🇮🇹",
+    dir: "ltr",
+    countries: ["إيطاليا", "سويسرا", "Italy"],
+  },
+  {
+    code: "pt",
+    nameAr: "البرتغالية",
+    nameEn: "Portuguese",
+    native: "Português",
+    flag: "🇧🇷",
+    dir: "ltr",
+    countries: ["البرازيل", "البرتغال", "Brazil", "Portugal"],
+  },
+  {
+    code: "hi",
+    nameAr: "الهندية",
+    nameEn: "Hindi",
+    native: "हिन्दी",
+    flag: "🇮🇳",
+    dir: "ltr",
+    countries: ["الهند", "India"],
+  },
+  {
+    code: "ur",
+    nameAr: "الأردية",
+    nameEn: "Urdu",
+    native: "اردو",
+    flag: "🇵🇰",
+    dir: "rtl",
+    countries: ["باكستان", "الهند", "Pakistan", "India"],
+  },
+  {
+    code: "id",
+    nameAr: "الإندونيسية",
+    nameEn: "Indonesian",
+    native: "Bahasa Indonesia",
+    flag: "🇮🇩",
+    dir: "ltr",
+    countries: ["إندونيسيا", "Indonesia"],
+  },
+  {
+    code: "ms",
+    nameAr: "الملايوية",
+    nameEn: "Malay",
+    native: "Bahasa Melayu",
+    flag: "🇲🇾",
+    dir: "ltr",
+    countries: ["ماليزيا", "بروناي", "Malaysia", "Brunei"],
+  },
+  {
+    code: "bn",
+    nameAr: "البنغالية",
+    nameEn: "Bengali",
+    native: "বাংলা",
+    flag: "🇧🇩",
+    dir: "ltr",
+    countries: ["بنغلاديش", "الهند", "Bangladesh"],
+  },
+  {
+    code: "vi",
+    nameAr: "الفيتنامية",
+    nameEn: "Vietnamese",
+    native: "Tiếng Việt",
+    flag: "🇻🇳",
+    dir: "ltr",
+    countries: ["فيتنام", "Vietnam"],
+  },
+  {
+    code: "th",
+    nameAr: "التايلاندية",
+    nameEn: "Thai",
+    native: "ไทย",
+    flag: "🇹🇭",
+    dir: "ltr",
+    countries: ["تايلاند", "Thailand"],
+  },
+  {
+    code: "nl",
+    nameAr: "الهولندية",
+    nameEn: "Dutch",
+    native: "Nederlands",
+    flag: "🇳🇱",
+    dir: "ltr",
+    countries: ["هولندا", "بلجيكا", "Netherlands", "Belgium"],
+  },
+  {
+    code: "pl",
+    nameAr: "البولندية",
+    nameEn: "Polish",
+    native: "Polski",
+    flag: "🇵🇱",
+    dir: "ltr",
+    countries: ["بولندا", "Poland"],
+  },
+  {
+    code: "uk",
+    nameAr: "الأوكرانية",
+    nameEn: "Ukrainian",
+    native: "Українська",
+    flag: "🇺🇦",
+    dir: "ltr",
+    countries: ["أوكرانيا", "Ukraine"],
+  },
+  {
+    code: "sv",
+    nameAr: "السويدية",
+    nameEn: "Swedish",
+    native: "Svenska",
+    flag: "🇸🇪",
+    dir: "ltr",
+    countries: ["السويد", "Sweden"],
+  },
+  {
+    code: "no",
+    nameAr: "النرويجية",
+    nameEn: "Norwegian",
+    native: "Norsk",
+    flag: "🇳🇴",
+    dir: "ltr",
+    countries: ["النرويج", "Norway"],
+  },
+  {
+    code: "da",
+    nameAr: "الدنماركية",
+    nameEn: "Danish",
+    native: "Dansk",
+    flag: "🇩🇰",
+    dir: "ltr",
+    countries: ["الدنمارك", "Denmark"],
+  },
+  {
+    code: "fi",
+    nameAr: "الفنلندية",
+    nameEn: "Finnish",
+    native: "Suomi",
+    flag: "🇫🇮",
+    dir: "ltr",
+    countries: ["فنلندا", "Finland"],
+  },
+  {
+    code: "el",
+    nameAr: "اليونانية",
+    nameEn: "Greek",
+    native: "Ελληνικά",
+    flag: "🇬🇷",
+    dir: "ltr",
+    countries: ["اليونان", "قبرص", "Greece", "Cyprus"],
+  },
+  {
+    code: "ro",
+    nameAr: "الرومانية",
+    nameEn: "Romanian",
+    native: "Română",
+    flag: "🇷🇴",
+    dir: "ltr",
+    countries: ["رومانيا", "مولدوفا", "Romania"],
+  },
+  {
+    code: "cs",
+    nameAr: "التشيكية",
+    nameEn: "Czech",
+    native: "Čeština",
+    flag: "🇨🇿",
+    dir: "ltr",
+    countries: ["التشيك", "Czechia", "Czech Republic"],
+  },
+  {
+    code: "hu",
+    nameAr: "المجرية",
+    nameEn: "Hungarian",
+    native: "Magyar",
+    flag: "🇭🇺",
+    dir: "ltr",
+    countries: ["المجر", "هنغاريا", "Hungary"],
+  },
+  {
+    code: "tl",
+    nameAr: "الفلبينية (التاغالوغية)",
+    nameEn: "Filipino (Tagalog)",
+    native: "Filipino",
+    flag: "🇵🇭",
+    dir: "ltr",
+    countries: ["الفلبين", "Philippines"],
+  },
+  {
+    code: "sw",
+    nameAr: "السواحيلية",
+    nameEn: "Swahili",
+    native: "Kiswahili",
+    flag: "🇰🇪",
+    dir: "ltr",
+    countries: ["كينيا", "تنزانيا", "أوغندا", "Kenya", "Tanzania", "Uganda"],
+  },
+  {
+    code: "ps",
+    nameAr: "البشتوية",
+    nameEn: "Pashto",
+    native: "پښتو",
+    flag: "🇦🇫",
+    dir: "rtl",
+    countries: ["أفغانستان", "باكستان", "Afghanistan", "Pakistan"],
+  },
+  {
+    code: "he",
+    nameAr: "العبرية",
+    nameEn: "Hebrew",
+    native: "עברית",
+    flag: "🌐",
+    dir: "rtl",
+    countries: ["Hebrew"],
+  },
+  {
+    code: "am",
+    nameAr: "الأمهرية",
+    nameEn: "Amharic",
+    native: "አማርኛ",
+    flag: "🇪🇹",
+    dir: "ltr",
+    countries: ["إثيوبيا", "Ethiopia"],
+  },
+  {
+    code: "so",
+    nameAr: "الصومالية",
+    nameEn: "Somali",
+    native: "Soomaali",
+    flag: "🇸🇴",
+    dir: "ltr",
+    countries: ["الصومال", "Somalia"],
+  },
+  {
+    code: "ha",
+    nameAr: "الهوسا",
+    nameEn: "Hausa",
+    native: "Hausa",
+    flag: "🇳🇬",
+    dir: "ltr",
+    countries: ["نيجيريا", "النيجر", "Nigeria", "Niger"],
+  },
+  {
+    code: "yo",
+    nameAr: "اليوروبا",
+    nameEn: "Yoruba",
+    native: "Yorùbá",
+    flag: "🇳🇬",
+    dir: "ltr",
+    countries: ["نيجيريا", "Nigeria"],
+  },
+  {
+    code: "az",
+    nameAr: "الأذربيجانية",
+    nameEn: "Azerbaijani",
+    native: "Azərbaycan",
+    flag: "🇦🇿",
+    dir: "ltr",
+    countries: ["أذربيجان", "Azerbaijan"],
+  },
+  {
+    code: "kk",
+    nameAr: "الكازاخية",
+    nameEn: "Kazakh",
+    native: "Қазақша",
+    flag: "🇰🇿",
+    dir: "ltr",
+    countries: ["كازاخستان", "Kazakhstan"],
+  },
+  {
+    code: "uz",
+    nameAr: "الأوزبكية",
+    nameEn: "Uzbek",
+    native: "Oʻzbek",
+    flag: "🇺🇿",
+    dir: "ltr",
+    countries: ["أوزبكستان", "Uzbekistan"],
+  },
+  {
+    code: "ka",
+    nameAr: "الجورجية",
+    nameEn: "Georgian",
+    native: "ქართული",
+    flag: "🇬🇪",
+    dir: "ltr",
+    countries: ["جورجيا", "Georgia"],
+  },
+  {
+    code: "hy",
+    nameAr: "الأرمينية",
+    nameEn: "Armenian",
+    native: "Հայերեն",
+    flag: "🇦🇲",
+    dir: "ltr",
+    countries: ["أرمينيا", "Armenia"],
+  },
+  {
+    code: "ne",
+    nameAr: "النيبالية",
+    nameEn: "Nepali",
+    native: "नेपाली",
+    flag: "🇳🇵",
+    dir: "ltr",
+    countries: ["نيبال", "Nepal"],
+  },
+  {
+    code: "ta",
+    nameAr: "التاميلية",
+    nameEn: "Tamil",
+    native: "தமிழ்",
+    flag: "🇮🇳",
+    dir: "ltr",
+    countries: ["الهند", "سريلانكا", "سنغافورة", "India", "Sri Lanka"],
+  },
+  {
+    code: "te",
+    nameAr: "التيلوغوية",
+    nameEn: "Telugu",
+    native: "తెలుగు",
+    flag: "🇮🇳",
+    dir: "ltr",
+    countries: ["الهند", "India"],
+  },
+  {
+    code: "mr",
+    nameAr: "الماراثية",
+    nameEn: "Marathi",
+    native: "मराठी",
+    flag: "🇮🇳",
+    dir: "ltr",
+    countries: ["الهند", "India"],
+  },
+  {
+    code: "pa",
+    nameAr: "البنجابية",
+    nameEn: "Punjabi",
+    native: "ਪੰਜਾਬੀ",
+    flag: "🇮🇳",
+    dir: "ltr",
+    countries: ["الهند", "باكستان", "India", "Pakistan"],
+  },
+  {
+    code: "my",
+    nameAr: "البورمية",
+    nameEn: "Burmese",
+    native: "မြန်မာ",
+    flag: "🇲🇲",
+    dir: "ltr",
+    countries: ["ميانمار", "Myanmar"],
+  },
+  {
+    code: "km",
+    nameAr: "الخميرية",
+    nameEn: "Khmer",
+    native: "ខ្មែរ",
+    flag: "🇰🇭",
+    dir: "ltr",
+    countries: ["كمبوديا", "Cambodia"],
+  },
+  {
+    code: "sr",
+    nameAr: "الصربية",
+    nameEn: "Serbian",
+    native: "Српски",
+    flag: "🇷🇸",
+    dir: "ltr",
+    countries: ["صربيا", "Serbia"],
+  },
+  {
+    code: "hr",
+    nameAr: "الكرواتية",
+    nameEn: "Croatian",
+    native: "Hrvatski",
+    flag: "🇭🇷",
+    dir: "ltr",
+    countries: ["كرواتيا", "Croatia"],
+  },
+  {
+    code: "bg",
+    nameAr: "البلغارية",
+    nameEn: "Bulgarian",
+    native: "Български",
+    flag: "🇧🇬",
+    dir: "ltr",
+    countries: ["بلغاريا", "Bulgaria"],
+  },
+  {
+    code: "sk",
+    nameAr: "السلوفاكية",
+    nameEn: "Slovak",
+    native: "Slovenčina",
+    flag: "🇸🇰",
+    dir: "ltr",
+    countries: ["سلوفاكيا", "Slovakia"],
+  },
+  {
+    code: "sq",
+    nameAr: "الألبانية",
+    nameEn: "Albanian",
+    native: "Shqip",
+    flag: "🇦🇱",
+    dir: "ltr",
+    countries: ["ألبانيا", "كوسوفو", "Albania", "Kosovo"],
+  },
+  {
+    code: "ca",
+    nameAr: "الكتالونية",
+    nameEn: "Catalan",
+    native: "Català",
+    flag: "🇪🇸",
+    dir: "ltr",
+    countries: ["إسبانيا", "أندورا", "Spain", "Andorra"],
+  },
+];
+
+const RTL_UI_CODES = new Set(["ar", "fa", "ur", "ckb", "ps", "he", "sd", "ug"]);
+
+export function isRtlUiLang(code: string): boolean {
+  const clean = (code || "ar").trim().toLowerCase();
+  if (RTL_UI_CODES.has(clean)) return true;
+  const base = clean.split("-")[0];
+  return RTL_UI_CODES.has(base);
+}
+
+export function normalizeUiLangCode(raw: unknown): string {
+  if (typeof raw !== "string") return "ar";
+  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+  return clean || "ar";
+}
+
+export function getUiLangInfo(code: string): UiLanguageItem {
+  const clean = normalizeUiLangCode(code);
+  const found = UI_LANGUAGES.find((l) => l.code === clean);
+  if (found) return found;
+  const base = clean.split("-")[0];
+  const baseFound = UI_LANGUAGES.find((l) => l.code === base);
+  if (baseFound) return baseFound;
+  return {
+    code: clean,
+    nameAr: clean.toUpperCase(),
+    nameEn: clean.toUpperCase(),
+    native: clean.toUpperCase(),
+    flag: "🌐",
+    dir: isRtlUiLang(clean) ? "rtl" : "ltr",
+    countries: [],
+  };
+}
+
+export function searchUiLanguages(query: string): UiLanguageItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return UI_LANGUAGES;
+  const norm = q
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي");
+  return UI_LANGUAGES.filter((l) => {
+    const hay = [l.code, l.nameAr, l.nameEn, l.native, ...l.countries]
+      .join(" ")
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670]/g, "")
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي");
+    return hay.includes(norm);
+  });
+}
+
+export { CORE_UI_TRANSLATIONS, lookupCoreUiTranslation } from "./uiCoreTranslations";

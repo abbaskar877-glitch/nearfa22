@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "events": [
+    {
+      "id": "evt-daily-sprint",
+      "titleAr": "سبرنت التحدي اليومي",
+      "descriptionAr": "أنجز مهمتين تعليميتين اليوم أو سجّل دخولك اليومي للحصول على مفاتيح إضافية وXP.",
+      "eventType": "daily",
+      "metric": "tasks",
+      "targetCount": 2,
+      "startsAt": 1797944642936,
+      "endsAt": 1798034642936,
+      "active": true,
+      "coopProgress": 0,
+      "participantsCount": 14,
+      "reward": {
+        "xp": 180,
+        "normalKeys": 3,
+        "badgeTitleAr": "بطل السبرنت اليومي"
+      },
+      "createdBy": "system",
+      "createdAt": 1797948242936,
+      "updatedAt": 1797948242936
+    },
+    {
+      "id": "evt-weekly-crown",
+      "titleAr": "أسبوع المراجعة والمفردات الذهبي",
+      "descriptionAr": "اجمع 25 كلمة ومراجعة خلال هذا الأسبوع وافتح هالة ني الذهبية + مفتاح ذهبي.",
+      "eventType": "weekly",
+      "metric": "words",
+      "targetCount": 25,
+      "startsAt": 1797944642936,
+      "endsAt": 1798553042936,
+      "active": true,
+      "coopProgress": 0,
+      "participantsCount": 28,
+      "reward": {
+        "xp": 450,
+        "goldenKeys": 1,
+        "cosmeticId": "ni-halo-gold",
+        "badgeTitleAr": "متحدّي الأسبوع"
+      },
+      "createdBy": "system",
+      "createdAt": 1797948242936,
+      "updatedAt": 1797948242936
+    },
+    {
+      "id": "evt-monthly-coop",
+      "titleAr": "الحدث التعاوني الشهري: بستان اللغة",
+      "descriptionAr": "تعاون مع جميع متعلمي التطبيق للوصول إلى 200 مساهمة مشتركة وفتح طوق أزهار الكرز لـ نا!",
+      "eventType": "coop",
+      "metric": "checkin",
+      "targetCount": 1,
+      "coopGoal": 200,
+      "coopProgress": 42,
+      "participantsCount": 42,
+      "startsAt": 1797944642936,
+      "endsAt": 1800367442936,
+      "active": true,
+      "reward": {
+        "xp": 750,
+        "goldenKeys": 2,
+        "cosmeticId": "na-sakura-crown",
+        "badgeTitleAr": "حامي بستان nearfa"
+      },
+      "createdBy": "system",
+      "createdAt": 1797948242936,
+      "updatedAt": 1797948242936
+    }
+  ],
+  "cosmetics": [
+    {
+      "id": "ni-halo-gold",
+      "target": "ni",
+      "slot": "accessory",
+      "attachPoint": "head",
+      "titleAr": "هالة الإنجاز الذهبية لـ ني",
+      "descriptionAr": "تاج هالة نجمية متلألئة فوق قبعة ني.",
+      "unlockSource": "event",
+      "vectorLayers": [
+        {
+          "type": "ellipse",
+          "cx": 62,
+          "cy": 6,
+          "rx": 18,
+          "ry": 4.5,
+          "fill": "none",
+          "stroke": "#FDE047",
+          "strokeWidth": 2.3,
+          "opacity": 0.92
+        },
+        {
+          "type": "circle",
+          "cx": 46,
+          "cy": 6,
+          "r": 2,
+          "fill": "#FEF08A"
+        },
+        {
+          "type": "circle",
+          "cx": 78,
+          "cy": 6,
+          "r": 2,
+          "fill": "#FEF08A"
+        }
+      ],
+      "createdBy": "system",
+      "createdAt": 1797948242936
+    },
+    {
+      "id": "na-sakura-crown",
+      "target": "na",
+      "slot": "accessory",
+      "attachPoint": "head",
+      "titleAr": "طوق أزهار الكرز لـ نا",
+      "descriptionAr": "أزهار ناعمة تزيّن شعر نا وتضيء مع حركاتها.",
+      "unlockSource": "event",
+      "vectorLayers": [
+        {
+          "type": "circle",
+          "cx": 42,
+          "cy": 27,
+          "r": 4.2,
+          "fill": "#FB7185",
+          "stroke": "#FFF1F2",
+          "strokeWidth": 0.9
+        },
+        {
+          "type": "circle",
+          "cx": 42,
+          "cy": 27,
+          "r": 1.6,
+          "fill": "#FDE047"
+        },
+        {
+          "type": "circle",
+          "cx": 52,
+          "cy": 23,
+          "r": 3.8,
+          "fill": "#F472B6",
+          "stroke": "#FFF1F2",
+          "strokeWidth": 0.8
+        },
+        {
+          "type": "circle",
+          "cx": 52,
+          "cy": 23,
+          "r": 1.4,
+          "fill": "#FEF08A"
+        },
+        {
+          "type": "circle",
+          "cx": 63,
+          "cy": 22,
+          "r": 4.2,
+          "fill": "#FB7185",
+          "stroke": "#FFF1F2",
+          "strokeWidth": 0.9
+        },
+        {
+          "type": "circle",
+          "cx": 63,
+          "cy": 22,
+          "r": 1.6,
+          "fill": "#FDE047"
+        }
+      ],
+      "createdBy": "system",
+      "createdAt": 1797948242936
+    }
+  ],
+  "userProgressByEvent": {},
+  "hmac": "9a3c38d831d123621fac1af567a5f5114cf87f8375b7e50b259adc12372f9a8f"
+}

@@ -1,0 +1,847 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Ban,
+  BarChart3,
+  BookOpen,
+  ChevronRight,
+  Clock,
+  Copy,
+  Crown,
+  Flame,
+  Globe,
+  LoaderCircle,
+  Lock,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Trophy,
+  Users,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  fetchAdminUsersDirectory,
+  inspectUserAccountAdmin,
+  type AdminInspectedUser,
+  type AdminUserDirectoryItem,
+} from "../lib/adminUserInspector";
+import { banAuthorAndCleanupAdmin, unbanAuthorAdmin } from "../lib/moderationAdmin";
+import { getLangInfo } from "../lib/prefs";
+import {
+  formatLeaderboardHours,
+  STUDY_CATEGORY_LABELS,
+  type StudyCategoryKey,
+} from "../lib/realStudyTracker";
+import {
+  formatSubscriptionExpiryAr,
+  formatSubscriptionPlanAr,
+  grantSubscriptionAdmin,
+  isSubscriptionActive,
+  revokeSubscriptionAdmin,
+} from "../lib/subscriptions";
+import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
+import { UserAvatar } from "./UserAvatar";
+
+function formatRelativeDate(ts: number): string {
+  if (!ts || ts <= 0) return "غير متوفر";
+  try {
+    return new Date(ts).toLocaleString("ar-IQ", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "غير متوفر";
+  }
+}
+
+export function AdminUserInspectorSheet({
+  initialUserId,
+  initialHint,
+  onClose,
+}: {
+  initialUserId?: string | null;
+  initialHint?: { displayName?: string; avatarUrl?: string; accountType?: "google" | "quick" };
+  onClose: () => void;
+}) {
+  const [directory, setDirectory] = useState<AdminUserDirectoryItem[]>([]);
+  const [loadingDir, setLoadingDir] = useState(!initialUserId);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "pro" | "active">("all");
+
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(initialUserId ?? null);
+  const [selectedHint, setSelectedHint] = useState(initialHint);
+  const [inspected, setInspected] = useState<AdminInspectedUser | null>(null);
+  const [loadingInspect, setLoadingInspect] = useState(Boolean(initialUserId));
+  const [inspectError, setInspectError] = useState<string | null>(null);
+
+  const [actionPanel, setActionPanel] = useState<"pro" | "ban" | null>(null);
+  const [proPlan, setProPlan] = useState<"monthly" | "yearly" | "lifetime">("monthly");
+  const [banReason, setBanReason] = useState("مخالفة معايير التطبيق أو إساءة الاستخدام.");
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const loadDirectory = useCallback(async () => {
+    setLoadingDir(true);
+    try {
+      const items = await fetchAdminUsersDirectory();
+      setDirectory(items);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تحميل قائمة الحسابات");
+    } finally {
+      setLoadingDir(false);
+    }
+  }, []);
+
+  const loadInspectedUser = useCallback(
+    async (
+      uid: string,
+      hint?: { displayName?: string; avatarUrl?: string; accountType?: "google" | "quick" },
+    ) => {
+      setLoadingInspect(true);
+      setInspectError(null);
+      try {
+        const data = await inspectUserAccountAdmin(uid, hint);
+        setInspected(data);
+      } catch (err) {
+        setInspectError(
+          err instanceof Error ? err.message : "تعذّر تحميل إحصائيات هذا الحساب حالياً",
+        );
+      } finally {
+        setLoadingInspect(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!initialUserId) {
+      void loadDirectory();
+    }
+  }, [initialUserId, loadDirectory]);
+
+  useEffect(() => {
+    if (selectedUserId) {
+      void loadInspectedUser(selectedUserId, selectedHint);
+    } else {
+      setInspected(null);
+      setActionPanel(null);
+    }
+  }, [selectedUserId, selectedHint, loadInspectedUser]);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return directory.filter((u) => {
+      if (filterMode === "pro" && !u.isPro) return false;
+      if (filterMode === "active" && u.todayStudySeconds <= 0) return false;
+      if (!q) return true;
+      return (
+        u.displayName.toLowerCase().includes(q) ||
+        u.userId.toLowerCase().includes(q) ||
+        u.activeLang.toLowerCase().includes(q)
+      );
+    });
+  }, [directory, searchQuery, filterMode]);
+
+  const canDirectLookup = useMemo(() => {
+    const q = searchQuery.trim();
+    return /^[a-zA-Z0-9_-]{8,128}$/.test(q) && !directory.some((u) => u.userId === q);
+  }, [searchQuery, directory]);
+
+  const handleGrantPro = async () => {
+    if (!inspected || actionBusy) return;
+    setActionBusy(true);
+    try {
+      await grantSubscriptionAdmin({
+        userId: inspected.userId,
+        plan: proPlan,
+        userName: inspected.displayName,
+        note: "تفعيل من فحص الحساب",
+      });
+      setActionPanel(null);
+      toast.success(`تم تفعيل اشتراك Pro لحساب «${inspected.displayName}»`);
+      await loadInspectedUser(inspected.userId, selectedHint);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تفعيل الاشتراك");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleRevokePro = async () => {
+    if (!inspected || actionBusy) return;
+    setActionBusy(true);
+    try {
+      await revokeSubscriptionAdmin(inspected.userId);
+      toast.success("تم إلغاء اشتراك Pro لهذا الحساب");
+      await loadInspectedUser(inspected.userId, selectedHint);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر إلغاء الاشتراك");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleToggleBan = async () => {
+    if (!inspected || actionBusy) return;
+    setActionBusy(true);
+    try {
+      if (inspected.isBanned) {
+        await unbanAuthorAdmin(inspected.userId);
+        toast.success(`تم فك الحظر عن «${inspected.displayName}»`);
+      } else {
+        await banAuthorAndCleanupAdmin({
+          authorId: inspected.userId,
+          authorName: inspected.displayName,
+          reason: banReason,
+          removeStories: false,
+        });
+        toast.success(`تم حظر «${inspected.displayName}» من النشر والمراسلة`);
+      }
+      setActionPanel(null);
+      await loadInspectedUser(inspected.userId, selectedHint);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تحديث حالة الحظر");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const isProNow = isSubscriptionActive(inspected?.subscription ?? null);
+  const activeLangInfo = getLangInfo(inspected?.activeLang || "en");
+
+  const breakdownItems: Array<{ key: StudyCategoryKey; seconds: number }> = inspected
+    ? (["lessons", "stories", "vocab", "specialties", "appUsage"] as StudyCategoryKey[])
+        .map((key) => ({ key, seconds: inspected.todayBreakdown[key] || 0 }))
+        .filter((x) => x.seconds > 0)
+        .sort((a, b) => b.seconds - a.seconds)
+    : [];
+  const maxBreakdownSec = Math.max(1, ...breakdownItems.map((b) => b.seconds));
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="فحص حسابات وتقدّم المتعلمين"
+      className="fixed inset-0 z-[55] flex items-stretch justify-center bg-background/80 backdrop-blur-sm sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="surface mx-auto flex h-[100dvh] w-full max-w-md animate-rise flex-col overflow-hidden sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-border/70 sm:shadow-2xl"
+      >
+        {!selectedUserId ? (
+          <>
+            {/* Directory Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))]">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary">
+                  <Users className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="truncate text-base font-bold">حسابات المتعلّمين</h2>
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
+                      <ShieldCheck className="size-3" /> المطوّر
+                    </span>
+                  </div>
+                  <p className="truncate text-[11px] text-muted-foreground tabular-nums">
+                    {directory.length} حساب · عرض التقدّم والإحصائيات بدون البريد
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={loadingDir}
+                  onClick={() => void loadDirectory()}
+                  aria-label="تحديث القائمة"
+                  className="grid size-9 place-items-center rounded-full bg-muted transition active:scale-95 disabled:opacity-60"
+                >
+                  <RefreshCw className={cn("size-4", loadingDir && "animate-spin")} />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="إغلاق"
+                  className="grid size-9 place-items-center rounded-full bg-muted transition active:scale-95"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Privacy Notice */}
+            <div className="mx-4 mt-3 flex shrink-0 items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+              <Lock className="size-3.5 shrink-0" />
+              <span>الخصوصية محمية: يظهر التقدّم والإحصائيات فقط، والبريد الإلكتروني مخفي تماماً.</span>
+            </div>
+
+            {/* Search & Filters */}
+            <div className="shrink-0 space-y-2 border-b border-border/50 px-4 py-3">
+              <div className="flex items-center gap-2 rounded-xl bg-muted px-3">
+                <Search className="size-4 text-muted-foreground" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="ابحث بالاسم أو الصق معرّف الحساب (UID)..."
+                  className="h-10 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="مسح البحث"
+                    className="grid size-7 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {canDirectLookup && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedHint(undefined);
+                    setSelectedUserId(searchQuery.trim());
+                  }}
+                  className="h-9 w-full rounded-xl text-xs"
+                >
+                  <BarChart3 className="ml-1.5 size-3.5" />
+                  فحص الحساب ذي المعرّف: {searchQuery.trim().slice(0, 22)}
+                </Button>
+              )}
+
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    { id: "all", label: `الكل (${directory.length})` },
+                    { id: "active", label: "نشط اليوم" },
+                    { id: "pro", label: "مشتركو Pro" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilterMode(tab.id)}
+                    className={cn(
+                      "h-7.5 rounded-lg px-2.5 text-[11px] font-semibold transition",
+                      filterMode === tab.id
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "bg-muted/70 text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Users List */}
+            <div className="flex-1 overflow-y-auto px-3 py-2.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+              {loadingDir ? (
+                <div className="grid h-48 place-items-center text-muted-foreground">
+                  <LoaderCircle className="size-6 animate-spin text-primary" />
+                </div>
+              ) : filteredUsers.length === 0 ? (
+                <div className="py-14 text-center text-xs text-muted-foreground">
+                  لا توجد حسابات مطابقة حالياً. يمكنك لصق معرّف أي حساب في خانة البحث لفحصه مباشرة.
+                </div>
+              ) : (
+                <ul className="space-y-1.5">
+                  {filteredUsers.map((u) => {
+                    const langInfo = getLangInfo(u.activeLang);
+                    return (
+                      <li key={u.userId}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedHint({
+                              displayName: u.displayName,
+                              avatarUrl: u.avatarUrl,
+                              accountType: u.accountType,
+                            });
+                            setSelectedUserId(u.userId);
+                          }}
+                          className="flex w-full items-center gap-3 rounded-2xl border border-border/60 bg-background/60 px-3 py-2.5 text-right transition hover:bg-muted/50 active:scale-[0.99]"
+                        >
+                          <UserAvatar
+                            src={u.avatarUrl}
+                            name={u.displayName}
+                            className="size-10 shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-sm font-bold">{u.displayName}</span>
+                                <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  {u.accountType === "google" ? "Google" : "سريع"}
+                                </span>
+                                {u.isPro && (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                    <Crown className="size-2.5" /> Pro
+                                  </span>
+                                )}
+                                {u.isBanned && (
+                                  <span className="shrink-0 rounded-md bg-destructive/15 px-1.5 py-0.5 text-[10px] font-bold text-destructive">
+                                    محظور
+                                  </span>
+                                )}
+                              </div>
+                              <span className="shrink-0 text-xs">{langInfo.flag}</span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+                              <span>{u.xp.toLocaleString("en-US")} XP</span>
+                              <span>·</span>
+                              <span>{u.completedStages} مرحلة</span>
+                              {u.todayStudySeconds > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-medium text-primary">
+                                    اليوم: {formatLeaderboardHours(u.todayStudySeconds)}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Inspected User Detail Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 pb-3 pt-[calc(1rem+env(safe-area-inset-top))]">
+              <div className="flex min-w-0 items-center gap-2">
+                {!initialUserId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUserId(null)}
+                    aria-label="الرجوع لقائمة الحسابات"
+                    className="grid size-9 shrink-0 place-items-center rounded-full bg-muted transition active:scale-95"
+                  >
+                    <ChevronRight className="size-4" />
+                  </button>
+                )}
+                <UserAvatar
+                  src={inspected?.avatarUrl ?? selectedHint?.avatarUrl}
+                  name={inspected?.displayName ?? selectedHint?.displayName ?? "متعلّم"}
+                  className="size-10 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="truncate text-sm font-bold">
+                      {inspected?.displayName ?? selectedHint?.displayName ?? "متعلّم nearfa"}
+                    </h2>
+                    {isProNow && (
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                        <Crown className="size-2.5" /> Pro
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(selectedUserId);
+                      toast.success("تم نسخ معرّف الحساب");
+                    }}
+                    className="inline-flex max-w-full items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
+                    dir="ltr"
+                  >
+                    <span className="truncate">{selectedUserId}</span>
+                    <Copy className="size-2.5 shrink-0" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  disabled={loadingInspect}
+                  onClick={() => void loadInspectedUser(selectedUserId, selectedHint)}
+                  aria-label="تحديث البيانات"
+                  className="grid size-9 place-items-center rounded-full bg-muted transition active:scale-95 disabled:opacity-60"
+                >
+                  <RefreshCw className={cn("size-4", loadingInspect && "animate-spin")} />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="إغلاق"
+                  className="grid size-9 place-items-center rounded-full bg-muted transition active:scale-95"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Inspected Body */}
+            <div className="flex-1 overflow-y-auto px-4 py-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+              {/* Privacy Shield Banner */}
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <Lock className="size-3.5 shrink-0" />
+                  <span>البريد الإلكتروني محمي ومخفي تماماً</span>
+                </span>
+                <span className="shrink-0 rounded-md bg-background/70 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
+                  {(inspected?.accountType ?? selectedHint?.accountType) === "google"
+                    ? "حساب Google"
+                    : "حساب سريع"}
+                </span>
+              </div>
+
+              {loadingInspect && !inspected ? (
+                <div className="grid h-56 place-items-center text-muted-foreground">
+                  <LoaderCircle className="size-6 animate-spin text-primary" />
+                </div>
+              ) : inspectError ? (
+                <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-center text-xs text-destructive">
+                  {inspectError}
+                </div>
+              ) : inspected ? (
+                <div className="space-y-3.5">
+                  {/* Top 4 KPI Cards */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <StatTile
+                      icon={<Sparkles className="size-4 text-amber-500" />}
+                      label="نقاط الخبرة"
+                      value={`${inspected.xp.toLocaleString("en-US")} XP`}
+                    />
+                    <StatTile
+                      icon={<Trophy className="size-4 text-primary" />}
+                      label="المراحل المكتملة"
+                      value={inspected.completedStages.toLocaleString("en-US")}
+                    />
+                    <StatTile
+                      icon={<Flame className="size-4 text-orange-500" />}
+                      label="سلسلة الأيام"
+                      value={`${inspected.streakDays} يوم`}
+                    />
+                    <StatTile
+                      icon={<Clock className="size-4 text-emerald-500" />}
+                      label="دراسة اليوم"
+                      value={formatLeaderboardHours(inspected.todayStudySeconds)}
+                    />
+                  </div>
+
+                  {/* Secondary Metrics Grid */}
+                  <div className="rounded-2xl border border-border/60 bg-muted/25 p-3">
+                    <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-foreground">
+                      <BarChart3 className="size-3.5 text-primary" />
+                      ملخّص النشاط والتعلّم
+                    </h3>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                      <MetricRow
+                        icon={<Globe className="size-3.5 text-primary" />}
+                        label="اللغة النشطة"
+                        value={`${activeLangInfo.flag} ${activeLangInfo.name}`}
+                      />
+                      <MetricRow
+                        icon={<Star className="size-3.5 text-amber-500" />}
+                        label="إجمالي النجوم"
+                        value={inspected.totalStars.toLocaleString("en-US")}
+                      />
+                      <MetricRow
+                        icon={<BookOpen className="size-3.5 text-indigo-500" />}
+                        label="القصص المقروءة"
+                        value={String(inspected.storiesReadCount)}
+                      />
+                      <MetricRow
+                        icon={<BookOpen className="size-3.5 text-emerald-500" />}
+                        label="القصص المنشورة"
+                        value={String(inspected.publishedStoriesCount)}
+                      />
+                      <MetricRow
+                        icon={<Sparkles className="size-3.5 text-sky-500" />}
+                        label="بطاقات المراجعة"
+                        value={inspected.reviewCount.toLocaleString("en-US")}
+                      />
+                      <MetricRow
+                        icon={<Clock className="size-3.5 text-teal-500" />}
+                        label="دراسة آخر 7 أيام"
+                        value={formatLeaderboardHours(inspected.recent7DaysStudySeconds)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Today's Study Breakdown */}
+                  {breakdownItems.length > 0 && (
+                    <div className="rounded-2xl border border-border/60 bg-muted/25 p-3">
+                      <h3 className="mb-2.5 text-xs font-bold text-foreground">
+                        توزيع وقت الدراسة اليوم
+                      </h3>
+                      <div className="space-y-2">
+                        {breakdownItems.map((b) => (
+                          <div key={b.key} className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-medium text-foreground">
+                                {STUDY_CATEGORY_LABELS[b.key]}
+                              </span>
+                              <span className="text-muted-foreground tabular-nums">
+                                {formatLeaderboardHours(b.seconds)}
+                              </span>
+                            </div>
+                            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                              <div
+                                className="h-full rounded-full bg-primary transition-all"
+                                style={{
+                                  width: `${Math.max(8, Math.round((b.seconds / maxBreakdownSec) * 100))}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Per-Language Progress */}
+                  {inspected.languagesDetail.length > 0 && (
+                    <div className="rounded-2xl border border-border/60 bg-muted/25 p-3">
+                      <h3 className="mb-2.5 text-xs font-bold text-foreground">
+                        التقدّم حسب اللغة ({inspected.languagesDetail.length})
+                      </h3>
+                      <ul className="space-y-1.5">
+                        {inspected.languagesDetail.map((item) => {
+                          const info = getLangInfo(item.lang);
+                          return (
+                            <li
+                              key={item.lang}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/70 px-3 py-2 text-xs"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span className="text-base">{info.flag}</span>
+                                <div className="min-w-0">
+                                  <p className="truncate font-semibold">{info.name}</p>
+                                  <p className="text-[10px] text-muted-foreground tabular-nums">
+                                    {item.activeDays} يوم نشاط
+                                    {item.placementLevel ? ` · المستوى ${item.placementLevel}` : ""}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="shrink-0 text-left tabular-nums">
+                                <p className="font-bold text-primary">
+                                  {item.completedStages} مرحلة
+                                </p>
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400">
+                                  ★ {item.totalStars}
+                                </p>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Subscription & Moderation Actions */}
+                  <div className="rounded-2xl border border-border/60 bg-muted/25 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-foreground">حالة الاشتراك والحساب</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {isProNow && inspected.subscription
+                            ? `${formatSubscriptionPlanAr(inspected.subscription.plan)} · ${formatSubscriptionExpiryAr(inspected.subscription)}`
+                            : "مجاني (غير مشترك)"}
+                        </p>
+                      </div>
+                      {inspected.isBanned && (
+                        <span className="rounded-lg bg-destructive/15 px-2 py-1 text-[10px] font-bold text-destructive">
+                          محظور
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={actionPanel === "pro" ? "default" : "outline"}
+                        onClick={() => setActionPanel(actionPanel === "pro" ? null : "pro")}
+                        className="h-8 rounded-xl text-[11px]"
+                      >
+                        <Crown className="ml-1 size-3.5 text-amber-500" />
+                        {isProNow ? "تعديل الاشتراك" : "تفعيل Pro"}
+                      </Button>
+                      {isProNow && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={actionBusy}
+                          onClick={handleRevokePro}
+                          className="h-8 rounded-xl text-[11px] text-destructive hover:bg-destructive/10"
+                        >
+                          إلغاء الاشتراك
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={actionBusy}
+                        onClick={() =>
+                          inspected.isBanned
+                            ? void handleToggleBan()
+                            : setActionPanel(actionPanel === "ban" ? null : "ban")
+                        }
+                        className="h-8 rounded-xl text-[11px] text-amber-700 dark:text-amber-300"
+                      >
+                        <Ban className="ml-1 size-3.5" />
+                        {inspected.isBanned ? "فك الحظر" : "حظر الحساب"}
+                      </Button>
+                    </div>
+
+                    {actionPanel === "pro" && (
+                      <div className="mt-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/8 p-2.5">
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: "monthly", label: "شهري" },
+                              { id: "yearly", label: "سنوي" },
+                              { id: "lifetime", label: "مدى الحياة" },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setProPlan(opt.id)}
+                              className={cn(
+                                "h-8 rounded-lg text-[11px] font-semibold transition",
+                                proPlan === opt.id
+                                  ? "bg-emerald-600 text-white"
+                                  : "border border-border bg-background text-foreground",
+                              )}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="mt-2 flex justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setActionPanel(null)}
+                            className="h-7.5 rounded-lg text-[11px]"
+                          >
+                            إلغاء
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={actionBusy}
+                            onClick={handleGrantPro}
+                            className="h-7.5 rounded-lg bg-emerald-600 text-[11px] text-white hover:bg-emerald-700"
+                          >
+                            {actionBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : "تفعيل"}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {actionPanel === "ban" && !inspected.isBanned && (
+                      <div className="mt-2.5 rounded-xl border border-destructive/30 bg-destructive/8 p-2.5">
+                        <input
+                          type="text"
+                          value={banReason}
+                          maxLength={300}
+                          onChange={(e) => setBanReason(e.target.value)}
+                          placeholder="سبب الحظر"
+                          className="h-8.5 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus:border-primary"
+                        />
+                        <div className="mt-2 flex justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setActionPanel(null)}
+                            className="h-7.5 rounded-lg text-[11px]"
+                          >
+                            إلغاء
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={actionBusy}
+                            onClick={handleToggleBan}
+                            className="h-7.5 rounded-lg bg-destructive text-[11px] text-destructive-foreground"
+                          >
+                            {actionBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : "تأكيد الحظر"}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Timestamps Footer */}
+                  <div className="rounded-xl bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-between">
+                      <span>آخر مزامنة للتقدّم</span>
+                      <span className="tabular-nums">{formatRelativeDate(inspected.lastProgressSyncAt)}</span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between">
+                      <span>آخر نشاط دراسي</span>
+                      <span className="tabular-nums">{formatRelativeDate(inspected.lastStudyAt)}</span>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StatTile({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-border/60 bg-background/70 p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] text-muted-foreground">{label}</span>
+        {icon}
+      </div>
+      <p className="mt-1.5 truncate text-base font-extrabold tabular-nums text-foreground">
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function MetricRow({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-1.5 rounded-xl bg-background/60 px-2.5 py-1.5">
+      <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+        <span className="shrink-0">{icon}</span>
+        <span className="truncate text-[11px]">{label}</span>
+      </span>
+      <span className="shrink-0 font-bold tabular-nums text-foreground">{value}</span>
+    </div>
+  );
+}

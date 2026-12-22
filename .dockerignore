@@ -1,0 +1,13 @@
+node_modules
+dist
+build
+.git
+.aistudio
+.cache
+.vite
+tmp
+*.log
+.env
+.env.local
+.env.production
+nearfa-app.zip

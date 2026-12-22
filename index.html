@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="blobs-ink" data-app-design="nova" data-app-design-palette="true" suppressHydrationWarning>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#FAF6EE" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="نيرفا" />
+    <title>nearfa — رحلتك في تعلّم اللغات</title>
+    <meta name="description" content="تابع مسارك، اقرأ القصص، وتعلّم كلمات جديدة بالإنجليزية." />
+    <meta property="og:title" content="nearfa — رحلتك في تعلّم اللغات" />
+    <meta property="og:description" content="تابع مسارك، اقرأ القصص، وتعلّم كلمات جديدة بالإنجليزية." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800&family=Amiri:wght@400;700&family=Cairo:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Readex+Pro:wght@400;500;600;700&family=Tajawal:wght@500;700;800&display=swap" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" href="/favicon.ico" type="image/x-icon" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      try {
+        var hasV4 = localStorage.getItem("lugha-theme-v4");
+        var t = hasV4 ? localStorage.getItem("lugha-theme") : "blobs-ink";
+        var validThemes = [
+          "blobs-ink", "royal-midnight", "white", "obsidian",
+          "sage-linen", "almond-brown", "antique-wood", "bone-garnet", "royal-pine", "deep-amethyst",
+          "caramel", "sky", "coffee", "night", "emerald", "ocean", "lavender", "rose", "midnight", "forest", "gray", "custom"
+        ];
+        document.documentElement.dataset.theme = validThemes.indexOf(t) > -1 ? t : "blobs-ink";
+        var hasHomeV3 = localStorage.getItem("nearfa-home-v3");
+        var rawCustom = localStorage.getItem("nearfa-app-customization-v1");
+        var studioDesigns = ["nova", "raycast", "stripe", "cupertino", "duolingo", "linear", "notion", "spotify", "airbnb"];
+        if (hasHomeV3 && rawCustom) {
+          var parsedCustom = JSON.parse(rawCustom);
+          var dId = parsedCustom && parsedCustom.homeLayout && parsedCustom.homeLayout.designId;
+          if (studioDesigns.indexOf(dId) > -1) {
+            document.documentElement.dataset.appDesign = dId;
+            var usePal = parsedCustom.homeLayout.useDesignPalette !== false;
+            document.documentElement.dataset.appDesignPalette = usePal ? "true" : "false";
+          } else {
+            delete document.documentElement.dataset.appDesign;
+            delete document.documentElement.dataset.appDesignPalette;
+          }
+        } else {
+          document.documentElement.dataset.appDesign = "nova";
+          document.documentElement.dataset.appDesignPalette = "true";
+        }
+        var rawPrefs = localStorage.getItem("lugha-prefs");
+        if (rawPrefs) {
+          var parsedPrefs = JSON.parse(rawPrefs);
+          var uiLang = (parsedPrefs && typeof parsedPrefs.uiLang === "string" && parsedPrefs.uiLang.trim()) ? parsedPrefs.uiLang.trim().toLowerCase() : "ar";
+          var rtlLangs = ["ar", "fa", "ur", "ckb", "ps", "he", "sd", "ug"];
+          document.documentElement.lang = uiLang;
+          document.documentElement.dir = rtlLangs.indexOf(uiLang.split("-")[0]) > -1 ? "rtl" : "ltr";
+          document.documentElement.dataset.uiLang = uiLang;
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

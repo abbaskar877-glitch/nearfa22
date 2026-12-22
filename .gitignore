@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+coverage/
+
+# Environment variables & local secrets
+.env
+.env.*
+!.env.example
+data/.session-secret.key
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Caches & temporary files
+.cache/
+.vite/
+.eslintcache
+.tsbuildinfo
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+

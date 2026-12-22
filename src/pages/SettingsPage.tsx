@@ -1,0 +1,1902 @@
+import React, { useEffect, useState } from "react";
+import {
+  AudioLines,
+  Bell,
+  CalendarClock,
+  Check,
+  ChevronLeft,
+  Cloud,
+  Compass,
+  Copy,
+  Crown,
+  Globe,
+  Heart,
+  Languages,
+  Link2,
+  LoaderCircle,
+  LogOut,
+  MapPin,
+  MessageCircle,
+  Palette,
+  Radio,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  Tablet,
+  Target,
+  Users,
+  Vibrate,
+  Volume2,
+  X,
+} from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
+import { AdminLiveUsersSheet } from "../components/AdminLiveUsersSheet";
+import { AdminUserInspectorSheet } from "../components/AdminUserInspectorSheet";
+import { AiVoicePickerSheet, getVoiceTriggerLabel } from "../components/AiVoicePicker";
+import { lazy, Suspense } from "react";
+import type { CustomizeTab } from "../components/CustomizationSheet";
+
+const LazyWardrobeSheet = lazy(() =>
+  import("../components/CompanionWardrobeSheet").then((m) => ({
+    default: m.CompanionWardrobeSheet,
+  })),
+);
+const LazyCustomizationSheet = lazy(() =>
+  import("../components/CustomizationSheet").then((m) => ({
+    default: m.CustomizationSheet,
+  })),
+);
+import { DeveloperChatSheet } from "../components/DeveloperChatSheet";
+import { Goals } from "../components/Goals";
+import { UserAvatar } from "../components/UserAvatar";
+import {
+  PREVIOUS_WHATS_NEW_UPDATES,
+  WhatsNewModal,
+  WHATS_NEW_UPDATES,
+} from "../components/WhatsNewModal";
+import { Button } from "../components/ui/button";
+import { useAchievements } from "../lib/achievements";
+import { flushUsageTime, useAppUserStats } from "../lib/analytics";
+import { useAuth } from "../lib/auth";
+import {
+  getCloudSyncState,
+  syncCloudProgressNow,
+  useCloudSyncState,
+} from "../lib/cloudSync";
+import { useCustomization } from "../lib/customization";
+import {
+  getAdminSupportUnreadCount,
+  getMySupportUnreadStatus,
+} from "../lib/developerChat";
+import { useGoals } from "../lib/goals";
+import { requestUserLocationPermission, useUserLocation } from "../lib/locationPresence";
+import { checkIsModeratorAdmin } from "../lib/moderationAdmin";
+import {
+  getLangInfo,
+  getLocalizedLangName,
+  isLangAvailable,
+  LANGUAGES,
+  stopAllSpeech,
+  usePrefs,
+} from "../lib/prefs";
+import { useTop300PrivacyPrefs } from "../lib/realStudyTracker";
+import { recordStudyActivity } from "../lib/studyActivity";
+import {
+  formatSubscriptionExpiryAr,
+  formatSubscriptionPlanAr,
+  grantSubscriptionAdmin,
+  isSubscriptionActive,
+  listSubscriptionsAdmin,
+  resolveSubscriptionAccountId,
+  revokeSubscriptionAdmin,
+  useSubscription,
+  type UserSubscription,
+} from "../lib/subscriptions";
+import { getThemeDisplayName, useTheme } from "../lib/themes";
+import { getUiLangInfo, searchUiLanguages, UI_LANGUAGES } from "../lib/uiLanguages";
+import { isUiPackReadySync, loadUiLanguagePack } from "../lib/uiPackLoader";
+import { cn } from "../lib/utils";
+
+type SheetKind =
+  | "langs"
+  | "ui-lang"
+  | "customize"
+  | "voice"
+  | "sync"
+  | "subscription"
+  | "whats-new"
+  | "goals"
+  | "developer-chat"
+  | "admin-users"
+  | "admin-live"
+  | null;
+
+export function SettingsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [prefs, updatePrefs] = usePrefs();
+  const [sheet, setSheet] = useState<SheetKind>(() => {
+    const open = searchParams.get("open");
+    if (open === "langs") return "langs";
+    if (open === "ui-lang") return "ui-lang";
+    if (open === "goals") return "goals";
+    if (open === "customize") return "customize";
+    if (open === "developer-chat") return "developer-chat";
+    return null;
+  });
+  const [customizeInitialTab, setCustomizeInitialTab] = useState<CustomizeTab>(() =>
+    searchParams.get("open") === "customize" ? "layout" : "colors",
+  );
+  const [whatsNewStoryStep, setWhatsNewStoryStep] = useState<number | null>(null);
+  const [theme] = useTheme();
+  const { customization } = useCustomization();
+  const [langSearch, setLangSearch] = useState("");
+  const [uiLangSearch, setUiLangSearch] = useState("");
+  const [resolvingCustomUiLang, setResolvingCustomUiLang] = useState(false);
+  const [switchingUiLang, setSwitchingUiLang] = useState<string | null>(null);
+  const activeLangInfo = getLangInfo(prefs.active);
+  const uiLangInfo = getUiLangInfo(prefs.uiLang);
+  const [top300Privacy, updateTop300Privacy] = useTop300PrivacyPrefs();
+  const { user, signOut } = useAuth();
+  const goalsSummary = useGoals(prefs.active);
+  const syncState = useCloudSyncState();
+  const { subscription, isPro, refresh: refreshSubscription } = useSubscription();
+  const [isSupportAdmin, setIsSupportAdmin] = useState(false);
+  const [adminUnreadCount, setAdminUnreadCount] = useState(0);
+  const [userHasUnreadReply, setUserHasUnreadReply] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const userLocation = useUserLocation();
+  const [locating, setLocating] = useState(false);
+
+  const refreshSupportIndicators = React.useCallback(async () => {
+    const admin = await checkIsModeratorAdmin(user);
+    setIsSupportAdmin(admin);
+    if (admin) {
+      setUserHasUnreadReply(false);
+      const count = await getAdminSupportUnreadCount(user).catch(() => 0);
+      setAdminUnreadCount(count);
+    } else {
+      setAdminUnreadCount(0);
+      const unread = await getMySupportUnreadStatus(user).catch(() => false);
+      setUserHasUnreadReply(unread);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void refreshSupportIndicators();
+  }, [refreshSupportIndicators]);
+
+  useEffect(() => {
+    const open = searchParams.get("open");
+    if (
+      open === "langs" ||
+      open === "ui-lang" ||
+      open === "goals" ||
+      open === "customize" ||
+      open === "developer-chat"
+    ) {
+      if (open === "customize") {
+        setCustomizeInitialTab("layout");
+      }
+      setSheet(open);
+      const next = new URLSearchParams(searchParams);
+      next.delete("open");
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const activeLangName = getLocalizedLangName(prefs.active, prefs.uiLang);
+  const filteredLangs = LANGUAGES.filter((l) => {
+    const q = langSearch.toLowerCase();
+    return (
+      l.name +
+      " " +
+      l.native +
+      " " +
+      getLocalizedLangName(l.code, prefs.uiLang)
+    )
+      .toLowerCase()
+      .includes(q);
+  }).sort((a, b) => Number(isLangAvailable(b.code)) - Number(isLangAvailable(a.code)));
+
+  const filteredUiLangs = searchUiLanguages(uiLangSearch);
+
+  const syncSummaryText = syncState.isGoogleCloud
+    ? "متزامن عبر Google"
+    : syncState.status === "offline"
+      ? "غير متصل"
+      : syncState.lastSyncedAt
+        ? `محفوظ · ${formatSyncTimeLabel(syncState.lastSyncedAt)}`
+        : "محفوظ محلياً";
+
+  return (
+    <main className="mx-auto min-h-screen max-w-lg px-4 pb-24 pt-4 sm:px-6">
+      <header className="flex items-center justify-between">
+        <h1 className="text-lg font-extrabold tracking-tight">الإعدادات</h1>
+      </header>
+
+      {/* Compact Account Banner */}
+      <AccountSection />
+
+      {/* Developer Command Center — Pinned to Very Top for Admin Only */}
+      {isSupportAdmin && (
+        <SettingsGroup title="لوحة المطوّر (حصرية)">
+          <Link
+            to="/dev/events"
+            className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+          >
+            <IconBox>
+              <CalendarClock className="text-amber-500" />
+            </IconBox>
+            <span className="flex-1 text-[13px] font-medium">إدارة الأحداث والفعاليات</span>
+            <span className="max-w-[38%] truncate text-[11px] text-muted-foreground">
+              مسودات · معاينة · نشر
+            </span>
+            <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+          <SettingsRow
+            icon={<MessageCircle className="text-primary" />}
+            label="رسائل المستخدمين (المطوّر)"
+            value={
+              adminUnreadCount > 0
+                ? `${adminUnreadCount} رسالة جديدة`
+                : "صندوق الوارد"
+            }
+            onClick={() => setSheet("developer-chat")}
+          />
+          <SettingsRow
+            icon={<Radio className="text-emerald-500" />}
+            label="المتصلون الآن وبيانات المواقع"
+            value="مباشر · البلدان والمدن"
+            onClick={() => setSheet("admin-live")}
+          />
+          <SettingsRow
+            icon={<Users className="text-primary" />}
+            label="حسابات المتعلّمين (المطوّر)"
+            value="التقدّم والإحصائيات"
+            onClick={() => setSheet("admin-users")}
+          />
+          <SettingsRow
+            icon={<Crown className="text-amber-500" />}
+            label="الاشتراكات (إدارة المطوّر)"
+            value="إدارة المشتركين"
+            onClick={() => setSheet("subscription")}
+          />
+        </SettingsGroup>
+      )}
+
+      {/* Group 1: Language & Daily Goals */}
+      <SettingsGroup title="اللغة والأهداف">
+        <SettingsRow
+          icon={<Languages />}
+          label="لغة التطبيق"
+          value={`${uiLangInfo.flag} ${uiLangInfo.native}`}
+          onClick={() => setSheet("ui-lang")}
+        />
+        <SettingsRow
+          icon={<Globe />}
+          label="اللغة النشطة"
+          value={`${activeLangInfo.flag} ${activeLangName}`}
+          onClick={() => setSheet("langs")}
+        />
+        <SettingsRow
+          icon={<Target />}
+          label="الأهداف اليومية"
+          value={`${goalsSummary.config.levelCode} · ${goalsSummary.activeXpTarget} XP`}
+          onClick={() => setSheet("goals")}
+        />
+        <Link
+          to="/events"
+          className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+        >
+          <IconBox>
+            <CalendarClock className="text-primary" />
+          </IconBox>
+          <span className="flex-1 text-[13px] font-medium">الأحداث والفعاليات والجوائز</span>
+          <span className="max-w-[38%] truncate text-[11px] text-muted-foreground">
+            يومي · أسبوعي · شهري
+          </span>
+          <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+        </Link>
+      </SettingsGroup>
+
+      {/* Group 2: Display & Audio */}
+      <SettingsGroup title="المظهر والصوت">
+        <SettingsRow
+          icon={<Palette className="text-primary" />}
+          label="خزانة تخصيص نا وني"
+          value="الشعر، القبعات، الأزياء"
+          onClick={() => setWardrobeOpen(true)}
+        />
+        <SettingsRow
+          icon={<SlidersHorizontal />}
+          label="المظهر والخط والواجهة"
+          value={`${getThemeDisplayName(theme)} · ${Math.round(customization.fontScale * 100)}%`}
+          onClick={() => {
+            setCustomizeInitialTab("colors");
+            setSheet("customize");
+          }}
+        />
+        <SettingsRow
+          icon={<AudioLines />}
+          label="صوت النطق الذكي"
+          value={getVoiceTriggerLabel(prefs.ttsVoice)}
+          onClick={() => setSheet("voice")}
+        />
+        <div className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2 text-right">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <IconBox>
+              {prefs.deviceMode === "tablet" ? <Tablet /> : <Smartphone />}
+            </IconBox>
+            <span className="truncate text-[13px] font-medium">حجم الشاشة</span>
+          </div>
+          <div
+            role="group"
+            aria-label="اختيار نوع الجهاز"
+            className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted/60 p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={prefs.deviceMode === "phone"}
+              onClick={() => {
+                if (prefs.deviceMode !== "phone") {
+                  updatePrefs({ deviceMode: "phone" });
+                  toast.success("تم التبديل إلى وضع التلفون");
+                }
+              }}
+              className={cn(
+                "inline-flex h-6.5 items-center rounded-md px-2 text-[11px] font-semibold transition whitespace-nowrap",
+                prefs.deviceMode === "phone"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              تلفون
+            </button>
+            <button
+              type="button"
+              aria-pressed={prefs.deviceMode === "tablet"}
+              onClick={() => {
+                if (prefs.deviceMode !== "tablet") {
+                  updatePrefs({ deviceMode: "tablet" });
+                  toast.success("تم تفعيل وضع الآيباد / التابلت");
+                }
+              }}
+              className={cn(
+                "inline-flex h-6.5 items-center rounded-md px-2 text-[11px] font-semibold transition whitespace-nowrap",
+                prefs.deviceMode === "tablet"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              تابلت
+            </button>
+          </div>
+        </div>
+        <ToggleRow
+          icon={<Volume2 />}
+          label="المؤثرات الصوتية"
+          on={prefs.sound}
+          set={(val) => updatePrefs({ sound: val })}
+        />
+        <ToggleRow
+          icon={<Vibrate />}
+          label="الاهتزاز"
+          on={prefs.haptics}
+          set={(val) => updatePrefs({ haptics: val })}
+        />
+        <ToggleRow
+          icon={<Bell />}
+          label="التذكير اليومي"
+          on={prefs.reminders}
+          set={(val) => updatePrefs({ reminders: val })}
+        />
+      </SettingsGroup>
+
+      {/* Group 3: Account & App */}
+      <SettingsGroup title="الحساب والبيانات">
+        <SettingsRow
+          icon={<MapPin className={userLocation.source === "gps" ? "text-emerald-500" : "text-primary"} />}
+          label="الموقع الجغرافي"
+          value={
+            locating
+              ? "جارٍ التحديد..."
+              : userLocation.source === "gps"
+                ? `${userLocation.flag} ${[userLocation.countryNameAr, userLocation.city].filter(Boolean).join(" · ")}`
+                : `${userLocation.flag} ${userLocation.countryNameAr} (اضغط للتفعيل)`
+          }
+          onClick={async () => {
+            if (locating) return;
+            setLocating(true);
+            try {
+              const res = await requestUserLocationPermission(user);
+              if (res.ok) {
+                const place = [res.location.countryNameAr, res.location.city]
+                  .filter(Boolean)
+                  .join(" · ");
+                toast.success(`تم تفعيل وتحديث موقعك: ${place}`);
+              } else {
+                toast.error(res.error || "تعذّر تفعيل الموقع الجغرافي");
+              }
+            } finally {
+              setLocating(false);
+            }
+          }}
+        />
+        <SettingsRow
+          icon={<Cloud />}
+          label="الحفظ والمزامنة السحابية"
+          value={syncSummaryText}
+          onClick={() => setSheet("sync")}
+        />
+        {!isSupportAdmin && (
+          <SettingsRow
+            icon={<Crown className={isPro ? "text-amber-500" : undefined} />}
+            label="الاشتراك"
+            value={
+              isPro && subscription
+                ? formatSubscriptionPlanAr(subscription.plan)
+                : "مجاني"
+            }
+            onClick={() => setSheet("subscription")}
+          />
+        )}
+        <ToggleRow
+          icon={<ShieldCheck />}
+          label="الظهور في التوب ٣٠٠"
+          on={top300Privacy.showInTop300}
+          set={(val) => {
+            updateTop300Privacy({ showInTop300: val });
+            toast.success(
+              val ? "تم تفعيل ظهورك في التوب ٣٠٠" : "تم إخفاء ظهورك من قائمة التوب ٣٠٠",
+            );
+          }}
+        />
+        <Link
+          to="/guide"
+          className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+        >
+          <IconBox>
+            <Compass className="text-primary" />
+          </IconBox>
+          <span className="flex-1 text-[13px] font-medium">دلّيني · دليل التائهين</span>
+          <span className="max-w-[42%] truncate text-[11px] text-muted-foreground">
+            شرح كل الأقسام
+          </span>
+          <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+        </Link>
+        <SettingsRow
+          icon={<Sparkles />}
+          label="ما الجديد؟"
+          value="الإضافات"
+          onClick={() => setSheet("whats-new")}
+        />
+        {!isSupportAdmin && (
+          <SettingsRow
+            icon={<MessageCircle className="text-primary" />}
+            label="تكلّم مع المطور"
+            value={userHasUnreadReply ? "رد جديد من المطوّر" : "أرسل تعديلاً أو صورة"}
+            onClick={() => setSheet("developer-chat")}
+          />
+        )}
+        <SettingsRow
+          icon={<Heart className="text-rose-500" />}
+          label="دعم المطور"
+          value="قريباً"
+          onClick={() => toast.info("ميزة التبرّع لدعم المطور ستتوفر قريباً")}
+        />
+        {user && (
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={async () => {
+              if (signingOut) return;
+              setSigningOut(true);
+              try {
+                await signOut();
+                toast.success("تم تسجيل الخروج بنجاح");
+              } finally {
+                setSigningOut(false);
+              }
+            }}
+            className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right text-destructive transition hover:bg-destructive/5 active:bg-destructive/10 disabled:opacity-60"
+          >
+            <IconBox>
+              {signingOut ? <LoaderCircle className="animate-spin" /> : <LogOut />}
+            </IconBox>
+            <span className="flex-1 text-[13px] font-medium">
+              {signingOut ? "جارٍ تسجيل الخروج..." : "تسجيل الخروج"}
+            </span>
+          </button>
+        )}
+      </SettingsGroup>
+
+      {/* Compact Live App Stats */}
+      <AppStatsSection
+        isAdmin={isSupportAdmin}
+        onOpenLiveRadar={() => setSheet("admin-live")}
+      />
+
+      <footer className="mt-5 text-center text-[11px] leading-relaxed text-muted-foreground">
+        <p>
+          nearfa · الإصدار 1.0 · تصميم عباس كريم{" "}
+          <a
+            href="https://t.me/vio4e"
+            target="_blank"
+            rel="noopener noreferrer"
+            dir="ltr"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            @vio4e
+          </a>
+          {" · "}
+          <a
+            href="https://t.me/langab1"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-primary underline underline-offset-2"
+          >
+            قناة التلگرام
+          </a>
+        </p>
+      </footer>
+
+      {/* Languages Sheet */}
+      {sheet === "langs" && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="قائمة اللغات"
+          className="fixed inset-0 z-50 flex items-stretch justify-center bg-background/80 backdrop-blur-sm sm:p-4"
+          onClick={() => setSheet(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="surface mx-auto flex h-[100dvh] w-full max-w-md animate-rise flex-col overflow-hidden sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-border/70 sm:shadow-2xl"
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-5 pb-3.5 pt-[calc(1rem+env(safe-area-inset-top))]">
+              <div>
+                <h2 className="text-lg font-bold">اللغات</h2>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {LANGUAGES.filter((l) => isLangAvailable(l.code)).length} مفعّلة · {LANGUAGES.length} لغة
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheet(null)}
+                aria-label="إغلاق"
+                className="grid size-11 place-items-center rounded-full bg-muted transition active:scale-95"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mx-4 my-3 flex shrink-0 items-center gap-2 rounded-xl bg-muted px-3">
+              <Search className="size-4 text-muted-foreground" />
+              <input
+                value={langSearch}
+                onChange={(e) => setLangSearch(e.target.value)}
+                placeholder="ابحث عن لغة"
+                className="h-11 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              />
+              {langSearch && (
+                <button
+                  type="button"
+                  onClick={() => setLangSearch("")}
+                  aria-label="مسح البحث"
+                  className="grid size-8 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+
+            <ul className="flex-1 overflow-y-auto px-2.5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+              {filteredLangs.map((lang) => {
+                const available = isLangAvailable(lang.code);
+                const isSelected = prefs.active === lang.code;
+                const localizedName = getLocalizedLangName(lang.code, prefs.uiLang);
+                return (
+                  <li key={lang.code}>
+                    {available ? (
+                      <button
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          stopAllSpeech();
+                          updatePrefs({ active: lang.code });
+                          recordStudyActivity(lang.code);
+                          setSheet(null);
+                          toast.success(`${lang.flag} ${localizedName}`);
+                        }}
+                        className={cn(
+                          "flex min-h-[60px] w-full items-center gap-3 rounded-xl px-3 py-3 text-start transition active:scale-[0.99]",
+                          isSelected ? "bg-primary/10 ring-1 ring-primary/35" : "hover:bg-muted/60",
+                        )}
+                      >
+                        <span className="text-2xl">{lang.flag}</span>
+                        <span className="flex-1">
+                          <span className="block text-sm font-semibold">{localizedName}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            <span data-no-ui-translate="true">{lang.native}</span> · {lang.speakers} متحدث
+                          </span>
+                        </span>
+                        {isSelected ? (
+                          <span className="flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground">
+                            <Check className="size-3" /> مفعّلة
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-primary/40 px-2.5 py-1 text-[11px] font-medium text-primary">
+                            اختر
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <div
+                        aria-disabled="true"
+                        className="flex min-h-[60px] w-full items-center gap-3 rounded-xl px-3 py-3 opacity-55"
+                      >
+                        <span className="text-2xl grayscale">{lang.flag}</span>
+                        <span className="flex-1">
+                          <span className="block text-sm font-medium">{localizedName}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            <span data-no-ui-translate="true">{lang.native}</span> · {lang.speakers} متحدث
+                          </span>
+                        </span>
+                        <span className="rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground">
+                          قريباً
+                        </span>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+              {filteredLangs.length === 0 && (
+                <li className="px-4 py-12 text-center text-sm text-muted-foreground">
+                  لا توجد لغة مطابقة لبحثك
+                </li>
+              )}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* User Interface Language Sheet */}
+      {sheet === "ui-lang" && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="لغة التطبيق"
+          className="fixed inset-0 z-50 flex items-stretch justify-center bg-background/80 backdrop-blur-sm sm:p-4"
+          onClick={() => setSheet(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="surface mx-auto flex h-[100dvh] w-full max-w-md animate-rise flex-col overflow-hidden sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-border/70 sm:shadow-2xl"
+          >
+            <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-5 pb-3.5 pt-[calc(1rem+env(safe-area-inset-top))]">
+              <div>
+                <h2 className="text-lg font-bold">لغة التطبيق</h2>
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {UI_LANGUAGES.length} لغة عالمية · اختر لغتك من أي بلد
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheet(null)}
+                aria-label="إغلاق"
+                className="grid size-11 place-items-center rounded-full bg-muted transition active:scale-95"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mx-4 my-3 flex shrink-0 items-center gap-2 rounded-xl bg-muted px-3">
+              <Search className="size-4 text-muted-foreground" />
+              <input
+                value={uiLangSearch}
+                onChange={(e) => setUiLangSearch(e.target.value)}
+                placeholder="ابحث بلغتك أو بلدك... (مثال: ألمانيا، اليابان، Deutsch)"
+                className="h-11 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              />
+              {uiLangSearch && (
+                <button
+                  type="button"
+                  onClick={() => setUiLangSearch("")}
+                  aria-label="مسح البحث"
+                  className="grid size-8 place-items-center rounded-full text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+
+            <ul className="flex-1 overflow-y-auto px-2.5 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+              {filteredUiLangs.map((item) => {
+                const isSelected = (prefs.uiLang || "ar") === item.code;
+                const isSwitching = switchingUiLang === item.code;
+                return (
+                  <li key={item.code}>
+                    <button
+                      type="button"
+                      disabled={Boolean(switchingUiLang)}
+                      aria-pressed={isSelected}
+                      onPointerEnter={() => {
+                        if (item.code !== "ar") void loadUiLanguagePack(item.code);
+                      }}
+                      onClick={async () => {
+                        if (item.code === "ar" || isUiPackReadySync(item.code)) {
+                          updatePrefs({ uiLang: item.code });
+                          setSheet(null);
+                          toast.success(`${item.flag} ${item.native}`);
+                          return;
+                        }
+                        setSwitchingUiLang(item.code);
+                        try {
+                          await loadUiLanguagePack(item.code);
+                        } finally {
+                          setSwitchingUiLang(null);
+                          updatePrefs({ uiLang: item.code });
+                          setSheet(null);
+                          toast.success(`${item.flag} ${item.native}`);
+                        }
+                      }}
+                      className={cn(
+                        "flex min-h-[60px] w-full items-center gap-3 rounded-xl px-3 py-3 text-start transition active:scale-[0.99]",
+                        isSelected ? "bg-primary/10 ring-1 ring-primary/35" : "hover:bg-muted/60",
+                      )}
+                    >
+                      <span className="text-2xl">{item.flag}</span>
+                      <span className="min-w-0 flex-1">
+                        <span
+                          data-no-ui-translate="true"
+                          className="block truncate text-sm font-semibold"
+                        >
+                          {item.native}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {item.nameAr} · {item.countries.slice(0, 3).join("، ")}
+                        </span>
+                      </span>
+                      {isSwitching ? (
+                        <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary">
+                          <LoaderCircle className="size-3 animate-spin" />
+                        </span>
+                      ) : isSelected ? (
+                        <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground">
+                          <Check className="size-3" /> مفعّلة
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded-full border border-primary/40 px-2.5 py-1 text-[11px] font-medium text-primary">
+                          اختر
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+              {filteredUiLangs.length === 0 && (
+                <li className="px-4 py-10 text-center text-sm text-muted-foreground">
+                  <p>لا توجد لغة مطابقة في القائمة الأساسية</p>
+                  {uiLangSearch.trim().length >= 2 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={resolvingCustomUiLang}
+                      className="mt-3 rounded-xl"
+                      onClick={async () => {
+                        const q = uiLangSearch.trim();
+                        setResolvingCustomUiLang(true);
+                        try {
+                          const res = await fetch("/api/ui-translate/resolve", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ query: q }),
+                          });
+                          if (!res.ok) {
+                            toast.error("أدخل اسم لغة صحيح أو رمزها (مثل: mn, is, lt)");
+                            return;
+                          }
+                          const data = (await res.json()) as {
+                            code: string;
+                            native: string;
+                          };
+                          updatePrefs({ uiLang: data.code });
+                          setSheet(null);
+                          toast.success(`🌐 ${data.native}`);
+                        } catch {
+                          toast.error("تعذّر تحديد اللغة حالياً");
+                        } finally {
+                          setResolvingCustomUiLang(false);
+                        }
+                      }}
+                    >
+                      {resolvingCustomUiLang && <LoaderCircle className="size-3.5 animate-spin" />}
+                      <span>تفعيل لغة «{uiLangSearch.trim()}»</span>
+                    </Button>
+                  )}
+                </li>
+              )}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {/* Cloud Backup & Sync Modal Sheet */}
+      {sheet === "sync" && <CloudSyncModalSheet onClose={() => setSheet(null)} />}
+
+      {/* Cloud Subscription & Admin Manager Sheet */}
+      {sheet === "subscription" && (
+        <SubscriptionModalSheet
+          isAdmin={isSupportAdmin}
+          subscription={subscription}
+          isPro={isPro}
+          onRefresh={() => {
+            void refreshSubscription();
+          }}
+          onOpenDeveloperChat={() => setSheet("developer-chat")}
+          onClose={() => setSheet(null)}
+        />
+      )}
+
+      {/* What's New Sheet (kept inside Settings only) */}
+      {sheet === "whats-new" && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-background/70 backdrop-blur-sm"
+          onClick={() => setSheet(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="ما الجديد اليوم؟"
+            onClick={(e) => e.stopPropagation()}
+            className="surface mx-auto flex max-h-[85vh] w-full max-w-md animate-rise flex-col rounded-t-3xl"
+          >
+            <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-muted-foreground/40" />
+            <div className="flex items-center justify-between px-5 py-4">
+              <div>
+                <h2 className="text-lg font-semibold">ما الجديد؟</h2>
+                <p className="text-xs text-muted-foreground">آخر الإضافات والتحديثات</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheet(null)}
+                aria-label="إغلاق"
+                className="grid size-10 place-items-center rounded-full bg-muted"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-4 pb-4">
+              <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border/70 bg-background/60">
+                {WHATS_NEW_UPDATES.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSheet(null);
+                        setWhatsNewStoryStep(item.slideIndex);
+                      }}
+                      className="flex min-h-[58px] w-full items-center gap-3 px-3.5 py-3 text-right transition hover:bg-muted/40 active:opacity-75"
+                    >
+                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+                        {item.id === "tablet-mode" ? (
+                          <Tablet className="size-5" />
+                        ) : (
+                          <Sparkles className="size-5" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">{item.title}</span>
+                        <span className="mt-0.5 block text-xs text-muted-foreground line-clamp-2">
+                          {item.subtitle}
+                        </span>
+                      </span>
+                      <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+
+              <details className="mt-3.5 rounded-2xl border border-border/70 bg-background/40">
+                <summary className="cursor-pointer select-none px-3.5 py-3 text-xs font-semibold text-muted-foreground">
+                  التحديثات السابقة
+                </summary>
+                <div className="border-t border-border/60 px-3.5 py-2.5">
+                  <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border/60 bg-background/60">
+                    {PREVIOUS_WHATS_NEW_UPDATES.map((item) => (
+                      <li key={item.id} className="flex items-center gap-3 px-3 py-2 text-right">
+                        <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-gradient-to-br from-[#F6F1E2] to-[#E6DEC4] text-base">
+                          <span aria-hidden="true">{item.flag ?? "✨"}</span>
+                          <img
+                            src={item.image}
+                            alt={item.imageAlt}
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
+                            className="absolute inset-0 size-full object-cover"
+                          />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold">{item.title}</p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground line-clamp-2">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </details>
+            </div>
+
+            <div className="border-t border-border/70 px-5 py-3.5">
+              <Button
+                type="button"
+                className="h-11 w-full rounded-2xl text-sm font-semibold"
+                onClick={() => {
+                  setSheet(null);
+                  setWhatsNewStoryStep(0);
+                }}
+              >
+                <Sparkles className="size-4" />
+                <span>عرض القصص التفاعلية</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Goals & Today's Lessons Sheet */}
+      {sheet === "goals" && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-background/70 backdrop-blur-sm sm:items-center sm:justify-center sm:p-4"
+          onClick={() => setSheet(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="أهداف الدراسة ودروس اليوم"
+            onClick={(e) => e.stopPropagation()}
+            className="surface mx-auto max-h-[90dvh] w-full max-w-lg animate-rise overflow-y-auto rounded-t-3xl pb-6 pt-3 sm:rounded-3xl sm:border sm:border-border/70 sm:shadow-2xl"
+          >
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted-foreground/40 sm:hidden" />
+            <div className="flex items-center justify-between px-4 pb-2">
+              <span className="text-xs font-semibold text-muted-foreground">تخصيص الخطة والأهداف</span>
+              <button
+                type="button"
+                onClick={() => setSheet(null)}
+                aria-label="إغلاق"
+                className="grid size-9 place-items-center rounded-full bg-muted transition active:scale-95"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="px-2">
+              <Goals initialMode="settings" className="border-0 bg-transparent shadow-none" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sheet === "customize" && (
+        <Suspense fallback={null}>
+          <LazyCustomizationSheet
+            open={true}
+            initialTab={customizeInitialTab}
+            onClose={() => setSheet(null)}
+          />
+        </Suspense>
+      )}
+      <AiVoicePickerSheet open={sheet === "voice"} onClose={() => setSheet(null)} />
+      <WhatsNewModal
+        open={whatsNewStoryStep !== null}
+        initialStep={whatsNewStoryStep ?? 0}
+        onClose={() => setWhatsNewStoryStep(null)}
+      />
+      {sheet === "developer-chat" && (
+        <DeveloperChatSheet
+          onClose={() => {
+            setSheet(null);
+            void refreshSupportIndicators();
+          }}
+          onStatusSync={() => {
+            void refreshSupportIndicators();
+          }}
+        />
+      )}
+      {sheet === "admin-users" && isSupportAdmin && (
+        <AdminUserInspectorSheet onClose={() => setSheet(null)} />
+      )}
+      {sheet === "admin-live" && isSupportAdmin && (
+        <AdminLiveUsersSheet onClose={() => setSheet(null)} />
+      )}
+      {wardrobeOpen && (
+        <Suspense fallback={null}>
+          <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
+        </Suspense>
+      )}
+    </main>
+  );
+}
+
+/* ---------- Classic Account Section ---------- */
+
+function AccountSection() {
+  const { user, profile, ready, signInWithGoogle, signInQuick } = useAuth();
+  const [busy, setBusy] = useState(false);
+
+  const [quickName, setQuickName] = useState("");
+  const [quickEmail, setQuickEmail] = useState("");
+  const [quickPin, setQuickPin] = useState("");
+
+  if (!ready) {
+    return <div className="surface mt-4 h-26 animate-pulse rounded-2xl" />;
+  }
+
+  if (!user) {
+    return (
+      <section className="surface mt-4 rounded-2xl p-4">
+        <div className="flex items-center gap-3">
+          <UserAvatar name="متعلّم" className="size-12 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold">حسابك السحابي</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              سجّل بحسابك لينحفظ تقدّمك وتسترجعه تلقائياً من أي جهاز
+            </p>
+          </div>
+          <Link
+            to="/profile"
+            className="inline-flex h-9 shrink-0 items-center rounded-xl border border-border bg-secondary px-3 text-xs font-bold text-foreground transition hover:bg-secondary/80 whitespace-nowrap"
+          >
+            البروفايل
+          </Link>
+        </div>
+
+        <div className="mt-3.5 space-y-2.5">
+          <GoogleButton
+            busy={busy}
+            label="دخول واسترجاع التقدّم عبر Google"
+            onClick={async () => {
+              setBusy(true);
+              const err = await signInWithGoogle();
+              setBusy(false);
+              if (err) toast.error(err);
+              else toast.success("تم ربط Google وحفظ تقدّمك تلقائياً");
+            }}
+          />
+
+          <div className="relative flex items-center py-0.5">
+            <span className="flex-1 border-t border-border" />
+            <span className="px-2.5 text-[11px] text-muted-foreground">أو بالبريد الإلكتروني</span>
+            <span className="flex-1 border-t border-border" />
+          </div>
+
+          <input
+            type="text"
+            value={quickName}
+            maxLength={40}
+            onChange={(e) => setQuickName(e.target.value)}
+            placeholder="الاسم (مثال: علي أحمد)"
+            className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+          />
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input
+              type="email"
+              dir="ltr"
+              value={quickEmail}
+              maxLength={80}
+              onChange={(e) => setQuickEmail(e.target.value)}
+              placeholder="example@email.com"
+              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+            />
+            <input
+              type="password"
+              inputMode="numeric"
+              dir="ltr"
+              value={quickPin}
+              maxLength={24}
+              onChange={(e) => setQuickPin(e.target.value)}
+              placeholder="رمز سري (٤ أرقام لحفظ السحابة)"
+              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+            />
+          </div>
+          <Button
+            disabled={busy}
+            className="h-11 w-full rounded-xl text-sm font-semibold"
+            onClick={async () => {
+              setBusy(true);
+              const err = await signInQuick({
+                name: quickName.trim() || (quickEmail.includes("@") ? quickEmail.split("@")[0] : "متعلّم nearfa"),
+                email: quickEmail.trim() || "حساب محلي خاص",
+                pin: quickPin.trim() || undefined,
+                provider: "email",
+              });
+              if (!err) {
+                await syncCloudProgressNow("pin-signin");
+              }
+              setBusy(false);
+              if (err) {
+                toast.error(err);
+              } else if (quickEmail.includes("@") && quickPin.trim().length >= 4) {
+                toast.success("تم فتح ومزامنة حسابك السحابي بنجاح");
+              } else {
+                toast.success("تم حفظ الاسم بنجاح");
+              }
+            }}
+          >
+            {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Link2 className="size-4" />}
+            <span>حفظ الحساب / استرجاع التقدّم</span>
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="surface mt-3 overflow-hidden rounded-2xl">
+      <Link
+        to="/profile"
+        className="group relative flex min-h-[82px] items-center justify-between gap-3 overflow-hidden px-3.5 py-3 transition active:scale-[0.995]"
+      >
+        {profile?.coverSrc ? (
+          <img
+            src={profile.coverSrc}
+            alt="غلاف الحساب"
+            className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            referrerPolicy="no-referrer"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="hero-stripes absolute inset-0 bg-gradient-to-br from-primary/25 via-secondary to-accent/30"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-l from-black/75 via-black/45 to-black/35"
+        />
+
+        <div className="relative z-10 flex min-w-0 items-center gap-2.5">
+          <UserAvatar
+            src={profile?.avatarSrc}
+            name={profile?.name}
+            className="size-12 shrink-0 ring-2 ring-white/85 shadow-md"
+          />
+          <p className="truncate text-[15px] font-extrabold text-white drop-shadow-xs">
+            {profile?.name || "المتعلّم"}
+          </p>
+        </div>
+
+        <span className="relative z-10 inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-white/95 px-3 text-xs font-bold text-slate-900 shadow-sm transition group-hover:bg-white whitespace-nowrap">
+          <span>البروفايل</span>
+          <ChevronLeft className="size-3.5" />
+        </span>
+      </Link>
+    </section>
+  );
+}
+
+/* ---------- Compact Live Stats Strip ---------- */
+
+function formatUsageDuration(seconds: number | null, loading: boolean, error: boolean): string {
+  if (seconds === null) {
+    if (error) return "—";
+    if (loading) return "…";
+    return "0 س · 0 د";
+  }
+  const safeSec = Math.max(0, Math.floor(seconds));
+  const totalMinutes = Math.floor(safeSec / 60);
+  if (safeSec > 0 && totalMinutes === 0) return "أقل من دقيقة";
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return `${hours.toLocaleString("en-US")} س · ${mins} د`;
+}
+
+function AppStatsSection({
+  isAdmin,
+  onOpenLiveRadar,
+}: {
+  isAdmin: boolean;
+  onOpenLiveRadar: () => void;
+}) {
+  const { dailyUsers, totalUsers, dailyUsageSeconds, totalUsageSeconds, loading, error } =
+    useAppUserStats();
+
+  useEffect(() => {
+    void flushUsageTime(1).catch(() => {});
+  }, []);
+
+  const formatStat = (value: number | null) => {
+    if (loading && value === null) return "…";
+    if (error && value === null) return "—";
+    return (value ?? 0).toLocaleString("en-US");
+  };
+
+  return (
+    <section aria-label="إحصائيات المستخدمين المباشرة" className="mt-4">
+      <h2 className="mb-1 px-1 text-[11px] font-semibold text-muted-foreground">
+        إحصائيات التطبيق المباشرة
+      </h2>
+      <div className="surface overflow-hidden rounded-2xl">
+        <div className="grid grid-cols-2">
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={onOpenLiveRadar}
+              className="border-b border-e border-border px-3 py-2.5 text-center transition hover:bg-muted/45 active:bg-muted"
+            >
+              <p className="text-[11px] text-muted-foreground">مستخدمو اليوم</p>
+              <p className="font-display mt-0.5 text-base font-bold tabular-nums text-foreground">
+                {formatStat(dailyUsers)}
+              </p>
+              <p className="mt-0.5 text-[10px] font-bold text-emerald-500">
+                عرض المتصلين والبلدان ›
+              </p>
+            </button>
+          ) : (
+            <div className="border-b border-e border-border px-3 py-2.5 text-center">
+              <p className="text-[11px] text-muted-foreground">مستخدمو اليوم</p>
+              <p className="font-display mt-0.5 text-base font-bold tabular-nums text-foreground">
+                {formatStat(dailyUsers)}
+              </p>
+            </div>
+          )}
+          <div className="border-b border-border px-3 py-2.5 text-center">
+            <p className="text-[11px] text-muted-foreground">إجمالي المستخدمين</p>
+            <p className="font-display mt-0.5 text-base font-bold tabular-nums text-foreground">
+              {formatStat(totalUsers)}
+            </p>
+          </div>
+          <div className="border-e border-border px-3 py-2.5 text-center">
+            <p className="text-[11px] text-muted-foreground">استخدام اليوم</p>
+            <p className="font-display mt-0.5 text-[13px] font-bold tabular-nums text-foreground">
+              {formatUsageDuration(dailyUsageSeconds, loading, error)}
+            </p>
+          </div>
+          <div className="px-3 py-2.5 text-center">
+            <p className="text-[11px] text-muted-foreground">إجمالي الاستخدام</p>
+            <p className="font-display mt-0.5 text-[13px] font-bold tabular-nums text-foreground">
+              {formatUsageDuration(totalUsageSeconds, loading, error)}
+            </p>
+          </div>
+        </div>
+
+        {/* Strictly Developer-Only Live Data Access Row inside 'مستخدمو اليوم' section */}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onOpenLiveRadar}
+            className="flex w-full items-center justify-between gap-2 border-t border-border bg-emerald-500/8 px-3.5 py-2.5 text-right transition hover:bg-emerald-500/14 active:bg-emerald-500/20"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Radio className="size-3.5 shrink-0 text-emerald-500" />
+              <span className="truncate text-xs font-bold text-foreground">
+                قائمة داتا المتصلين الآن والبلدان (للمطوّر فقط)
+              </span>
+            </span>
+            <ChevronLeft className="size-3.5 shrink-0 text-emerald-500" />
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* ---------- Clean Reusable UI Primitives ---------- */
+
+function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-4">
+      <h2 className="mb-1 px-1 text-[11px] font-semibold text-muted-foreground">{title}</h2>
+      <div className="surface divide-y divide-border overflow-hidden rounded-2xl">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function IconBox({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted/80 [&>svg]:size-3.5">
+      {children}
+    </span>
+  );
+}
+
+function SettingsRow({
+  icon,
+  label,
+  value,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+    >
+      <IconBox>{icon}</IconBox>
+      <span className="flex-1 text-[13px] font-medium">{label}</span>
+      <span className="max-w-[42%] truncate text-[11px] text-muted-foreground">{value}</span>
+      <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
+function ToggleRow({
+  icon,
+  label,
+  on,
+  set,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  on: boolean;
+  set: (v: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => set(!on)}
+      className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40"
+    >
+      <IconBox>{icon}</IconBox>
+      <span className="flex-1 text-[13px] font-medium">{label}</span>
+      <span
+        className={cn(
+          "relative h-6 w-10 shrink-0 rounded-full transition",
+          on ? "bg-primary" : "bg-muted",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-0.5 size-5 rounded-full transition-all",
+            on ? "right-0.5 bg-primary-foreground" : "right-[18px] bg-muted-foreground",
+          )}
+        />
+      </span>
+    </button>
+  );
+}
+
+function GoogleButton({
+  onClick,
+  busy,
+  className,
+  label = "ربط سريع عبر Google",
+}: {
+  onClick: () => void;
+  busy: boolean;
+  className?: string;
+  label?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className={cn(
+        "flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-google-border bg-google px-3 text-sm font-medium text-google-foreground transition active:scale-[0.98] disabled:opacity-70",
+        className,
+      )}
+    >
+      {busy ? (
+        <LoaderCircle className="size-[18px] animate-spin" aria-hidden="true" />
+      ) : (
+        <svg aria-hidden="true" width="18" height="18" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+          <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
+        </svg>
+      )}
+      {label}
+    </button>
+  );
+}
+
+function formatSyncTimeLabel(ts: number | null): string {
+  if (!ts) return "لم تتم المزامنة بعد";
+  try {
+    return new Date(ts).toLocaleTimeString("ar-IQ", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "تم الحفظ";
+  }
+}
+
+/* ---------- Cloud Sync Modal Sheet (Automatic & Zero-File) ---------- */
+
+function CloudSyncModalSheet({ onClose }: { onClose: () => void }) {
+  const [prefs] = usePrefs();
+  const { signInWithGoogle } = useAuth();
+  const syncState = useCloudSyncState();
+  const { summary } = useAchievements(prefs.active);
+
+  const [busySync, setBusySync] = useState(false);
+  const [busyGoogle, setBusyGoogle] = useState(false);
+
+  const isSyncing = busySync || syncState.status === "syncing";
+
+  const handleManualSync = async () => {
+    setBusySync(true);
+    try {
+      const ok = await syncCloudProgressNow("manual");
+      if (ok) {
+        toast.success("تم حفظ ومزامنة تقدمك في السحابة بنجاح");
+      } else {
+        toast.error(getCloudSyncState().errorMessage || "تعذّرت المزامنة حالياً، تم الحفظ محلياً");
+      }
+    } finally {
+      setBusySync(false);
+    }
+  };
+
+  const handleLinkGoogle = async () => {
+    setBusyGoogle(true);
+    try {
+      const err = await signInWithGoogle();
+      if (err) {
+        toast.error(err);
+      } else {
+        const ok = await syncCloudProgressNow("google-upgrade");
+        if (ok) {
+          toast.success("تم ربط Google وحفظ تقدمك في السحابة بنجاح");
+        } else {
+          toast.error(
+            getCloudSyncState().errorMessage || "تم تسجيل الدخول، لكن تعذّر الحفظ السحابي حالياً",
+          );
+        }
+      }
+    } finally {
+      setBusyGoogle(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end bg-background/70 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="الحفظ والمزامنة السحابية"
+        onClick={(e) => e.stopPropagation()}
+        className="surface mx-auto max-h-[90vh] w-full max-w-md animate-rise overflow-y-auto rounded-t-3xl px-5 pb-8 pt-3"
+      >
+        <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/40" />
+        <div className="mt-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold">الحفظ والمزامنة السحابية</h2>
+            <p className="text-xs text-muted-foreground">
+              {syncState.isGoogleCloud
+                ? "حسابك مربوط بالسحابة الدائمة — كل شيء محفوظ تلقائياً"
+                : syncState.ownerKey.startsWith("u_p_")
+                  ? "محفوظ تلقائياً عبر البريد والرمز السري"
+                  : "سجّل الدخول لينحفظ تقدّمك واشتراكك تلقائياً"}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="grid size-9 place-items-center rounded-full bg-muted"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-border/70 bg-background/60 p-2.5 text-center">
+          <div>
+            <p className="text-[10px] text-muted-foreground">المراحل</p>
+            <p className="font-display text-sm font-bold tabular-nums">{summary.completedStages}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">النجوم</p>
+            <p className="font-display text-sm font-bold tabular-nums">{summary.totalStars}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">XP</p>
+            <p className="font-display text-sm font-bold tabular-nums">{summary.xp}</p>
+          </div>
+          <div>
+            <p className="text-[10px] text-muted-foreground">المراجعات</p>
+            <p className="font-display text-sm font-bold tabular-nums">{summary.reviewsDone}</p>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-3">
+          {!syncState.isGoogleCloud && (
+            <GoogleButton
+              busy={busyGoogle}
+              onClick={handleLinkGoogle}
+              label="ربط Google لحفظ واسترجاع التقدّم تلقائياً"
+            />
+          )}
+
+          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3.5">
+            <p className="text-xs font-bold text-foreground">
+              {syncState.isGoogleCloud
+                ? "مربوط بالسحابة الدائمة · بدون ملفات"
+                : syncState.ownerKey.startsWith("u_p_")
+                  ? "مربوط بحساب البريد والرمز السري"
+                  : "حفظ تلقائي بدون تعقيد"}
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              {syncState.isGoogleCloud
+                ? "كل مراحل المسار، النجوم، المفردات، القصص المنشورة، صورتك، ثيمك، واشتراكك محفوظة في الخادم السحابي الدائم وتعود تلقائياً بمجرد تسجيل الدخول في أي جهاز أو تحديث جديد."
+                : syncState.ownerKey.startsWith("u_p_")
+                  ? "تقدّمك واشتراكك محفوظان في السحابة الدائمة — فقط أدخل نفس البريد الإلكتروني والرمز السري من أي جهاز أو نسخة جديدة ليعود كل شيء فوراً."
+                  : "سجّل بحساب Google أو بالبريد والرمز السري من أعلى صفحة الإعدادات، وسيُحفظ تقدّمك واشتراكك وقصصك تلقائياً دون أي ملفات أو خطوات يدوية."}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={isSyncing}
+            onClick={handleManualSync}
+            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold transition active:scale-[0.98] disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3.5 text-primary", isSyncing && "animate-spin")} />
+            <span>تحديث ومزامنة التقدّم الآن</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Cloud Subscription & Admin Manager Modal Sheet ---------- */
+
+function SubscriptionModalSheet({
+  isAdmin,
+  subscription,
+  isPro,
+  onRefresh,
+  onOpenDeveloperChat,
+  onClose,
+}: {
+  isAdmin: boolean;
+  subscription: UserSubscription | null;
+  isPro: boolean;
+  onRefresh: () => void;
+  onOpenDeveloperChat: () => void;
+  onClose: () => void;
+}) {
+  const { user } = useAuth();
+  const { userId } = resolveSubscriptionAccountId(user);
+  const [copiedId, setCopiedId] = useState(false);
+
+  // Admin state
+  const [allSubs, setAllSubs] = useState<UserSubscription[]>([]);
+  const [loadingSubs, setLoadingSubs] = useState(false);
+  const [targetUserId, setTargetUserId] = useState("");
+  const [targetName, setTargetName] = useState("");
+  const [targetPlan, setTargetPlan] = useState<"monthly" | "yearly" | "lifetime">("monthly");
+  const [targetNote, setTargetNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadAdminList = React.useCallback(async () => {
+    if (!isAdmin) return;
+    setLoadingSubs(true);
+    try {
+      const list = await listSubscriptionsAdmin();
+      setAllSubs(list);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingSubs(false);
+    }
+  }, [isAdmin]);
+
+  useEffect(() => {
+    void loadAdminList();
+  }, [loadAdminList]);
+
+  const handleCopyUserId = async () => {
+    try {
+      await navigator.clipboard.writeText(userId);
+      setCopiedId(true);
+      toast.success("تم نسخ معرّف حسابك");
+      setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      toast.error("تعذّر النسخ التلقائي");
+    }
+  };
+
+  const handleAdminGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetUserId.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await grantSubscriptionAdmin({
+        userId: targetUserId.trim(),
+        plan: targetPlan,
+        userName: targetName.trim() || undefined,
+        note: targetNote.trim() || undefined,
+      });
+      setTargetUserId("");
+      setTargetName("");
+      setTargetNote("");
+      await loadAdminList();
+      onRefresh();
+      toast.success("تم تفعيل اشتراك Pro وحفظه في السحابة الدائمة");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تفعيل الاشتراك");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAdminRevoke = async (uid: string) => {
+    setSubmitting(true);
+    try {
+      await revokeSubscriptionAdmin(uid);
+      await loadAdminList();
+      onRefresh();
+      toast.success("تم إيقاف الاشتراك");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر إيقاف الاشتراك");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end bg-background/70 backdrop-blur-sm sm:items-center sm:justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={isAdmin ? "إدارة الاشتراكات" : "الاشتراك"}
+        onClick={(e) => e.stopPropagation()}
+        className="surface mx-auto max-h-[90dvh] w-full max-w-md animate-rise overflow-y-auto rounded-t-3xl px-5 pb-8 pt-3 sm:rounded-3xl sm:border sm:border-border/70 sm:shadow-2xl"
+      >
+        <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/40 sm:hidden" />
+        <div className="mt-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="grid size-9 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <Crown className="size-4.5" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold">
+                {isAdmin ? "إدارة اشتراكات Pro" : "حالة الاشتراك"}
+              </h2>
+              <p className="text-[11px] text-muted-foreground">
+                محفوظ بالسحابة الدائمة ولا يضيع مع أي تحديث
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="grid size-9 place-items-center rounded-full bg-muted"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        {/* Current Account Subscription Status */}
+        <div
+          className={cn(
+            "mt-4 rounded-2xl border p-3.5",
+            isPro
+              ? "border-amber-500/35 bg-amber-500/10"
+              : "border-border/70 bg-muted/35",
+          )}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-muted-foreground">الباقة الحالية</span>
+            <span
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                isPro
+                  ? "bg-amber-500 text-white"
+                  : "bg-muted text-muted-foreground",
+              )}
+            >
+              {isPro && subscription ? formatSubscriptionPlanAr(subscription.plan) : "مجاني"}
+            </span>
+          </div>
+          <p className="mt-1.5 text-xs text-foreground">
+            {isPro
+              ? `اشتراكك نشط (${formatSubscriptionExpiryAr(subscription)}) ومرتبط بحسابك السحابي دائماً.`
+              : "اشتراكك يرتبط بحسابك مباشرة في الخادم الدائم، فيبقى مفعّلاً حتى لو بدّلت جهازك أو نزّلت أي نسخة مستقبلية."}
+          </p>
+        </div>
+
+        {/* Account ID Copy Card */}
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/60 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-[10px] text-muted-foreground">معرّف حسابك (للتفعيل)</p>
+            <p className="truncate font-mono text-xs font-semibold" dir="ltr">
+              {userId}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyUserId}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-muted px-2.5 text-xs font-semibold text-primary"
+          >
+            {copiedId ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            <span>{copiedId ? "تم النسخ" : "نسخ"}</span>
+          </button>
+        </div>
+
+        {!isAdmin && (
+          <Button
+            type="button"
+            className="mt-3.5 h-11 w-full rounded-xl text-sm font-semibold"
+            onClick={() => {
+              onClose();
+              onOpenDeveloperChat();
+            }}
+          >
+            <MessageCircle className="size-4" />
+            <span>تكلّم مع المطور لتفعيل الاشتراك</span>
+          </Button>
+        )}
+
+        {/* Admin Subscription Management */}
+        {isAdmin && (
+          <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+            <form onSubmit={handleAdminGrant} className="space-y-2.5">
+              <p className="text-xs font-bold">تفعيل اشتراك لمستخدم</p>
+              <input
+                type="text"
+                dir="ltr"
+                value={targetUserId}
+                onChange={(e) => setTargetUserId(e.target.value)}
+                placeholder="معرّف المستخدم (UID أو u_...)"
+                className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs outline-none focus:border-primary"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={targetName}
+                  maxLength={40}
+                  onChange={(e) => setTargetName(e.target.value)}
+                  placeholder="الاسم (اختياري)"
+                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs outline-none focus:border-primary"
+                />
+                <input
+                  type="text"
+                  value={targetNote}
+                  maxLength={120}
+                  onChange={(e) => setTargetNote(e.target.value)}
+                  placeholder="ملاحظة (اختياري)"
+                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs outline-none focus:border-primary"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: "monthly", label: "شهري 30 يوم" },
+                    { id: "yearly", label: "سنوي 365 يوم" },
+                    { id: "lifetime", label: "مدى الحياة" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTargetPlan(opt.id)}
+                    className={cn(
+                      "h-9 rounded-xl text-[11px] font-semibold transition",
+                      targetPlan === opt.id
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "border border-border bg-muted/50 text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <Button
+                type="submit"
+                disabled={submitting || !targetUserId.trim()}
+                className="h-10 w-full rounded-xl text-xs font-semibold"
+              >
+                {submitting ? (
+                  <LoaderCircle className="size-4 animate-spin" />
+                ) : (
+                  <>
+                    <Crown className="size-3.5" />
+                    <span>تفعيل الاشتراك في السحابة</span>
+                  </>
+                )}
+              </Button>
+            </form>
+
+            <div className="border-t border-border/60 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-bold">
+                  المشتركون المسجّلون ({allSubs.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void loadAdminList()}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary"
+                >
+                  <RefreshCw className={cn("size-3", loadingSubs && "animate-spin")} />
+                  <span>تحديث</span>
+                </button>
+              </div>
+              {loadingSubs ? (
+                <div className="grid h-20 place-items-center">
+                  <LoaderCircle className="size-5 animate-spin text-primary" />
+                </div>
+              ) : allSubs.length === 0 ? (
+                <p className="py-4 text-center text-xs text-muted-foreground">
+                  لا يوجد مشتركون مفعّلون بعد
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {allSubs.map((sub) => {
+                    const active = isSubscriptionActive(sub);
+                    return (
+                      <li
+                        key={sub.userId}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/60 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-bold">
+                              {sub.userName || "مستخدم"}
+                            </span>
+                            <span
+                              className={cn(
+                                "rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                                active
+                                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                  : "bg-muted text-muted-foreground",
+                              )}
+                            >
+                              {active ? formatSubscriptionPlanAr(sub.plan) : "منتهي/موقوف"}
+                            </span>
+                          </div>
+                          <p className="truncate font-mono text-[10px] text-muted-foreground" dir="ltr">
+                            {sub.userId}
+                          </p>
+                        </div>
+                        {active && (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => void handleAdminRevoke(sub.userId)}
+                            className="shrink-0 rounded-lg bg-destructive/10 px-2 py-1 text-[10px] font-semibold text-destructive hover:bg-destructive/20"
+                          >
+                            إيقاف
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
