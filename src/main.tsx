@@ -17,38 +17,54 @@ function resolveStaticUrl(raw: string): string {
 }
 
 if (typeof window !== 'undefined' && BASE_PREFIX) {
-  const nativeSetAttribute = Element.prototype.setAttribute;
-  Element.prototype.setAttribute = function (name: string, value: string) {
-    if (
-      (name === 'src' || name === 'href') &&
-      typeof value === 'string' &&
-      STATIC_ROOT_RE.test(value)
-    ) {
-      return nativeSetAttribute.call(this, name, resolveStaticUrl(value));
+  try {
+    const nativeSetAttribute = Element.prototype.setAttribute;
+    if (typeof nativeSetAttribute === 'function') {
+      Element.prototype.setAttribute = function (name: string, value: string) {
+        if (
+          (name === 'src' || name === 'href') &&
+          typeof value === 'string' &&
+          STATIC_ROOT_RE.test(value)
+        ) {
+          return nativeSetAttribute.call(this, name, resolveStaticUrl(value));
+        }
+        return nativeSetAttribute.call(this, name, value);
+      };
     }
-    return nativeSetAttribute.call(this, name, value);
-  };
+  } catch {
+    // ignore if environment restricts prototype patching
+  }
 
-  const nativeSetAttributeNS = Element.prototype.setAttributeNS;
-  Element.prototype.setAttributeNS = function (ns: string | null, name: string, value: string) {
-    if (
-      (name === 'href' || name === 'xlink:href' || name === 'src') &&
-      typeof value === 'string' &&
-      STATIC_ROOT_RE.test(value)
-    ) {
-      return nativeSetAttributeNS.call(this, ns, name, resolveStaticUrl(value));
+  try {
+    const nativeSetAttributeNS = Element.prototype.setAttributeNS;
+    if (typeof nativeSetAttributeNS === 'function') {
+      Element.prototype.setAttributeNS = function (ns: string | null, name: string, value: string) {
+        if (
+          (name === 'href' || name === 'xlink:href' || name === 'src') &&
+          typeof value === 'string' &&
+          STATIC_ROOT_RE.test(value)
+        ) {
+          return nativeSetAttributeNS.call(this, ns, name, resolveStaticUrl(value));
+        }
+        return nativeSetAttributeNS.call(this, ns, name, value);
+      };
     }
-    return nativeSetAttributeNS.call(this, ns, name, value);
-  };
+  } catch {
+    // ignore if environment restricts prototype patching
+  }
 
-  const imgSrcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
-  if (imgSrcDesc?.set && imgSrcDesc.configurable) {
-    Object.defineProperty(HTMLImageElement.prototype, 'src', {
-      ...imgSrcDesc,
-      set(val: string) {
-        imgSrcDesc.set!.call(this, typeof val === 'string' ? resolveStaticUrl(val) : val);
-      },
-    });
+  try {
+    const imgSrcDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    if (imgSrcDesc?.set && imgSrcDesc.configurable) {
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        ...imgSrcDesc,
+        set(val: string) {
+          imgSrcDesc.set!.call(this, typeof val === 'string' ? resolveStaticUrl(val) : val);
+        },
+      });
+    }
+  } catch {
+    // ignore if environment restricts prototype patching
   }
 }
 

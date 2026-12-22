@@ -43,6 +43,14 @@ export class ErrorBoundary extends React.Component<
             <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
               حصل خطأ تقني مؤقت. يمكنك إعادة تحميل الصفحة للمتابعة بأمان.
             </p>
+            {this.state.message && (
+              <pre
+                dir="ltr"
+                className="mt-3 max-h-28 overflow-auto rounded-xl bg-muted px-3 py-2 text-left text-[11px] leading-snug text-foreground/80 whitespace-pre-wrap break-words"
+              >
+                {this.state.message}
+              </pre>
+            )}
             <button
               type="button"
               onClick={() => window.location.reload()}
