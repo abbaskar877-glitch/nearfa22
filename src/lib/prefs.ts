@@ -1007,7 +1007,7 @@ export async function playDecodedSpeechUrl(
         const rawBytes = await resp.arrayBuffer();
         const decoded = await ctx.decodeAudioData(rawBytes.slice(0));
         buffer = padDecodedBufferSilence(ctx, decoded);
-        if (ttsAudioBufferCache.size >= 120) {
+        if (ttsAudioBufferCache.size >= 240) {
           const oldestKey = ttsAudioBufferCache.keys().next().value;
           if (oldestKey) ttsAudioBufferCache.delete(oldestKey);
         }
@@ -1022,7 +1022,7 @@ export async function playDecodedSpeechUrl(
       let stopped = false;
       let ended = false;
       let rateOffsetSec = 0;
-      const startCtxTime = ctx.currentTime + 0.025;
+      const startCtxTime = ctx.currentTime + 0.003;
       let lastRateChangeCtxTime = startCtxTime;
 
       const handle: DecodedSpeechHandle = {
@@ -1202,7 +1202,7 @@ export async function fetchNeuralTtsBlobUrl(
     }
 
     const url = URL.createObjectURL(blob);
-    if (ttsBlobCache.size >= 180) {
+    if (ttsBlobCache.size >= 350) {
       const oldest = ttsBlobCache.keys().next().value;
       if (oldest) {
         const oldUrl = ttsBlobCache.get(oldest);
@@ -1266,6 +1266,40 @@ function splitSpeechChunks(text: string, maxLen = 460): string[] {
   return chunks;
 }
 
+function buildTtsCacheKey(
+  text: string,
+  lang: string,
+  rate = 0.9,
+  voice?: TtsVoiceId | "a" | "b",
+  style: "default" | "podcast" = "default",
+): string {
+  const maxLen = style === "podcast" ? 900 : 600;
+  const clean = text.trim().slice(0, maxLen);
+  const langKey = normalizeSpeechLangKey(lang);
+  const slowBucket =
+    rate <= 0.68 ? "vslow" : rate <= 0.8 ? "slow" : rate >= 1.12 ? "fast" : "norm";
+  const voiceId = resolveRequestedVoiceId(voice);
+  return `v7|${langKey}|${slowBucket}|${voiceId}|${style}|${clean}`;
+}
+
+// Pre-warm local browser speech voices immediately so the very first tap speaks with zero delay.
+if (typeof window !== "undefined" && window.speechSynthesis) {
+  try {
+    void window.speechSynthesis.getVoices();
+    if (typeof window.speechSynthesis.addEventListener === "function") {
+      window.speechSynthesis.addEventListener("voiceschanged", () => {
+        try {
+          void window.speechSynthesis.getVoices();
+        } catch {
+          // ignore
+        }
+      }, { once: true });
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function speakWithBrowserFallback(
   text: string,
   lang: string,
@@ -1282,10 +1316,13 @@ function speakWithBrowserFallback(
   }
 
   const synth = window.speechSynthesis;
-  try {
-    synth.cancel();
-  } catch {
-    // ignore
+  const wasActive = synth.speaking || synth.pending;
+  if (wasActive) {
+    try {
+      synth.cancel();
+    } catch {
+      // ignore
+    }
   }
 
   const cleanText = text.replace(/\s*\/\s*/g, ", ").trim();
@@ -1310,9 +1347,8 @@ function speakWithBrowserFallback(
     );
     if (voice) utt.voice = voice;
     utt.pitch = voiceInfo.gender === "female" ? 1.03 : 0.96;
-    // Deliberate, clear rate so consonants never clip on mobile synthesizers
-    const baseRate = wordCount <= 2 ? Math.min(rate, 0.88) : Math.min(rate, 0.94);
-    utt.rate = Math.max(0.72, Math.min(1.15, baseRate));
+    const baseRate = wordCount <= 2 ? Math.min(rate, 0.92) : Math.min(rate, 0.98);
+    utt.rate = Math.max(0.76, Math.min(1.18, baseRate));
     utt.onend = () => {
       if (activeUtterance === utt) activeUtterance = null;
       if (activeSpeakToken === myToken) {
@@ -1330,7 +1366,7 @@ function speakWithBrowserFallback(
       }
     };
     try {
-      synth.resume();
+      if (synth.paused) synth.resume();
     } catch {
       // ignore
     }
@@ -1346,12 +1382,16 @@ function speakWithBrowserFallback(
       dispatchUtterance();
     };
     synth.addEventListener("voiceschanged", finishWait, { once: true });
-    window.setTimeout(finishWait, 220);
+    window.setTimeout(finishWait, 80);
     return;
   }
 
-  // Brief delay after cancel() prevents Android Chromium/Brave from clipping the first syllable
-  window.setTimeout(dispatchUtterance, 40);
+  if (wasActive) {
+    // Minimal yield after cancel() prevents Android Chromium/Brave from clipping the first syllable
+    window.setTimeout(dispatchUtterance, 12);
+  } else {
+    dispatchUtterance();
+  }
 }
 
 function computeCleanPlaybackRate(rate: number): number {
@@ -1418,10 +1458,37 @@ export function speak(
       void fetchNeuralTtsBlobUrl(chunks[idx + 1], lang, rate, voiceOpt, styleOpt).catch(() => {});
     }
 
-    try {
-      const blobUrl = await fetchNeuralTtsBlobUrl(chunks[idx], lang, rate, voiceOpt, styleOpt);
-      if (activeSpeakToken !== myToken) return;
+    const chunkText = chunks[idx];
+    const cacheKey = buildTtsCacheKey(chunkText, lang, rate, voiceOpt, styleOpt);
+    const cachedBlobUrl = ttsBlobCache.get(cacheKey);
+    const neuralPromise = cachedBlobUrl
+      ? Promise.resolve(cachedBlobUrl)
+      : fetchNeuralTtsBlobUrl(chunkText, lang, rate, voiceOpt, styleOpt);
 
+    // Zero-delay fast start: play cached neural audio immediately; otherwise give the server
+    // a very tight window (180ms for letters/words, 450ms for sentences) before speaking
+    // instantaneously via pre-warmed local synthesis while caching neural audio in background.
+    let blobUrl: string | null = cachedBlobUrl ?? null;
+    if (!blobUrl) {
+      const fastWaitMs = chunkText.length <= 45 ? 180 : 450;
+      blobUrl = await Promise.race([
+        neuralPromise.catch(() => null),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), fastWaitMs)),
+      ]);
+      // Keep caching silently in the background if it didn't beat the fast-start timer
+      if (!blobUrl) {
+        void neuralPromise.catch(() => {});
+      }
+    }
+
+    if (activeSpeakToken !== myToken) return;
+
+    if (!blobUrl) {
+      speakWithBrowserFallback(chunks.slice(idx).join(" "), lang, rate, myToken);
+      return;
+    }
+
+    try {
       const handle = await playDecodedSpeechUrl(blobUrl, {
         playbackRate: computeCleanPlaybackRate(rate),
         onEnded: () => {

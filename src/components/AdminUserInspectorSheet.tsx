@@ -12,8 +12,10 @@ import {
   Globe,
   LoaderCircle,
   Lock,
+  MessageCircle,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Sparkles,
   Star,
@@ -32,6 +34,7 @@ import {
 } from "../lib/adminUserInspector";
 import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin } from "../lib/communityStories";
+import { sendDirectMessageToUserAdmin } from "../lib/developerChat";
 import { sendDeveloperGiftAdmin, type GiftProPlan } from "../lib/developerGifts";
 import { FEATURE_UNLOCK_RULES } from "../lib/levelUnlocks";
 import { banAuthorAndCleanupAdmin, unbanAuthorAdmin } from "../lib/moderationAdmin";
@@ -90,13 +93,15 @@ export function AdminUserInspectorSheet({
   const { user } = useAuth();
   const isPrimaryDev = isDeveloperAdmin(user);
 
-  const [actionPanel, setActionPanel] = useState<"pro" | "ban" | "gift" | "access" | null>(null);
+  const [actionPanel, setActionPanel] = useState<"pro" | "ban" | "gift" | "access" | "message" | null>(null);
   const [proPlan, setProPlan] = useState<"monthly" | "yearly" | "lifetime">("monthly");
   const [banReason, setBanReason] = useState("مخالفة معايير التطبيق أو إساءة الاستخدام.");
   const [giftXp, setGiftXp] = useState("250");
   const [giftProPlan, setGiftProPlan] = useState<GiftProPlan>("none");
   const [giftTitle, setGiftTitle] = useState("هدية خاصة من المطوّر");
   const [giftMessage, setGiftMessage] = useState("");
+  const [directMsgText, setDirectMsgText] = useState("");
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; title: string } | null>(null);
   const [overrideLevelInput, setOverrideLevelInput] = useState("");
   const [unlockAllInput, setUnlockAllInput] = useState(false);
   const [unlockedFeaturesInput, setUnlockedFeaturesInput] = useState<string[]>([]);
@@ -154,6 +159,8 @@ export function AdminUserInspectorSheet({
     setGiftProPlan("none");
     setGiftTitle("هدية خاصة من المطوّر");
     setGiftMessage("");
+    setDirectMsgText("");
+    setLightboxImage(null);
     if (selectedUserId) {
       void loadInspectedUser(selectedUserId, selectedHint);
     } else {
@@ -265,6 +272,33 @@ export function AdminUserInspectorSheet({
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذّر إرسال الهدية حالياً.");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSendDirectMessage = async () => {
+    if (!inspected || actionBusy || !isPrimaryDev) return;
+    const clean = directMsgText.trim();
+    if (!clean) {
+      toast.error("اكتب نص الرسالة أولاً.");
+      return;
+    }
+    setActionBusy(true);
+    try {
+      await sendDirectMessageToUserAdmin({
+        targetUserId: inspected.userId,
+        targetName: inspected.displayName,
+        targetAvatar: inspected.avatarUrl,
+        targetLang: inspected.activeLang,
+        accountType: inspected.accountType,
+        text: clean,
+      });
+      setDirectMsgText("");
+      setActionPanel(null);
+      toast.success(`تم إرسال رسالتك إلى «${inspected.displayName}»`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر إرسال الرسالة حالياً.");
     } finally {
       setActionBusy(false);
     }
@@ -644,6 +678,146 @@ export function AdminUserInspectorSheet({
                 </div>
               ) : inspected ? (
                 <div className="space-y-3.5">
+                  {/* Profile-style Hero: Large Cover Banner + Large Circular Avatar */}
+                  <div className="overflow-hidden rounded-2xl border border-border/70 bg-background/80 shadow-xs">
+                    <button
+                      type="button"
+                      disabled={!inspected.coverSrc}
+                      onClick={() =>
+                        inspected.coverSrc &&
+                        setLightboxImage({
+                          src: inspected.coverSrc,
+                          title: `غلاف ${inspected.displayName}`,
+                        })
+                      }
+                      className={cn(
+                        "relative block h-32 w-full overflow-hidden sm:h-36",
+                        inspected.coverSrc
+                          ? "cursor-zoom-in bg-muted"
+                          : "cursor-default bg-gradient-to-br from-[#4A3222] via-[#6E4930] to-[#9E6E46]",
+                      )}
+                    >
+                      {inspected.coverSrc ? (
+                        <img
+                          src={inspected.coverSrc}
+                          alt={`غلاف ${inspected.displayName}`}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-[11px] font-medium text-[#FAF6EE]/75">
+                          لا يوجد غلاف مخصّص
+                        </div>
+                      )}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/45 to-transparent" />
+                    </button>
+
+                    <div className="relative px-3.5 pb-3.5">
+                      <div className="-mt-11 flex items-end justify-between gap-3">
+                        <button
+                          type="button"
+                          disabled={!inspected.avatarUrl}
+                          onClick={() =>
+                            inspected.avatarUrl &&
+                            setLightboxImage({
+                              src: inspected.avatarUrl,
+                              title: `صورة ${inspected.displayName}`,
+                            })
+                          }
+                          aria-label="عرض صورة الحساب بالحجم الكامل"
+                          className={cn(
+                            "relative size-22 shrink-0 overflow-hidden rounded-full border-4 border-background bg-muted shadow-md sm:size-24",
+                            inspected.avatarUrl && "cursor-zoom-in transition hover:scale-[1.02]",
+                          )}
+                        >
+                          <UserAvatar
+                            src={inspected.avatarUrl}
+                            name={inspected.displayName}
+                            className="size-full"
+                          />
+                        </button>
+
+                        {isPrimaryDev && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setActionPanel("message")}
+                            className="mb-1 h-9 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-xs"
+                          >
+                            <MessageCircle className="ml-1.5 size-3.5" />
+                            مراسلة المستخدم
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-base font-extrabold text-foreground">
+                          {inspected.displayName}
+                        </h3>
+                        {isProNow && (
+                          <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                            <Crown className="size-2.5" /> Pro
+                          </span>
+                        )}
+                        {inspected.isBanned && (
+                          <span className="rounded-md bg-destructive/15 px-1.5 py-0.5 text-[10px] font-bold text-destructive">
+                            محظور
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {activeLangInfo.flag} يتعلّم {activeLangInfo.name} ·{" "}
+                        {inspected.accountType === "google" ? "حساب Google" : "حساب سريع"}
+                      </p>
+
+                      {actionPanel === "message" && isPrimaryDev && (
+                        <div className="mt-3 space-y-2 rounded-xl border border-primary/35 bg-primary/8 p-2.5">
+                          <p className="text-[11px] font-bold text-foreground">
+                            إرسال رسالة مباشرة إلى «{inspected.displayName}»
+                          </p>
+                          <p className="text-[10.5px] text-muted-foreground">
+                            ستظهر له علامة حمراء على جرس الإشعارات بعنوان «أرسل لك المطور رسالة» مع زر فتح.
+                          </p>
+                          <textarea
+                            rows={3}
+                            autoFocus
+                            value={directMsgText}
+                            maxLength={2000}
+                            onChange={(e) => setDirectMsgText(e.target.value)}
+                            placeholder="اكتب رسالتك لهذا المستخدم..."
+                            className="w-full resize-none rounded-lg border border-input bg-background p-2.5 text-xs outline-none focus:border-primary"
+                          />
+                          <div className="flex justify-end gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setActionPanel(null)}
+                              className="h-7.5 rounded-lg text-[11px]"
+                            >
+                              إلغاء
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={actionBusy || !directMsgText.trim()}
+                              onClick={handleSendDirectMessage}
+                              className="h-7.5 rounded-lg bg-primary text-[11px] text-primary-foreground"
+                            >
+                              {actionBusy ? (
+                                <LoaderCircle className="size-3.5 animate-spin" />
+                              ) : (
+                                <>
+                                  <Send className="ml-1 size-3" />
+                                  إرسال الرسالة
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   {/* Top KPI Cards */}
                   <div className="grid grid-cols-2 gap-2">
                     <StatTile
@@ -1160,6 +1334,34 @@ export function AdminUserInspectorSheet({
           </>
         )}
       </div>
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.title}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLightboxImage(null);
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="إغلاق المعاينة"
+            className="absolute right-4 top-[calc(1rem+env(safe-area-inset-top))] grid size-11 place-items-center rounded-full bg-white/15 text-white backdrop-blur-xs transition hover:bg-white/25"
+          >
+            <X className="size-5" />
+          </button>
+          <img
+            src={lightboxImage.src}
+            alt={lightboxImage.title}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[86dvh] max-w-full rounded-2xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

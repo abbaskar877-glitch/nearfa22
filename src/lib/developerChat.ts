@@ -298,7 +298,17 @@ export async function compressSupportImage(file: File): Promise<string> {
   });
 }
 
-export async function getMySupportUnreadStatus(user: AuthUser | null): Promise<boolean> {
+export const SUPPORT_UPDATED_EVENT = "nearfa-support-updated";
+
+export function invalidateMySupportUnreadCache(threadId?: string): void {
+  if (threadId) myUnreadFsCache.delete(threadId);
+  else myUnreadFsCache.clear();
+}
+
+export async function getMySupportUnreadStatus(
+  user: AuthUser | null,
+  force = false,
+): Promise<boolean> {
   await auth.authStateReady().catch(() => {});
   const identity = resolveSupportThreadIdentity(user);
   let unread = false;
@@ -309,7 +319,8 @@ export async function getMySupportUnreadStatus(user: AuthUser | null): Promise<b
       `/api/support/my-thread?threadId=${encodeURIComponent(identity.threadId)}`,
       { headers, cache: "no-store" },
     );
-    if (res.ok) {
+    const ct = res.headers.get("content-type") || "";
+    if (res.ok && ct.includes("application/json")) {
       const data = (await res.json()) as { thread?: SupportThread | null };
       if (data.thread?.unreadByUser) unread = true;
     }
@@ -327,9 +338,11 @@ export async function getMySupportUnreadStatus(user: AuthUser | null): Promise<b
     return false;
   }
 
-  const cached = myUnreadFsCache.get(identity.threadId);
-  if (cached && Date.now() - cached.at < SUPPORT_FS_READ_TTL_MS) {
-    return cached.unread;
+  if (!force) {
+    const cached = myUnreadFsCache.get(identity.threadId);
+    if (cached && Date.now() - cached.at < SUPPORT_FS_READ_TTL_MS) {
+      return cached.unread;
+    }
   }
 
   try {
@@ -1114,4 +1127,116 @@ export async function deleteSupportThreadAdmin(threadId: string): Promise<void> 
   if (!serverOk && !fsOk) {
     throw new Error("تعذّر حذف المحادثة حالياً.");
   }
+}
+
+export async function sendDirectMessageToUserAdmin(params: {
+  targetUserId: string;
+  targetName: string;
+  targetAvatar?: string;
+  targetLang?: string;
+  accountType?: SupportAccountType;
+  text: string;
+}): Promise<{ message: SupportMessage; thread: SupportThread | null }> {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !fbUser.emailVerified) {
+    throw new Error("يجب تسجيل الدخول بحساب المطوّر عبر Google لإرسال رسالة.");
+  }
+
+  const targetUid = params.targetUserId.trim();
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(targetUid) || targetUid === "guest") {
+    throw new Error("معرّف المستخدم غير صالح.");
+  }
+
+  const cleanText = params.text.trim().slice(0, 2000);
+  if (!cleanText) {
+    throw new Error("اكتب نص الرسالة قبل الإرسال.");
+  }
+
+  const threadRef = doc(db, SUPPORT_COLLECTION, targetUid);
+  const existingSnap = await getDoc(threadRef).catch(() => null);
+  if (existingSnap && existingSnap.exists()) {
+    const res = await sendDeveloperReply({
+      threadId: targetUid,
+      text: cleanText,
+    });
+    window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
+    return res;
+  }
+
+  const messageId = makeMessageId();
+  const preview = cleanMessagePreview(cleanText, false);
+  const safeUserName =
+    (params.targetName.replace(/@.*/g, "").replace(/[\r\n\t]+/g, " ").trim() || "متعلّم nearfa").slice(0, 40);
+  const safeAvatar =
+    params.targetAvatar && params.targetAvatar.length <= 16_000
+      ? params.targetAvatar
+      : undefined;
+  const safeLang =
+    typeof params.targetLang === "string" && params.targetLang.trim()
+      ? params.targetLang.trim().slice(0, 12)
+      : "en";
+  const accountType: SupportAccountType =
+    params.accountType ?? (QUICK_ID_RE.test(targetUid) ? "quick" : "google");
+
+  const batch = writeBatch(db);
+  batch.set(threadRef, {
+    threadId: targetUid,
+    userId: targetUid,
+    userName: safeUserName,
+    ...(safeAvatar ? { userAvatar: safeAvatar } : {}),
+    userLang: safeLang,
+    accountType,
+    status: "open",
+    lastMessagePreview: preview,
+    lastSenderRole: "admin",
+    messageCount: 1,
+    unreadByAdmin: false,
+    unreadByUser: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, SUPPORT_COLLECTION, targetUid, "messages", messageId), {
+    messageId,
+    threadId: targetUid,
+    senderId: fbUser.uid,
+    senderName: "المطوّر",
+    senderRole: "admin",
+    text: cleanText,
+    createdAt: serverTimestamp(),
+  });
+  await batch.commit();
+
+  adminMsgsFsCache.delete(targetUid);
+  adminThreadsFsCache = null;
+  myUnreadFsCache.delete(targetUid);
+  window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
+
+  const now = Date.now();
+  return {
+    message: {
+      messageId,
+      threadId: targetUid,
+      senderId: fbUser.uid,
+      senderName: "المطوّر",
+      senderRole: "admin",
+      text: cleanText,
+      createdAt: now,
+    },
+    thread: {
+      threadId: targetUid,
+      userId: targetUid,
+      userName: safeUserName,
+      ...(safeAvatar ? { userAvatar: safeAvatar } : {}),
+      userLang: safeLang,
+      accountType,
+      status: "open",
+      lastMessagePreview: preview,
+      lastSenderRole: "admin",
+      messageCount: 1,
+      unreadByAdmin: false,
+      unreadByUser: true,
+      createdAt: now,
+      updatedAt: now,
+    },
+  };
 }

@@ -22,6 +22,7 @@ export interface AdminUserDirectoryItem {
   userId: string;
   displayName: string;
   avatarUrl?: string;
+  coverSrc?: string;
   accountType: "google" | "quick";
   activeLang: string;
   xp: number;
@@ -53,6 +54,7 @@ export interface AdminInspectedUser {
   userId: string;
   displayName: string;
   avatarUrl?: string;
+  coverSrc?: string;
   accountType: "google" | "quick";
   /** Privacy guarantee: user email is never fetched or exposed to admin */
   emailHidden: true;
@@ -311,12 +313,17 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
           typeof data.avatarSrc === "string" && data.avatarSrc
             ? data.avatarSrc
             : undefined;
+        const cover =
+          typeof data.coverSrc === "string" && data.coverSrc
+            ? data.coverSrc
+            : undefined;
         const prev = byUid.get(uid);
         if (!prev) {
           byUid.set(uid, {
             userId: uid,
             displayName: nm,
             ...(avatar ? { avatarUrl: avatar } : {}),
+            ...(cover ? { coverSrc: cover } : {}),
             accountType: QUICK_ID_RE.test(uid) ? "quick" : "google",
             activeLang: parsed.activeLang,
             xp: parsed.xp,
@@ -338,6 +345,7 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
         } else {
           if (prev.displayName === "متعلّم nearfa" && nm) prev.displayName = nm;
           if (!prev.avatarUrl && avatar) prev.avatarUrl = avatar;
+          if (!prev.coverSrc && cover) prev.coverSrc = cover;
           prev.xp = Math.max(prev.xp, parsed.xp);
           prev.level = Math.max(prev.level, parsed.level);
           prev.completedStages = Math.max(prev.completedStages, parsed.completedStages);
@@ -567,7 +575,21 @@ export async function inspectUserAccountAdmin(
     const progressSnap = unifiedSnap && unifiedSnap.exists() ? unifiedSnap : legacyProgressSnap;
 
     if (progressSnap && progressSnap.exists()) {
-      const parsed = extractProgressDocSummary(progressSnap.data() as Record<string, unknown>);
+      const rawData = progressSnap.data() as Record<string, unknown>;
+      if (typeof rawData.avatarSrc === "string" && rawData.avatarSrc.trim()) {
+        base.avatarUrl = rawData.avatarSrc.trim();
+      }
+      if (typeof rawData.coverSrc === "string" && rawData.coverSrc.trim()) {
+        base.coverSrc = rawData.coverSrc.trim();
+      }
+      if (
+        (!base.displayName || base.displayName === "متعلّم nearfa") &&
+        (rawData.displayName || rawData.nameCustom)
+      ) {
+        const cleanNm = sanitizeName(rawData.displayName || rawData.nameCustom);
+        if (cleanNm) base.displayName = cleanNm;
+      }
+      const parsed = extractProgressDocSummary(rawData);
       base.activeLang = parsed.activeLang || base.activeLang;
       base.learningLangs = Array.from(new Set([...base.learningLangs, ...parsed.learningLangs]));
       base.dailyGoal = Math.max(base.dailyGoal, parsed.dailyGoal);

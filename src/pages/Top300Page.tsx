@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { AdminUserInspectorSheet } from "../components/AdminUserInspectorSheet";
 import { UserAvatar } from "../components/UserAvatar";
 import { Button } from "../components/ui/button";
 import { getLearningSummary } from "../lib/achievements";
@@ -50,7 +51,7 @@ const PERIOD_TABS: Array<{ id: LeaderboardPeriod; label: string; heading: string
   {
     id: "daily",
     label: "اليومي",
-    heading: "التوب ٣٠٠ اليوم",
+    heading: "التوب ١٠٠ اليوم",
     subtitle: "مباشر وحقيقي",
     emptyTitle: "القائمة بانتظار أول الحسابات النشطة اليوم",
     usageLabel: "أكثر الحسابات نشاطاً وتعلّماً اليوم",
@@ -58,7 +59,7 @@ const PERIOD_TABS: Array<{ id: LeaderboardPeriod; label: string; heading: string
   {
     id: "weekly",
     label: "الأسبوعي",
-    heading: "التوب ٣٠٠ الأسبوعي",
+    heading: "التوب ١٠٠ الأسبوعي",
     subtitle: "آخر ٧ أيام · حقيقي",
     emptyTitle: "لا توجد بيانات نشاط خلال هذا الأسبوع بعد",
     usageLabel: "أكثر الحسابات نشاطاً خلال آخر ٧ أيام",
@@ -66,7 +67,7 @@ const PERIOD_TABS: Array<{ id: LeaderboardPeriod; label: string; heading: string
   {
     id: "monthly",
     label: "الشهري",
-    heading: "التوب ٣٠٠ الشهري",
+    heading: "التوب ١٠٠ الشهري",
     subtitle: "آخر ٣٠ يوماً · حقيقي",
     emptyTitle: "لا توجد بيانات نشاط خلال هذا الشهر بعد",
     usageLabel: "أكثر الحسابات نشاطاً خلال آخر ٣٠ يوماً",
@@ -110,6 +111,11 @@ export function Top300Page() {
   const [langFilter, setLangFilter] = useState<string>("all");
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState(privacy.customNickname);
+  const [inspectTarget, setInspectTarget] = useState<{
+    userId: string;
+    displayName: string;
+    avatarUrl?: string;
+  } | null>(null);
 
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -127,11 +133,11 @@ export function Top300Page() {
         if (!reward) return;
         if (reward.goldenGranted > 0) {
           toast.success(
-            `مبروك المركز #${reward.rank} في توب ٣٠٠ أمس! حصلت على +${reward.goldenGranted} مفتاح ذهبي (كل مفتاح يفتح مرحلة)`,
+            `مبروك المركز #${reward.rank} في توب ١٠٠ أمس! حصلت على +${reward.goldenGranted} مفتاح ذهبي (كل مفتاح يفتح مرحلة)`,
           );
         } else if (reward.normalGranted > 0) {
           toast.success(
-            `مبروك المركز #${reward.rank} في توب ٣٠٠ أمس! حصلت على +${reward.normalGranted} مفاتيح للمسار`,
+            `مبروك المركز #${reward.rank} في توب ١٠٠ أمس! حصلت على +${reward.normalGranted} مفاتيح للمسار`,
           );
         }
       })
@@ -276,7 +282,7 @@ export function Top300Page() {
     if (err) {
       toast.error(err);
     } else {
-      toast.success("تم ربط حساب Google وتثبيت وقتك في التوب ٣٠٠");
+      toast.success("تم ربط حساب Google وتثبيت وقتك في التوب ١٠٠");
       void loadLeaderboard(false);
     }
   };
@@ -501,7 +507,7 @@ export function Top300Page() {
                     <UserCheck className="size-4 shrink-0 text-primary" />
                     <span>
                       {myEntry
-                        ? `أنت ظاهر الآن في التوب ٣٠٠ (#${myEntry.rank}) باسم «${myPublicName}»`
+                        ? `أنت ظاهر الآن في التوب ١٠٠ (#${myEntry.rank}) باسم «${myPublicName}»`
                         : "أضف اسمك ليظهر بدلاً من الرمز المؤقت"}
                     </span>
                   </div>
@@ -552,7 +558,7 @@ export function Top300Page() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-[#3B2518]">
               <Crown className="size-4 text-[#9E6E46]" />
-              <span>جوائز المفاتيح لأوائل التوب ٣٠٠</span>
+              <span>جوائز المفاتيح لأوائل التوب ١٠٠</span>
             </div>
             <div className="flex items-center gap-2.5 text-[11px] font-bold">
               <span className="inline-flex items-center gap-1 text-[#9E6E46]">
@@ -597,7 +603,7 @@ export function Top300Page() {
       {/* Period Switcher: اليومي | الأسبوعي | الشهري */}
       <div
         role="tablist"
-        aria-label="الفترة الزمنية للتوب ٣٠٠"
+        aria-label="الفترة الزمنية للتوب ١٠٠"
         className="mt-3 grid grid-cols-3 gap-1.5 rounded-2xl border border-[#C9A27C]/55 bg-[#EFE2CB]/65 p-1"
       >
         {PERIOD_TABS.map((tab) => {
@@ -633,7 +639,7 @@ export function Top300Page() {
           <span className="text-[#C9A27C]">·</span>
           <span className="font-display font-bold tabular-nums text-[#4A3222]">
             {langFilter === "all"
-              ? `${entries.length.toLocaleString("en-US")} متعلّم حقيقي (من 300)`
+              ? `${entries.length.toLocaleString("en-US")} متعلّم حقيقي (من 100)`
               : `${visibleEntries.length.toLocaleString("en-US")} من أصل ${entries.length.toLocaleString("en-US")}`}
           </span>
           {isDev && (
@@ -728,7 +734,7 @@ export function Top300Page() {
       )}
 
       {/* Main Rectangular Leaderboard List */}
-      <section aria-label="قائمة التوب 300" className="mt-2.5">
+      <section aria-label="قائمة التوب 100" className="mt-2.5">
         {loading ? (
           <div className="space-y-2">
             {Array.from({ length: 7 }).map((_, idx) => (
@@ -775,6 +781,17 @@ export function Top300Page() {
                 key={entry.userId}
                 entry={entry}
                 isMe={Boolean(user && entry.userId === user.id)}
+                isDev={isDev}
+                onInspect={
+                  isDev
+                    ? () =>
+                        setInspectTarget({
+                          userId: entry.userId,
+                          displayName: entry.displayName,
+                          avatarUrl: entry.avatarUrl,
+                        })
+                    : undefined
+                }
               />
             ))}
           </ol>
@@ -820,13 +837,13 @@ export function Top300Page() {
 
             <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border/70 bg-background/50">
               <PrivacySwitchRow
-                title="الظهور في قائمة التوب ٣٠٠"
+                title="الظهور في قائمة التوب ١٠٠"
                 subtitle="عند الإيقاف يُحذف اسمك من القائمة العامة فوراً مع استمرار احتساب وقتك لحسابك"
                 checked={privacy.showInTop300}
                 onChange={(val) => {
                   updatePrivacy({ showInTop300: val });
                   toast.success(
-                    val ? "تم تفعيل ظهورك في التوب ٣٠٠" : "تم إخفاء ظهورك من القائمة العامة",
+                    val ? "تم تفعيل ظهورك في التوب ١٠٠" : "تم إخفاء ظهورك من القائمة العامة",
                   );
                   void loadLeaderboard(false);
                 }}
@@ -837,7 +854,7 @@ export function Top300Page() {
                 checked={privacy.hideAvatarInTop300}
                 onChange={(val) => {
                   updatePrivacy({ hideAvatarInTop300: val });
-                  toast.success(val ? "تم إخفاء صورتك في التوب ٣٠٠" : "تم إظهار صورتك في القائمة");
+                  toast.success(val ? "تم إخفاء صورتك في التوب ١٠٠" : "تم إظهار صورتك في القائمة");
                   void loadLeaderboard(false);
                 }}
               />
@@ -896,6 +913,17 @@ export function Top300Page() {
           </div>
         </div>
       )}
+
+      {inspectTarget && isDev && (
+        <AdminUserInspectorSheet
+          initialUserId={inspectTarget.userId}
+          initialHint={{
+            displayName: inspectTarget.displayName,
+            avatarUrl: inspectTarget.avatarUrl,
+          }}
+          onClose={() => setInspectTarget(null)}
+        />
+      )}
     </main>
   );
 }
@@ -903,9 +931,13 @@ export function Top300Page() {
 function LeaderboardRectangleRow({
   entry,
   isMe,
+  isDev,
+  onInspect,
 }: {
   entry: LeaderboardEntry;
   isMe: boolean;
+  isDev?: boolean;
+  onInspect?: () => void;
 }) {
   const langInfo = getLangInfo(entry.learningLang);
   const dominantCategory = getDominantStudyCategory(entry.breakdown);
@@ -913,11 +945,26 @@ function LeaderboardRectangleRow({
   return (
     <li
       dir="ltr"
+      role={isDev && onInspect ? "button" : undefined}
+      tabIndex={isDev && onInspect ? 0 : undefined}
+      onClick={isDev ? onInspect : undefined}
+      onKeyDown={
+        isDev && onInspect
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onInspect();
+              }
+            }
+          : undefined
+      }
+      title={isDev ? `فتح حساب ${entry.displayName}` : undefined}
       className={cn(
         "relative flex min-h-[62px] items-stretch overflow-hidden rounded-[17px] border-[1.5px] bg-[#362014] shadow-[0_8px_18px_-14px_rgba(59,37,24,0.45)] transition-transform duration-200 hover:-translate-y-0.5 sm:min-h-[68px]",
         isMe
           ? "border-[#E5B87B] ring-2 ring-[#C99B63]/45"
           : "border-[#9E6E46]/65",
+        isDev && onInspect && "cursor-pointer active:scale-[0.99]",
       )}
     >
       {/* Left Cream Diagonal Section: Rank + Compact Circular Avatar + Smaller Name */}
@@ -1047,7 +1094,7 @@ export function getLeaderboardPauseSummary(
     case "hidden":
       return "متوقف مؤقتاً (الصفحة في الخلفية)";
     case "not_signed_in":
-      return "سجّل حسابك لتثبيت وقتك في التوب ٣٠٠";
+      return "سجّل حسابك لتثبيت وقتك في التوب ١٠٠";
     default:
       return `يُحتسب الآن: ${STUDY_CATEGORY_LABELS[activeCategory]}`;
   }

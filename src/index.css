@@ -3233,4 +3233,25 @@ html, body {
   -webkit-backdrop-filter: blur(24px) saturate(180%);
 }
 
+@keyframes bellShake {
+  0%, 100% { transform: rotate(0deg); }
+  12% { transform: rotate(-14deg); }
+  24% { transform: rotate(12deg); }
+  36% { transform: rotate(-10deg); }
+  48% { transform: rotate(8deg); }
+  60% { transform: rotate(-4deg); }
+  72% { transform: rotate(0deg); }
+}
+
+.bell-shake {
+  transform-origin: top center;
+  animation: bellShake 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bell-shake {
+    animation: none;
+  }
+}
+
 

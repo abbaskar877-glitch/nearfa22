@@ -178,9 +178,13 @@ export async function fetchActiveBroadcasts(params: {
   user: AuthUser | null;
   uiLang: string;
   uiLangName?: string;
+  includeDismissed?: boolean;
 }): Promise<PublicBroadcastItem[]> {
-  const dismissedLocal = new Set(readGuestDismissed());
+  const includeDismissed = Boolean(params.includeDismissed);
+  const dismissedLocal = new Set(includeDismissed ? [] : readGuestDismissed());
   const localVotes = readLocalVoteMap();
+  const queryLimit = includeDismissed ? 40 : 10;
+  const maxItems = includeDismissed ? 30 : 5;
 
   try {
     const byId = new Map<string, Record<string, unknown>>();
@@ -188,7 +192,7 @@ export async function fetchActiveBroadcasts(params: {
       BROADCASTS_COL(),
       where("active", "==", true),
       where("targetMode", "==", "all"),
-      limit(10),
+      limit(queryLimit),
     );
     const allSnap = await getDocs(qAll);
     allSnap.forEach((d) => {
@@ -201,7 +205,7 @@ export async function fetchActiveBroadcasts(params: {
         BROADCASTS_COL(),
         where("active", "==", true),
         where("targetUserIds", "array-contains", fbUser.uid),
-        limit(10),
+        limit(queryLimit),
       );
       const mineSnap = await getDocs(qMine).catch(() => null);
       mineSnap?.forEach((d) => {
@@ -210,19 +214,21 @@ export async function fetchActiveBroadcasts(params: {
     }
 
     const activeEntries = Array.from(byId.entries())
-      .filter(([id]) => !dismissedLocal.has(id))
+      .filter(([id]) => includeDismissed || !dismissedLocal.has(id))
       .sort((a, b) => toEpochMs(b[1].createdAt) - toEpochMs(a[1].createdAt))
-      .slice(0, 5);
+      .slice(0, maxItems);
 
     const results: PublicBroadcastItem[] = [];
     for (const [id, data] of activeEntries) {
       let myVote: string | null = localVotes[id] ?? null;
       if (fbUser) {
         try {
-          const dismissSnap = await getDoc(doc(db, "broadcasts", id, "dismissals", fbUser.uid));
-          if (dismissSnap.exists()) {
-            addGuestDismissed(id);
-            continue;
+          if (!includeDismissed) {
+            const dismissSnap = await getDoc(doc(db, "broadcasts", id, "dismissals", fbUser.uid));
+            if (dismissSnap.exists()) {
+              addGuestDismissed(id);
+              continue;
+            }
           }
           if (!myVote) {
             const voteSnap = await getDoc(doc(db, "broadcasts", id, "votes", fbUser.uid));
@@ -259,7 +265,7 @@ export async function fetchActiveBroadcasts(params: {
     if (!res.ok) return [];
     const data = (await res.json()) as { broadcasts?: PublicBroadcastItem[] };
     const list = Array.isArray(data.broadcasts) ? data.broadcasts : [];
-    return list.filter((b) => !dismissedLocal.has(b.id));
+    return includeDismissed ? list : list.filter((b) => !dismissedLocal.has(b.id));
   } catch {
     return [];
   }

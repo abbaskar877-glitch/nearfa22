@@ -797,15 +797,26 @@ service cloud.firestore {
       allow list: if isAdmin() || (isActiveAccount() && existing().userId == request.auth.uid);
       allow create: if isActiveAccount()
         && isValidId(threadId)
-        && request.auth.uid == threadId
         && isValidSupportThread(incoming(), threadId)
         && incoming().status == 'open'
-        && incoming().lastSenderRole == 'user'
-        && incoming().unreadByAdmin == true
-        && incoming().unreadByUser == false
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && !exists(/databases/$(database)/documents/banned_authors/$(threadId));
+        && (
+          (
+            request.auth.uid == threadId
+            && incoming().lastSenderRole == 'user'
+            && incoming().unreadByAdmin == true
+            && incoming().unreadByUser == false
+            && !exists(/databases/$(database)/documents/banned_authors/$(threadId))
+          )
+          ||
+          (
+            isPrimaryAdmin()
+            && incoming().lastSenderRole == 'admin'
+            && incoming().unreadByAdmin == false
+            && incoming().unreadByUser == true
+          )
+        );
       allow update: if isActiveAccount()
         && isValidId(threadId)
         && isValidSupportThread(incoming(), threadId)
@@ -861,7 +872,7 @@ service cloud.firestore {
               isAdmin()
               && incoming().senderRole == 'admin'
               && incoming().senderId == request.auth.uid
-              && exists(/databases/$(database)/documents/support_threads/$(threadId))
+              && existsAfter(/databases/$(database)/documents/support_threads/$(threadId))
             )
             ||
             (

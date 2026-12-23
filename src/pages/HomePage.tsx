@@ -63,6 +63,7 @@ import { DailyStudyPlanCard } from "../components/DailyStudyPlanCard";
 import { GreetingsHeroCarousel } from "../components/GreetingsHeroCarousel";
 import { Icon3D, TileIcon3D } from "../components/Icon3D";
 import { BroadcastNoticeBanner } from "../components/BroadcastNoticeBanner";
+import { NotificationsBell } from "../components/NotificationsBell";
 import { CorePathStepsCard } from "../components/CorePathStepsCard";
 import { NovaMoreFeaturesShowcase } from "../components/NovaMoreFeaturesShowcase";
 import { PodcastCapsulePlayer } from "../components/PodcastCapsulePlayer";
@@ -131,7 +132,7 @@ const HOME_TABS: Array<{ id: HomeTabId; label: string }> = [
   { id: "vocab", label: "المفردات" },
   { id: "sentences", label: "الجمل" },
   { id: "routine", label: "المهام" },
-  { id: "top300", label: "التوب ٣٠٠" },
+  { id: "top300", label: "التوب ١٠٠" },
 ];
 
 const QUICK_ARAB_COUNTRIES = [
@@ -1463,6 +1464,7 @@ export function HomePage() {
               </span>
               <span className="truncate">{activeLangName}</span>
             </Link>
+            <NotificationsBell />
           </div>
         </header>
 
@@ -2413,7 +2415,7 @@ export function HomePage() {
                   />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-muted-foreground">التوب 300 اليومي</p>
+                  <p className="text-[11px] font-semibold text-muted-foreground">التوب 100 اليومي</p>
                   <p className="font-display mt-0.5 truncate text-[14.5px] font-extrabold text-foreground tabular-nums">
                     {todayMinutes} د اليوم
                   </p>
@@ -4466,7 +4468,7 @@ function Top300HomeCard({
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-bold">التوب ٣٠٠ اليوم</p>
+            <p className="text-sm font-bold">التوب ١٠٠ اليوم</p>
             {showGlobalUsage && (
               <span className="font-display text-[11px] font-semibold tabular-nums text-muted-foreground">
                 · {formatDailyHoursNumeric(globalDailyUsageSeconds)} س الكل
@@ -4475,7 +4477,7 @@ function Top300HomeCard({
           </div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {todayActiveSeconds > 0
-              ? `وقتك الفعلي: ${formatLeaderboardHours(todayActiveSeconds)}${isRegisteredUser ? " · يظهر في التوب ٣٠٠" : " · أضف اسمك للترتيب"}`
+              ? `وقتك الفعلي: ${formatLeaderboardHours(todayActiveSeconds)}${isRegisteredUser ? " · يظهر في التوب ١٠٠" : " · أضف اسمك للترتيب"}`
               : "تعلّم واستخدام فعلي مباشر عبر جميع أقسام التطبيق"}
           </p>
         </div>
@@ -4485,7 +4487,7 @@ function Top300HomeCard({
       {!isRegisteredUser && todayActiveSeconds >= 5 && (
         <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/40 px-3 py-2">
           <span className="truncate text-[11px] font-medium text-muted-foreground">
-            سجّل بحساب Google للظهور في التوب ٣٠٠
+            سجّل بحساب Google للظهور في التوب ١٠٠
           </span>
           <button
             type="button"

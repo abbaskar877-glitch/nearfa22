@@ -1454,7 +1454,7 @@ async function buildRankedLeaderboard(
   const ranked: LeaderboardEntry[] = Array.from(mergedMap.values())
     .filter((entry) => entry.activeSeconds > 0 && entry.userId !== "guest")
     .sort((a, b) => b.activeSeconds - a.activeSeconds || a.displayName.localeCompare(b.displayName))
-    .slice(0, 300)
+    .slice(0, 100)
     .map((entry, idx) => {
       const rank = idx + 1;
       const tier = getRankClassification(rank);
@@ -1853,7 +1853,7 @@ export async function fetchTop300ForPeriod(
   const ranked: LeaderboardEntry[] = Array.from(mergedMap.values())
     .filter((entry) => entry.activeSeconds > 0 && entry.userId !== "guest")
     .sort((a, b) => b.activeSeconds - a.activeSeconds || a.displayName.localeCompare(b.displayName))
-    .slice(0, 300)
+    .slice(0, 100)
     .map((entry, idx) => {
       const rank = idx + 1;
       const tier = getRankClassification(rank);
