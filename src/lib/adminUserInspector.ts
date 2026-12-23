@@ -381,7 +381,8 @@ export async function inspectUserAccountAdmin(
 
   // 2) Cloud Firestore inspection (strictly non-PII paths only — NEVER reads account/profile email!)
   try {
-    const progressRef = isQuick
+    const unifiedRef = !isQuick ? doc(db, "users", cleanUid) : null;
+    const legacyProgressRef = isQuick
       ? doc(db, "quick_sync", cleanUid)
       : doc(db, "users", cleanUid, "sync", "progress");
     const studyRef = isQuick
@@ -390,12 +391,14 @@ export async function inspectUserAccountAdmin(
     const subRef = doc(db, "subscriptions", cleanUid);
     const banRef = doc(db, "banned_authors", cleanUid);
 
-    const [progressSnap, studySnap, subSnap, banSnap] = await Promise.all([
-      getDoc(progressRef).catch(() => null),
+    const [unifiedSnap, legacyProgressSnap, studySnap, subSnap, banSnap] = await Promise.all([
+      unifiedRef ? getDoc(unifiedRef).catch(() => null) : Promise.resolve(null),
+      getDoc(legacyProgressRef).catch(() => null),
       getDoc(studyRef).catch(() => null),
       getDoc(subRef).catch(() => null),
       getDoc(banRef).catch(() => null),
     ]);
+    const progressSnap = unifiedSnap && unifiedSnap.exists() ? unifiedSnap : legacyProgressSnap;
 
     if (progressSnap && progressSnap.exists()) {
       const parsed = extractProgressDocSummary(progressSnap.data() as Record<string, unknown>);

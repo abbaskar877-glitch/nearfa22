@@ -1,0 +1,458 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Clock,
+  Crown,
+  Gift,
+  LoaderCircle,
+  Search,
+  Send,
+  Sparkles,
+  UserCheck,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  formatGiftProLabelAr,
+  listDeveloperGiftsAdmin,
+  searchUsersForGiftAdmin,
+  sendDeveloperGiftAdmin,
+  type DeveloperGiftRecord,
+  type GiftProPlan,
+  type GiftSearchCandidate,
+} from "../lib/developerGifts";
+import { getLangInfo } from "../lib/prefs";
+import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
+
+function parseTargetInput(raw: string): {
+  targetUserId?: string;
+  targetEmail?: string;
+  targetName?: string;
+} {
+  const clean = raw.trim();
+  if (!clean) return {};
+  if (clean.includes("@")) {
+    return { targetEmail: clean.toLowerCase() };
+  }
+  // Firebase UIDs or Quick UIDs (`u_...`) are ASCII alphanumeric/_/- with no spaces and length >= 10
+  if (/^(u_[a-zA-Z0-9_-]{8,78}|[a-zA-Z0-9_-]{20,128})$/.test(clean)) {
+    return { targetUserId: clean };
+  }
+  return { targetName: clean };
+}
+
+function formatSentTime(ts: number): string {
+  try {
+    return new Date(ts).toLocaleString("ar-IQ", {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
+}
+
+export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
+  const [targetInput, setTargetInput] = useState("");
+  const [selectedCandidate, setSelectedCandidate] = useState<GiftSearchCandidate | null>(null);
+  const [candidates, setCandidates] = useState<GiftSearchCandidate[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const [bonusXp, setBonusXp] = useState("1000");
+  const [proPlan, setProPlan] = useState<GiftProPlan>("none");
+  const [title, setTitle] = useState("هدية خاصة من مطوّر التطبيق!");
+  const [message, setMessage] = useState("شكراً لاستخدامك التطبيق — استمتع بهذه الهدية!");
+  const [sending, setSending] = useState(false);
+
+  const [sentGifts, setSentGifts] = useState<DeveloperGiftRecord[]>([]);
+  const [loadingGifts, setLoadingGifts] = useState(true);
+
+  const loadHistory = useCallback(async () => {
+    setLoadingGifts(true);
+    try {
+      const list = await listDeveloperGiftsAdmin();
+      setSentGifts(list);
+    } catch {
+      // ignore initial history load error
+    } finally {
+      setLoadingGifts(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHistory();
+  }, [loadHistory]);
+
+  useEffect(() => {
+    const q = targetInput.trim();
+    if (selectedCandidate && q === (selectedCandidate.email || selectedCandidate.displayName)) {
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setSearching(true);
+      void searchUsersForGiftAdmin(q)
+        .then((res) => {
+          if (!cancelled) setCandidates(res);
+        })
+        .catch(() => {
+          if (!cancelled) setCandidates([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [targetInput, selectedCandidate]);
+
+  const handlePickCandidate = (c: GiftSearchCandidate) => {
+    setSelectedCandidate(c);
+    setTargetInput(c.email || c.displayName);
+  };
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sending) return;
+    const xpNum = Math.max(0, Math.floor(Number(bonusXp) || 0));
+    if (xpNum === 0 && proPlan === "none") {
+      toast.error("أضف نقاط XP أو اختر باقة Pro أولاً.");
+      return;
+    }
+
+    const parsedManual = parseTargetInput(targetInput);
+    const payload = selectedCandidate
+      ? {
+          targetUserId: selectedCandidate.userId,
+          targetEmail: selectedCandidate.email,
+          targetName: selectedCandidate.displayName,
+          targetDisplayLabel: `${selectedCandidate.displayName}${selectedCandidate.email ? ` (${selectedCandidate.email})` : ""}`,
+          bonusXp: xpNum,
+          proPlan,
+          title: title.trim(),
+          message: message.trim(),
+        }
+      : {
+          ...parsedManual,
+          targetDisplayLabel: targetInput.trim(),
+          bonusXp: xpNum,
+          proPlan,
+          title: title.trim(),
+          message: message.trim(),
+        };
+
+    if (!payload.targetUserId && !payload.targetEmail && !payload.targetName) {
+      toast.error("اكتب اسم المستخدم أو بريده الإلكتروني أو معرّف الحساب.");
+      return;
+    }
+
+    setSending(true);
+    try {
+      const created = await sendDeveloperGiftAdmin(payload);
+      setSentGifts((prev) => [created, ...prev]);
+      toast.success(`تم إرسال الهدية إلى «${created.targetDisplayLabel}» بنجاح!`);
+      setSelectedCandidate(null);
+      setTargetInput("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر إرسال الهدية.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="إرسال هدية لمستخدم"
+      className="fixed inset-0 z-50 flex items-stretch justify-center bg-background/80 backdrop-blur-sm sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="surface mx-auto flex h-[100dvh] w-full max-w-md animate-rise flex-col overflow-hidden sm:h-[calc(100dvh-2rem)] sm:rounded-3xl sm:border sm:border-border/70 sm:shadow-2xl"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))]">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-300">
+              <Gift className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-bold">إرسال هدية لمستخدم</h2>
+              <p className="truncate text-[11px] text-muted-foreground">
+                ابحث بالاسم أو البريد أو معرّف الحساب وأرسل XP أو Pro
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-muted transition active:scale-95"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <form onSubmit={(e) => void handleSend(e)} className="space-y-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-foreground">
+                المستلم (الاسم، البريد الإلكتروني، أو UID)
+              </label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={targetInput}
+                  onChange={(e) => {
+                    setSelectedCandidate(null);
+                    setTargetInput(e.target.value);
+                  }}
+                  placeholder="اكتب اسماً أو بريداً إلكترونياً أو UID..."
+                  className="h-10 w-full rounded-xl border border-input bg-background pr-9 pl-3 text-xs outline-none focus:border-primary"
+                />
+              </div>
+
+              {selectedCandidate && (
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-[11px]">
+                  <span className="flex min-w-0 items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
+                    <UserCheck className="size-3.5 shrink-0" />
+                    <span className="truncate">
+                      محدّد: {selectedCandidate.displayName}
+                      {selectedCandidate.email ? ` · ${selectedCandidate.email}` : ""}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCandidate(null);
+                      setTargetInput("");
+                    }}
+                    className="shrink-0 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                  >
+                    تغيير
+                  </button>
+                </div>
+              )}
+
+              {!selectedCandidate && (
+                <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-1.5">
+                  <div className="flex items-center justify-between px-2 py-1 text-[10px] text-muted-foreground">
+                    <span>الحسابات المطابقة</span>
+                    {searching && <LoaderCircle className="size-3 animate-spin text-primary" />}
+                  </div>
+                  {candidates.length === 0 ? (
+                    <p className="px-2 py-2 text-center text-[11px] text-muted-foreground">
+                      {targetInput.trim()
+                        ? "سيُرسل مباشرة بالاسم أو البريد الذي أدخلته عند تسجيل دخول المستخدم."
+                        : "لا توجد حسابات مطابقة"}
+                    </p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {candidates.slice(0, 8).map((c) => {
+                        const langInfo = getLangInfo(c.activeLang);
+                        return (
+                          <li key={c.userId}>
+                            <button
+                              type="button"
+                              onClick={() => handlePickCandidate(c)}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-right transition hover:bg-card"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-bold text-foreground">
+                                  {c.displayName}
+                                </p>
+                                <p
+                                  dir="ltr"
+                                  className="truncate text-[10px] text-muted-foreground"
+                                >
+                                  {c.email || c.userId}
+                                </p>
+                              </div>
+                              <div className="shrink-0 text-left text-[10px] text-muted-foreground tabular-nums">
+                                <span>{langInfo.flag}</span>
+                                <span className="mr-1 font-bold text-primary">
+                                  {c.xp.toLocaleString("en-US")} XP
+                                </span>
+                              </div>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-foreground">
+                نقاط الخبرة (XP)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={500000}
+                  step={50}
+                  dir="ltr"
+                  value={bonusXp}
+                  onChange={(e) => setBonusXp(e.target.value)}
+                  className="h-10 w-28 rounded-xl border border-input bg-background px-3 text-center font-display text-sm font-bold outline-none focus:border-primary"
+                />
+                <div className="flex flex-1 flex-wrap gap-1.5">
+                  {[250, 500, 1000, 5000].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setBonusXp(String(preset))}
+                      className={cn(
+                        "h-8 rounded-lg border px-2 text-[11px] font-bold tabular-nums transition",
+                        Number(bonusXp) === preset
+                          ? "border-primary bg-primary/15 text-primary"
+                          : "border-border bg-muted/50 text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      +{preset.toLocaleString("en-US")}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-foreground">
+                إضافة اشتراك Pro (اختياري)
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(
+                  [
+                    { id: "none", label: "بدون" },
+                    { id: "monthly", label: "شهري" },
+                    { id: "yearly", label: "سنوي" },
+                    { id: "lifetime", label: "دائم" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setProPlan(opt.id)}
+                    className={cn(
+                      "h-9 rounded-xl text-[11px] font-bold transition",
+                      proPlan === opt.id
+                        ? "bg-amber-500 text-white shadow-xs"
+                        : "border border-border bg-muted/40 text-foreground",
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <input
+                type="text"
+                maxLength={80}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="عنوان الهدية"
+                className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs font-semibold outline-none focus:border-primary"
+              />
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="رسالة قصيرة تظهر للمستخدم مع الهدية"
+                className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary"
+              />
+            </div>
+
+            <Button
+              type="submit"
+              disabled={sending || !targetInput.trim()}
+              className="h-11 w-full gap-2 rounded-2xl text-sm font-bold"
+            >
+              {sending ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : (
+                <Send className="size-4" />
+              )}
+              <span>إرسال الهدية الآن</span>
+            </Button>
+          </form>
+
+          <section className="border-t border-border/60 pt-3">
+            <h3 className="mb-2 text-xs font-bold text-foreground">
+              سجل الهدايا المُرسلة ({sentGifts.length})
+            </h3>
+            {loadingGifts ? (
+              <div className="grid h-16 place-items-center">
+                <LoaderCircle className="size-4 animate-spin text-primary" />
+              </div>
+            ) : sentGifts.length === 0 ? (
+              <p className="rounded-xl bg-muted/40 py-4 text-center text-[11px] text-muted-foreground">
+                لم تُرسل هدايا بعد
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {sentGifts.slice(0, 20).map((g) => (
+                  <li
+                    key={g.giftId}
+                    className="rounded-xl border border-border/60 bg-muted/25 px-3 py-2.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-bold text-foreground">
+                        {g.targetDisplayLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                          g.status === "claimed"
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+                        )}
+                      >
+                        {g.status === "claimed" ? (
+                          <>
+                            <CheckCircle2 className="size-3" /> تم الاستلام
+                          </>
+                        ) : (
+                          <>
+                            <Clock className="size-3" /> قيد الانتظار
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                      {g.bonusXp > 0 && (
+                        <span className="inline-flex items-center gap-0.5 font-bold text-primary">
+                          <Sparkles className="size-3" /> +{g.bonusXp.toLocaleString("en-US")} XP
+                        </span>
+                      )}
+                      {g.proPlan !== "none" && (
+                        <span className="inline-flex items-center gap-0.5 font-bold text-amber-600 dark:text-amber-300">
+                          <Crown className="size-3" /> {formatGiftProLabelAr(g.proPlan)}
+                        </span>
+                      )}
+                      <span className="mr-auto text-[10px] tabular-nums">
+                        {formatSentTime(g.createdAt)}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

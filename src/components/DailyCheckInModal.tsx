@@ -1,10 +1,13 @@
-import { Check, Crown, Flame, Gem, KeyRound, Lock, Ticket, X } from "lucide-react";
+import { Check, Crown, Flame, Gem, KeyRound, Lock, Sparkles, Ticket, X } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import {
   useDailyCheckIn,
   type DailyRewardSpec,
   type DailyRewardType,
 } from "../lib/dailyCheckIn";
+import { useLevelProgress } from "../lib/levelSystem";
 import { usePrefs } from "../lib/prefs";
 import { useStageKeys } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
@@ -26,6 +29,20 @@ function RewardArtwork({ type, claimed }: { type: DailyRewardType; claimed?: boo
         )}
       >
         <Crown className="size-5.5" strokeWidth={2.2} />
+      </div>
+    );
+  }
+  if (type === "xp") {
+    return (
+      <div
+        className={cn(
+          "relative grid size-11 shrink-0 place-items-center rounded-2xl border shadow-sm",
+          claimed
+            ? "border-[#9E6E46]/20 bg-[#EFE6D4] text-[#8E6F55]"
+            : "border-[#1E6B47]/40 bg-gradient-to-br from-[#E2F5EB] via-[#A9E0C4] to-[#5BB689] text-[#11422C]",
+        )}
+      >
+        <Sparkles className="size-5.5" strokeWidth={2.2} />
       </div>
     );
   }
@@ -75,6 +92,9 @@ function rewardDescription(reward: DailyRewardSpec, isAr: boolean): string {
   if (reward.type === "goldenKey") {
     return isAr ? "يفتح أي مرحلة فوراً" : "Unlocks any stage instantly";
   }
+  if (reward.type === "xp") {
+    return isAr ? "ترفع مستواك وتفتح المزايا" : "Boosts your level & unlocks";
+  }
   if (reward.type === "gem") {
     return isAr ? "تُضاف إلى رصيد الجواهر" : "Added to your gems";
   }
@@ -86,6 +106,9 @@ function rewardDescription(reward: DailyRewardSpec, isAr: boolean): string {
 
 export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
   const [prefs] = usePrefs();
+  const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
+  const { totalXp } = useLevelProgress();
   const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
   const checkIn = useDailyCheckIn();
   const stageKeys = useStageKeys(prefs.active);
@@ -227,44 +250,83 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
         </div>
 
         {/* Live Compact Balance Strip at Bottom */}
-        <div className="grid grid-cols-4 gap-1 border-t border-[#9E6E46]/18 bg-[#F4ECDC] px-4 py-3 text-center">
-          <div>
-            <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-              <KeyRound className="size-3.5 text-[#9E6E46]" />
-              {stageKeys.keys}
-            </p>
-            <p className="text-[9.5px] font-bold text-[#755B4A]">
-              {isAr ? "مفاتيح" : "Keys"}
-            </p>
+        {isDev ? (
+          <div className="grid grid-cols-4 gap-1 border-t border-[#9E6E46]/18 bg-[#F4ECDC] px-4 py-3 text-center">
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <KeyRound className="size-3.5 text-[#9E6E46]" />
+                {stageKeys.keys}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">
+                {isAr ? "مفاتيح" : "Keys"}
+              </p>
+            </div>
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <Crown className="size-3.5 text-[#B67A28]" />
+                {stageKeys.goldenKeys}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">
+                {isAr ? "ذهبية" : "Gold"}
+              </p>
+            </div>
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <Gem className="size-3.5 text-[#1E6C93]" />
+                {stageKeys.gems}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">
+                {isAr ? "جواهر" : "Gems"}
+              </p>
+            </div>
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <Ticket className="size-3.5 text-[#8A5630]" />
+                {stageKeys.vouchers ?? 0}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">
+                {isAr ? "قسائم" : "Passes"}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-              <Crown className="size-3.5 text-[#B67A28]" />
-              {stageKeys.goldenKeys}
-            </p>
-            <p className="text-[9.5px] font-bold text-[#755B4A]">
-              {isAr ? "ذهبية" : "Gold"}
-            </p>
+        ) : (
+          <div className="grid grid-cols-4 gap-1 border-t border-[#9E6E46]/18 bg-[#F4ECDC] px-4 py-3 text-center">
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <Flame className="size-3.5 text-[#C05A1C]" />
+                {checkIn.effectiveStreak}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">
+                {isAr ? "الستريك" : "Streak"}
+              </p>
+            </div>
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <Sparkles className="size-3.5 text-[#1E6B47]" />
+                {totalXp.toLocaleString("en-US")}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">XP</p>
+            </div>
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <KeyRound className="size-3.5 text-[#9E6E46]" />
+                {stageKeys.keys}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">
+                {isAr ? "مفاتيح" : "Keys"}
+              </p>
+            </div>
+            <div>
+              <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
+                <Crown className="size-3.5 text-[#B67A28]" />
+                {stageKeys.goldenKeys}
+              </p>
+              <p className="text-[9.5px] font-bold text-[#755B4A]">
+                {isAr ? "ذهبية" : "Gold"}
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-              <Gem className="size-3.5 text-[#1E6C93]" />
-              {stageKeys.gems}
-            </p>
-            <p className="text-[9.5px] font-bold text-[#755B4A]">
-              {isAr ? "جواهر" : "Gems"}
-            </p>
-          </div>
-          <div>
-            <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-              <Ticket className="size-3.5 text-[#8A5630]" />
-              {stageKeys.vouchers}
-            </p>
-            <p className="text-[9.5px] font-bold text-[#755B4A]">
-              {isAr ? "قسائم" : "Passes"}
-            </p>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

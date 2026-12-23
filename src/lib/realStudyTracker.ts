@@ -1,26 +1,7 @@
 import { useEffect, useState } from "react";
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  runTransaction,
-  serverTimestamp,
-  where,
-  deleteField,
-} from "firebase/firestore";
 import { getTodayDateKey } from "./analytics";
 import { AUTH_CHANGE_EVENT, getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
-import {
-  auth,
-  db,
-  handleFirestoreError,
-  isFirestoreOfflineOrUnavailable,
-  OperationType,
-} from "./firebase";
+import { auth } from "./firebase";
 import { getSpeechPlaybackState } from "./prefs";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
@@ -37,9 +18,6 @@ const MAX_DISPLAY_NAME_LEN = 40;
 const MAX_AVATAR_URL_LEN = 15500;
 const MAX_DELTA_PER_SYNC = 600;
 const SERVER_HEARTBEAT_THRESHOLD_SEC = 60;
-const FIRESTORE_STUDY_SYNC_INTERVAL_MS = 10 * 60 * 1000;
-const FIRESTORE_STUDY_MIN_DELTA_SEC = 60;
-const FIRESTORE_TOP300_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const ACTIVE_LEARNING_IDLE_MS = 30_000;
 const HUB_LEARNING_IDLE_MS = 22_000;
@@ -702,8 +680,6 @@ function hasActivePlayingMediaElement(): boolean {
 let lastHumanInteractionAt = typeof window !== "undefined" ? Date.now() : 0;
 let lastLearningPulseAt = 0;
 let lastSyncedAtGlobal: number | null = null;
-let lastCloudSyncedSeconds = 0;
-let lastCloudSyncedActorKey = "";
 let trackerLiveState: RealStudyTrackerState = {
   isTrackingNow: false,
   pauseReason: null,
@@ -763,206 +739,6 @@ export function useRealStudyTrackerState(): RealStudyTrackerState {
   return state;
 }
 
-function isFirestorePermissionError(err: unknown): boolean {
-  const code =
-    typeof err === "object" && err !== null && "code" in err
-      ? String((err as { code?: unknown }).code)
-      : "";
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return code === "permission-denied" || msg.includes("Missing or insufficient permissions");
-}
-
-let firestoreWriteQueue: Promise<unknown> = Promise.resolve();
-
-function withFirestoreStudyLock<T>(task: () => Promise<T>): Promise<T> {
-  const next = firestoreWriteQueue.then(task, task);
-  firestoreWriteQueue = next.catch(() => undefined);
-  return next;
-}
-
-async function syncQuickUserToFirestore(_params: {
-  uid: string;
-  dateKey: string;
-  displayName: string;
-  avatarUrl?: string;
-  learningLang: string;
-  deltaSeconds: number;
-  privacy: Top300PrivacyPrefs;
-}): Promise<{ ok: boolean; remoteSeconds?: number }> {
-  // Quick account leaderboards persist strictly through authenticated /api/leaderboard/* endpoints
-  return { ok: true };
-}
-
-async function syncUserToFirestore(params: {
-  uid: string;
-  dateKey: string;
-  displayName: string;
-  avatarUrl?: string;
-  learningLang: string;
-  deltaSeconds: number;
-  privacy: Top300PrivacyPrefs;
-}): Promise<{ ok: boolean; remoteSeconds?: number }> {
-  const fbUser = auth.currentUser;
-  if (!fbUser || fbUser.uid !== params.uid || !fbUser.emailVerified) {
-    if (VALID_QUICK_ID_PATTERN.test(params.uid)) {
-      return syncQuickUserToFirestore(params);
-    }
-    return { ok: false };
-  }
-
-  return withFirestoreStudyLock(async () => {
-    const privateRef = doc(db, "users", params.uid, "daily_study", params.dateKey);
-    const publicRef = doc(db, "leaderboard_days", params.dateKey, "entries", params.uid);
-
-    let currentPrivateSeconds = 0;
-
-    try {
-      currentPrivateSeconds = await runTransaction(db, async (tx) => {
-        const privateSnap = await tx.get(privateRef);
-        const rawDelta = Number.isFinite(params.deltaSeconds) ? params.deltaSeconds : 0;
-        const safeDelta = Math.max(0, Math.min(MAX_DELTA_PER_SYNC, Math.floor(rawDelta)));
-
-        if (!privateSnap.exists()) {
-          const nextSec = safeDelta;
-          tx.set(privateRef, {
-            userId: params.uid,
-            dateKey: params.dateKey,
-            learningLang: params.learningLang,
-            activeSeconds: nextSec,
-            showInTop300: params.privacy.showInTop300,
-            hideAvatarInTop300: params.privacy.hideAvatarInTop300,
-            ...(params.privacy.customNickname
-              ? { privacyDisplayName: params.privacy.customNickname }
-              : {}),
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          return nextSec;
-        }
-
-        const pd = privateSnap.data();
-        const existingSec = Math.max(0, Math.floor(Number(pd?.activeSeconds) || 0));
-        const nextSec = Math.min(86400, existingSec + safeDelta);
-        const updatePayload: Record<string, unknown> = {
-          learningLang: params.learningLang,
-          activeSeconds: nextSec,
-          showInTop300: params.privacy.showInTop300,
-          hideAvatarInTop300: params.privacy.hideAvatarInTop300,
-          updatedAt: serverTimestamp(),
-        };
-        if (params.privacy.customNickname) {
-          updatePayload.privacyDisplayName = params.privacy.customNickname;
-        } else if ("privacyDisplayName" in (pd ?? {})) {
-          updatePayload.privacyDisplayName = deleteField();
-        }
-        tx.update(privateRef, updatePayload);
-        return nextSec;
-      });
-    } catch (err) {
-      if (isFirestorePermissionError(err)) {
-        try {
-          handleFirestoreError(
-            err,
-            OperationType.WRITE,
-            `users/${params.uid}/daily_study/${params.dateKey}`,
-          );
-        } catch {
-          // structured error logged
-        }
-        return { ok: false };
-      }
-      if (isFirestoreOfflineOrUnavailable(err)) {
-        return { ok: false };
-      }
-      return { ok: false };
-    }
-
-    // Sync or remove public Top 300 entry strictly respecting user privacy
-    try {
-      await runTransaction(db, async (tx) => {
-        const publicSnap = await tx.get(publicRef);
-
-        if (!params.privacy.showInTop300) {
-          if (publicSnap.exists()) {
-            tx.delete(publicRef);
-          }
-          return;
-        }
-
-        if (currentPrivateSeconds < 1) {
-          return;
-        }
-
-        if (!publicSnap.exists()) {
-          const initialPublicSec = Math.min(MAX_DELTA_PER_SYNC, currentPrivateSeconds);
-          tx.set(publicRef, {
-            userId: params.uid,
-            dateKey: params.dateKey,
-            displayName: params.displayName,
-            ...(params.avatarUrl ? { avatarUrl: params.avatarUrl } : {}),
-            learningLang: params.learningLang,
-            activeSeconds: initialPublicSec,
-            isPublic: true,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          return;
-        }
-
-        const pubData = publicSnap.data();
-        const existingPublicSec = Math.max(
-          0,
-          Math.floor(Number(pubData?.activeSeconds) || 0),
-        );
-        const boundedTarget = Math.min(
-          86400,
-          Math.max(
-            existingPublicSec,
-            Math.min(currentPrivateSeconds, existingPublicSec + MAX_DELTA_PER_SYNC),
-          ),
-        );
-        const existingAvatar =
-          typeof pubData?.avatarUrl === "string" && pubData.avatarUrl ? pubData.avatarUrl : undefined;
-        const metadataChanged =
-          pubData?.displayName !== params.displayName ||
-          existingAvatar !== params.avatarUrl ||
-          pubData?.learningLang !== params.learningLang;
-
-        if (boundedTarget === existingPublicSec && !metadataChanged) {
-          return;
-        }
-
-        const updatePayload: Record<string, unknown> = {
-          displayName: params.displayName,
-          learningLang: params.learningLang,
-          activeSeconds: boundedTarget,
-          updatedAt: serverTimestamp(),
-        };
-        if (params.avatarUrl) {
-          updatePayload.avatarUrl = params.avatarUrl;
-        } else if (existingAvatar !== undefined || "avatarUrl" in (pubData ?? {})) {
-          updatePayload.avatarUrl = deleteField();
-        }
-        tx.update(publicRef, updatePayload);
-      });
-      return { ok: true, remoteSeconds: currentPrivateSeconds };
-    } catch (err) {
-      if (isFirestorePermissionError(err)) {
-        try {
-          handleFirestoreError(
-            err,
-            OperationType.WRITE,
-            `leaderboard_days/${params.dateKey}/entries/${params.uid}`,
-          );
-        } catch {
-          // structured error logged
-        }
-      }
-      return { ok: false, remoteSeconds: currentPrivateSeconds };
-    }
-  });
-}
-
 let inFlightHydration: Promise<void> | null = null;
 let hydratedKey = "";
 
@@ -982,57 +758,30 @@ export async function hydrateRegisteredUserStudyToday(force = false): Promise<vo
   if (inFlightHydration) return inFlightHydration;
 
   inFlightHydration = (async () => {
-    const serverJob = (async () => {
-      try {
-        const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveUid);
-        if (!authHeaders.Authorization) return;
-        const res = await fetch(
-          `/api/leaderboard/me?userId=${encodeURIComponent(effectiveUid)}&date=${encodeURIComponent(dateKey)}`,
-          { headers: authHeaders, cache: "no-store" },
-        );
-        if (!res.ok) return;
-        const json = (await res.json()) as {
-          entry?: {
-            activeSeconds?: number;
-            breakdown?: Partial<StudyBreakdown>;
-          } | null;
-        };
-        if (json.entry && typeof json.entry.activeSeconds === "number") {
-          setActorMinimumTotalSeconds(user, json.entry.activeSeconds, json.entry.breakdown);
-        }
-      } catch {
-        // ignore offline server hydration
+    try {
+      const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveUid);
+      if (!authHeaders.Authorization) return;
+      const res = await fetch(
+        `/api/leaderboard/me?userId=${encodeURIComponent(effectiveUid)}&date=${encodeURIComponent(dateKey)}`,
+        { headers: authHeaders, cache: "no-store" },
+      );
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        entry?: {
+          activeSeconds?: number;
+          breakdown?: Partial<StudyBreakdown>;
+        } | null;
+      };
+      if (json.entry && typeof json.entry.activeSeconds === "number") {
+        setActorMinimumTotalSeconds(user, json.entry.activeSeconds, json.entry.breakdown);
       }
-    })();
-
-    const firestoreJob = (async () => {
-      const fbUser = auth.currentUser;
-      if (user && fbUser && fbUser.uid === user.id && fbUser.emailVerified) {
-        try {
-          const privateRef = doc(db, "users", user.id, "daily_study", dateKey);
-          const publicRef = doc(db, "leaderboard_days", dateKey, "entries", user.id);
-          const [privSnap, pubSnap] = await Promise.all([getDoc(privateRef), getDoc(publicRef)]);
-          const privSec = privSnap.exists()
-            ? Math.max(0, Math.floor(Number(privSnap.data()?.activeSeconds) || 0))
-            : 0;
-          const pubSec = pubSnap.exists()
-            ? Math.max(0, Math.floor(Number(pubSnap.data()?.activeSeconds) || 0))
-            : 0;
-          const bestRemote = Math.max(privSec, pubSec);
-          if (bestRemote > 0) {
-            setActorMinimumTotalSeconds(user, bestRemote);
-          }
-        } catch {
-          // ignore offline/transient hydration error
-        }
-      }
-    })();
-
-    await Promise.all([serverJob, firestoreJob]);
+    } catch {
+      // ignore offline server hydration (0 Firestore reads)
+    }
     hydratedKey = key;
 
-    // Flush any accumulated local seconds to Express server (0 Firestore writes).
-    // Firestore catches up on the 10-minute schedule to protect daily write quota.
+    // Flush accumulated local seconds to Express server (0 Firestore writes).
+    // Durable cloud backup lives inside unified users/{uid} via Local-First cloudSync.
     const afterStats = getActorTodayStats(user);
     if (afterStats.pendingSyncSeconds >= 10) {
       await flushRealStudyTime(10).catch(() => {});
@@ -1044,196 +793,7 @@ export async function hydrateRegisteredUserStudyToday(force = false): Promise<vo
   return inFlightHydration;
 }
 
-let inFlightCatchUp: Promise<void> | null = null;
-
-async function reconcileFirestoreCatchUp(): Promise<void> {
-  if (inFlightCatchUp) return inFlightCatchUp;
-  const { user, profile } = readLocalAuthSnapshot();
-  const effectiveUid = getEffectiveCloudUserId(user);
-  if (!VALID_UID_PATTERN.test(effectiveUid)) return;
-
-  const fbUser = auth.currentUser;
-  const isGoogleVerified = Boolean(user && fbUser && fbUser.uid === user.id && fbUser.emailVerified);
-  const isQuickUser = VALID_QUICK_ID_PATTERN.test(effectiveUid);
-  if (!isGoogleVerified && !isQuickUser) {
-    return;
-  }
-
-  inFlightCatchUp = withFirestoreStudyLock(async () => {
-    const dateKey = getTodayDateKey();
-    const actorKey = `${dateKey}:${effectiveUid}`;
-    if (lastCloudSyncedActorKey !== actorKey) {
-      lastCloudSyncedActorKey = actorKey;
-      lastCloudSyncedSeconds = 0;
-    }
-
-    const localStats = getActorTodayStats(user);
-    if (localStats.totalSeconds < 1) return;
-
-    const privacy = readTop300PrivacyPrefs();
-    const displayName = resolvePublicDisplayName(profile?.name, privacy, effectiveUid);
-    const learningLang = readActiveLearningLang();
-    const avatarUrl = await prepareLeaderboardAvatar(
-      profile?.avatarSrc,
-      privacy.hideAvatarInTop300,
-    );
-
-    if (!isGoogleVerified) {
-      return;
-    }
-
-    if (!user || !isGoogleVerified) return;
-
-    const privateRef = doc(db, "users", user.id, "daily_study", dateKey);
-    const publicRef = doc(db, "leaderboard_days", dateKey, "entries", user.id);
-
-    try {
-      let remotePriv = 0;
-      for (let step = 0; step < 30; step++) {
-        const privRes = await runTransaction(db, async (tx) => {
-          const privSnap = await tx.get(privateRef);
-          const curPriv = privSnap.exists()
-            ? Math.max(0, Math.floor(Number(privSnap.data()?.activeSeconds) || 0))
-            : 0;
-          const targetSec = Math.min(
-            86400,
-            Math.max(getActorTodayStats(user).totalSeconds, curPriv),
-          );
-          if (targetSec < 1) {
-            return { done: true, remotePriv: curPriv };
-          }
-          if (!privSnap.exists()) {
-            const chunk = Math.min(MAX_DELTA_PER_SYNC, targetSec);
-            tx.set(privateRef, {
-              userId: user.id,
-              dateKey,
-              learningLang,
-              activeSeconds: chunk,
-              showInTop300: privacy.showInTop300,
-              hideAvatarInTop300: privacy.hideAvatarInTop300,
-              ...(privacy.customNickname ? { privacyDisplayName: privacy.customNickname } : {}),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            return { done: chunk >= targetSec, remotePriv: chunk };
-          }
-          if (curPriv >= targetSec) {
-            return { done: true, remotePriv: curPriv };
-          }
-          const pd = privSnap.data();
-          const nextVal = Math.min(targetSec, curPriv + MAX_DELTA_PER_SYNC);
-          const updatePayload: Record<string, unknown> = {
-            learningLang,
-            activeSeconds: nextVal,
-            showInTop300: privacy.showInTop300,
-            hideAvatarInTop300: privacy.hideAvatarInTop300,
-            updatedAt: serverTimestamp(),
-          };
-          if (privacy.customNickname) {
-            updatePayload.privacyDisplayName = privacy.customNickname;
-          } else if ("privacyDisplayName" in (pd ?? {})) {
-            updatePayload.privacyDisplayName = deleteField();
-          }
-          tx.update(privateRef, updatePayload);
-          return { done: nextVal >= targetSec, remotePriv: nextVal };
-        });
-
-        remotePriv = privRes.remotePriv;
-        if (remotePriv > getActorTodayStats(user).totalSeconds) {
-          setActorMinimumTotalSeconds(user, remotePriv);
-        }
-        if (privRes.done) break;
-      }
-
-      let remotePub = 0;
-      for (let step = 0; step < 30; step++) {
-        const pubRes = await runTransaction(db, async (tx) => {
-          const pubSnap = await tx.get(publicRef);
-
-          if (!privacy.showInTop300) {
-            if (pubSnap.exists()) {
-              tx.delete(publicRef);
-            }
-            return { done: true, remotePub: remotePriv };
-          }
-
-          if (remotePriv < 1) {
-            return { done: true, remotePub: 0 };
-          }
-
-          if (!pubSnap.exists()) {
-            const chunk = Math.min(MAX_DELTA_PER_SYNC, remotePriv);
-            tx.set(publicRef, {
-              userId: user.id,
-              dateKey,
-              displayName,
-              ...(avatarUrl ? { avatarUrl } : {}),
-              learningLang,
-              activeSeconds: chunk,
-              isPublic: true,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            return { done: chunk >= remotePriv, remotePub: chunk };
-          }
-
-          const pubData = pubSnap.data();
-          const curPub = Math.max(0, Math.floor(Number(pubData?.activeSeconds) || 0));
-          const existingAvatar =
-            typeof pubData?.avatarUrl === "string" && pubData.avatarUrl
-              ? pubData.avatarUrl
-              : undefined;
-          const metadataChanged =
-            pubData?.displayName !== displayName ||
-            existingAvatar !== avatarUrl ||
-            pubData?.learningLang !== learningLang;
-
-          if (curPub >= remotePriv && !metadataChanged) {
-            return { done: true, remotePub: curPub };
-          }
-
-          const nextVal =
-            curPub < remotePriv ? Math.min(remotePriv, curPub + MAX_DELTA_PER_SYNC) : curPub;
-          const updatePayload: Record<string, unknown> = {
-            displayName,
-            learningLang,
-            activeSeconds: nextVal,
-            updatedAt: serverTimestamp(),
-          };
-          if (avatarUrl) {
-            updatePayload.avatarUrl = avatarUrl;
-          } else if (existingAvatar !== undefined || "avatarUrl" in (pubData ?? {})) {
-            updatePayload.avatarUrl = deleteField();
-          }
-          tx.update(publicRef, updatePayload);
-          return { done: nextVal >= remotePriv, remotePub: nextVal };
-        });
-
-        remotePub = pubRes.remotePub;
-        if (remotePub > getActorTodayStats(user).totalSeconds) {
-          setActorMinimumTotalSeconds(user, remotePub);
-        }
-        if (pubRes.done) break;
-      }
-
-      if (remotePub >= 1 || remotePriv >= 1) {
-        lastCloudSyncedSeconds = Math.max(lastCloudSyncedSeconds, remotePub, remotePriv);
-        lastSyncedAtGlobal = Date.now();
-        emitTrackerUpdate();
-        emitSyncCompleted();
-      }
-    } catch {
-      // ignore transient network/offline errors during background catch-up
-    }
-  }).finally(() => {
-    inFlightCatchUp = null;
-  });
-
-  return inFlightCatchUp;
-}
-
 let inFlightStudySync: Promise<void> | null = null;
-let lastFirestoreStudyWriteAt = 0;
 
 async function syncOneBatch(minThresholdSec: number): Promise<boolean> {
   const { user, profile } = readLocalAuthSnapshot();
@@ -1295,36 +855,7 @@ async function syncOneBatch(minThresholdSec: number): Promise<boolean> {
     // ignore transient network failure
   }
 
-  // Only write study time to Firestore on the 10-minute cadence (or as fallback if server failed)
-  const now = Date.now();
-  const elapsedSinceFs = now - lastFirestoreStudyWriteAt;
-  const shouldWriteFirestore =
-    (!serverOk && elapsedSinceFs >= 120_000) ||
-    (elapsedSinceFs >= FIRESTORE_STUDY_SYNC_INTERVAL_MS && delta >= FIRESTORE_STUDY_MIN_DELTA_SEC);
-
-  let fsResult: { ok: boolean; remoteSeconds?: number } = { ok: false };
-  if (shouldWriteFirestore) {
-    lastFirestoreStudyWriteAt = now;
-    fsResult = await syncUserToFirestore({
-      uid: effectiveUid,
-      dateKey,
-      displayName,
-      avatarUrl,
-      learningLang,
-      deltaSeconds: delta,
-      privacy,
-    });
-    if (typeof fsResult.remoteSeconds === "number") {
-      setActorMinimumTotalSeconds(user, fsResult.remoteSeconds);
-      if (fsResult.ok) {
-        const actorKey = `${dateKey}:${effectiveUid}`;
-        lastCloudSyncedActorKey = actorKey;
-        lastCloudSyncedSeconds = Math.max(lastCloudSyncedSeconds, fsResult.remoteSeconds);
-      }
-    }
-  }
-
-  if (!serverOk && !fsResult.ok) {
+  if (!serverOk) {
     restoreActorPendingSync(user, delta, deltaBreakdown);
     return false;
   }
@@ -1397,17 +928,9 @@ export async function syncPrivacyAndProfileNow(
     // ignore transient errors
   }
 
-  const fsRes = await syncUserToFirestore({
-    uid: effectiveUid,
-    dateKey,
-    displayName,
-    avatarUrl,
-    learningLang,
-    deltaSeconds: 0,
-    privacy,
-  });
-  if (fsRes.ok) {
-    lastSyncedAtGlobal = Date.now();
+  // Mark local state dirty so unified users/{uid} sync picks up updated privacy prefs on next batch/tab-hide
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("lugha-sync"));
   }
   emitTrackerUpdate();
   emitSyncCompleted();
@@ -1439,7 +962,6 @@ export function startRealStudyTracking(): () => void {
     pulseLearningActivity();
   };
 
-  let lastCatchUpCheckAt = Date.now();
   let lastPrivacySignature = "";
 
   const computePrivacySignature = () => {
@@ -1506,23 +1028,6 @@ export function startRealStudyTracking(): () => void {
     const quickSynced = VALID_QUICK_ID_PATTERN.test(effectiveUid);
     const actorStats = getActorTodayStats(user);
     const todayKeyNow = getTodayDateKey();
-    const actorKeyNow = `${todayKeyNow}:${effectiveUid}`;
-
-    // Reconcile study time to Firestore strictly once every 10 minutes when >= 60s behind
-    const behindSeconds =
-      lastCloudSyncedActorKey === actorKeyNow
-        ? actorStats.totalSeconds - lastCloudSyncedSeconds
-        : actorStats.totalSeconds;
-    if (
-      visible &&
-      (fbVerified || quickSynced) &&
-      behindSeconds >= FIRESTORE_STUDY_MIN_DELTA_SEC &&
-      now - lastCatchUpCheckAt >= FIRESTORE_STUDY_SYNC_INTERVAL_MS
-    ) {
-      lastCatchUpCheckAt = now;
-      lastFirestoreStudyWriteAt = now;
-      void reconcileFirestoreCatchUp().catch(() => {});
-    }
 
     const prevTracking = trackerLiveState.isTrackingNow;
     const prevReason = trackerLiveState.pauseReason;
@@ -1811,89 +1316,7 @@ type Top300FetchResult = {
 };
 
 const top300ResultCache = new Map<string, { at: number; data: Top300FetchResult }>();
-const top300FirestoreCache = new Map<string, { at: number; entries: RawMergedEntry[] }>();
 const top300InFlight = new Map<string, Promise<Top300FetchResult>>();
-let top300QuotaBlockedUntil = 0;
-
-function isTop300QuotaError(error: unknown): boolean {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? String((error as { code?: unknown }).code)
-      : "";
-  const msg = error instanceof Error ? error.message : String(error ?? "");
-  return (
-    code === "resource-exhausted" ||
-    msg.includes("Quota limit exceeded") ||
-    msg.includes("Quota exceeded") ||
-    msg.includes("resource-exhausted")
-  );
-}
-
-async function fetchFirestoreLeaderboardCached(dateKey: string): Promise<RawMergedEntry[]> {
-  const cached = top300FirestoreCache.get(dateKey);
-  if (cached && Date.now() - cached.at < FIRESTORE_TOP300_CACHE_TTL_MS) {
-    return cached.entries;
-  }
-  if (Date.now() < top300QuotaBlockedUntil) {
-    return cached?.entries ?? [];
-  }
-
-  const fetchCollectionEntries = async (
-    collectionRoot: "leaderboard_days" | "leaderboard_quick",
-  ): Promise<RawMergedEntry[]> => {
-    const pathForQuery = `${collectionRoot}/${dateKey}/entries`;
-    try {
-      const q = query(
-        collection(db, collectionRoot, dateKey, "entries"),
-        where("isPublic", "==", true),
-        where("activeSeconds", ">", 0),
-        orderBy("activeSeconds", "desc"),
-        limit(100),
-      );
-      const snap = await getDocs(q);
-      const out: RawMergedEntry[] = [];
-      snap.forEach((docSnap) => {
-        const d = docSnap.data();
-        const uid = typeof d.userId === "string" ? d.userId : docSnap.id;
-        const sec = Math.min(86400, Math.floor(Number(d.activeSeconds) || 0));
-        if (!uid || uid === "guest" || sec <= 0) return;
-        const updatedMs =
-          typeof d.updatedAt?.toMillis === "function" ? Number(d.updatedAt.toMillis()) : 0;
-        out.push({
-          userId: uid,
-          dateKey,
-          displayName: typeof d.displayName === "string" ? d.displayName : "متعلّم nearfa",
-          avatarUrl: typeof d.avatarUrl === "string" && d.avatarUrl ? d.avatarUrl : undefined,
-          learningLang: typeof d.learningLang === "string" ? d.learningLang : "en",
-          activeSeconds: sec,
-          updatedAtMs: updatedMs,
-        });
-      });
-      return out;
-    } catch (err) {
-      if (isTop300QuotaError(err)) {
-        top300QuotaBlockedUntil = Date.now() + 30 * 60 * 1000;
-        return [];
-      }
-      if (isFirestorePermissionError(err)) {
-        try {
-          handleFirestoreError(err, OperationType.LIST, pathForQuery);
-        } catch {
-          // structured error logged
-        }
-      }
-      return [];
-    }
-  };
-
-  const [googleFsEntries, quickFsEntries] = await Promise.all([
-    fetchCollectionEntries("leaderboard_days"),
-    fetchCollectionEntries("leaderboard_quick"),
-  ]);
-  const combined = [...googleFsEntries, ...quickFsEntries];
-  top300FirestoreCache.set(dateKey, { at: Date.now(), entries: combined });
-  return combined;
-}
 
 export async function fetchTop300ForDate(dateKey: string): Promise<Top300FetchResult> {
   const isToday = dateKey === getTodayDateKey();
@@ -1912,14 +1335,11 @@ export async function fetchTop300ForDate(dateKey: string): Promise<Top300FetchRe
       await flushRealStudyTime(10).catch(() => {});
     }
 
-    const [serverEntries, fsEntries] = await Promise.all([
-      fetchServerLeaderboardEntries(dateKey),
-      fetchFirestoreLeaderboardCached(dateKey),
-    ]);
+    const serverEntries = await fetchServerLeaderboardEntries(dateKey);
     const result = await buildRankedLeaderboard(
       dateKey,
       serverEntries,
-      fsEntries,
+      [],
       isToday,
     );
     top300ResultCache.set(dateKey, { at: Date.now(), data: result });
@@ -2064,14 +1484,6 @@ export function subscribeTodayTop300(
     latestServerEntries = await fetchServerLeaderboardEntries(dateKey);
     await emitMerged();
   };
-
-  // Single 10-minute-cached Firestore read (zero continuous onSnapshot listeners)
-  void fetchFirestoreLeaderboardCached(dateKey).then((entries) => {
-    if (!disposed) {
-      latestFsEntries = entries;
-      void emitMerged();
-    }
-  });
 
   void hydrateRegisteredUserStudyToday(false)
     .then(() => flushRealStudyTime(10))

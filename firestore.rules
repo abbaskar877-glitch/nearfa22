@@ -32,6 +32,10 @@ service cloud.firestore {
       );
     }
 
+    function isReportsModerator() {
+      return isVerified() && request.auth.token.email == 'roorozozo966@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -142,6 +146,59 @@ service cloud.firestore {
         ])
         && data.userId == userId
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('avatarSrc' in data) || (data.avatarSrc is string && data.avatarSrc.size() <= 160000))
+        && (!('coverSrc' in data) || (data.coverSrc is string && data.coverSrc.size() <= 350000))
+        && (!('theme' in data) || (data.theme is string && data.theme.size() <= 32))
+        && (!('uiLang' in data) || (data.uiLang is string && data.uiLang.size() <= 12))
+        && (!('ttsVoice' in data) || (data.ttsVoice is string && data.ttsVoice.size() <= 16))
+        && (!('pathLayout' in data) || (data.pathLayout is string && data.pathLayout.size() <= 16 && data.pathLayout in ['rows', 'winding']))
+        && (!('syncCode' in data) || isValidSyncCode(data.syncCode))
+        && (!('lastKnownDbId' in data) || (data.lastKnownDbId is string && data.lastKnownDbId.size() >= 3 && data.lastKnownDbId.size() <= 128));
+    }
+
+    function isValidUserUnifiedDoc(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'version', 'xp', 'level', 'streakDays', 'completedLessons',
+          'activeLang', 'learningLangs', 'dailyGoal', 'pathByLang', 'reviewItems',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'version', 'xp', 'level', 'streakDays', 'completedLessons',
+          'completedStages', 'totalStars', 'activeLang', 'learningLangs', 'dailyGoal',
+          'deviceMode', 'prefs', 'settings', 'pathByLang', 'pathLevelByLang',
+          'levelZeroByLang', 'schoolByLang', 'specialtiesByLang', 'activeSpecialtyByLang',
+          'activityDaysByLang', 'reviewItems', 'storyPositions', 'cartoonProgress',
+          'placementByLang', 'dailyRoutine', 'studyDailyByDate', 'summary',
+          'displayName', 'email', 'avatarSrc', 'coverSrc', 'nameCustom', 'avatarCustom',
+          'emailCustom', 'theme', 'customTheme', 'uiLang', 'ttsVoice', 'pathLayout',
+          'fontScale', 'homeLayout', 'wallpaperDim', 'wallpaperBlur', 'syncCode',
+          'lastKnownDbId', 'clientUpdatedAt', 'progressUpdatedAt', 'profileUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.version is int && data.version >= 1 && data.version <= 100
+        && data.xp is int && data.xp >= 0
+        && data.level is int && data.level >= 1 && data.level <= 100
+        && data.streakDays is int && data.streakDays >= 0
+        && data.completedLessons is list && data.completedLessons.size() <= 1500
+        && (data.completedLessons.size() == 0 || (data.completedLessons[0] is string && data.completedLessons[0].size() <= 80))
+        && (!('completedStages' in data) || (data.completedStages is int && data.completedStages >= 0))
+        && (!('totalStars' in data) || (data.totalStars is int && data.totalStars >= 0))
+        && isValidLang(data.activeLang)
+        && data.learningLangs is list && data.learningLangs.size() <= 40
+        && (data.learningLangs.size() == 0 || (data.learningLangs[0] is string && data.learningLangs[0].size() <= 12))
+        && data.dailyGoal is int && data.dailyGoal >= 1 && data.dailyGoal <= 180
+        && data.pathByLang is map
+        && data.reviewItems is list && data.reviewItems.size() <= 1500
+        && (data.reviewItems.size() == 0 || data.reviewItems[0] is map)
+        && data.clientUpdatedAt is int && data.clientUpdatedAt >= 0
+        && (!('progressUpdatedAt' in data) || (data.progressUpdatedAt is int && data.progressUpdatedAt >= 0))
+        && (!('profileUpdatedAt' in data) || (data.profileUpdatedAt is int && data.profileUpdatedAt >= 0))
+        && (!('deviceMode' in data) || (data.deviceMode is string && data.deviceMode.size() <= 16 && data.deviceMode in ['phone', 'tablet']))
+        && (!('settings' in data) || data.settings is map)
+        && (!('studyDailyByDate' in data) || data.studyDailyByDate is map)
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40))
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
         && (!('avatarSrc' in data) || (data.avatarSrc is string && data.avatarSrc.size() <= 160000))
         && (!('coverSrc' in data) || (data.coverSrc is string && data.coverSrc.size() <= 350000))
@@ -412,6 +469,39 @@ service cloud.firestore {
       allow list: if isValidDateKey(dateKey) && (isAdmin() || (existing().isPublic == true && existing().activeSeconds > 0));
       allow create, update: if false;
       allow delete: if isAdmin();
+    }
+
+    // Single unified owner-only user progress + settings + profile document at users/{uid}
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerified() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserUnifiedDoc(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserUnifiedDoc(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'xp', 'level', 'streakDays', 'completedLessons',
+          'completedStages', 'totalStars', 'activeLang', 'learningLangs', 'dailyGoal',
+          'deviceMode', 'prefs', 'settings', 'pathByLang', 'pathLevelByLang',
+          'levelZeroByLang', 'schoolByLang', 'specialtiesByLang', 'activeSpecialtyByLang',
+          'activityDaysByLang', 'reviewItems', 'storyPositions', 'cartoonProgress',
+          'placementByLang', 'dailyRoutine', 'studyDailyByDate', 'summary',
+          'displayName', 'email', 'avatarSrc', 'coverSrc', 'nameCustom', 'avatarCustom',
+          'emailCustom', 'theme', 'customTheme', 'uiLang', 'ttsVoice', 'pathLayout',
+          'fontScale', 'homeLayout', 'wallpaperDim', 'wallpaperBlur', 'syncCode',
+          'lastKnownDbId', 'clientUpdatedAt', 'progressUpdatedAt', 'profileUpdatedAt',
+          'updatedAt'
+        ])
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(userId) && request.auth.uid == userId;
     }
 
     match /users/{userId}/daily_study/{dateKey} {
@@ -796,8 +886,8 @@ service cloud.firestore {
     }
 
     match /story_reports/{reportId} {
-      allow get: if isValidId(reportId) && isAdmin();
-      allow list: if isAdmin();
+      allow get: if isValidId(reportId) && (isAdmin() || isReportsModerator());
+      allow list: if isAdmin() || isReportsModerator();
       allow create: if isVerified()
         && isValidId(reportId)
         && isValidStoryReport(incoming(), reportId)
@@ -805,7 +895,7 @@ service cloud.firestore {
         && incoming().status == 'open'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (isAdmin() || isReportsModerator())
         && isValidId(reportId)
         && isValidStoryReport(incoming(), reportId)
         && incoming().reportId == existing().reportId
@@ -813,7 +903,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(reportId) && isAdmin();
+      allow delete: if isValidId(reportId) && (isAdmin() || isReportsModerator());
     }
 
     match /live_presence/{userId} {

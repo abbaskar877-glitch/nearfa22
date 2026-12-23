@@ -25,17 +25,17 @@ export function normalizeTtsVoiceId(raw?: string): TtsVoiceId {
 
 const VOICE_MAP_BY_LANG: Record<string, Record<TtsVoiceId, EdgeVoiceSpec>> = {
   en: {
-    m1: { voice: "en-US-ChristopherNeural", pitch: "-2Hz" },
-    m2: { voice: "en-US-EricNeural", pitch: "-1Hz" },
-    m3: { voice: "en-US-BrianMultilingualNeural", pitch: "+0Hz" },
+    m1: { voice: "en-US-AndrewMultilingualNeural", pitch: "+0Hz" },
+    m2: { voice: "en-US-BrianMultilingualNeural", pitch: "+0Hz" },
+    m3: { voice: "en-US-ChristopherNeural", pitch: "+0Hz" },
     f1: { voice: "en-US-AriaNeural", pitch: "+0Hz" },
     f2: { voice: "en-US-MichelleNeural", pitch: "+0Hz" },
-    f3: { voice: "en-US-AriaNeural", pitch: "+3Hz" },
+    f3: { voice: "en-US-JennyNeural", pitch: "+0Hz" },
   },
   "en-gb": {
-    m1: { voice: "en-GB-RyanNeural", pitch: "-2Hz" },
-    m2: { voice: "en-GB-ThomasNeural", pitch: "-1Hz" },
-    m3: { voice: "en-GB-RyanNeural", pitch: "+2Hz" },
+    m1: { voice: "en-GB-OliverNeural", pitch: "+0Hz" },
+    m2: { voice: "en-GB-RyanNeural", pitch: "+0Hz" },
+    m3: { voice: "en-GB-ThomasNeural", pitch: "+0Hz" },
     f1: { voice: "en-GB-SoniaNeural", pitch: "+0Hz" },
     f2: { voice: "en-GB-LibbyNeural", pitch: "+0Hz" },
     f3: { voice: "en-GB-MaisieNeural", pitch: "+0Hz" },
@@ -50,15 +50,15 @@ const VOICE_MAP_BY_LANG: Record<string, Record<TtsVoiceId, EdgeVoiceSpec>> = {
   },
   fr: {
     m1: { voice: "fr-FR-HenriNeural", pitch: "+0Hz" },
-    m2: { voice: "fr-CA-AntoineNeural", pitch: "+0Hz" },
-    m3: { voice: "fr-FR-HenriNeural", pitch: "+3Hz" },
+    m2: { voice: "fr-FR-YvesNeural", pitch: "+0Hz" },
+    m3: { voice: "fr-CA-AntoineNeural", pitch: "+0Hz" },
     f1: { voice: "fr-FR-DeniseNeural", pitch: "+0Hz" },
     f2: { voice: "fr-FR-EloiseNeural", pitch: "+0Hz" },
-    f3: { voice: "fr-FR-DeniseNeural", pitch: "+3Hz" },
+    f3: { voice: "fr-FR-VivienneMultilingualNeural", pitch: "+0Hz" },
   },
   de: {
-    m1: { voice: "de-DE-ConradNeural", pitch: "+0Hz" },
-    m2: { voice: "de-DE-ChristophNeural", pitch: "+0Hz" },
+    m1: { voice: "de-DE-ChristophNeural", pitch: "+0Hz" },
+    m2: { voice: "de-DE-ConradNeural", pitch: "+0Hz" },
     m3: { voice: "de-AT-JonasNeural", pitch: "+0Hz" },
     f1: { voice: "de-DE-KatjaNeural", pitch: "+0Hz" },
     f2: { voice: "de-DE-TanjaNeural", pitch: "+0Hz" },
@@ -66,444 +66,457 @@ const VOICE_MAP_BY_LANG: Record<string, Record<TtsVoiceId, EdgeVoiceSpec>> = {
   },
   it: {
     m1: { voice: "it-IT-DiegoNeural", pitch: "+0Hz" },
-    m2: { voice: "it-IT-DiegoNeural", pitch: "-3Hz" },
-    m3: { voice: "it-IT-DiegoNeural", pitch: "+3Hz" },
+    m2: { voice: "it-IT-GiuseppeMultilingualNeural", pitch: "+0Hz" },
+    m3: { voice: "it-IT-DiegoNeural", pitch: "+0Hz" },
     f1: { voice: "it-IT-ElsaNeural", pitch: "+0Hz" },
     f2: { voice: "it-IT-IsabellaNeural", pitch: "+0Hz" },
-    f3: { voice: "it-IT-ElsaNeural", pitch: "+3Hz" },
+    f3: { voice: "it-IT-ElsaNeural", pitch: "+0Hz" },
   },
   zh: {
-    m1: { voice: "zh-CN-YunxiNeural", pitch: "+0Hz" },
-    m2: { voice: "zh-CN-YunjianNeural", pitch: "+0Hz" },
+    m1: { voice: "zh-CN-YunjianNeural", pitch: "+0Hz" },
+    m2: { voice: "zh-CN-YunxiNeural", pitch: "+0Hz" },
     m3: { voice: "zh-CN-YunyangNeural", pitch: "+0Hz" },
     f1: { voice: "zh-CN-XiaoxiaoNeural", pitch: "+0Hz" },
     f2: { voice: "zh-CN-XiaoyiNeural", pitch: "+0Hz" },
-    f3: { voice: "zh-CN-XiaoxiaoNeural", pitch: "+4Hz" },
+    f3: { voice: "zh-CN-XiaoxiaoNeural", pitch: "+0Hz" },
   },
   ko: {
-    m1: { voice: "ko-KR-InJoonNeural", pitch: "+0Hz" },
-    m2: { voice: "ko-KR-InJoonNeural", pitch: "-3Hz" },
-    m3: { voice: "ko-KR-InJoonNeural", pitch: "+4Hz" },
+    m1: { voice: "ko-KR-HyunsuMultilingualNeural", pitch: "+0Hz" },
+    m2: { voice: "ko-KR-InJoonNeural", pitch: "+0Hz" },
+    m3: { voice: "ko-KR-HyunsuMultilingualNeural", pitch: "+0Hz" },
     f1: { voice: "ko-KR-SunHiNeural", pitch: "+0Hz" },
-    f2: { voice: "ko-KR-SunHiNeural", pitch: "-4Hz" },
-    f3: { voice: "ko-KR-SunHiNeural", pitch: "+5Hz" },
+    f2: { voice: "ko-KR-SunHiNeural", pitch: "+0Hz" },
+    f3: { voice: "ko-KR-SunHiNeural", pitch: "+0Hz" },
   },
   ja: {
     m1: { voice: "ja-JP-KeitaNeural", pitch: "+0Hz" },
-    m2: { voice: "ja-JP-KeitaNeural", pitch: "-4Hz" },
-    m3: { voice: "ja-JP-KeitaNeural", pitch: "+5Hz" },
+    m2: { voice: "ja-JP-KeitaNeural", pitch: "+0Hz" },
+    m3: { voice: "ja-JP-KeitaNeural", pitch: "+0Hz" },
     f1: { voice: "ja-JP-NanamiNeural", pitch: "+0Hz" },
-    f2: { voice: "ja-JP-NanamiNeural", pitch: "-4Hz" },
-    f3: { voice: "ja-JP-NanamiNeural", pitch: "+5Hz" },
+    f2: { voice: "ja-JP-NanamiNeural", pitch: "+0Hz" },
+    f3: { voice: "ja-JP-NanamiNeural", pitch: "+0Hz" },
   },
   ru: {
     m1: { voice: "ru-RU-DmitryNeural", pitch: "+0Hz" },
-    m2: { voice: "ru-RU-DmitryNeural", pitch: "-4Hz" },
-    m3: { voice: "ru-RU-DmitryNeural", pitch: "+5Hz" },
+    m2: { voice: "ru-RU-DmitryNeural", pitch: "+0Hz" },
+    m3: { voice: "ru-RU-DmitryNeural", pitch: "+0Hz" },
     f1: { voice: "ru-RU-SvetlanaNeural", pitch: "+0Hz" },
-    f2: { voice: "ru-RU-SvetlanaNeural", pitch: "-4Hz" },
-    f3: { voice: "ru-RU-SvetlanaNeural", pitch: "+5Hz" },
+    f2: { voice: "ru-RU-SvetlanaNeural", pitch: "+0Hz" },
+    f3: { voice: "ru-RU-SvetlanaNeural", pitch: "+0Hz" },
   },
   tr: {
     m1: { voice: "tr-TR-AhmetNeural", pitch: "+0Hz" },
-    m2: { voice: "tr-TR-AhmetNeural", pitch: "-4Hz" },
-    m3: { voice: "tr-TR-AhmetNeural", pitch: "+5Hz" },
+    m2: { voice: "tr-TR-AhmetNeural", pitch: "+0Hz" },
+    m3: { voice: "tr-TR-AhmetNeural", pitch: "+0Hz" },
     f1: { voice: "tr-TR-EmelNeural", pitch: "+0Hz" },
-    f2: { voice: "tr-TR-EmelNeural", pitch: "-4Hz" },
-    f3: { voice: "tr-TR-EmelNeural", pitch: "+5Hz" },
+    f2: { voice: "tr-TR-EmelNeural", pitch: "+0Hz" },
+    f3: { voice: "tr-TR-EmelNeural", pitch: "+0Hz" },
   },
   fa: {
     m1: { voice: "fa-IR-FaridNeural", pitch: "+0Hz" },
-    m2: { voice: "fa-IR-FaridNeural", pitch: "-4Hz" },
-    m3: { voice: "fa-IR-FaridNeural", pitch: "+5Hz" },
+    m2: { voice: "fa-IR-FaridNeural", pitch: "+0Hz" },
+    m3: { voice: "fa-IR-FaridNeural", pitch: "+0Hz" },
     f1: { voice: "fa-IR-DilaraNeural", pitch: "+0Hz" },
-    f2: { voice: "fa-IR-DilaraNeural", pitch: "-4Hz" },
-    f3: { voice: "fa-IR-DilaraNeural", pitch: "+5Hz" },
+    f2: { voice: "fa-IR-DilaraNeural", pitch: "+0Hz" },
+    f3: { voice: "fa-IR-DilaraNeural", pitch: "+0Hz" },
   },
   ar: {
     m1: { voice: "ar-SA-HamedNeural", pitch: "+0Hz" },
-    m2: { voice: "ar-SA-HamedNeural", pitch: "-4Hz" },
-    m3: { voice: "ar-SA-HamedNeural", pitch: "+5Hz" },
+    m2: { voice: "ar-EG-ShakirNeural", pitch: "+0Hz" },
+    m3: { voice: "ar-AE-HamdanNeural", pitch: "+0Hz" },
     f1: { voice: "ar-SA-ZariyahNeural", pitch: "+0Hz" },
-    f2: { voice: "ar-SA-ZariyahNeural", pitch: "-4Hz" },
-    f3: { voice: "ar-SA-ZariyahNeural", pitch: "+5Hz" },
+    f2: { voice: "ar-EG-SalmaNeural", pitch: "+0Hz" },
+    f3: { voice: "ar-AE-FatimaNeural", pitch: "+0Hz" },
   },
   pt: {
     m1: { voice: "pt-BR-AntonioNeural", pitch: "+0Hz" },
-    m2: { voice: "pt-BR-AntonioNeural", pitch: "-4Hz" },
-    m3: { voice: "pt-BR-AntonioNeural", pitch: "+5Hz" },
+    m2: { voice: "pt-PT-DuarteNeural", pitch: "+0Hz" },
+    m3: { voice: "pt-BR-AntonioNeural", pitch: "+0Hz" },
     f1: { voice: "pt-BR-FranciscaNeural", pitch: "+0Hz" },
-    f2: { voice: "pt-BR-FranciscaNeural", pitch: "-4Hz" },
-    f3: { voice: "pt-BR-FranciscaNeural", pitch: "+5Hz" },
+    f2: { voice: "pt-PT-RaquelNeural", pitch: "+0Hz" },
+    f3: { voice: "pt-BR-FranciscaNeural", pitch: "+0Hz" },
   },
   hi: {
     m1: { voice: "hi-IN-MadhurNeural", pitch: "+0Hz" },
-    m2: { voice: "hi-IN-MadhurNeural", pitch: "-4Hz" },
-    m3: { voice: "hi-IN-MadhurNeural", pitch: "+5Hz" },
+    m2: { voice: "hi-IN-MadhurNeural", pitch: "+0Hz" },
+    m3: { voice: "hi-IN-MadhurNeural", pitch: "+0Hz" },
     f1: { voice: "hi-IN-SwaraNeural", pitch: "+0Hz" },
-    f2: { voice: "hi-IN-SwaraNeural", pitch: "-4Hz" },
-    f3: { voice: "hi-IN-SwaraNeural", pitch: "+5Hz" },
+    f2: { voice: "hi-IN-SwaraNeural", pitch: "+0Hz" },
+    f3: { voice: "hi-IN-SwaraNeural", pitch: "+0Hz" },
   },
   ur: {
     m1: { voice: "ur-PK-AsadNeural", pitch: "+0Hz" },
-    m2: { voice: "ur-PK-AsadNeural", pitch: "-4Hz" },
-    m3: { voice: "ur-PK-AsadNeural", pitch: "+5Hz" },
+    m2: { voice: "ur-PK-AsadNeural", pitch: "+0Hz" },
+    m3: { voice: "ur-PK-AsadNeural", pitch: "+0Hz" },
     f1: { voice: "ur-PK-UzmaNeural", pitch: "+0Hz" },
-    f2: { voice: "ur-PK-UzmaNeural", pitch: "-4Hz" },
-    f3: { voice: "ur-PK-UzmaNeural", pitch: "+5Hz" },
+    f2: { voice: "ur-PK-UzmaNeural", pitch: "+0Hz" },
+    f3: { voice: "ur-PK-UzmaNeural", pitch: "+0Hz" },
   },
   id: {
     m1: { voice: "id-ID-ArdiNeural", pitch: "+0Hz" },
-    m2: { voice: "id-ID-ArdiNeural", pitch: "-4Hz" },
-    m3: { voice: "id-ID-ArdiNeural", pitch: "+5Hz" },
+    m2: { voice: "id-ID-ArdiNeural", pitch: "+0Hz" },
+    m3: { voice: "id-ID-ArdiNeural", pitch: "+0Hz" },
     f1: { voice: "id-ID-GadisNeural", pitch: "+0Hz" },
-    f2: { voice: "id-ID-GadisNeural", pitch: "-4Hz" },
-    f3: { voice: "id-ID-GadisNeural", pitch: "+5Hz" },
+    f2: { voice: "id-ID-GadisNeural", pitch: "+0Hz" },
+    f3: { voice: "id-ID-GadisNeural", pitch: "+0Hz" },
   },
   bn: {
     m1: { voice: "bn-BD-PradeepNeural", pitch: "+0Hz" },
-    m2: { voice: "bn-BD-PradeepNeural", pitch: "-4Hz" },
-    m3: { voice: "bn-BD-PradeepNeural", pitch: "+5Hz" },
+    m2: { voice: "bn-BD-PradeepNeural", pitch: "+0Hz" },
+    m3: { voice: "bn-BD-PradeepNeural", pitch: "+0Hz" },
     f1: { voice: "bn-BD-NabanitaNeural", pitch: "+0Hz" },
-    f2: { voice: "bn-BD-NabanitaNeural", pitch: "-4Hz" },
-    f3: { voice: "bn-BD-NabanitaNeural", pitch: "+5Hz" },
+    f2: { voice: "bn-BD-NabanitaNeural", pitch: "+0Hz" },
+    f3: { voice: "bn-BD-NabanitaNeural", pitch: "+0Hz" },
   },
   vi: {
     m1: { voice: "vi-VN-NamMinhNeural", pitch: "+0Hz" },
-    m2: { voice: "vi-VN-NamMinhNeural", pitch: "-4Hz" },
-    m3: { voice: "vi-VN-NamMinhNeural", pitch: "+5Hz" },
+    m2: { voice: "vi-VN-NamMinhNeural", pitch: "+0Hz" },
+    m3: { voice: "vi-VN-NamMinhNeural", pitch: "+0Hz" },
     f1: { voice: "vi-VN-HoaiMyNeural", pitch: "+0Hz" },
-    f2: { voice: "vi-VN-HoaiMyNeural", pitch: "-4Hz" },
-    f3: { voice: "vi-VN-HoaiMyNeural", pitch: "+5Hz" },
+    f2: { voice: "vi-VN-HoaiMyNeural", pitch: "+0Hz" },
+    f3: { voice: "vi-VN-HoaiMyNeural", pitch: "+0Hz" },
   },
   sw: {
     m1: { voice: "sw-KE-RafikiNeural", pitch: "+0Hz" },
-    m2: { voice: "sw-KE-RafikiNeural", pitch: "-4Hz" },
-    m3: { voice: "sw-KE-RafikiNeural", pitch: "+5Hz" },
+    m2: { voice: "sw-KE-RafikiNeural", pitch: "+0Hz" },
+    m3: { voice: "sw-KE-RafikiNeural", pitch: "+0Hz" },
     f1: { voice: "sw-KE-ZuriNeural", pitch: "+0Hz" },
-    f2: { voice: "sw-KE-ZuriNeural", pitch: "-4Hz" },
-    f3: { voice: "sw-KE-ZuriNeural", pitch: "+5Hz" },
+    f2: { voice: "sw-KE-ZuriNeural", pitch: "+0Hz" },
+    f3: { voice: "sw-KE-ZuriNeural", pitch: "+0Hz" },
   },
   tl: {
     m1: { voice: "fil-PH-AngeloNeural", pitch: "+0Hz" },
-    m2: { voice: "fil-PH-AngeloNeural", pitch: "-4Hz" },
-    m3: { voice: "fil-PH-AngeloNeural", pitch: "+5Hz" },
+    m2: { voice: "fil-PH-AngeloNeural", pitch: "+0Hz" },
+    m3: { voice: "fil-PH-AngeloNeural", pitch: "+0Hz" },
     f1: { voice: "fil-PH-BlessicaNeural", pitch: "+0Hz" },
-    f2: { voice: "fil-PH-BlessicaNeural", pitch: "-4Hz" },
-    f3: { voice: "fil-PH-BlessicaNeural", pitch: "+5Hz" },
+    f2: { voice: "fil-PH-BlessicaNeural", pitch: "+0Hz" },
+    f3: { voice: "fil-PH-BlessicaNeural", pitch: "+0Hz" },
   },
   nl: {
     m1: { voice: "nl-NL-MaartenNeural", pitch: "+0Hz" },
-    m2: { voice: "nl-NL-MaartenNeural", pitch: "-4Hz" },
-    m3: { voice: "nl-NL-MaartenNeural", pitch: "+5Hz" },
+    m2: { voice: "nl-NL-MaartenNeural", pitch: "+0Hz" },
+    m3: { voice: "nl-NL-MaartenNeural", pitch: "+0Hz" },
     f1: { voice: "nl-NL-ColetteNeural", pitch: "+0Hz" },
     f2: { voice: "nl-NL-FennaNeural", pitch: "+0Hz" },
-    f3: { voice: "nl-NL-ColetteNeural", pitch: "+4Hz" },
+    f3: { voice: "nl-NL-ColetteNeural", pitch: "+0Hz" },
   },
   sv: {
     m1: { voice: "sv-SE-MattiasNeural", pitch: "+0Hz" },
-    m2: { voice: "sv-SE-MattiasNeural", pitch: "-4Hz" },
-    m3: { voice: "sv-SE-MattiasNeural", pitch: "+5Hz" },
+    m2: { voice: "sv-SE-MattiasNeural", pitch: "+0Hz" },
+    m3: { voice: "sv-SE-MattiasNeural", pitch: "+0Hz" },
     f1: { voice: "sv-SE-SofieNeural", pitch: "+0Hz" },
     f2: { voice: "sv-SE-HilleviNeural", pitch: "+0Hz" },
-    f3: { voice: "sv-SE-SofieNeural", pitch: "+4Hz" },
+    f3: { voice: "sv-SE-SofieNeural", pitch: "+0Hz" },
   },
   pl: {
     m1: { voice: "pl-PL-MarekNeural", pitch: "+0Hz" },
-    m2: { voice: "pl-PL-MarekNeural", pitch: "-4Hz" },
-    m3: { voice: "pl-PL-MarekNeural", pitch: "+5Hz" },
+    m2: { voice: "pl-PL-MarekNeural", pitch: "+0Hz" },
+    m3: { voice: "pl-PL-MarekNeural", pitch: "+0Hz" },
     f1: { voice: "pl-PL-ZofiaNeural", pitch: "+0Hz" },
     f2: { voice: "pl-PL-AgnieszkaNeural", pitch: "+0Hz" },
-    f3: { voice: "pl-PL-ZofiaNeural", pitch: "+4Hz" },
+    f3: { voice: "pl-PL-ZofiaNeural", pitch: "+0Hz" },
   },
   el: {
     m1: { voice: "el-GR-NestorasNeural", pitch: "+0Hz" },
-    m2: { voice: "el-GR-NestorasNeural", pitch: "-4Hz" },
-    m3: { voice: "el-GR-NestorasNeural", pitch: "+5Hz" },
+    m2: { voice: "el-GR-NestorasNeural", pitch: "+0Hz" },
+    m3: { voice: "el-GR-NestorasNeural", pitch: "+0Hz" },
     f1: { voice: "el-GR-AthinaNeural", pitch: "+0Hz" },
-    f2: { voice: "el-GR-AthinaNeural", pitch: "-4Hz" },
-    f3: { voice: "el-GR-AthinaNeural", pitch: "+5Hz" },
+    f2: { voice: "el-GR-AthinaNeural", pitch: "+0Hz" },
+    f3: { voice: "el-GR-AthinaNeural", pitch: "+0Hz" },
   },
   uk: {
     m1: { voice: "uk-UA-OstapNeural", pitch: "+0Hz" },
-    m2: { voice: "uk-UA-OstapNeural", pitch: "-4Hz" },
-    m3: { voice: "uk-UA-OstapNeural", pitch: "+5Hz" },
+    m2: { voice: "uk-UA-OstapNeural", pitch: "+0Hz" },
+    m3: { voice: "uk-UA-OstapNeural", pitch: "+0Hz" },
     f1: { voice: "uk-UA-PolinaNeural", pitch: "+0Hz" },
-    f2: { voice: "uk-UA-PolinaNeural", pitch: "-4Hz" },
-    f3: { voice: "uk-UA-PolinaNeural", pitch: "+5Hz" },
+    f2: { voice: "uk-UA-PolinaNeural", pitch: "+0Hz" },
+    f3: { voice: "uk-UA-PolinaNeural", pitch: "+0Hz" },
   },
   ro: {
     m1: { voice: "ro-RO-EmilNeural", pitch: "+0Hz" },
-    m2: { voice: "ro-RO-EmilNeural", pitch: "-4Hz" },
-    m3: { voice: "ro-RO-EmilNeural", pitch: "+5Hz" },
+    m2: { voice: "ro-RO-EmilNeural", pitch: "+0Hz" },
+    m3: { voice: "ro-RO-EmilNeural", pitch: "+0Hz" },
     f1: { voice: "ro-RO-AlinaNeural", pitch: "+0Hz" },
-    f2: { voice: "ro-RO-AlinaNeural", pitch: "-4Hz" },
-    f3: { voice: "ro-RO-AlinaNeural", pitch: "+5Hz" },
+    f2: { voice: "ro-RO-AlinaNeural", pitch: "+0Hz" },
+    f3: { voice: "ro-RO-AlinaNeural", pitch: "+0Hz" },
   },
   th: {
     m1: { voice: "th-TH-NiwatNeural", pitch: "+0Hz" },
-    m2: { voice: "th-TH-NiwatNeural", pitch: "-4Hz" },
-    m3: { voice: "th-TH-NiwatNeural", pitch: "+5Hz" },
+    m2: { voice: "th-TH-NiwatNeural", pitch: "+0Hz" },
+    m3: { voice: "th-TH-NiwatNeural", pitch: "+0Hz" },
     f1: { voice: "th-TH-PremwadeeNeural", pitch: "+0Hz" },
     f2: { voice: "th-TH-AcharaNeural", pitch: "+0Hz" },
-    f3: { voice: "th-TH-PremwadeeNeural", pitch: "+4Hz" },
+    f3: { voice: "th-TH-PremwadeeNeural", pitch: "+0Hz" },
   },
   ms: {
     m1: { voice: "ms-MY-OsmanNeural", pitch: "+0Hz" },
-    m2: { voice: "ms-MY-OsmanNeural", pitch: "-4Hz" },
-    m3: { voice: "ms-MY-OsmanNeural", pitch: "+5Hz" },
+    m2: { voice: "ms-MY-OsmanNeural", pitch: "+0Hz" },
+    m3: { voice: "ms-MY-OsmanNeural", pitch: "+0Hz" },
     f1: { voice: "ms-MY-YasminNeural", pitch: "+0Hz" },
-    f2: { voice: "ms-MY-YasminNeural", pitch: "-4Hz" },
-    f3: { voice: "ms-MY-YasminNeural", pitch: "+5Hz" },
+    f2: { voice: "ms-MY-YasminNeural", pitch: "+0Hz" },
+    f3: { voice: "ms-MY-YasminNeural", pitch: "+0Hz" },
   },
   no: {
     m1: { voice: "nb-NO-FinnNeural", pitch: "+0Hz" },
-    m2: { voice: "nb-NO-FinnNeural", pitch: "-4Hz" },
-    m3: { voice: "nb-NO-FinnNeural", pitch: "+5Hz" },
+    m2: { voice: "nb-NO-FinnNeural", pitch: "+0Hz" },
+    m3: { voice: "nb-NO-FinnNeural", pitch: "+0Hz" },
     f1: { voice: "nb-NO-PernilleNeural", pitch: "+0Hz" },
-    f2: { voice: "nb-NO-PernilleNeural", pitch: "-4Hz" },
-    f3: { voice: "nb-NO-PernilleNeural", pitch: "+5Hz" },
+    f2: { voice: "nb-NO-PernilleNeural", pitch: "+0Hz" },
+    f3: { voice: "nb-NO-PernilleNeural", pitch: "+0Hz" },
   },
   da: {
     m1: { voice: "da-DK-JeppeNeural", pitch: "+0Hz" },
-    m2: { voice: "da-DK-JeppeNeural", pitch: "-4Hz" },
-    m3: { voice: "da-DK-JeppeNeural", pitch: "+5Hz" },
+    m2: { voice: "da-DK-JeppeNeural", pitch: "+0Hz" },
+    m3: { voice: "da-DK-JeppeNeural", pitch: "+0Hz" },
     f1: { voice: "da-DK-ChristelNeural", pitch: "+0Hz" },
-    f2: { voice: "da-DK-ChristelNeural", pitch: "-4Hz" },
-    f3: { voice: "da-DK-ChristelNeural", pitch: "+5Hz" },
+    f2: { voice: "da-DK-ChristelNeural", pitch: "+0Hz" },
+    f3: { voice: "da-DK-ChristelNeural", pitch: "+0Hz" },
   },
   fi: {
     m1: { voice: "fi-FI-HarriNeural", pitch: "+0Hz" },
-    m2: { voice: "fi-FI-HarriNeural", pitch: "-4Hz" },
-    m3: { voice: "fi-FI-HarriNeural", pitch: "+5Hz" },
+    m2: { voice: "fi-FI-HarriNeural", pitch: "+0Hz" },
+    m3: { voice: "fi-FI-HarriNeural", pitch: "+0Hz" },
     f1: { voice: "fi-FI-NooraNeural", pitch: "+0Hz" },
-    f2: { voice: "fi-FI-NooraNeural", pitch: "-4Hz" },
-    f3: { voice: "fi-FI-NooraNeural", pitch: "+5Hz" },
+    f2: { voice: "fi-FI-NooraNeural", pitch: "+0Hz" },
+    f3: { voice: "fi-FI-NooraNeural", pitch: "+0Hz" },
   },
   cs: {
     m1: { voice: "cs-CZ-AntoninNeural", pitch: "+0Hz" },
-    m2: { voice: "cs-CZ-AntoninNeural", pitch: "-4Hz" },
-    m3: { voice: "cs-CZ-AntoninNeural", pitch: "+5Hz" },
+    m2: { voice: "cs-CZ-AntoninNeural", pitch: "+0Hz" },
+    m3: { voice: "cs-CZ-AntoninNeural", pitch: "+0Hz" },
     f1: { voice: "cs-CZ-VlastaNeural", pitch: "+0Hz" },
-    f2: { voice: "cs-CZ-VlastaNeural", pitch: "-4Hz" },
-    f3: { voice: "cs-CZ-VlastaNeural", pitch: "+5Hz" },
+    f2: { voice: "cs-CZ-VlastaNeural", pitch: "+0Hz" },
+    f3: { voice: "cs-CZ-VlastaNeural", pitch: "+0Hz" },
   },
   hu: {
     m1: { voice: "hu-HU-TamasNeural", pitch: "+0Hz" },
-    m2: { voice: "hu-HU-TamasNeural", pitch: "-4Hz" },
-    m3: { voice: "hu-HU-TamasNeural", pitch: "+5Hz" },
+    m2: { voice: "hu-HU-TamasNeural", pitch: "+0Hz" },
+    m3: { voice: "hu-HU-TamasNeural", pitch: "+0Hz" },
     f1: { voice: "hu-HU-NoemiNeural", pitch: "+0Hz" },
-    f2: { voice: "hu-HU-NoemiNeural", pitch: "-4Hz" },
-    f3: { voice: "hu-HU-NoemiNeural", pitch: "+5Hz" },
+    f2: { voice: "hu-HU-NoemiNeural", pitch: "+0Hz" },
+    f3: { voice: "hu-HU-NoemiNeural", pitch: "+0Hz" },
   },
   az: {
     m1: { voice: "az-AZ-BabekNeural", pitch: "+0Hz" },
-    m2: { voice: "az-AZ-BabekNeural", pitch: "-4Hz" },
-    m3: { voice: "az-AZ-BabekNeural", pitch: "+5Hz" },
+    m2: { voice: "az-AZ-BabekNeural", pitch: "+0Hz" },
+    m3: { voice: "az-AZ-BabekNeural", pitch: "+0Hz" },
     f1: { voice: "az-AZ-BanuNeural", pitch: "+0Hz" },
-    f2: { voice: "az-AZ-BanuNeural", pitch: "-4Hz" },
-    f3: { voice: "az-AZ-BanuNeural", pitch: "+5Hz" },
+    f2: { voice: "az-AZ-BanuNeural", pitch: "+0Hz" },
+    f3: { voice: "az-AZ-BanuNeural", pitch: "+0Hz" },
   },
   uz: {
     m1: { voice: "uz-UZ-SardorNeural", pitch: "+0Hz" },
-    m2: { voice: "uz-UZ-SardorNeural", pitch: "-4Hz" },
-    m3: { voice: "uz-UZ-SardorNeural", pitch: "+5Hz" },
+    m2: { voice: "uz-UZ-SardorNeural", pitch: "+0Hz" },
+    m3: { voice: "uz-UZ-SardorNeural", pitch: "+0Hz" },
     f1: { voice: "uz-UZ-MadinaNeural", pitch: "+0Hz" },
-    f2: { voice: "uz-UZ-MadinaNeural", pitch: "-4Hz" },
-    f3: { voice: "uz-UZ-MadinaNeural", pitch: "+5Hz" },
+    f2: { voice: "uz-UZ-MadinaNeural", pitch: "+0Hz" },
+    f3: { voice: "uz-UZ-MadinaNeural", pitch: "+0Hz" },
   },
   kk: {
     m1: { voice: "kk-KZ-DauletNeural", pitch: "+0Hz" },
-    m2: { voice: "kk-KZ-DauletNeural", pitch: "-4Hz" },
-    m3: { voice: "kk-KZ-DauletNeural", pitch: "+5Hz" },
+    m2: { voice: "kk-KZ-DauletNeural", pitch: "+0Hz" },
+    m3: { voice: "kk-KZ-DauletNeural", pitch: "+0Hz" },
     f1: { voice: "kk-KZ-AigulNeural", pitch: "+0Hz" },
-    f2: { voice: "kk-KZ-AigulNeural", pitch: "-4Hz" },
-    f3: { voice: "kk-KZ-AigulNeural", pitch: "+5Hz" },
+    f2: { voice: "kk-KZ-AigulNeural", pitch: "+0Hz" },
+    f3: { voice: "kk-KZ-AigulNeural", pitch: "+0Hz" },
   },
   ps: {
     m1: { voice: "ps-AF-GulNawazNeural", pitch: "+0Hz" },
-    m2: { voice: "ps-AF-GulNawazNeural", pitch: "-4Hz" },
-    m3: { voice: "ps-AF-GulNawazNeural", pitch: "+5Hz" },
+    m2: { voice: "ps-AF-GulNawazNeural", pitch: "+0Hz" },
+    m3: { voice: "ps-AF-GulNawazNeural", pitch: "+0Hz" },
     f1: { voice: "ps-AF-LatifaNeural", pitch: "+0Hz" },
-    f2: { voice: "ps-AF-LatifaNeural", pitch: "-4Hz" },
-    f3: { voice: "ps-AF-LatifaNeural", pitch: "+5Hz" },
+    f2: { voice: "ps-AF-LatifaNeural", pitch: "+0Hz" },
+    f3: { voice: "ps-AF-LatifaNeural", pitch: "+0Hz" },
   },
   am: {
     m1: { voice: "am-ET-AmehaNeural", pitch: "+0Hz" },
-    m2: { voice: "am-ET-AmehaNeural", pitch: "-4Hz" },
-    m3: { voice: "am-ET-AmehaNeural", pitch: "+5Hz" },
+    m2: { voice: "am-ET-AmehaNeural", pitch: "+0Hz" },
+    m3: { voice: "am-ET-AmehaNeural", pitch: "+0Hz" },
     f1: { voice: "am-ET-MekdesNeural", pitch: "+0Hz" },
-    f2: { voice: "am-ET-MekdesNeural", pitch: "-4Hz" },
-    f3: { voice: "am-ET-MekdesNeural", pitch: "+5Hz" },
+    f2: { voice: "am-ET-MekdesNeural", pitch: "+0Hz" },
+    f3: { voice: "am-ET-MekdesNeural", pitch: "+0Hz" },
   },
   ta: {
     m1: { voice: "ta-IN-ValluvarNeural", pitch: "+0Hz" },
-    m2: { voice: "ta-IN-ValluvarNeural", pitch: "-4Hz" },
-    m3: { voice: "ta-IN-ValluvarNeural", pitch: "+5Hz" },
+    m2: { voice: "ta-IN-ValluvarNeural", pitch: "+0Hz" },
+    m3: { voice: "ta-IN-ValluvarNeural", pitch: "+0Hz" },
     f1: { voice: "ta-IN-PallaviNeural", pitch: "+0Hz" },
-    f2: { voice: "ta-IN-PallaviNeural", pitch: "-4Hz" },
-    f3: { voice: "ta-IN-PallaviNeural", pitch: "+5Hz" },
+    f2: { voice: "ta-IN-PallaviNeural", pitch: "+0Hz" },
+    f3: { voice: "ta-IN-PallaviNeural", pitch: "+0Hz" },
   },
   mr: {
     m1: { voice: "mr-IN-ManoharNeural", pitch: "+0Hz" },
-    m2: { voice: "mr-IN-ManoharNeural", pitch: "-4Hz" },
-    m3: { voice: "mr-IN-ManoharNeural", pitch: "+5Hz" },
+    m2: { voice: "mr-IN-ManoharNeural", pitch: "+0Hz" },
+    m3: { voice: "mr-IN-ManoharNeural", pitch: "+0Hz" },
     f1: { voice: "mr-IN-AarohiNeural", pitch: "+0Hz" },
-    f2: { voice: "mr-IN-AarohiNeural", pitch: "-4Hz" },
-    f3: { voice: "mr-IN-AarohiNeural", pitch: "+5Hz" },
+    f2: { voice: "mr-IN-AarohiNeural", pitch: "+0Hz" },
+    f3: { voice: "mr-IN-AarohiNeural", pitch: "+0Hz" },
   },
   te: {
     m1: { voice: "te-IN-MohanNeural", pitch: "+0Hz" },
-    m2: { voice: "te-IN-MohanNeural", pitch: "-4Hz" },
-    m3: { voice: "te-IN-MohanNeural", pitch: "+5Hz" },
+    m2: { voice: "te-IN-MohanNeural", pitch: "+0Hz" },
+    m3: { voice: "te-IN-MohanNeural", pitch: "+0Hz" },
     f1: { voice: "te-IN-ShrutiNeural", pitch: "+0Hz" },
-    f2: { voice: "te-IN-ShrutiNeural", pitch: "-4Hz" },
-    f3: { voice: "te-IN-ShrutiNeural", pitch: "+5Hz" },
+    f2: { voice: "te-IN-ShrutiNeural", pitch: "+0Hz" },
+    f3: { voice: "te-IN-ShrutiNeural", pitch: "+0Hz" },
   },
   ne: {
     m1: { voice: "ne-NP-SagarNeural", pitch: "+0Hz" },
-    m2: { voice: "ne-NP-SagarNeural", pitch: "-4Hz" },
-    m3: { voice: "ne-NP-SagarNeural", pitch: "+5Hz" },
+    m2: { voice: "ne-NP-SagarNeural", pitch: "+0Hz" },
+    m3: { voice: "ne-NP-SagarNeural", pitch: "+0Hz" },
     f1: { voice: "ne-NP-HemkalaNeural", pitch: "+0Hz" },
-    f2: { voice: "ne-NP-HemkalaNeural", pitch: "-4Hz" },
-    f3: { voice: "ne-NP-HemkalaNeural", pitch: "+5Hz" },
+    f2: { voice: "ne-NP-HemkalaNeural", pitch: "+0Hz" },
+    f3: { voice: "ne-NP-HemkalaNeural", pitch: "+0Hz" },
   },
   zu: {
     m1: { voice: "zu-ZA-ThembaNeural", pitch: "+0Hz" },
-    m2: { voice: "zu-ZA-ThembaNeural", pitch: "-4Hz" },
-    m3: { voice: "zu-ZA-ThembaNeural", pitch: "+5Hz" },
+    m2: { voice: "zu-ZA-ThembaNeural", pitch: "+0Hz" },
+    m3: { voice: "zu-ZA-ThembaNeural", pitch: "+0Hz" },
     f1: { voice: "zu-ZA-ThandoNeural", pitch: "+0Hz" },
-    f2: { voice: "zu-ZA-ThandoNeural", pitch: "-4Hz" },
-    f3: { voice: "zu-ZA-ThandoNeural", pitch: "+5Hz" },
+    f2: { voice: "zu-ZA-ThandoNeural", pitch: "+0Hz" },
+    f3: { voice: "zu-ZA-ThandoNeural", pitch: "+0Hz" },
   },
   so: {
     m1: { voice: "so-SO-MuuseNeural", pitch: "+0Hz" },
-    m2: { voice: "so-SO-MuuseNeural", pitch: "-4Hz" },
-    m3: { voice: "so-SO-MuuseNeural", pitch: "+5Hz" },
+    m2: { voice: "so-SO-MuuseNeural", pitch: "+0Hz" },
+    m3: { voice: "so-SO-MuuseNeural", pitch: "+0Hz" },
     f1: { voice: "so-SO-UbaxNeural", pitch: "+0Hz" },
-    f2: { voice: "so-SO-UbaxNeural", pitch: "-4Hz" },
-    f3: { voice: "so-SO-UbaxNeural", pitch: "+5Hz" },
+    f2: { voice: "so-SO-UbaxNeural", pitch: "+0Hz" },
+    f3: { voice: "so-SO-UbaxNeural", pitch: "+0Hz" },
   },
   af: {
     m1: { voice: "af-ZA-WillemNeural", pitch: "+0Hz" },
-    m2: { voice: "af-ZA-WillemNeural", pitch: "-4Hz" },
-    m3: { voice: "af-ZA-WillemNeural", pitch: "+5Hz" },
+    m2: { voice: "af-ZA-WillemNeural", pitch: "+0Hz" },
+    m3: { voice: "af-ZA-WillemNeural", pitch: "+0Hz" },
     f1: { voice: "af-ZA-AdriNeural", pitch: "+0Hz" },
-    f2: { voice: "af-ZA-AdriNeural", pitch: "-4Hz" },
-    f3: { voice: "af-ZA-AdriNeural", pitch: "+5Hz" },
+    f2: { voice: "af-ZA-AdriNeural", pitch: "+0Hz" },
+    f3: { voice: "af-ZA-AdriNeural", pitch: "+0Hz" },
   },
   sr: {
     m1: { voice: "sr-RS-NicholasNeural", pitch: "+0Hz" },
-    m2: { voice: "sr-RS-NicholasNeural", pitch: "-4Hz" },
-    m3: { voice: "sr-RS-NicholasNeural", pitch: "+5Hz" },
+    m2: { voice: "sr-RS-NicholasNeural", pitch: "+0Hz" },
+    m3: { voice: "sr-RS-NicholasNeural", pitch: "+0Hz" },
     f1: { voice: "sr-RS-SophieNeural", pitch: "+0Hz" },
-    f2: { voice: "sr-RS-SophieNeural", pitch: "-4Hz" },
-    f3: { voice: "sr-RS-SophieNeural", pitch: "+5Hz" },
+    f2: { voice: "sr-RS-SophieNeural", pitch: "+0Hz" },
+    f3: { voice: "sr-RS-SophieNeural", pitch: "+0Hz" },
   },
   bg: {
     m1: { voice: "bg-BG-BorislavNeural", pitch: "+0Hz" },
-    m2: { voice: "bg-BG-BorislavNeural", pitch: "-4Hz" },
-    m3: { voice: "bg-BG-BorislavNeural", pitch: "+5Hz" },
+    m2: { voice: "bg-BG-BorislavNeural", pitch: "+0Hz" },
+    m3: { voice: "bg-BG-BorislavNeural", pitch: "+0Hz" },
     f1: { voice: "bg-BG-KalinaNeural", pitch: "+0Hz" },
-    f2: { voice: "bg-BG-KalinaNeural", pitch: "-4Hz" },
-    f3: { voice: "bg-BG-KalinaNeural", pitch: "+5Hz" },
+    f2: { voice: "bg-BG-KalinaNeural", pitch: "+0Hz" },
+    f3: { voice: "bg-BG-KalinaNeural", pitch: "+0Hz" },
   },
   sq: {
     m1: { voice: "sq-AL-IlirNeural", pitch: "+0Hz" },
-    m2: { voice: "sq-AL-IlirNeural", pitch: "-4Hz" },
-    m3: { voice: "sq-AL-IlirNeural", pitch: "+5Hz" },
+    m2: { voice: "sq-AL-IlirNeural", pitch: "+0Hz" },
+    m3: { voice: "sq-AL-IlirNeural", pitch: "+0Hz" },
     f1: { voice: "sq-AL-AnilaNeural", pitch: "+0Hz" },
-    f2: { voice: "sq-AL-AnilaNeural", pitch: "-4Hz" },
-    f3: { voice: "sq-AL-AnilaNeural", pitch: "+5Hz" },
+    f2: { voice: "sq-AL-AnilaNeural", pitch: "+0Hz" },
+    f3: { voice: "sq-AL-AnilaNeural", pitch: "+0Hz" },
   },
   sk: {
     m1: { voice: "sk-SK-LukasNeural", pitch: "+0Hz" },
-    m2: { voice: "sk-SK-LukasNeural", pitch: "-4Hz" },
-    m3: { voice: "sk-SK-LukasNeural", pitch: "+5Hz" },
+    m2: { voice: "sk-SK-LukasNeural", pitch: "+0Hz" },
+    m3: { voice: "sk-SK-LukasNeural", pitch: "+0Hz" },
     f1: { voice: "sk-SK-ViktoriaNeural", pitch: "+0Hz" },
-    f2: { voice: "sk-SK-ViktoriaNeural", pitch: "-4Hz" },
-    f3: { voice: "sk-SK-ViktoriaNeural", pitch: "+5Hz" },
+    f2: { voice: "sk-SK-ViktoriaNeural", pitch: "+0Hz" },
+    f3: { voice: "sk-SK-ViktoriaNeural", pitch: "+0Hz" },
   },
   ka: {
     m1: { voice: "ka-GE-GiorgiNeural", pitch: "+0Hz" },
-    m2: { voice: "ka-GE-GiorgiNeural", pitch: "-4Hz" },
-    m3: { voice: "ka-GE-GiorgiNeural", pitch: "+5Hz" },
+    m2: { voice: "ka-GE-GiorgiNeural", pitch: "+0Hz" },
+    m3: { voice: "ka-GE-GiorgiNeural", pitch: "+0Hz" },
     f1: { voice: "ka-GE-EkaNeural", pitch: "+0Hz" },
-    f2: { voice: "ka-GE-EkaNeural", pitch: "-4Hz" },
-    f3: { voice: "ka-GE-EkaNeural", pitch: "+5Hz" },
+    f2: { voice: "ka-GE-EkaNeural", pitch: "+0Hz" },
+    f3: { voice: "ka-GE-EkaNeural", pitch: "+0Hz" },
   },
   pcm: {
     m1: { voice: "en-NG-AbeoNeural", pitch: "+0Hz" },
-    m2: { voice: "en-NG-AbeoNeural", pitch: "-4Hz" },
-    m3: { voice: "en-NG-AbeoNeural", pitch: "+5Hz" },
+    m2: { voice: "en-NG-AbeoNeural", pitch: "+0Hz" },
+    m3: { voice: "en-NG-AbeoNeural", pitch: "+0Hz" },
     f1: { voice: "en-NG-EzinneNeural", pitch: "+0Hz" },
-    f2: { voice: "en-NG-EzinneNeural", pitch: "-4Hz" },
-    f3: { voice: "en-NG-EzinneNeural", pitch: "+5Hz" },
+    f2: { voice: "en-NG-EzinneNeural", pitch: "+0Hz" },
+    f3: { voice: "en-NG-EzinneNeural", pitch: "+0Hz" },
   },
   yue: {
     m1: { voice: "zh-HK-WanLungNeural", pitch: "+0Hz" },
-    m2: { voice: "zh-HK-WanLungNeural", pitch: "-4Hz" },
-    m3: { voice: "zh-HK-WanLungNeural", pitch: "+5Hz" },
+    m2: { voice: "zh-HK-WanLungNeural", pitch: "+0Hz" },
+    m3: { voice: "zh-HK-WanLungNeural", pitch: "+0Hz" },
     f1: { voice: "zh-HK-HiuMaanNeural", pitch: "+0Hz" },
     f2: { voice: "zh-HK-HiuGaaiNeural", pitch: "+0Hz" },
-    f3: { voice: "zh-HK-HiuMaanNeural", pitch: "+4Hz" },
+    f3: { voice: "zh-HK-HiuMaanNeural", pitch: "+0Hz" },
   },
   gu: {
     m1: { voice: "gu-IN-NiranjanNeural", pitch: "+0Hz" },
-    m2: { voice: "gu-IN-NiranjanNeural", pitch: "-4Hz" },
-    m3: { voice: "gu-IN-NiranjanNeural", pitch: "+5Hz" },
+    m2: { voice: "gu-IN-NiranjanNeural", pitch: "+0Hz" },
+    m3: { voice: "gu-IN-NiranjanNeural", pitch: "+0Hz" },
     f1: { voice: "gu-IN-DhwaniNeural", pitch: "+0Hz" },
-    f2: { voice: "gu-IN-DhwaniNeural", pitch: "-4Hz" },
-    f3: { voice: "gu-IN-DhwaniNeural", pitch: "+5Hz" },
+    f2: { voice: "gu-IN-DhwaniNeural", pitch: "+0Hz" },
+    f3: { voice: "gu-IN-DhwaniNeural", pitch: "+0Hz" },
   },
   kn: {
     m1: { voice: "kn-IN-GaganNeural", pitch: "+0Hz" },
-    m2: { voice: "kn-IN-GaganNeural", pitch: "-4Hz" },
-    m3: { voice: "kn-IN-GaganNeural", pitch: "+5Hz" },
+    m2: { voice: "kn-IN-GaganNeural", pitch: "+0Hz" },
+    m3: { voice: "kn-IN-GaganNeural", pitch: "+0Hz" },
     f1: { voice: "kn-IN-SapnaNeural", pitch: "+0Hz" },
-    f2: { voice: "kn-IN-SapnaNeural", pitch: "-4Hz" },
-    f3: { voice: "kn-IN-SapnaNeural", pitch: "+5Hz" },
+    f2: { voice: "kn-IN-SapnaNeural", pitch: "+0Hz" },
+    f3: { voice: "kn-IN-SapnaNeural", pitch: "+0Hz" },
   },
   my: {
     m1: { voice: "my-MM-ThihaNeural", pitch: "+0Hz" },
-    m2: { voice: "my-MM-ThihaNeural", pitch: "-4Hz" },
-    m3: { voice: "my-MM-ThihaNeural", pitch: "+5Hz" },
+    m2: { voice: "my-MM-ThihaNeural", pitch: "+0Hz" },
+    m3: { voice: "my-MM-ThihaNeural", pitch: "+0Hz" },
     f1: { voice: "my-MM-NilarNeural", pitch: "+0Hz" },
-    f2: { voice: "my-MM-NilarNeural", pitch: "-4Hz" },
-    f3: { voice: "my-MM-NilarNeural", pitch: "+5Hz" },
+    f2: { voice: "my-MM-NilarNeural", pitch: "+0Hz" },
+    f3: { voice: "my-MM-NilarNeural", pitch: "+0Hz" },
   },
   ml: {
     m1: { voice: "ml-IN-MidhunNeural", pitch: "+0Hz" },
-    m2: { voice: "ml-IN-MidhunNeural", pitch: "-4Hz" },
-    m3: { voice: "ml-IN-MidhunNeural", pitch: "+5Hz" },
+    m2: { voice: "ml-IN-MidhunNeural", pitch: "+0Hz" },
+    m3: { voice: "ml-IN-MidhunNeural", pitch: "+0Hz" },
     f1: { voice: "ml-IN-SobhanaNeural", pitch: "+0Hz" },
-    f2: { voice: "ml-IN-SobhanaNeural", pitch: "-4Hz" },
-    f3: { voice: "ml-IN-SobhanaNeural", pitch: "+5Hz" },
+    f2: { voice: "ml-IN-SobhanaNeural", pitch: "+0Hz" },
+    f3: { voice: "ml-IN-SobhanaNeural", pitch: "+0Hz" },
   },
   km: {
     m1: { voice: "km-KH-PisethNeural", pitch: "+0Hz" },
-    m2: { voice: "km-KH-PisethNeural", pitch: "-4Hz" },
-    m3: { voice: "km-KH-PisethNeural", pitch: "+5Hz" },
+    m2: { voice: "km-KH-PisethNeural", pitch: "+0Hz" },
+    m3: { voice: "km-KH-PisethNeural", pitch: "+0Hz" },
     f1: { voice: "km-KH-SreymomNeural", pitch: "+0Hz" },
-    f2: { voice: "km-KH-SreymomNeural", pitch: "-4Hz" },
-    f3: { voice: "km-KH-SreymomNeural", pitch: "+5Hz" },
+    f2: { voice: "km-KH-SreymomNeural", pitch: "+0Hz" },
+    f3: { voice: "km-KH-SreymomNeural", pitch: "+0Hz" },
   },
   si: {
     m1: { voice: "si-LK-SameeraNeural", pitch: "+0Hz" },
-    m2: { voice: "si-LK-SameeraNeural", pitch: "-4Hz" },
-    m3: { voice: "si-LK-SameeraNeural", pitch: "+5Hz" },
+    m2: { voice: "si-LK-SameeraNeural", pitch: "+0Hz" },
+    m3: { voice: "si-LK-SameeraNeural", pitch: "+0Hz" },
     f1: { voice: "si-LK-ThiliniNeural", pitch: "+0Hz" },
-    f2: { voice: "si-LK-ThiliniNeural", pitch: "-4Hz" },
-    f3: { voice: "si-LK-ThiliniNeural", pitch: "+5Hz" },
+    f2: { voice: "si-LK-ThiliniNeural", pitch: "+0Hz" },
+    f3: { voice: "si-LK-ThiliniNeural", pitch: "+0Hz" },
   },
   hr: {
     m1: { voice: "hr-HR-SreckoNeural", pitch: "+0Hz" },
-    m2: { voice: "hr-HR-SreckoNeural", pitch: "-4Hz" },
-    m3: { voice: "hr-HR-SreckoNeural", pitch: "+5Hz" },
+    m2: { voice: "hr-HR-SreckoNeural", pitch: "+0Hz" },
+    m3: { voice: "hr-HR-SreckoNeural", pitch: "+0Hz" },
     f1: { voice: "hr-HR-GabrijelaNeural", pitch: "+0Hz" },
-    f2: { voice: "hr-HR-GabrijelaNeural", pitch: "-4Hz" },
-    f3: { voice: "hr-HR-GabrijelaNeural", pitch: "+5Hz" },
+    f2: { voice: "hr-HR-GabrijelaNeural", pitch: "+0Hz" },
+    f3: { voice: "hr-HR-GabrijelaNeural", pitch: "+0Hz" },
   },
+};
+
+const BCP47_BY_LANG: Record<string, string> = {
+  en: "en-US", "en-gb": "en-GB", es: "es-ES", fr: "fr-FR", de: "de-DE", it: "it-IT",
+  zh: "zh-CN", ko: "ko-KR", ja: "ja-JP", ru: "ru-RU", tr: "tr-TR", fa: "fa-IR",
+  ar: "ar-SA", pt: "pt-BR", hi: "hi-IN", ur: "ur-PK", id: "id-ID", bn: "bn-BD",
+  vi: "vi-VN", sw: "sw-KE", tl: "fil-PH", nl: "nl-NL", sv: "sv-SE", pl: "pl-PL",
+  el: "el-GR", uk: "uk-UA", ro: "ro-RO", th: "th-TH", ms: "ms-MY", no: "nb-NO",
+  da: "da-DK", fi: "fi-FI", cs: "cs-CZ", hu: "hu-HU", az: "az-AZ", uz: "uz-UZ",
+  kk: "kk-KZ", ps: "ps-AF", am: "am-ET", ta: "ta-IN", mr: "mr-IN", te: "te-IN",
+  ne: "ne-NP", zu: "zu-ZA", so: "so-SO", af: "af-ZA", sr: "sr-RS", bg: "bg-BG",
+  sq: "sq-AL", sk: "sk-SK", ka: "ka-GE", pcm: "en-NG", yue: "zh-HK", gu: "gu-IN",
+  kn: "kn-IN", my: "my-MM", ml: "ml-IN", km: "km-KH", si: "si-LK", hr: "hr-HR",
 };
 
 function normalizeTtsLang(rawLang?: string): string {
@@ -512,17 +525,22 @@ function normalizeTtsLang(rawLang?: string): string {
   return lower.split("-")[0] || "en";
 }
 
-const MAX_CACHE_ENTRIES = 1500;
+const MAX_CACHE_ENTRIES = 4000;
 const audioCache = new Map<string, TtsAudioResult>();
 const inFlightRequests = new Map<string, Promise<TtsAudioResult>>();
 
-let geminiClient: GoogleGenAI | null = null;
-function getGeminiClient(): GoogleGenAI | null {
+let audioAiClient: GoogleGenAI | null = null;
+let geminiCooldownUntil = 0;
+let activeGeminiSynthCount = 0;
+const MAX_CONCURRENT_GEMINI_TTS = 4;
+
+function getAudioAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") return null;
-  if (!geminiClient) {
-    geminiClient = new GoogleGenAI({
+  if (!audioAiClient) {
+    audioAiClient = new GoogleGenAI({
       apiKey,
+      apiVersion: "v1beta",
       httpOptions: {
         headers: {
           "User-Agent": "aistudio-build",
@@ -530,7 +548,7 @@ function getGeminiClient(): GoogleGenAI | null {
       },
     });
   }
-  return geminiClient;
+  return audioAiClient;
 }
 
 function escapeXml(text: string): string {
@@ -564,6 +582,53 @@ function setCachedAudio(key: string, result: TtsAudioResult) {
   audioCache.set(key, result);
 }
 
+/**
+ * Pads a RIFF WAV buffer with clean digital silence at the start & end so
+ * audio hardware wake-up or browser playback NEVER clips opening or closing letters.
+ */
+function padWavSilence(wavBuf: Buffer, leadMs = 120, tailMs = 150): Buffer {
+  if (wavBuf.length < 44 || wavBuf.toString("ascii", 0, 4) !== "RIFF" || wavBuf.toString("ascii", 8, 12) !== "WAVE") {
+    return wavBuf;
+  }
+  let pos = 12;
+  let sampleRate = 24000;
+  let channels = 1;
+  let bitsPerSample = 16;
+  let dataOffset = -1;
+  let dataSize = 0;
+
+  while (pos + 8 <= wavBuf.length) {
+    const id = wavBuf.toString("ascii", pos, pos + 4);
+    const size = wavBuf.readUInt32LE(pos + 4);
+    if (id === "fmt " && pos + 24 <= wavBuf.length) {
+      channels = wavBuf.readUInt16LE(pos + 10) || 1;
+      sampleRate = wavBuf.readUInt32LE(pos + 12) || 24000;
+      bitsPerSample = wavBuf.readUInt16LE(pos + 22) || 16;
+    } else if (id === "data") {
+      dataOffset = pos + 8;
+      dataSize = Math.min(size, wavBuf.length - dataOffset);
+      break;
+    }
+    pos += 8 + size + (size % 2);
+  }
+
+  if (dataOffset < 0 || dataSize <= 0) return wavBuf;
+
+  const bytesPerSample = Math.max(1, Math.floor(bitsPerSample / 8)) * channels;
+  const leadBytes = Math.round((sampleRate * leadMs) / 1000) * bytesPerSample;
+  const tailBytes = Math.round((sampleRate * tailMs) / 1000) * bytesPerSample;
+  const header = Buffer.from(wavBuf.subarray(0, dataOffset));
+  const pcmData = wavBuf.subarray(dataOffset, dataOffset + dataSize);
+  const leadPad = Buffer.alloc(leadBytes);
+  const tailPad = Buffer.alloc(tailBytes);
+
+  const newDataSize = leadBytes + pcmData.length + tailBytes;
+  const out = Buffer.concat([header, leadPad, pcmData, tailPad]);
+  out.writeUInt32LE(out.length - 8, 4);
+  out.writeUInt32LE(newDataSize, dataOffset - 4);
+  return out;
+}
+
 async function synthesizeWithEdge(
   text: string,
   voiceName: string,
@@ -571,8 +636,8 @@ async function synthesizeWithEdge(
   pitch = "+0Hz",
 ): Promise<TtsAudioResult> {
   const tts = new MsEdgeTTS({
-    connectionTimeoutMs: 6500,
-    synthesisTimeoutMs: 12000,
+    connectionTimeoutMs: 9000,
+    synthesisTimeoutMs: 14000,
   });
   try {
     await tts.setMetadata(
@@ -601,15 +666,20 @@ async function synthesizeWithEdge(
 
 async function synthesizeWithGemini(
   text: string,
-  slow: boolean,
+  speedTier: "vslow" | "slow" | "norm" | "fast",
+  isShortWordItem: boolean,
   langCode: string,
   voiceId: TtsVoiceId,
   podcastStyle = false,
 ): Promise<TtsAudioResult | null> {
-  const ai = getGeminiClient();
+  const ai = getAudioAiClient();
   if (!ai) return null;
+  if (Date.now() < geminiCooldownUntil) return null;
+  if (activeGeminiSynthCount >= MAX_CONCURRENT_GEMINI_TTS) return null;
 
-  const isBritish = langCode === "en-gb";
+  const isFemale = voiceId.startsWith("f");
+  const genderWord = isFemale ? "female" : "male";
+  const bcp47 = BCP47_BY_LANG[langCode] ?? "en-US";
   const langMap: Record<string, string> = {
     fa: "Persian (Farsi)",
     ja: "Japanese",
@@ -669,19 +739,19 @@ async function synthesizeWithGemini(
     km: "Khmer",
     si: "Sinhala",
     hr: "Croatian",
-    "en-gb": "British English (RP)",
+    "en-gb": "British English",
   };
   const langLabel = langMap[langCode] ?? "English";
-  const isFemale = voiceId.startsWith("f");
-  const genderWord = isFemale ? "female" : "male";
   const style = podcastStyle
-    ? `Warm, engaging, natural ${genderWord} ${langLabel} podcast host speaking conversationally with authentic intonation and human pacing`
-    : slow
-      ? `Crystal-clear, crisp, unhurried ${genderWord} ${langLabel} studio voice articulating every syllable cleanly`
-      : `Crystal-clear, bright, articulate ${genderWord} ${langLabel} studio speaker with natural high-definition pronunciation`;
+    ? `Warm, realistic, natural ${genderWord} ${langLabel} podcast narrator speaking clearly with lifelike human intonation`
+    : speedTier === "vslow" || speedTier === "slow"
+      ? `Slow, crystal-clear, unhurried ${genderWord} ${langLabel} native tutor articulating every syllable and consonant cleanly without clipping`
+      : isShortWordItem
+        ? `Crystal-clear, natural, bright ${genderWord} ${langLabel} studio voice pronouncing the entire word distinctly with crisp initial and ending consonants`
+        : `Natural, realistic, ultra-clear ${genderWord} ${langLabel} studio speaker with lifelike human cadence and sharp diction`;
 
   const geminiVoiceById: Record<TtsVoiceId, string> = {
-    m1: isBritish ? "Puck" : "Charon",
+    m1: "Charon",
     m2: "Fenrir",
     m3: "Puck",
     f1: "Kore",
@@ -689,38 +759,53 @@ async function synthesizeWithGemini(
     f3: "Aoede",
   };
 
-  const response = await ai.models.generateContent({
-    model: "gemini-3.8-flash-lite-tts",
-    contents: [
-      {
-        role: "user",
-        parts: [
+  activeGeminiSynthCount++;
+  try {
+    const interaction = await ai.interactions.create({
+      model: "gemini-3.8-flash-lite-tts",
+      input: [
+        {
+          type: "text",
+          text,
+          annotations: [
+            {
+              type: "speech_metadata",
+              style,
+            },
+          ],
+        },
+      ],
+      response_format: { type: "audio" },
+      generation_config: {
+        speech_config: [
           {
-            text,
-            speechMetadata: { style },
+            language: bcp47,
+            voice: geminiVoiceById[voiceId] ?? "Charon",
           },
         ],
       },
-    ],
-    config: {
-      responseModalities: ["AUDIO"],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: {
-            voiceName: geminiVoiceById[voiceId] ?? "Charon",
-          },
-        },
-      },
-    },
-  });
+      store: false,
+    });
 
-  const base64Audio =
-    response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) return null;
-  return {
-    buffer: Buffer.from(base64Audio, "base64"),
-    contentType: "audio/wav",
-  };
+    const base64Audio = interaction.output_audio?.data;
+    if (!base64Audio) return null;
+    const rawWav = Buffer.from(base64Audio, "base64");
+    if (rawWav.length < 64) return null;
+    const paddedWav = padWavSilence(rawWav, 120, 150);
+    return {
+      buffer: paddedWav,
+      contentType: interaction.output_audio?.mime_type || "audio/wav",
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = (err as { status?: number })?.status;
+    if (status === 429 || /RESOURCE_EXHAUSTED|429|quota/i.test(msg)) {
+      geminiCooldownUntil = Date.now() + 25_000;
+    }
+    return null;
+  } finally {
+    activeGeminiSynthCount = Math.max(0, activeGeminiSynthCount - 1);
+  }
 }
 
 export async function synthesizeMaleSpeech(opts: {
@@ -753,7 +838,6 @@ export async function synthesizeMaleSpeech(opts: {
         : numericRate >= 1.12
           ? "fast"
           : "norm";
-  const slow = speedTier === "vslow" || speedTier === "slow";
   const normalizedWords = cleanText.split(/\s+/).filter(Boolean);
   const isShortWordItem =
     !podcastMode &&
@@ -761,24 +845,23 @@ export async function synthesizeMaleSpeech(opts: {
     cleanText.length <= 36 &&
     !/[.!?؟。！？;:]/.test(cleanText);
 
-  // Isolated words & short phrases need deliberate dictionary articulation so
-  // neural voices pronounce the full word cleanly instead of rushing/clipping consonants.
+  // Clean natural rate without excessive slowdown/pitch-shift distortion
   const ratePercent = isShortWordItem
     ? speedTier === "vslow"
-      ? "-24%"
+      ? "-22%"
       : speedTier === "slow"
-        ? "-16%"
+        ? "-14%"
         : speedTier === "fast"
-          ? "+2%"
-          : "-10%"
+          ? "+4%"
+          : "-4%"
     : speedTier === "vslow"
-      ? "-18%"
+      ? "-16%"
       : speedTier === "slow"
-        ? "-10%"
+        ? "-8%"
         : speedTier === "fast"
           ? "+8%"
-          : "-2%";
-  const cacheKey = `v5|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
+          : "+0%";
+  const cacheKey = `v6|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
 
   const cached = audioCache.get(cacheKey);
   if (cached) {
@@ -808,6 +891,21 @@ export async function synthesizeMaleSpeech(opts: {
       ttsInputText = `${ttsInputText}${terminalStop}`;
     }
 
+    // 1. Primary: Gemini 3.8 Flash Lite TTS studio natural WAV (with 120ms/150ms silence padding)
+    const geminiResult = await synthesizeWithGemini(
+      ttsInputText,
+      speedTier,
+      isShortWordItem,
+      langCode,
+      voiceId,
+      podcastMode,
+    );
+    if (geminiResult) {
+      setCachedAudio(cacheKey, geminiResult);
+      return geminiResult;
+    }
+
+    // 2. Fallback: High-clarity +0Hz Edge Neural voice in the target language only (no cross-lang English corruption)
     try {
       const result = await synthesizeWithEdge(
         ttsInputText,
@@ -827,20 +925,16 @@ export async function synthesizeMaleSpeech(opts: {
               ? langVoices.f2
               : langVoices.f1;
       const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
-      const clearEnglishMaleFallbacks =
+      const englishCandidates =
         langCode === "en" || langCode === "en-gb"
-          ? ["en-US-ChristopherNeural", "en-US-EricNeural", "en-US-BrianMultilingualNeural", "en-GB-RyanNeural"]
+          ? ["en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural", "en-US-ChristopherNeural", "en-GB-OliverNeural"]
           : [];
-      const cleanNativeFallback = voiceId.startsWith("f")
-        ? "en-US-AriaNeural"
-        : "en-US-ChristopherNeural";
       const candidates = Array.from(
         new Set(
           [
             sameGenderFallback.voice !== primarySpec.voice ? sameGenderFallback.voice : null,
-            ...clearEnglishMaleFallbacks,
+            ...englishCandidates,
             oppositeDefault.voice !== primarySpec.voice ? oppositeDefault.voice : null,
-            cleanNativeFallback,
           ].filter((v): v is string => Boolean(v)),
         ),
       );
@@ -856,13 +950,12 @@ export async function synthesizeMaleSpeech(opts: {
           setCachedAudio(cacheKey, backup);
           return backup;
         } catch {
-          // try next free Edge voice fallback
+          // try next target-language voice fallback
         }
       }
     }
 
-    // Never fall back to paid Gemini TTS here so word/sentence reading consumes zero AI credits
-    throw new Error("Free Edge TTS synthesis unavailable");
+    throw new Error("TTS synthesis unavailable");
   })();
 
   inFlightRequests.set(cacheKey, job);

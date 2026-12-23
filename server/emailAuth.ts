@@ -292,3 +292,44 @@ export function loginEmailAccount(params: {
     expiresAt: session.expiresAt,
   };
 }
+
+export function listEmailAccountsForAdmin(): Array<{
+  uid: string;
+  email: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+}> {
+  const map = ensureAccountsLoaded();
+  const out: Array<{
+    uid: string;
+    email: string;
+    name: string;
+    createdAt: number;
+    updatedAt: number;
+  }> = [];
+  for (const acct of map.values()) {
+    out.push({
+      uid: acct.uid,
+      email: acct.email,
+      name: acct.name,
+      createdAt: acct.createdAt,
+      updatedAt: acct.updatedAt,
+    });
+  }
+  return out.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function getEmailAccountByUid(
+  uid: string,
+): { uid: string; email: string; name: string } | null {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return null;
+  const map = ensureAccountsLoaded();
+  for (const acct of map.values()) {
+    if (acct.uid === cleanUid) {
+      return { uid: acct.uid, email: acct.email, name: acct.name };
+    }
+  }
+  return null;
+}

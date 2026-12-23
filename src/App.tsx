@@ -5,12 +5,15 @@ import { HashRouter, Link, Navigate, Route, Routes, useLocation } from "react-ro
 import { Toaster, toast } from "sonner";
 import { BottomNav, hasBottomNav } from "./components/BottomNav";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { FeatureLockGate } from "./components/FeatureLockGate";
+import { GiftClaimModal } from "./components/GiftClaimModal";
 import { IntroSplash } from "./components/IntroSplash";
 import { UiTranslator } from "./components/UiTranslator";
 import { recordStudyActivity } from "./lib/achievements";
 import { getTodayDateKey, recordUserVisit, startUsageTimeTracking } from "./lib/analytics";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { PROGRESS_RESTORED_EVENT, startAutoCloudSync } from "./lib/cloudSync";
+import { syncNirPassPublicVisibility } from "./lib/communityStories";
 import { useCustomization } from "./lib/customization";
 import { lazyWithRetry } from "./lib/lazyRetry";
 import { useLivePresenceTracker } from "./lib/locationPresence";
@@ -37,9 +40,6 @@ const LazyMandatoryAuthScreen = lazyWithRetry(() =>
 const LazyFirstTimeOnboarding = lazyWithRetry(() =>
   import("./components/FirstTimeOnboarding").then((m) => ({ default: m.FirstTimeOnboarding })),
 );
-const LazyAppGuidedTour = lazyWithRetry(() =>
-  import("./components/AppGuidedTour").then((m) => ({ default: m.AppGuidedTour })),
-);
 const LazyLocationPermissionPrompt = lazyWithRetry(() =>
   import("./components/LocationPermissionPrompt").then((m) => ({
     default: m.LocationPermissionPrompt,
@@ -55,29 +55,6 @@ function hasCompletedOnboardingFast(uid: string): boolean {
     if (!raw) return false;
     const parsed = JSON.parse(raw) as { completed?: boolean };
     return Boolean(parsed?.completed);
-  } catch {
-    return false;
-  }
-}
-
-function queueGuidedTourFast(uid: string) {
-  try {
-    localStorage.setItem(
-      `nearfa-home-tour-v1:${uid}`,
-      JSON.stringify({ queued: true, dismissed: false }),
-    );
-    window.dispatchEvent(new Event("nearfa-guided-tour-change"));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function hasQueuedGuidedTourFast(uid: string): boolean {
-  try {
-    const raw = localStorage.getItem(`nearfa-home-tour-v1:${uid}`);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as { queued?: boolean; dismissed?: boolean };
-    return Boolean(parsed?.queued && !parsed?.dismissed);
   } catch {
     return false;
   }
@@ -156,11 +133,11 @@ function AppShell() {
   const prevUiLangRef = useRef<string | null>(null);
 
   const onboardingDone = user ? onboardingVersion >= 0 && hasCompletedOnboardingFast(user.id) : true;
-  const tourNeeded = user ? hasQueuedGuidedTourFast(user.id) : false;
   const [mountCompanion, setMountCompanion] = useState(false);
   const [compGift, setCompGift] = useState<CompensationGiftResult | null>(null);
 
   useEffect(() => {
+    void syncNirPassPublicVisibility(true);
     const gift = grantCompensationGiftIfEligible();
     if (gift.granted) {
       setCompGift(gift);
@@ -308,7 +285,6 @@ function AppShell() {
             user={user}
             profile={profile}
             onComplete={() => {
-              queueGuidedTourFast(user.id);
               setShowSplash(false);
               setOnboardingVersion((v) => v + 1);
             }}
@@ -367,7 +343,8 @@ function AppShell() {
         }
       >
         <Suspense fallback={<RouteLoadingBar />}>
-          <Routes>
+          <FeatureLockGate>
+            <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/learn" element={<LazyPages.LearnPage />} />
             <Route path="/learn/vocab" element={<LazyPages.LearnVocabPage />} />
@@ -441,15 +418,11 @@ function AppShell() {
             <Route path="/dev" element={<LazyPages.DevEventsPage />} />
             <Route path="/dev/events" element={<LazyPages.DevEventsPage />} />
             <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+            </Routes>
+          </FeatureLockGate>
         </Suspense>
       </div>
       <BottomNav />
-      {tourNeeded && (
-        <Suspense fallback={null}>
-          <LazyAppGuidedTour user={user} />
-        </Suspense>
-      )}
       {mountCompanion && (
         <Suspense fallback={null}>
           <LazyNiCompanion />
@@ -498,6 +471,7 @@ function AppShell() {
           </div>
         </div>
       )}
+      <GiftClaimModal blocked={showSplash || Boolean(compGift)} />
       <Toaster position="top-center" />
     </>
   );

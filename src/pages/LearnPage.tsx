@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { BroadcastNoticeBanner } from "../components/BroadcastNoticeBanner";
 import { KeysHeaderStrip, UnlockStagePanel } from "../components/KeysHeaderStrip";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { LevelPickerSheet } from "../components/PathHeader";
@@ -238,6 +239,7 @@ export function LearnPage() {
         <div className="p-10 text-center text-sm text-muted-foreground">جارِ التحميل…</div>
       ) : (
         <div className="px-4 md:px-6">
+          <BroadcastNoticeBanner className="mt-3.5 mb-0" />
           <section className="surface mt-3.5 rounded-2xl p-4 animate-rise">
             <div className="flex items-center justify-between gap-2">
               <div>

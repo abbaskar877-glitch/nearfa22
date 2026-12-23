@@ -132,8 +132,37 @@ function purgeLegacyCachedSub(userId: string): void {
   }
 }
 
-const SUB_FIRESTORE_TTL_MS = 10 * 60 * 1000;
+const SUB_FIRESTORE_TTL_MS = 6 * 60 * 60 * 1000;
+const SUB_READ_META_PREFIX = "nearfa-sub-fs-meta-v1:";
 const subFirestoreLastReadByUid = new Map<string, { at: number; sub: UserSubscription | null }>();
+
+function readPersistedSubCheck(userId: string): { at: number; sub: UserSubscription | null } | null {
+  const mem = subFirestoreLastReadByUid.get(userId);
+  if (mem) return mem;
+  try {
+    const raw = localStorage.getItem(`${SUB_READ_META_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: number; sub?: UserSubscription | null };
+    if (typeof parsed.at === "number") {
+      const entry = { at: parsed.at, sub: parsed.sub ?? null };
+      subFirestoreLastReadByUid.set(userId, entry);
+      return entry;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePersistedSubCheck(userId: string, sub: UserSubscription | null): void {
+  const entry = { at: Date.now(), sub };
+  subFirestoreLastReadByUid.set(userId, entry);
+  try {
+    localStorage.setItem(`${SUB_READ_META_PREFIX}${userId}`, JSON.stringify(entry));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export async function getMySubscription(
   user: AuthUser | null,
@@ -145,6 +174,7 @@ export async function getMySubscription(
 
   let fsSub: UserSubscription | null = null;
   let srvSub: UserSubscription | null = null;
+  let serverAnswered = false;
 
   try {
     const headers = await getVerifiedCallerAuthHeaders(user, userId);
@@ -154,6 +184,7 @@ export async function getMySubscription(
         { headers, cache: "no-store" },
       );
       if (res.ok) {
+        serverAnswered = true;
         const payload = (await res.json()) as {
           subscription?: UserSubscription | null;
           isPro?: boolean;
@@ -171,16 +202,17 @@ export async function getMySubscription(
   }
 
   if (isGoogle) {
-    const cachedFs = subFirestoreLastReadByUid.get(userId);
-    if (!forceCloud && cachedFs && Date.now() - cachedFs.at < SUB_FIRESTORE_TTL_MS) {
-      fsSub = cachedFs.sub;
+    const cachedFs = readPersistedSubCheck(userId);
+    const cacheFresh = Boolean(cachedFs && Date.now() - cachedFs.at < SUB_FIRESTORE_TTL_MS);
+    if (!forceCloud && (cacheFresh || serverAnswered)) {
+      fsSub = cachedFs?.sub ?? null;
     } else {
       try {
         const snap = await getDoc(doc(db, SUBSCRIPTIONS_COL, userId));
         if (snap.exists()) {
           fsSub = mapSubDoc(snap.id, snap.data() as Record<string, unknown>);
         }
-        subFirestoreLastReadByUid.set(userId, { at: Date.now(), sub: fsSub });
+        writePersistedSubCheck(userId, fsSub);
       } catch {
         // ignore quota/offline error
         fsSub = cachedFs?.sub ?? null;

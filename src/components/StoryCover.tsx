@@ -1,3 +1,4 @@
+import React from "react";
 import { getCoverPalette } from "../lib/communityStories";
 import { usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
@@ -58,7 +59,19 @@ interface StoryCoverProps {
  *   subtle engraved Arabic monogram letter, rotating bookplate frames, and a delicate bottom ribbon tab.
  * - Strictly flat & matte: zero gloss, zero 3D bevels, zero CGI glows.
  */
-export function StoryCover({
+export const StoryCover = React.memo(function StoryCover(props: StoryCoverProps) {
+  if (props.uiLang) {
+    return <StoryCoverPure {...props} uiLang={props.uiLang} />;
+  }
+  return <StoryCoverWithPrefs {...props} />;
+});
+
+function StoryCoverWithPrefs(props: StoryCoverProps) {
+  const [prefs] = usePrefs();
+  return <StoryCoverPure {...props} uiLang={prefs.uiLang || "ar"} />;
+}
+
+const StoryCoverPure = React.memo(function StoryCoverPure({
   id,
   title,
   level,
@@ -74,10 +87,9 @@ export function StoryCover({
   coverShowTitle = true,
   coverGlyph,
   authorName,
-  uiLang,
+  uiLang = "ar",
 }: StoryCoverProps) {
-  const [prefs] = usePrefs();
-  const effectiveUiLang = (uiLang || prefs.uiLang || "ar").trim().toLowerCase();
+  const effectiveUiLang = uiLang.trim().toLowerCase() || "ar";
   const uiBase = effectiveUiLang.split("-")[0] || "ar";
   const isNonAr = uiBase !== "ar";
   const isArabicScriptUi =
@@ -292,4 +304,4 @@ export function StoryCover({
       </div>
     </div>
   );
-}
+});

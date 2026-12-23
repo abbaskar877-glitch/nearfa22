@@ -98,7 +98,7 @@ export function MedicalSpecialtyPage() {
     return () => window.removeEventListener("lugha-sync", sync);
   }, [lang]);
 
-  const specsQuery = useQuery(medicalSpecialtiesQuery("all", lang));
+  const specsQuery = useQuery(medicalSpecialtiesQuery("all", lang, prefs.uiLang));
   const specMeta = useMemo(
     () => specsQuery.data?.find((s) => s.id === specialty),
     [specsQuery.data, specialty],
@@ -106,7 +106,7 @@ export function MedicalSpecialtyPage() {
 
   const activeKind: "words" | "sentences" = tab === "sentences" ? "sentences" : "words";
   const itemsQuery = useQuery({
-    ...medicalItemsQuery(specialty, activeKind, category, level, deferredSearch, page, lang),
+    ...medicalItemsQuery(specialty, activeKind, category, level, deferredSearch, page, lang, prefs.uiLang),
     placeholderData: keepPreviousData,
     enabled: tab === "words" || tab === "sentences",
   });
@@ -274,6 +274,7 @@ export function MedicalSpecialtyPage() {
             specialtyId={specialty}
             domain={meta?.domain}
             lang={lang}
+            uiLang={prefs.uiLang}
           />
         </Suspense>
       ) : effectiveTab === "stages" ? (
@@ -481,6 +482,7 @@ export function MedicalSpecialtyPage() {
                         )}
                       </div>
                       <p
+                        data-target-text="true"
                         dir={lang === "fa" || lang === "ar" || lang === "ur" || lang === "ps" ? "rtl" : "ltr"}
                         className={cn(
                           "break-words text-[13px] font-semibold leading-snug",
@@ -591,6 +593,7 @@ export function MedicalSpecialtyPage() {
           specialtyName={specialtyDisplayName}
           stage={previewStage}
           lang={lang}
+          uiLang={prefs.uiLang}
           stars={medStars[`${specialty}:${previewStage}`] ?? 0}
           locked={previewStage > unlockedUpTo}
           onClose={() => setPreviewStage(null)}
@@ -729,6 +732,7 @@ function StagePreviewSheet({
   specialtyName,
   stage,
   lang,
+  uiLang,
   stars,
   locked,
   onClose,
@@ -737,11 +741,12 @@ function StagePreviewSheet({
   specialtyName: string;
   stage: number;
   lang: string;
+  uiLang: string;
   stars: number;
   locked: boolean;
   onClose: () => void;
 }) {
-  const stageQuery = useQuery(medicalStageQuery(specialty, stage, lang));
+  const stageQuery = useQuery(medicalStageQuery(specialty, stage, lang, uiLang));
   const isDone = stars > 0;
 
   return (
@@ -801,7 +806,7 @@ function StagePreviewSheet({
                   key={w.key}
                   className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-[11px]"
                 >
-                  <b dir="auto">{w.target}</b>{" "}
+                  <b data-target-text="true" dir="auto">{w.target}</b>{" "}
                   <span className="text-muted-foreground">{w.gloss}</span>
                   <MarkDifficultButton
                     variant="chip"

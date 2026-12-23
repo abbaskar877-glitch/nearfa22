@@ -629,22 +629,41 @@ export function StoryReaderPage() {
     }
   };
 
-  const handleWordClick = (rawWord: string, lineIdx: number, wordIdx: number, context: string) => {
-    const clean = cleanClickableWord(rawWord);
-    if (!clean) return;
-    if (
-      selectedWord &&
-      selectedWord.lineIdx === lineIdx &&
-      selectedWord.wordIdx === wordIdx
-    ) {
-      setSelectedWord(null);
-      return;
-    }
-    setSelectedWord({ word: clean, lineIdx, wordIdx, context });
-    if (prefs.sound && playing === null) {
-      speak(clean, prefs.active, speed, `story-word-${lineIdx}-${wordIdx}-${clean}`);
-    }
+  const wordContextRef = useRef({
+    sound: prefs.sound,
+    active: prefs.active,
+    speed,
+    playing,
+    selectedWord,
+  });
+  wordContextRef.current = {
+    sound: prefs.sound,
+    active: prefs.active,
+    speed,
+    playing,
+    selectedWord,
   };
+
+  const handleWordClick = useCallback(
+    (rawWord: string, lineIdx: number, wordIdx: number, context: string) => {
+      const clean = cleanClickableWord(rawWord);
+      if (!clean) return;
+      const snap = wordContextRef.current;
+      if (
+        snap.selectedWord &&
+        snap.selectedWord.lineIdx === lineIdx &&
+        snap.selectedWord.wordIdx === wordIdx
+      ) {
+        setSelectedWord(null);
+        return;
+      }
+      setSelectedWord({ word: clean, lineIdx, wordIdx, context });
+      if (snap.sound && snap.playing === null) {
+        speak(clean, snap.active, snap.speed, `story-word-${lineIdx}-${wordIdx}-${clean}`);
+      }
+    },
+    [],
+  );
 
   return (
     <main className="tablet-narrow-read mx-auto min-h-screen max-w-2xl px-5 pb-36 pt-6">
@@ -901,9 +920,7 @@ export function StoryReaderPage() {
                               selectedWordIdx={
                                 selectedWord?.lineIdx === item.index ? selectedWord.wordIdx : -1
                               }
-                              onWordClick={(rawWord, wordIdx) =>
-                                handleWordClick(rawWord, item.index, wordIdx, item.text)
-                              }
+                              onWordClick={handleWordClick}
                             />
 
                             {showPron && item.pron && (
@@ -944,6 +961,7 @@ export function StoryReaderPage() {
                     id={`part-${idx}`}
                     className={cn(
                       "scroll-mt-24 px-1 py-3.5 transition-colors sm:px-2",
+                      !isPlayingLine && "story-row-cv",
                       isPlayingLine && "rounded-xl bg-secondary/45 px-2",
                     )}
                   >
@@ -1065,9 +1083,7 @@ export function StoryReaderPage() {
                       lineIdx={idx}
                       activeWord={cursor?.line === idx ? cursor.word : -1}
                       selectedWordIdx={selectedWord?.lineIdx === idx ? selectedWord.wordIdx : -1}
-                      onWordClick={(rawWord, wordIdx) =>
-                        handleWordClick(rawWord, idx, wordIdx, item.text)
-                      }
+                      onWordClick={handleWordClick}
                     />
 
                     {showPron && item.pron && (
@@ -1311,7 +1327,7 @@ const StoryInteractiveLine = React.memo(function StoryInteractiveLine({
   lineIdx: number;
   activeWord: number;
   selectedWordIdx: number;
-  onWordClick: (word: string, wordIdx: number) => void;
+  onWordClick: (word: string, lineIdx: number, wordIdx: number, context: string) => void;
 }) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -1325,85 +1341,111 @@ const StoryInteractiveLine = React.memo(function StoryInteractiveLine({
   }, [activeWord]);
 
   const norm = lang.trim().toLowerCase().split("-")[0];
-  if ((norm === "ja" || norm === "zh" || norm === "th") && typeof Intl !== "undefined" && "Segmenter" in Intl) {
-    const Seg = Intl.Segmenter as unknown as new (
-      locale: string,
-      opts: { granularity: string },
-    ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
-    const segLocale = norm === "zh" ? "zh-CN" : norm === "th" ? "th" : "ja";
+
+  const segmented = useMemo(() => {
+    if (
+      (norm === "ja" || norm === "zh" || norm === "th") &&
+      typeof Intl !== "undefined" &&
+      "Segmenter" in Intl
+    ) {
+      const Seg = Intl.Segmenter as unknown as new (
+        locale: string,
+        opts: { granularity: string },
+      ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+      const segLocale = norm === "zh" ? "zh-CN" : norm === "th" ? "th" : "ja";
+      let wordCounter = -1;
+      const items: Array<{ segment: string; wordIdx: number | null }> = [];
+      for (const seg of new Seg(segLocale, { granularity: "word" }).segment(text)) {
+        if (!seg.isWordLike) {
+          items.push({ segment: seg.segment, wordIdx: null });
+        } else {
+          wordCounter++;
+          items.push({ segment: seg.segment, wordIdx: wordCounter });
+        }
+      }
+      return { mode: "segmenter" as const, items };
+    }
+
     let wordCounter = -1;
+    const parts = text.split(/(\s+)/).map((part) => {
+      if (!part || /^\s+$/.test(part)) {
+        return { kind: "space" as const, text: part };
+      }
+      wordCounter++;
+      const currentWordIdx = wordCounter;
+      const m = part.match(/^([^\p{L}\p{N}’']*)([\p{L}\p{N}’'-]+)([^\p{L}\p{N}’']*)$/u);
+      const lead = m ? m[1] : "";
+      const core = m ? m[2] : part;
+      const trail = m ? m[3] : "";
+      const clickable = Boolean(cleanClickableWord(core));
+      if (!clickable) {
+        return { kind: "nonword" as const, text: part, wordIdx: currentWordIdx };
+      }
+      return { kind: "word" as const, lead, core, trail, wordIdx: currentWordIdx };
+    });
+    return { mode: "words" as const, parts };
+  }, [text, norm]);
+
+  if (segmented.mode === "segmenter") {
     return (
       <p dir="auto" className="break-words text-[16px] font-medium leading-[1.7] sm:text-[17px]">
-        {[...new Seg(segLocale, { granularity: "word" }).segment(text)].map(
-          (seg, idx) => {
-            if (!seg.isWordLike) return <span key={idx}>{seg.segment}</span>;
-            wordCounter++;
-            const currentWordIdx = wordCounter;
-            const isCurrent = currentWordIdx === activeWord;
-            const isSelected = currentWordIdx === selectedWordIdx;
-            return (
-              <button
-                key={`${lineIdx}-${idx}`}
-                type="button"
-                ref={isCurrent ? activeRef : undefined}
-                onClick={() => onWordClick(seg.segment, currentWordIdx)}
-                className={cn(
-                  "inline cursor-pointer rounded px-0.5 transition-colors hover:bg-primary/15",
-                  isCurrent && "reading-word",
-                  !isCurrent && isSelected && "bg-primary/20 text-primary ring-1 ring-primary/40",
-                )}
-              >
-                {seg.segment}
-              </button>
-            );
-          },
-        )}
+        {segmented.items.map((seg, idx) => {
+          if (seg.wordIdx === null) return <span key={idx}>{seg.segment}</span>;
+          const currentWordIdx = seg.wordIdx;
+          const isCurrent = currentWordIdx === activeWord;
+          const isSelected = currentWordIdx === selectedWordIdx;
+          return (
+            <button
+              key={`${lineIdx}-${idx}`}
+              type="button"
+              ref={isCurrent ? activeRef : undefined}
+              onClick={() => onWordClick(seg.segment, lineIdx, currentWordIdx, text)}
+              className={cn(
+                "inline cursor-pointer rounded px-0.5 transition-colors hover:bg-primary/15",
+                isCurrent && "reading-word",
+                !isCurrent && isSelected && "bg-primary/20 text-primary ring-1 ring-primary/40",
+              )}
+            >
+              {seg.segment}
+            </button>
+          );
+        })}
       </p>
     );
   }
 
-  let wordCounter = -1;
   return (
     <p dir="auto" className="break-words text-[16px] font-medium leading-[1.7] sm:text-[17px]">
-      {text.split(/(\s+)/).map((part, idx) => {
-        if (!part || /^\s+$/.test(part)) return part;
-        wordCounter++;
-        const currentWordIdx = wordCounter;
-        const isCurrent = currentWordIdx === activeWord;
-        const isSelected = currentWordIdx === selectedWordIdx;
-        const m = part.match(/^([^\p{L}\p{N}’']*)([\p{L}\p{N}’'-]+)([^\p{L}\p{N}’']*)$/u);
-        const lead = m ? m[1] : "";
-        const core = m ? m[2] : part;
-        const trail = m ? m[3] : "";
-        const clickable = Boolean(cleanClickableWord(core));
-
-        if (!clickable) {
+      {segmented.parts.map((tok, idx) => {
+        if (tok.kind === "space") return tok.text;
+        const isCurrent = tok.wordIdx === activeWord;
+        if (tok.kind === "nonword") {
           return (
             <span
               key={idx}
               className={isCurrent ? "reading-word transition-colors" : undefined}
             >
-              {part}
+              {tok.text}
             </span>
           );
         }
-
+        const isSelected = tok.wordIdx === selectedWordIdx;
         return (
           <React.Fragment key={idx}>
-            {lead}
+            {tok.lead}
             <button
               type="button"
               ref={isCurrent ? activeRef : undefined}
-              onClick={() => onWordClick(core, currentWordIdx)}
+              onClick={() => onWordClick(tok.core, lineIdx, tok.wordIdx, text)}
               className={cn(
                 "inline cursor-pointer rounded px-0.5 text-inherit transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary",
                 isCurrent && "reading-word",
                 !isCurrent && isSelected && "bg-primary/20 text-primary ring-1 ring-primary/40",
               )}
             >
-              {core}
+              {tok.core}
             </button>
-            {trail}
+            {tok.trail}
           </React.Fragment>
         );
       })}

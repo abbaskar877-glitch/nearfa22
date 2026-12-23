@@ -4,6 +4,7 @@ import { getServerPermanentFirebaseConfig } from "./permanentFirebaseConfig.ts";
 import { getSigningSecret } from "./security.ts";
 
 export const PRIMARY_ADMIN_EMAIL = "ak44801991@gmail.com";
+export const STORY_REPORTS_MODERATOR_EMAIL = "roorozozo966@gmail.com";
 const FIREBASE_PROJECT_ID =
   getServerPermanentFirebaseConfig()?.projectId || "gen-lang-client-0863272818";
 const GOOGLE_CERTS_URL =
@@ -727,4 +728,50 @@ export async function verifyPrimaryAdminRequest(
   const verified = await verifyFirebaseIdToken(token);
   if (!verified || !verified.emailVerified) return null;
   return verified.email === PRIMARY_ADMIN_EMAIL ? verified : null;
+}
+
+/**
+ * Allows primary developer, developer-added full moderators, AND the dedicated
+ * story/novel reports-only moderator (roorozozo966@gmail.com).
+ * Use ONLY on /api/admin/story-reports* routes.
+ */
+export async function verifyStoryReportsModeratorRequest(
+  authHeader: string | undefined,
+  extraAdminUids: Set<string> = new Set(),
+): Promise<VerifiedFirebaseUser | null> {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.slice("Bearer ".length).trim();
+  if (!token) return null;
+  const verified = await verifyFirebaseIdToken(token);
+  if (!verified || !verified.emailVerified) return null;
+  if (
+    verified.email === PRIMARY_ADMIN_EMAIL ||
+    verified.email === STORY_REPORTS_MODERATOR_EMAIL ||
+    extraAdminUids.has(verified.uid)
+  ) {
+    return verified;
+  }
+  return null;
+}
+
+/**
+ * Strictly allows ONLY the primary developer (ak44801991@gmail.com) and the
+ * dedicated story reports moderator (roorozozo966@gmail.com) with verified email.
+ * Extra admins and all other accounts are explicitly denied.
+ */
+export async function verifyDevOrModChatRequest(
+  authHeader: string | undefined,
+): Promise<{ user: VerifiedFirebaseUser; role: "dev" | "mod" } | null> {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.slice("Bearer ".length).trim();
+  if (!token) return null;
+  const verified = await verifyFirebaseIdToken(token);
+  if (!verified || !verified.emailVerified) return null;
+  if (verified.email === PRIMARY_ADMIN_EMAIL) {
+    return { user: verified, role: "dev" };
+  }
+  if (verified.email === STORY_REPORTS_MODERATOR_EMAIL) {
+    return { user: verified, role: "mod" };
+  }
+  return null;
 }

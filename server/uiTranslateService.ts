@@ -257,6 +257,7 @@ async function translateBatchViaGemini(
           items: { type: Type.STRING },
         },
         temperature: 0.1,
+        abortSignal: AbortSignal.timeout(12000),
       },
     });
 

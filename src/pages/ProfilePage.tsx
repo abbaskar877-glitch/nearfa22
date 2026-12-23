@@ -54,8 +54,8 @@ import { useAuth } from "../lib/auth";
 import {
   isCommunityStoryAuthor,
   isDeveloperAdmin,
-  isNirPassVisible,
   listCommunityStories,
+  useNirPassVisibility,
   type CommunityStorySummary,
 } from "../lib/communityStories";
 import { useGoals } from "../lib/goals";
@@ -142,7 +142,7 @@ export function ProfilePage() {
   const [prefs, setPrefs] = usePrefs();
   const { user, profile, ready, signInWithGoogle, signInQuick, saveProfile } = useAuth();
   const isDev = isDeveloperAdmin(user);
-  const showNirPass = isNirPassVisible(user);
+  const { visible: showNirPass } = useNirPassVisibility(user);
   const { progress: pathProgress } = usePathProgress(prefs.active);
   const totalPathStars = getTotalPathStars(pathProgress);
   const perfectPathStages = getPerfectPathStagesCount(pathProgress);

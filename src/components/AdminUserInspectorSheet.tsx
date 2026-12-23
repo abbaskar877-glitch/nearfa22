@@ -8,6 +8,7 @@ import {
   Copy,
   Crown,
   Flame,
+  Gift,
   Globe,
   LoaderCircle,
   Lock,
@@ -27,6 +28,9 @@ import {
   type AdminInspectedUser,
   type AdminUserDirectoryItem,
 } from "../lib/adminUserInspector";
+import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
+import { sendDeveloperGiftAdmin, type GiftProPlan } from "../lib/developerGifts";
 import { banAuthorAndCleanupAdmin, unbanAuthorAdmin } from "../lib/moderationAdmin";
 import { getLangInfo } from "../lib/prefs";
 import {
@@ -79,9 +83,16 @@ export function AdminUserInspectorSheet({
   const [loadingInspect, setLoadingInspect] = useState(Boolean(initialUserId));
   const [inspectError, setInspectError] = useState<string | null>(null);
 
-  const [actionPanel, setActionPanel] = useState<"pro" | "ban" | null>(null);
+  const { user } = useAuth();
+  const isPrimaryDev = isDeveloperAdmin(user);
+
+  const [actionPanel, setActionPanel] = useState<"pro" | "ban" | "gift" | null>(null);
   const [proPlan, setProPlan] = useState<"monthly" | "yearly" | "lifetime">("monthly");
   const [banReason, setBanReason] = useState("مخالفة معايير التطبيق أو إساءة الاستخدام.");
+  const [giftXp, setGiftXp] = useState("250");
+  const [giftProPlan, setGiftProPlan] = useState<GiftProPlan>("none");
+  const [giftTitle, setGiftTitle] = useState("هدية خاصة من المطوّر");
+  const [giftMessage, setGiftMessage] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
 
   const loadDirectory = useCallback(async () => {
@@ -124,11 +135,15 @@ export function AdminUserInspectorSheet({
   }, [initialUserId, loadDirectory]);
 
   useEffect(() => {
+    setActionPanel(null);
+    setGiftXp("250");
+    setGiftProPlan("none");
+    setGiftTitle("هدية خاصة من المطوّر");
+    setGiftMessage("");
     if (selectedUserId) {
       void loadInspectedUser(selectedUserId, selectedHint);
     } else {
       setInspected(null);
-      setActionPanel(null);
     }
   }, [selectedUserId, selectedHint, loadInspectedUser]);
 
@@ -205,6 +220,37 @@ export function AdminUserInspectorSheet({
       await loadInspectedUser(inspected.userId, selectedHint);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذّر تحديث حالة الحظر");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSendGift = async () => {
+    if (!inspected || actionBusy || !isPrimaryDev) return;
+    const parsedXp = Math.max(0, Math.min(50000, Math.floor(Number(giftXp) || 0)));
+    if (parsedXp <= 0 && giftProPlan === "none") {
+      toast.error("أدخل نقاط XP أو اختر اشتراك Pro للهدية.");
+      return;
+    }
+    setActionBusy(true);
+    try {
+      await sendDeveloperGiftAdmin({
+        targetUserId: inspected.userId,
+        targetName: inspected.displayName,
+        targetDisplayLabel: inspected.displayName,
+        bonusXp: parsedXp,
+        proPlan: giftProPlan,
+        title: giftTitle.trim() || "هدية خاصة من المطوّر",
+        message: giftMessage.trim(),
+      });
+      setActionPanel(null);
+      setGiftMessage("");
+      toast.success(`تم إرسال الهدية إلى «${inspected.displayName}»`);
+      if (giftProPlan !== "none") {
+        await loadInspectedUser(inspected.userId, selectedHint);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر إرسال الهدية حالياً.");
     } finally {
       setActionBusy(false);
     }
@@ -699,6 +745,19 @@ export function AdminUserInspectorSheet({
                         <Ban className="ml-1 size-3.5" />
                         {inspected.isBanned ? "فك الحظر" : "حظر الحساب"}
                       </Button>
+                      {isPrimaryDev && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={actionPanel === "gift" ? "default" : "outline"}
+                          disabled={actionBusy}
+                          onClick={() => setActionPanel(actionPanel === "gift" ? null : "gift")}
+                          className="h-8 rounded-xl text-[11px] text-primary"
+                        >
+                          <Gift className="ml-1 size-3.5 text-amber-500" />
+                          إرسال هدية
+                        </Button>
+                      )}
                     </div>
 
                     {actionPanel === "pro" && (
@@ -777,6 +836,77 @@ export function AdminUserInspectorSheet({
                             className="h-7.5 rounded-lg bg-destructive text-[11px] text-destructive-foreground"
                           >
                             {actionBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : "تأكيد الحظر"}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {actionPanel === "gift" && isPrimaryDev && (
+                      <div className="mt-2.5 space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/8 p-2.5">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="mb-1 block text-[10px] font-bold text-muted-foreground">
+                              نقاط الخبرة (XP)
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={50000}
+                              value={giftXp}
+                              onChange={(e) => setGiftXp(e.target.value)}
+                              className="h-8.5 w-full rounded-lg border border-input bg-background px-2.5 text-xs tabular-nums outline-none focus:border-primary"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[10px] font-bold text-muted-foreground">
+                              اشتراك Pro
+                            </label>
+                            <select
+                              value={giftProPlan}
+                              onChange={(e) => setGiftProPlan(e.target.value as GiftProPlan)}
+                              className="h-8.5 w-full rounded-lg border border-input bg-background px-2 text-xs outline-none focus:border-primary"
+                            >
+                              <option value="none">بدون اشتراك</option>
+                              <option value="monthly">Pro شهري</option>
+                              <option value="yearly">Pro سنوي</option>
+                              <option value="lifetime">مدى الحياة</option>
+                            </select>
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          value={giftTitle}
+                          maxLength={80}
+                          onChange={(e) => setGiftTitle(e.target.value)}
+                          placeholder="عنوان الهدية"
+                          className="h-8.5 w-full rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus:border-primary"
+                        />
+                        <textarea
+                          rows={2}
+                          value={giftMessage}
+                          maxLength={280}
+                          onChange={(e) => setGiftMessage(e.target.value)}
+                          placeholder="رسالة قصيرة مرفقة (اختياري)..."
+                          className="w-full resize-none rounded-lg border border-input bg-background p-2 text-xs outline-none focus:border-primary"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setActionPanel(null)}
+                            className="h-7.5 rounded-lg text-[11px]"
+                          >
+                            إلغاء
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={actionBusy}
+                            onClick={handleSendGift}
+                            className="h-7.5 rounded-lg bg-amber-600 text-[11px] text-white hover:bg-amber-700"
+                          >
+                            {actionBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : "إرسال الهدية"}
                           </Button>
                         </div>
                       </div>

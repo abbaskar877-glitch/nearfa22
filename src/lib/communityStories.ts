@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   collection,
   deleteField,
@@ -226,6 +227,7 @@ export function countStoryWords(text: string): number {
 }
 
 export const PRIMARY_ADMIN_EMAIL = "ak44801991@gmail.com";
+export const STORY_REPORTS_MODERATOR_EMAIL = "roorozozo966@gmail.com";
 
 export function isVerifiedFirestoreSession(user: AuthUser | null): boolean {
   const fb = auth.currentUser;
@@ -243,17 +245,182 @@ export function isDeveloperAdmin(user: AuthUser | null): boolean {
   );
 }
 
-/** Nir Pass is visible only to the developer account or inside development environments. */
-export function isNirPassVisible(user: AuthUser | null): boolean {
-  if (isDeveloperAdmin(user)) return true;
-  if (import.meta.env.DEV) return true;
+/**
+ * Strictly isolated role for story/novel reports moderation only (roorozozo966@gmail.com).
+ * Never grants access to support messages, user inspector, subscriptions, or developer tools.
+ */
+export function isReportsOnlyModerator(user: AuthUser | null): boolean {
+  const fb = auth.currentUser;
+  if (!user || !fb || fb.uid !== user.id || fb.emailVerified !== true) return false;
+  const email = fb.email?.trim().toLowerCase() || "";
+  return email === STORY_REPORTS_MODERATOR_EMAIL;
+}
+
+export function isStoryReportsModerator(user: AuthUser | null): boolean {
+  return isDeveloperAdmin(user) || isReportsOnlyModerator(user);
+}
+
+export const NIR_PASS_VISIBILITY_EVENT = "nearfa-nir-visibility-change";
+const NIR_PASS_PUBLIC_CACHE_KEY = "nearfa-nir-pass-public-v1";
+
+let nirPassPublicMemoryCache: boolean | null = null;
+let lastNirPassSyncMs = 0;
+let inFlightNirPassSync: Promise<boolean> | null = null;
+let checkedExtraAdminUid = "";
+let checkedExtraAdminResult = false;
+
+export function isNirPassPublishedForAllCached(): boolean {
+  if (nirPassPublicMemoryCache !== null) return nirPassPublicMemoryCache;
+  if (typeof window === "undefined") return false;
+  try {
+    const val = localStorage.getItem(NIR_PASS_PUBLIC_CACHE_KEY) === "1";
+    nirPassPublicMemoryCache = val;
+    return val;
+  } catch {
+    return false;
+  }
+}
+
+function writeNirPassPublicCache(published: boolean): void {
+  const prev = nirPassPublicMemoryCache;
+  nirPassPublicMemoryCache = published;
   if (typeof window !== "undefined") {
-    const host = window.location.hostname.toLowerCase();
-    if (host === "localhost" || host === "127.0.0.1" || host.startsWith("ais-dev-")) {
-      return true;
+    try {
+      localStorage.setItem(NIR_PASS_PUBLIC_CACHE_KEY, published ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+    if (prev !== published) {
+      window.dispatchEvent(new Event(NIR_PASS_VISIBILITY_EVENT));
     }
   }
-  return false;
+}
+
+export async function syncNirPassPublicVisibility(force = false): Promise<boolean> {
+  const now = Date.now();
+  if (!force && lastNirPassSyncMs > 0 && now - lastNirPassSyncMs < 60_000) {
+    return isNirPassPublishedForAllCached();
+  }
+  if (inFlightNirPassSync) return inFlightNirPassSync;
+
+  inFlightNirPassSync = (async () => {
+    try {
+      const res = await fetch("/api/app-config/nir-pass", {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { publishedForAll?: boolean };
+        const next = data?.publishedForAll === true;
+        lastNirPassSyncMs = Date.now();
+        writeNirPassPublicCache(next);
+        return next;
+      }
+    } catch {
+      // keep cached value on offline error
+    }
+    return isNirPassPublishedForAllCached();
+  })().finally(() => {
+    inFlightNirPassSync = null;
+  });
+
+  return inFlightNirPassSync;
+}
+
+export async function setNirPassPublishedForAllAdmin(
+  user: AuthUser | null,
+  published: boolean,
+): Promise<boolean> {
+  const headers = await getVerifiedCallerAuthHeaders(user);
+  const res = await fetch("/api/admin/app-config/nir-pass", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify({ publishedForAll: published }),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(err?.error || "تعذّر تحديث حالة نشر النير باس.");
+  }
+  const data = (await res.json()) as { publishedForAll?: boolean };
+  const next = data?.publishedForAll === true;
+  lastNirPassSyncMs = Date.now();
+  writeNirPassPublicCache(next);
+  return next;
+}
+
+async function resolveExtraModeratorAdmin(user: AuthUser | null): Promise<boolean> {
+  const fb = auth.currentUser;
+  if (!user || !fb || fb.uid !== user.id || !fb.emailVerified) return false;
+  if (checkedExtraAdminUid === fb.uid) return checkedExtraAdminResult;
+  try {
+    const snap = await getDoc(doc(db, "admins", fb.uid));
+    checkedExtraAdminUid = fb.uid;
+    checkedExtraAdminResult = snap.exists();
+    return checkedExtraAdminResult;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Nir Pass is restricted to Developer + Moderators by default,
+ * unless the developer publishes it globally from inside the app.
+ */
+export function isNirPassVisible(
+  user: AuthUser | null,
+  extraModeratorOverride = false,
+): boolean {
+  if (isDeveloperAdmin(user) || isReportsOnlyModerator(user)) return true;
+  if (extraModeratorOverride) return true;
+  if (user && checkedExtraAdminUid === user.id && checkedExtraAdminResult) return true;
+  return isNirPassPublishedForAllCached();
+}
+
+export function useNirPassVisibility(user: AuthUser | null): {
+  visible: boolean;
+  publishedForAll: boolean;
+} {
+  const [publishedForAll, setPublishedForAll] = useState<boolean>(() =>
+    isNirPassPublishedForAllCached(),
+  );
+  const [extraMod, setExtraMod] = useState<boolean>(() =>
+    Boolean(user && checkedExtraAdminUid === user.id && checkedExtraAdminResult),
+  );
+
+  useEffect(() => {
+    void syncNirPassPublicVisibility();
+    const onSync = () => {
+      setPublishedForAll(isNirPassPublishedForAllCached());
+    };
+    window.addEventListener(NIR_PASS_VISIBILITY_EVENT, onSync);
+    window.addEventListener("storage", onSync);
+    return () => {
+      window.removeEventListener(NIR_PASS_VISIBILITY_EVENT, onSync);
+      window.removeEventListener("storage", onSync);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!user || isDeveloperAdmin(user) || isReportsOnlyModerator(user)) {
+      setExtraMod(false);
+      return;
+    }
+    void resolveExtraModeratorAdmin(user).then((res) => {
+      if (active) setExtraMod(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  return {
+    visible: isNirPassVisible(user, extraMod) || publishedForAll,
+    publishedForAll,
+  };
 }
 
 export function isDevEnvironment(): boolean {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   AudioLines,
   Bell,
+  BellRing,
   CalendarClock,
   Check,
   ChevronLeft,
@@ -9,6 +10,8 @@ import {
   Compass,
   Copy,
   Crown,
+  Flag,
+  Gift,
   Globe,
   Heart,
   Languages,
@@ -36,9 +39,14 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { AdminBroadcastSheet } from "../components/AdminBroadcastSheet";
+import { AdminGiftComposerSheet } from "../components/AdminGiftComposerSheet";
 import { AdminLiveUsersSheet } from "../components/AdminLiveUsersSheet";
 import { AdminUserInspectorSheet } from "../components/AdminUserInspectorSheet";
 import { AiVoicePickerSheet, getVoiceTriggerLabel } from "../components/AiVoicePicker";
+import { DevModChatSheet } from "../components/DevModChatSheet";
+import { StoryReportsOnlySheet } from "../components/StoryReportsOnlySheet";
+import { fetchModChatUnreadCount } from "../lib/modChat";
 import { lazy, Suspense } from "react";
 import type { CustomizeTab } from "../components/CustomizationSheet";
 
@@ -71,11 +79,22 @@ import {
 } from "../lib/cloudSync";
 import { useCustomization } from "../lib/customization";
 import {
+  isDeveloperAdmin,
+  isReportsOnlyModerator,
+  setNirPassPublishedForAllAdmin,
+  useNirPassVisibility,
+} from "../lib/communityStories";
+import {
   getAdminSupportUnreadCount,
   getMySupportUnreadStatus,
 } from "../lib/developerChat";
 import { useGoals } from "../lib/goals";
-import { requestUserLocationPermission, useUserLocation } from "../lib/locationPresence";
+import {
+  fetchAdminLiveUsers,
+  pingCurrentUserPresenceNow,
+  requestUserLocationPermission,
+  useUserLocation,
+} from "../lib/locationPresence";
 import { checkIsModeratorAdmin } from "../lib/moderationAdmin";
 import {
   getDeviceKindLabelAr,
@@ -117,6 +136,10 @@ type SheetKind =
   | "developer-chat"
   | "admin-users"
   | "admin-live"
+  | "admin-gifts"
+  | "admin-broadcasts"
+  | "dev-mod-chat"
+  | "reports-only"
   | null;
 
 export function SettingsPage() {
@@ -144,7 +167,7 @@ export function SettingsPage() {
   const activeLangInfo = getLangInfo(prefs.active);
   const uiLangInfo = getUiLangInfo(prefs.uiLang);
   const [top300Privacy, updateTop300Privacy] = useTop300PrivacyPrefs();
-  const { user, signOut } = useAuth();
+  const { profile, user, signOut } = useAuth();
   const goalsSummary = useGoals(prefs.active);
   const syncState = useCloudSyncState();
   const { subscription, isPro, refresh: refreshSubscription } = useSubscription();
@@ -155,6 +178,57 @@ export function SettingsPage() {
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const userLocation = useUserLocation();
   const [locating, setLocating] = useState(false);
+  const isPrimaryDev = isDeveloperAdmin(user);
+  const reportsOnlyMod = isReportsOnlyModerator(user);
+  const { publishedForAll: nirPublishedForAll } = useNirPassVisibility(user);
+  const [togglingNirPublic, setTogglingNirPublic] = useState(false);
+  const [liveOnlineCount, setLiveOnlineCount] = useState<number | null>(null);
+  const [modChatUnread, setModChatUnread] = useState(0);
+
+  const refreshModChatUnread = React.useCallback(async () => {
+    if (!isPrimaryDev && !reportsOnlyMod) {
+      setModChatUnread(0);
+      return;
+    }
+    const count = await fetchModChatUnreadCount();
+    setModChatUnread(count);
+  }, [isPrimaryDev, reportsOnlyMod]);
+
+  useEffect(() => {
+    void refreshModChatUnread();
+  }, [refreshModChatUnread]);
+
+  const refreshLiveOnlineCount = React.useCallback(async () => {
+    if (!isPrimaryDev) {
+      setLiveOnlineCount(null);
+      return;
+    }
+    try {
+      await pingCurrentUserPresenceNow(user, profile, "/settings");
+      const res = await fetchAdminLiveUsers(user);
+      setLiveOnlineCount(res.onlineNowCount);
+    } catch {
+      // keep previous count if transient
+    }
+  }, [isPrimaryDev, user, profile]);
+
+  const handleToggleNirPassPublic = async () => {
+    if (!isPrimaryDev || togglingNirPublic) return;
+    setTogglingNirPublic(true);
+    try {
+      const nextPublished = !nirPublishedForAll;
+      await setNirPassPublishedForAllAdmin(user, nextPublished);
+      toast.success(
+        nextPublished
+          ? "تم نشر نير باس لجميع المستخدمين"
+          : "تم قصر نير باس على المطوّر والمشرف فقط",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تحديث حالة نير باس");
+    } finally {
+      setTogglingNirPublic(false);
+    }
+  };
 
   const refreshSupportIndicators = React.useCallback(async () => {
     const admin = await checkIsModeratorAdmin(user);
@@ -173,6 +247,10 @@ export function SettingsPage() {
   useEffect(() => {
     void refreshSupportIndicators();
   }, [refreshSupportIndicators]);
+
+  useEffect(() => {
+    void refreshLiveOnlineCount();
+  }, [refreshLiveOnlineCount]);
 
   useEffect(() => {
     const open = searchParams.get("open");
@@ -314,7 +392,11 @@ export function SettingsPage() {
           <SettingsRow
             icon={<Radio className="text-emerald-500" />}
             label="المتصلون الآن وبيانات المواقع"
-            value="مباشر · البلدان والمدن"
+            value={
+              liveOnlineCount !== null
+                ? `متصل الآن: ${liveOnlineCount.toLocaleString("en-US")}`
+                : "مباشر · البلدان والمدن"
+            }
             onClick={() => setSheet("admin-live")}
           />
           <SettingsRow
@@ -328,6 +410,66 @@ export function SettingsPage() {
             label="الاشتراكات (إدارة المطوّر)"
             value="إدارة المشتركين"
             onClick={() => setSheet("subscription")}
+          />
+          {isPrimaryDev && (
+            <SettingsRow
+              icon={<Gift className="text-amber-500" />}
+              label="إرسال هدية لمستخدم"
+              value="نقاط خبرة · اشتراك Pro"
+              onClick={() => setSheet("admin-gifts")}
+            />
+          )}
+          {isPrimaryDev && (
+            <SettingsRow
+              icon={<BellRing className="text-[#9E6E46]" />}
+              label="إرسال إشعار وتصويت للمستخدمين"
+              value="فوق المسار · ترجمة تلقائية"
+              onClick={() => setSheet("admin-broadcasts")}
+            />
+          )}
+          {isPrimaryDev && (
+            <SettingsRow
+              icon={<MessageCircle className="text-emerald-600" />}
+              label="محادثة خاصة مع مشرف البلاغات"
+              value={
+                modChatUnread > 0
+                  ? `${modChatUnread} رسالة جديدة`
+                  : "roorozozo966@gmail.com"
+              }
+              onClick={() => setSheet("dev-mod-chat")}
+            />
+          )}
+          {isPrimaryDev && (
+            <SettingsRow
+              icon={<Sparkles className={nirPublishedForAll ? "text-emerald-500" : "text-amber-500"} />}
+              label="نير باس للجميع (من داخل التطبيق)"
+              value={
+                togglingNirPublic
+                  ? "جارٍ التحديث..."
+                  : nirPublishedForAll
+                    ? "منشور للجميع ✓ · إخفاء"
+                    : "للمطوّر والمشرف فقط · نشر"
+              }
+              onClick={() => void handleToggleNirPassPublic()}
+            />
+          )}
+        </SettingsGroup>
+      )}
+
+      {/* Strictly Isolated Reports-Only Moderator Section */}
+      {reportsOnlyMod && !isSupportAdmin && (
+        <SettingsGroup title="صلاحية الإشراف">
+          <SettingsRow
+            icon={<Flag className="text-amber-500" />}
+            label="إبلاغات القصص والروايات"
+            value="عرض ومعالجة"
+            onClick={() => setSheet("reports-only")}
+          />
+          <SettingsRow
+            icon={<MessageCircle className="text-emerald-600" />}
+            label="محادثة خاصة مع المطوّر"
+            value={modChatUnread > 0 ? `${modChatUnread} رسالة جديدة` : "قناة مباشرة"}
+            onClick={() => setSheet("dev-mod-chat")}
           />
         </SettingsGroup>
       )}
@@ -559,6 +701,7 @@ export function SettingsPage() {
       {isSupportAdmin && (
         <AppStatsSection
           isAdmin={isSupportAdmin}
+          liveOnlineCount={liveOnlineCount}
           onOpenLiveRadar={() => setSheet("admin-live")}
         />
       )}
@@ -1061,7 +1204,33 @@ export function SettingsPage() {
         <AdminUserInspectorSheet onClose={() => setSheet(null)} />
       )}
       {sheet === "admin-live" && isSupportAdmin && (
-        <AdminLiveUsersSheet onClose={() => setSheet(null)} />
+        <AdminLiveUsersSheet
+          onClose={() => {
+            setSheet(null);
+            void refreshLiveOnlineCount();
+          }}
+        />
+      )}
+      {sheet === "admin-gifts" && isPrimaryDev && (
+        <AdminGiftComposerSheet onClose={() => setSheet(null)} />
+      )}
+      {sheet === "admin-broadcasts" && isPrimaryDev && (
+        <AdminBroadcastSheet onClose={() => setSheet(null)} />
+      )}
+      {sheet === "dev-mod-chat" && (isPrimaryDev || reportsOnlyMod) && (
+        <DevModChatSheet
+          myRole={isPrimaryDev ? "dev" : "mod"}
+          onClose={() => {
+            setSheet(null);
+            void refreshModChatUnread();
+          }}
+          onReadSync={() => {
+            void refreshModChatUnread();
+          }}
+        />
+      )}
+      {sheet === "reports-only" && reportsOnlyMod && (
+        <StoryReportsOnlySheet onClose={() => setSheet(null)} />
       )}
       {isSupportAdmin && wardrobeOpen && (
         <Suspense fallback={null}>
@@ -1247,9 +1416,11 @@ function formatUsageDuration(seconds: number | null, loading: boolean, error: bo
 
 function AppStatsSection({
   isAdmin,
+  liveOnlineCount,
   onOpenLiveRadar,
 }: {
   isAdmin: boolean;
+  liveOnlineCount: number | null;
   onOpenLiveRadar: () => void;
 }) {
   const { dailyUsers, totalUsers, dailyUsageSeconds, totalUsageSeconds, loading, error } =
@@ -1283,7 +1454,9 @@ function AppStatsSection({
                 {formatStat(dailyUsers)}
               </p>
               <p className="mt-0.5 text-[10px] font-bold text-emerald-500">
-                عرض المتصلين والبلدان ›
+                {liveOnlineCount !== null
+                  ? `متصل الآن: ${liveOnlineCount.toLocaleString("en-US")} · البلدان ›`
+                  : "عرض المتصلين والبلدان ›"}
               </p>
             </button>
           ) : (
@@ -1475,24 +1648,7 @@ function CloudSyncModalSheet({ onClose }: { onClose: () => void }) {
   const syncState = useCloudSyncState();
   const { summary } = useAchievements(prefs.active);
 
-  const [busySync, setBusySync] = useState(false);
   const [busyGoogle, setBusyGoogle] = useState(false);
-
-  const isSyncing = busySync || syncState.status === "syncing";
-
-  const handleManualSync = async () => {
-    setBusySync(true);
-    try {
-      const ok = await syncCloudProgressNow("manual");
-      if (ok) {
-        toast.success("تم حفظ ومزامنة تقدمك في السحابة بنجاح");
-      } else {
-        toast.error(getCloudSyncState().errorMessage || "تعذّرت المزامنة حالياً، تم الحفظ محلياً");
-      }
-    } finally {
-      setBusySync(false);
-    }
-  };
 
   const handleLinkGoogle = async () => {
     setBusyGoogle(true);
@@ -1580,29 +1736,24 @@ function CloudSyncModalSheet({ onClose }: { onClose: () => void }) {
           <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3.5">
             <p className="text-xs font-bold text-foreground">
               {syncState.isGoogleCloud
-                ? "مربوط بالسحابة الدائمة · بدون ملفات"
+                ? "مزامنة تلقائية ذكية · بدون أي أزرار يدوية"
                 : syncState.ownerKey.startsWith("u_p_")
                   ? "مربوط بحساب البريد والرمز السري"
                   : "حفظ تلقائي بدون تعقيد"}
             </p>
             <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
               {syncState.isGoogleCloud
-                ? "كل مراحل المسار، النجوم، المفردات، القصص المنشورة، صورتك، ثيمك، واشتراكك محفوظة في الخادم السحابي الدائم وتعود تلقائياً بمجرد تسجيل الدخول في أي جهاز أو تحديث جديد."
+                ? "كل مراحل المسار، النجوم، المفردات، القصص، صورتك، ثيمك، واشتراكك تُحفظ فوراً على جهازك وتُزامَن تلقائياً مع السحابة عند إغلاق التطبيق أو كل ساعة دون الحاجة لأي خطوة يدوية."
                 : syncState.ownerKey.startsWith("u_p_")
                   ? "تقدّمك واشتراكك محفوظان في السحابة الدائمة — فقط أدخل نفس البريد الإلكتروني والرمز السري من أي جهاز أو نسخة جديدة ليعود كل شيء فوراً."
                   : "سجّل بحساب Google أو بالبريد والرمز السري من أعلى صفحة الإعدادات، وسيُحفظ تقدّمك واشتراكك وقصصك تلقائياً دون أي ملفات أو خطوات يدوية."}
             </p>
+            {syncState.lastSyncedAt && (
+              <p className="mt-2 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300">
+                آخر حفظ سحابي تلقائي: {formatSyncTimeLabel(syncState.lastSyncedAt)}
+              </p>
+            )}
           </div>
-
-          <button
-            type="button"
-            disabled={isSyncing}
-            onClick={handleManualSync}
-            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold transition active:scale-[0.98] disabled:opacity-60"
-          >
-            <RefreshCw className={cn("size-3.5 text-primary", isSyncing && "animate-spin")} />
-            <span>تحديث ومزامنة التقدّم الآن</span>
-          </button>
         </div>
       </div>
     </div>

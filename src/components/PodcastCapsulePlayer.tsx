@@ -34,17 +34,17 @@ const WAVE_INDICES = Array.from({ length: 6 }, (_, i) => i * 2);
 
 const WARM_PODCAST_PALETTE: AudioCardPalette = {
   id: "desert-echo",
-  outerFrame: "#D8C3A5",
+  outerFrame: "rgba(158,110,70,0.22)",
   border: "#9E6E46",
-  innerBorder: "#B88B61",
-  bg: "linear-gradient(135deg, #4A3222 0%, #3B2518 58%, #2A1910 100%)",
-  solid: "#3B2518",
-  cream: "#FAF6EE",
-  subtext: "#E7D4BC",
-  wave: "#E8C391",
-  waveAlt: "#C99B63",
-  accent: "#F1CFA0",
-  ink: "#3B2518",
+  innerBorder: "#9E6E46",
+  bg: "linear-gradient(135deg, #FFFDF8 0%, #F7EFE0 56%, #EFE2C9 100%)",
+  solid: "#F7EFE0",
+  cream: "#3B2518",
+  subtext: "#6E523F",
+  wave: "#8A5630",
+  waveAlt: "#4A3222",
+  accent: "#9E6E46",
+  ink: "#FAF6EE",
   subtitleAr: "بودكاست صوتي",
   subtitleEn: "Audio podcast",
 };
@@ -142,15 +142,15 @@ function WaveRibbonSvg({
                 d={d}
                 fill="none"
                 stroke={palette.waveAlt}
-                strokeWidth={idx % 2 === 0 ? 1 : 0.65}
-                opacity={0.18 + (idx / 5) * 0.24}
+                strokeWidth={idx % 2 === 0 ? 1.25 : 0.85}
+                opacity={0.14 + (idx / 5) * 0.22}
               />
             ))}
           </svg>
         ))}
       </div>
 
-      {/* Fine foreground cream linocut acoustic ribbon */}
+      {/* Fine foreground brown acoustic ribbon */}
       <div
         style={{ animationPlayState: playing ? "running" : "paused" }}
         className={cn(
@@ -171,19 +171,20 @@ function WaveRibbonSvg({
                 d={d}
                 fill="none"
                 stroke={palette.wave}
-                strokeWidth={idx === 3 ? 1.15 : 0.7}
-                opacity={0.18 + (idx / 5) * 0.34}
+                strokeWidth={idx === 3 ? 1.4 : 0.9}
+                opacity={0.2 + (idx / 5) * 0.28}
               />
             ))}
           </svg>
         ))}
       </div>
 
-      {/* Quiet matte tint behind text side for crisp cream typography legibility */}
+      {/* Quiet soft parchment tint behind text side for crisp espresso typography legibility */}
       <div
         className="absolute inset-0"
         style={{
-          background: `radial-gradient(ellipse at 68% 42%, ${palette.solid}D6 0%, ${palette.solid}55 58%, ${palette.solid}AA 100%)`,
+          background:
+            "radial-gradient(ellipse at 68% 42%, rgba(255,253,248,0.58) 0%, rgba(247,239,224,0.18) 58%, rgba(239,226,201,0.42) 100%)",
         }}
       />
     </div>
@@ -567,79 +568,84 @@ export function PodcastCapsulePlayer({
         className,
       )}
     >
-      {/* Vintage editorial poster-framed capsule shell */}
+      {/* Soft cream capsule shell with animated bronze/gold shimmer border */}
       <div
-        className="relative overflow-hidden rounded-[22px] p-[4px] shadow-[0_14px_28px_-14px_rgba(0,0,0,0.72)] transition-colors duration-300"
-        style={{
-          backgroundColor: palette.outerFrame,
-          border: `1px solid ${palette.border}`,
-        }}
+        className="relative overflow-hidden rounded-[24px] bg-[#9E6E46]/25 p-[2.5px] shadow-[0_14px_30px_-18px_rgba(59,37,24,0.3)] transition-shadow duration-300"
       >
         <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute -inset-[85%] z-0",
+            !reduceMotion && "warm-shimmer-spin",
+          )}
+          style={{
+            background:
+              "conic-gradient(from 0deg, rgba(158,110,70,0.22) 0deg, rgba(158,110,70,0.22) 55deg, rgba(226,184,135,0.95) 105deg, rgba(255,250,238,1) 124deg, rgba(158,110,70,0.88) 144deg, rgba(158,110,70,0.18) 215deg, rgba(158,110,70,0.22) 275deg, rgba(212,165,116,0.88) 318deg, rgba(158,110,70,0.22) 360deg)",
+          }}
+        />
+        <div
           dir="ltr"
-          className="relative z-10 flex min-h-[90px] items-center gap-3 overflow-hidden rounded-[18px] p-2.5 pr-3.5 sm:min-h-[96px] sm:gap-3.5 sm:p-2.5 sm:pr-4"
+          className="relative z-10 flex min-h-[90px] items-center gap-3 overflow-hidden rounded-[21px] p-2.5 pr-3.5 sm:min-h-[96px] sm:gap-3.5 sm:p-2.5 sm:pr-4"
           style={{
             background: palette.bg,
-            border: `1px solid ${palette.innerBorder}88`,
           }}
         >
-          {/* Flowing vintage cream/sand layered sound-wave ribbons */}
+          {/* Flowing brown layered sound-wave ribbons */}
           <WaveRibbonSvg playing={isPlaying} palette={palette} />
 
-          {/* Corner hairline notches for authentic print plate feel */}
+          {/* Subtle corner hairline notches */}
           <span
             aria-hidden="true"
             className="pointer-events-none absolute left-1.5 top-1.5 size-2.5 border-l border-t"
-            style={{ borderColor: `${palette.cream}55` }}
+            style={{ borderColor: `${palette.innerBorder}55` }}
           />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute bottom-1.5 left-1.5 size-2.5 border-b border-l"
-            style={{ borderColor: `${palette.cream}55` }}
+            style={{ borderColor: `${palette.innerBorder}55` }}
           />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute right-1.5 top-1.5 size-2.5 border-r border-t"
-            style={{ borderColor: `${palette.cream}55` }}
+            style={{ borderColor: `${palette.innerBorder}55` }}
           />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute bottom-1.5 right-1.5 size-2.5 border-b border-r"
-            style={{ borderColor: `${palette.cream}55` }}
+            style={{ borderColor: `${palette.innerBorder}55` }}
           />
 
-          {/* Left: Miniature Vintage Illustrated Poster Medallion */}
+          {/* Left: Miniature Espresso Poster Medallion */}
           <Link
             to={`/podcasts/${activeEpisode.id}`}
             aria-label={`فتح الحلقة: ${activeEpisode.arabicTitle || activeEpisode.title}`}
-            className="group relative z-10 flex size-[66px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[10px] shadow-[0_6px_14px_-6px_rgba(0,0,0,0.65)] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] sm:size-[72px]"
+            className="group relative z-10 flex size-[66px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[12px] shadow-[0_6px_14px_-6px_rgba(74,50,34,0.3)] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] sm:size-[72px]"
             style={{
-              background: palette.bg,
-              border: `1.5px solid ${palette.innerBorder}`,
+              background: "linear-gradient(155deg, #4A3222 0%, #3B2518 100%)",
+              border: `1.5px solid ${palette.accent}`,
             }}
           >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-[2.5px] rounded-[7px]"
-              style={{ border: `0.75px solid ${palette.cream}44` }}
+              className="pointer-events-none absolute inset-[2.5px] rounded-[9px]"
+              style={{ border: "0.75px solid rgba(250,246,238,0.36)" }}
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute right-1.5 top-1.5 z-20 grid size-4 place-items-center rounded-full bg-[#3B2518]/80 text-[#F1CFA0]"
+              className="pointer-events-none absolute right-1.5 top-1.5 z-20 grid size-4 place-items-center rounded-full bg-[#FAF6EE]/18 text-[#F1CFA0]"
             >
               <Headphones className="size-2.5" strokeWidth={2.3} />
             </span>
             <PodcastPosterEmblem
               themeId={palette.id}
-              cream={palette.cream}
-              ink={palette.ink}
-              accent={palette.accent}
+              cream="#FAF6EE"
+              ink="#3B2518"
+              accent="#F1CFA0"
               className="relative z-10 size-[46px] sm:size-[50px]"
             />
             <span
-              className="relative z-10 -mt-1 text-[8px] font-bold tracking-wider"
+              className="relative z-10 -mt-1 text-[8px] font-bold tracking-wider text-[#F1CFA0]"
               style={{
-                color: palette.accent,
                 fontFamily: '"Amiri", Georgia, serif',
               }}
             >
@@ -680,14 +686,14 @@ export function PodcastCapsulePlayer({
             <div className="mt-1.5 flex items-center gap-2">
               <div className="relative flex h-3 flex-1 items-center">
                 <div
-                  className="h-[2.5px] w-full overflow-hidden rounded-full"
-                  style={{ backgroundColor: `${palette.cream}33` }}
+                  className="h-[3px] w-full overflow-hidden rounded-full"
+                  style={{ backgroundColor: "rgba(158,110,70,0.22)" }}
                 >
                   <div
                     className="h-full rounded-full transition-[width] duration-150"
                     style={{
                       width: `${progressPct}%`,
-                      backgroundColor: palette.cream,
+                      backgroundColor: palette.accent,
                     }}
                   />
                 </div>
@@ -699,7 +705,7 @@ export function PodcastCapsulePlayer({
                   step={1}
                   value={Math.round(elapsedSec)}
                   onChange={(e) => handleSeek(Number(e.target.value))}
-                  className="capsule-scrubber absolute inset-0 h-full w-full"
+                  className="capsule-scrubber capsule-scrubber-warm absolute inset-0 h-full w-full"
                 />
               </div>
               <span
@@ -719,7 +725,7 @@ export function PodcastCapsulePlayer({
                 className="grid size-7 place-items-center rounded-full transition active:scale-90"
                 style={{
                   color: shuffle ? palette.cream : `${palette.subtext}B8`,
-                  backgroundColor: shuffle ? `${palette.cream}24` : "transparent",
+                  backgroundColor: shuffle ? "rgba(158,110,70,0.18)" : "transparent",
                 }}
               >
                 <Shuffle className="size-[14px] sm:size-[15px]" strokeWidth={2.1} />
@@ -729,7 +735,7 @@ export function PodcastCapsulePlayer({
                 type="button"
                 aria-label="الحلقة السابقة"
                 onClick={() => handleSwitchEpisode("prev")}
-                className="grid size-7 place-items-center rounded-full transition hover:bg-white/10 active:scale-90"
+                className="grid size-7 place-items-center rounded-full transition hover:bg-[#4A3222]/10 active:scale-90"
                 style={{ color: palette.cream }}
               >
                 <SkipBack className="size-[15px] fill-current sm:size-[16px]" />
@@ -739,7 +745,7 @@ export function PodcastCapsulePlayer({
                 type="button"
                 aria-label={isPlaying ? "إيقاف مؤقت" : "تشغيل البودكاست"}
                 onClick={handleTogglePlay}
-                className="grid size-8 shrink-0 place-items-center rounded-full shadow-[0_3px_10px_rgba(0,0,0,0.38)] transition hover:scale-[1.05] active:scale-95"
+                className="grid size-8 shrink-0 place-items-center rounded-full shadow-[0_4px_12px_rgba(74,50,34,0.28)] transition hover:scale-[1.05] active:scale-95"
                 style={{
                   backgroundColor: palette.cream,
                   color: palette.ink,
@@ -758,7 +764,7 @@ export function PodcastCapsulePlayer({
                 type="button"
                 aria-label="الحلقة التالية"
                 onClick={() => handleSwitchEpisode("next")}
-                className="grid size-7 place-items-center rounded-full transition hover:bg-white/10 active:scale-90"
+                className="grid size-7 place-items-center rounded-full transition hover:bg-[#4A3222]/10 active:scale-90"
                 style={{ color: palette.cream }}
               >
                 <SkipForward className="size-[15px] fill-current sm:size-[16px]" />
@@ -772,7 +778,7 @@ export function PodcastCapsulePlayer({
                 className="grid size-7 place-items-center rounded-full transition active:scale-90"
                 style={{
                   color: repeat ? palette.cream : `${palette.subtext}B8`,
-                  backgroundColor: repeat ? `${palette.cream}24` : "transparent",
+                  backgroundColor: repeat ? "rgba(158,110,70,0.18)" : "transparent",
                 }}
               >
                 <Repeat className="size-[14px] sm:size-[15px]" strokeWidth={2.1} />

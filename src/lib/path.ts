@@ -398,6 +398,11 @@ export function usePathProgress(lang: string) {
         markDailyRoutineStep("lesson", lang);
       }
       window.dispatchEvent(new Event("lugha-sync"));
+      if (passed) {
+        window.dispatchEvent(
+          new CustomEvent("nearfa-milestone-completed", { detail: { kind: "path-stage", lang, node } }),
+        );
+      }
     },
     [lang],
   );
@@ -432,6 +437,11 @@ export function usePathProgress(lang: string) {
       );
       markDailyRoutineStep("immersion", lang);
       window.dispatchEvent(new Event("lugha-sync"));
+      window.dispatchEvent(
+        new CustomEvent("nearfa-milestone-completed", {
+          detail: { kind: "unit-story", lang, unitId: safeUnitId },
+        }),
+      );
     },
     [lang],
   );

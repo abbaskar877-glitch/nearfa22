@@ -18,6 +18,7 @@ import { useAuth } from "../lib/auth";
 import { getCountryInfo } from "../lib/countryRegions";
 import {
   fetchAdminLiveUsers,
+  pingCurrentUserPresenceNow,
   type AdminLiveUserEntry,
   type AdminLiveUsersData,
 } from "../lib/locationPresence";
@@ -95,7 +96,7 @@ function deviceLabelAr(type: AdminLiveUserEntry["deviceType"]): string {
 }
 
 export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [data, setData] = useState<AdminLiveUsersData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,17 +107,21 @@ export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
   const loadData = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
-      setError(null);
+      if (!silent) setError(null);
       try {
+        await pingCurrentUserPresenceNow(user, profile, "/settings");
         const res = await fetchAdminLiveUsers(user);
         setData(res);
+        setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "تعذّر تحميل بيانات المتصلين الآن.");
+        if (!silent) {
+          setError(err instanceof Error ? err.message : "تعذّر تحميل بيانات المتصلين الآن.");
+        }
       } finally {
         if (!silent) setLoading(false);
       }
     },
-    [user],
+    [user, profile],
   );
 
   useEffect(() => {

@@ -25,17 +25,17 @@ const WAVE_INDICES = Array.from({ length: 6 }, (_, i) => i * 2);
 const LEVEL_LABELS = ["A1", "A2", "B1", "B2", "C1", "C2"];
 
 const WARM_CAPSULE_PALETTE = {
-  outerFrame: "#D8C3A5",
+  outerFrame: "rgba(158,110,70,0.22)",
   border: "#9E6E46",
-  innerBorder: "#B88B61",
-  bg: "linear-gradient(135deg, #4A3222 0%, #3B2518 58%, #2A1910 100%)",
-  solid: "#3B2518",
-  cream: "#FAF6EE",
-  subtext: "#E7D4BC",
-  wave: "#E8C391",
-  waveAlt: "#C99B63",
-  accent: "#F1CFA0",
-  ink: "#3B2518",
+  innerBorder: "#9E6E46",
+  bg: "linear-gradient(135deg, #FFFDF8 0%, #F7EFE0 56%, #EFE2C9 100%)",
+  solid: "#F7EFE0",
+  cream: "#3B2518",
+  subtext: "#6E523F",
+  wave: "#8A5630",
+  waveAlt: "#4A3222",
+  accent: "#9E6E46",
+  ink: "#FAF6EE",
 } as const;
 
 interface StoryCapsulePlayerProps {
@@ -128,8 +128,8 @@ function StoryWaveRibbonSvg({ playing }: { playing: boolean }) {
                 d={d}
                 fill="none"
                 stroke={WARM_CAPSULE_PALETTE.waveAlt}
-                strokeWidth={idx % 2 === 0 ? 1 : 0.65}
-                opacity={0.18 + (idx / 5) * 0.24}
+                strokeWidth={idx % 2 === 0 ? 1.25 : 0.85}
+                opacity={0.14 + (idx / 5) * 0.22}
               />
             ))}
           </svg>
@@ -156,8 +156,8 @@ function StoryWaveRibbonSvg({ playing }: { playing: boolean }) {
                 d={d}
                 fill="none"
                 stroke={WARM_CAPSULE_PALETTE.wave}
-                strokeWidth={idx === 3 ? 1.15 : 0.7}
-                opacity={0.18 + (idx / 5) * 0.34}
+                strokeWidth={idx === 3 ? 1.4 : 0.9}
+                opacity={0.2 + (idx / 5) * 0.28}
               />
             ))}
           </svg>
@@ -167,7 +167,8 @@ function StoryWaveRibbonSvg({ playing }: { playing: boolean }) {
       <div
         className="absolute inset-0"
         style={{
-          background: `radial-gradient(ellipse at 68% 42%, ${WARM_CAPSULE_PALETTE.solid}D6 0%, ${WARM_CAPSULE_PALETTE.solid}55 58%, ${WARM_CAPSULE_PALETTE.solid}AA 100%)`,
+          background:
+            "radial-gradient(ellipse at 68% 42%, rgba(255,253,248,0.58) 0%, rgba(247,239,224,0.18) 58%, rgba(239,226,201,0.42) 100%)",
         }}
       />
     </div>
@@ -536,18 +537,25 @@ export function StoryCapsulePlayer({
       )}
     >
       <div
-        className="relative overflow-hidden rounded-[22px] p-[4px] shadow-[0_14px_28px_-14px_rgba(59,37,24,0.5)] transition-colors duration-300"
-        style={{
-          backgroundColor: WARM_CAPSULE_PALETTE.outerFrame,
-          border: `1px solid ${WARM_CAPSULE_PALETTE.border}`,
-        }}
+        className="relative overflow-hidden rounded-[24px] bg-[#9E6E46]/25 p-[2.5px] shadow-[0_14px_30px_-18px_rgba(59,37,24,0.3)] transition-shadow duration-300"
       >
+        {/* Rotating soft warm bronze/cream reflection beam around border */}
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute -inset-[85%] z-0",
+            !reduceMotion && "warm-shimmer-spin",
+          )}
+          style={{
+            background:
+              "conic-gradient(from 0deg, rgba(158,110,70,0.22) 0deg, rgba(158,110,70,0.22) 55deg, rgba(226,184,135,0.95) 105deg, rgba(255,250,238,1) 124deg, rgba(158,110,70,0.88) 144deg, rgba(158,110,70,0.18) 215deg, rgba(158,110,70,0.22) 275deg, rgba(212,165,116,0.88) 318deg, rgba(158,110,70,0.22) 360deg)",
+          }}
+        />
         <div
           dir="ltr"
-          className="relative z-10 flex min-h-[90px] items-center gap-3 overflow-hidden rounded-[18px] p-2.5 pr-3.5 sm:min-h-[96px] sm:gap-3.5 sm:p-2.5 sm:pr-4"
+          className="relative z-10 flex min-h-[90px] items-center gap-3 overflow-hidden rounded-[21px] p-2.5 pr-3.5 sm:min-h-[96px] sm:gap-3.5 sm:p-2.5 sm:pr-4"
           style={{
             background: WARM_CAPSULE_PALETTE.bg,
-            border: `1px solid ${WARM_CAPSULE_PALETTE.innerBorder}88`,
           }}
         >
           <StoryWaveRibbonSvg playing={isPlaying} />
@@ -555,51 +563,49 @@ export function StoryCapsulePlayer({
           <span
             aria-hidden="true"
             className="pointer-events-none absolute left-1.5 top-1.5 size-2.5 border-l border-t"
-            style={{ borderColor: `${WARM_CAPSULE_PALETTE.cream}55` }}
+            style={{ borderColor: `${WARM_CAPSULE_PALETTE.innerBorder}55` }}
           />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute bottom-1.5 left-1.5 size-2.5 border-b border-l"
-            style={{ borderColor: `${WARM_CAPSULE_PALETTE.cream}55` }}
+            style={{ borderColor: `${WARM_CAPSULE_PALETTE.innerBorder}55` }}
           />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute right-1.5 top-1.5 size-2.5 border-r border-t"
-            style={{ borderColor: `${WARM_CAPSULE_PALETTE.cream}55` }}
+            style={{ borderColor: `${WARM_CAPSULE_PALETTE.innerBorder}55` }}
           />
           <span
             aria-hidden="true"
             className="pointer-events-none absolute bottom-1.5 right-1.5 size-2.5 border-b border-r"
-            style={{ borderColor: `${WARM_CAPSULE_PALETTE.cream}55` }}
+            style={{ borderColor: `${WARM_CAPSULE_PALETTE.innerBorder}55` }}
           />
 
           {/* Left: Headphones Listening Medallion */}
           <Link
             to={`/story/${activeStory.id}`}
             aria-label={`فتح القصة: ${activeStory.arabicTitle || activeStory.title}`}
-            className="group relative z-10 flex size-[66px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[10px] shadow-[0_6px_14px_-6px_rgba(42,25,16,0.68)] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] sm:size-[72px]"
+            className="group relative z-10 flex size-[66px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-[12px] shadow-[0_6px_14px_-6px_rgba(74,50,34,0.3)] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] sm:size-[72px]"
             style={{
-              background: "linear-gradient(155deg, #5C3D28 0%, #3B2518 100%)",
-              border: `1.5px solid ${WARM_CAPSULE_PALETTE.innerBorder}`,
+              background: "linear-gradient(155deg, #4A3222 0%, #3B2518 100%)",
+              border: `1.5px solid ${WARM_CAPSULE_PALETTE.accent}`,
             }}
           >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-[2.5px] rounded-[7px]"
-              style={{ border: `0.75px solid ${WARM_CAPSULE_PALETTE.cream}44` }}
+              className="pointer-events-none absolute inset-[2.5px] rounded-[9px]"
+              style={{ border: "0.75px solid rgba(250,246,238,0.36)" }}
             />
             <Headphones
               className={cn(
-                "relative z-10 size-7 transition-transform duration-200 group-hover:scale-105 sm:size-8",
+                "relative z-10 size-7 text-[#FAF6EE] transition-transform duration-200 group-hover:scale-105 sm:size-8",
                 isPlaying && "animate-pulse",
               )}
-              style={{ color: WARM_CAPSULE_PALETTE.cream }}
               strokeWidth={1.85}
             />
             <span
-              className="relative z-10 mt-0.5 text-[8.5px] font-bold tracking-wider"
+              className="relative z-10 mt-0.5 text-[8.5px] font-bold tracking-wider text-[#F1CFA0]"
               style={{
-                color: WARM_CAPSULE_PALETTE.accent,
                 fontFamily: '"Amiri", Georgia, serif',
               }}
             >
@@ -640,14 +646,14 @@ export function StoryCapsulePlayer({
             <div className="mt-1.5 flex items-center gap-2">
               <div className="relative flex h-3 flex-1 items-center">
                 <div
-                  className="h-[2.5px] w-full overflow-hidden rounded-full"
-                  style={{ backgroundColor: `${WARM_CAPSULE_PALETTE.cream}33` }}
+                  className="h-[3px] w-full overflow-hidden rounded-full"
+                  style={{ backgroundColor: "rgba(158,110,70,0.22)" }}
                 >
                   <div
                     className="h-full rounded-full transition-[width] duration-150"
                     style={{
                       width: `${progressPct}%`,
-                      backgroundColor: WARM_CAPSULE_PALETTE.cream,
+                      backgroundColor: WARM_CAPSULE_PALETTE.accent,
                     }}
                   />
                 </div>
@@ -659,7 +665,7 @@ export function StoryCapsulePlayer({
                   step={1}
                   value={Math.round(elapsedSec)}
                   onChange={(e) => handleSeek(Number(e.target.value))}
-                  className="capsule-scrubber absolute inset-0 h-full w-full"
+                  className="capsule-scrubber capsule-scrubber-warm absolute inset-0 h-full w-full"
                 />
               </div>
               <span
@@ -679,7 +685,7 @@ export function StoryCapsulePlayer({
                 className="grid size-7 place-items-center rounded-full transition active:scale-90"
                 style={{
                   color: shuffle ? WARM_CAPSULE_PALETTE.cream : `${WARM_CAPSULE_PALETTE.subtext}B8`,
-                  backgroundColor: shuffle ? `${WARM_CAPSULE_PALETTE.cream}24` : "transparent",
+                  backgroundColor: shuffle ? "rgba(158,110,70,0.18)" : "transparent",
                 }}
               >
                 <Shuffle className="size-[14px] sm:size-[15px]" strokeWidth={2.1} />
@@ -689,7 +695,7 @@ export function StoryCapsulePlayer({
                 type="button"
                 aria-label="القصة السابقة"
                 onClick={() => handleSwitchStory("prev")}
-                className="grid size-7 place-items-center rounded-full transition hover:bg-white/10 active:scale-90"
+                className="grid size-7 place-items-center rounded-full transition hover:bg-[#4A3222]/10 active:scale-90"
                 style={{ color: WARM_CAPSULE_PALETTE.cream }}
               >
                 <SkipBack className="size-[15px] fill-current sm:size-[16px]" />
@@ -699,7 +705,7 @@ export function StoryCapsulePlayer({
                 type="button"
                 aria-label={isPlaying ? "إيقاف مؤقت" : "الاستماع للقصة"}
                 onClick={handleTogglePlay}
-                className="grid size-8 shrink-0 place-items-center rounded-full shadow-[0_3px_10px_rgba(42,25,16,0.42)] transition hover:scale-[1.05] active:scale-95"
+                className="grid size-8 shrink-0 place-items-center rounded-full shadow-[0_4px_12px_rgba(74,50,34,0.28)] transition hover:scale-[1.05] active:scale-95"
                 style={{
                   backgroundColor: WARM_CAPSULE_PALETTE.cream,
                   color: WARM_CAPSULE_PALETTE.ink,
@@ -718,7 +724,7 @@ export function StoryCapsulePlayer({
                 type="button"
                 aria-label="القصة التالية"
                 onClick={() => handleSwitchStory("next")}
-                className="grid size-7 place-items-center rounded-full transition hover:bg-white/10 active:scale-90"
+                className="grid size-7 place-items-center rounded-full transition hover:bg-[#4A3222]/10 active:scale-90"
                 style={{ color: WARM_CAPSULE_PALETTE.cream }}
               >
                 <SkipForward className="size-[15px] fill-current sm:size-[16px]" />
@@ -732,7 +738,7 @@ export function StoryCapsulePlayer({
                 className="grid size-7 place-items-center rounded-full transition active:scale-90"
                 style={{
                   color: repeat ? WARM_CAPSULE_PALETTE.cream : `${WARM_CAPSULE_PALETTE.subtext}B8`,
-                  backgroundColor: repeat ? `${WARM_CAPSULE_PALETTE.cream}24` : "transparent",
+                  backgroundColor: repeat ? "rgba(158,110,70,0.18)" : "transparent",
                 }}
               >
                 <Repeat className="size-[14px] sm:size-[15px]" strokeWidth={2.1} />

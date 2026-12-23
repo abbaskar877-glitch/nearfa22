@@ -17,7 +17,11 @@ import {
 import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
-import { isNirPassVisible } from "../lib/communityStories";
+import {
+  isDeveloperAdmin,
+  setNirPassPublishedForAllAdmin,
+  useNirPassVisibility,
+} from "../lib/communityStories";
 import goldenKeyArtwork from "../assets/images/nir_pass_golden_key_1797448837059.jpg";
 import grandChestArtwork from "../assets/images/nir_pass_grand_chest_1797448840364.jpg";
 import mysteryCrateArtwork from "../assets/images/nir_pass_mystery_crate_1797448835963.jpg";
@@ -1014,7 +1018,8 @@ function SecondaryWaveRow({
 
 export function NirPassPage() {
   const { user } = useAuth();
-  const canViewNirPass = isNirPassVisible(user);
+  const isPrimaryDev = isDeveloperAdmin(user);
+  const { visible: canViewNirPass, publishedForAll } = useNirPassVisibility(user);
   const pass = useNirPass();
   const levelProgress = useLevelProgress();
   const keysState = useStageKeys();
@@ -1026,6 +1031,7 @@ export function NirPassPage() {
   const [boostArmed, setBoostArmed] = useState(false);
   const [goldBoostArmed, setGoldBoostArmed] = useState(false);
   const [openedChest, setOpenedChest] = useState<ChestLootOutcome | null>(null);
+  const [togglingPublic, setTogglingPublic] = useState(false);
 
   const firstClaimableTier = useMemo(
     () => pass.tiers.find((t) => t.claimable) ?? null,
@@ -1152,6 +1158,24 @@ export function NirPassPage() {
     developerResetPassProgress();
     setSelectedTierNum(1);
     toast.info("تم تصفير مسار نير باس للمعاينة من الصفر.");
+  };
+
+  const handleToggleNirPassPublic = async () => {
+    if (!isPrimaryDev || togglingPublic) return;
+    setTogglingPublic(true);
+    try {
+      const nextPublished = !publishedForAll;
+      await setNirPassPublishedForAllAdmin(user, nextPublished);
+      toast.success(
+        nextPublished
+          ? "تم نشر نير باس لجميع المستخدمين من داخل التطبيق"
+          : "تم إخفاء نير باس عن المستخدمين (مقتصر على المطوّر والمشرف فقط)",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تحديث حالة نشر نير باس");
+    } finally {
+      setTogglingPublic(false);
+    }
   };
 
   const handleClaimMission = (mission: NirPassMissionStatus) => {
@@ -1375,6 +1399,25 @@ export function NirPassPage() {
                 <RotateCcw className="size-3" />
                 <span>تصفير</span>
               </button>
+              {isPrimaryDev && (
+                <button
+                  type="button"
+                  disabled={togglingPublic}
+                  onClick={() => void handleToggleNirPassPublic()}
+                  className={cn(
+                    "inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[10.5px] font-bold transition disabled:opacity-60",
+                    publishedForAll
+                      ? "border-emerald-600/50 bg-emerald-600 text-white"
+                      : "border-[#9E6E46]/60 bg-[#FAF6EE] text-[#3B2518]",
+                  )}
+                >
+                  {togglingPublic
+                    ? "جارٍ التحديث..."
+                    : publishedForAll
+                      ? "منشور للجميع · إخفاء"
+                      : "نشر للجميع"}
+                </button>
+              )}
             </div>
           </section>
         )}

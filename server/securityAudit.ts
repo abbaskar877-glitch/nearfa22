@@ -19,7 +19,8 @@ export type SecurityEventType =
   | "PROTOTYPE_POLLUTION_BLOCKED"
   | "SSRF_BLOCKED"
   | "WS_ORIGIN_REJECTED"
-  | "RATE_LIMIT_HIT";
+  | "RATE_LIMIT_HIT"
+  | "DEV_GIFT_CREATED";
 
 export type SecurityEventSeverity = "info" | "medium" | "high";
 

@@ -132,18 +132,27 @@ const DOMAIN_LABELS_BY_UI: Record<string, Record<SpecialtyDomain, string>> = {
   fr: { medical: "Médical", engineering: "Ingénierie", tech: "Tech", business: "Affaires", sciences: "Sciences" },
   es: { medical: "Medicina", engineering: "Ingeniería", tech: "Tecnología", business: "Negocios", sciences: "Ciencias" },
   zh: { medical: "医学", engineering: "工程", tech: "技术", business: "商业", sciences: "科学" },
+  "zh-tw": { medical: "醫學", engineering: "工程", tech: "技術", business: "商業", sciences: "科學" },
   tr: { medical: "Tıp", engineering: "Mühendislik", tech: "Teknoloji", business: "İşletme", sciences: "Bilimler" },
   ru: { medical: "Медицина", engineering: "Инженерия", tech: "Технологии", business: "Бизнес", sciences: "Науки" },
+  uk: { medical: "Медицина", engineering: "Інженерія", tech: "Технології", business: "Бізнес", sciences: "Науки" },
   fa: { medical: "پزشکی", engineering: "مهندسی", tech: "فناوری", business: "کسب‌وکار", sciences: "علوم" },
+  ur: { medical: "طب", engineering: "انجینئرنگ", tech: "ٹیکنالوجی", business: "کاروبار", sciences: "سائنس" },
+  ckb: { medical: "پزیشکی", engineering: "ئەندازیاری", tech: "تەکنەلۆژیا", business: "بازرگانی", sciences: "زانست" },
+  hi: { medical: "चिकित्सा", engineering: "इंजीनियरिंग", tech: "प्रौद्योगिकी", business: "व्यवसाय", sciences: "विज्ञान" },
+  id: { medical: "Kedokteran", engineering: "Teknik", tech: "Teknologi", business: "Bisnis", sciences: "Sains" },
   it: { medical: "Medicina", engineering: "Ingegneria", tech: "Tecnologia", business: "Business", sciences: "Scienze" },
   pt: { medical: "Medicina", engineering: "Engenharia", tech: "Tecnologia", business: "Negócios", sciences: "Ciências" },
+  nl: { medical: "Medisch", engineering: "Techniek", tech: "Technologie", business: "Zakelijk", sciences: "Wetenschap" },
+  pl: { medical: "Medycyna", engineering: "Inżynieria", tech: "Technologia", business: "Biznes", sciences: "Nauki" },
+  sv: { medical: "Medicin", engineering: "Teknik", tech: "Tech", business: "Affärer", sciences: "Vetenskap" },
 };
 
 export function getLocalizedDomainLabel(domain: SpecialtyDomain, uiLang = "ar"): string {
   const clean = (uiLang || "ar").trim().toLowerCase();
   if (clean === "ar") return DOMAIN_LABELS_AR[domain];
   const base = clean.split("-")[0];
-  return DOMAIN_LABELS_BY_UI[base]?.[domain] ?? DOMAIN_LABELS_BY_UI.en[domain];
+  return DOMAIN_LABELS_BY_UI[clean]?.[domain] ?? DOMAIN_LABELS_BY_UI[base]?.[domain] ?? DOMAIN_LABELS_BY_UI.en[domain];
 }
 
 export function getLocalizedSpecialtyName(
@@ -152,8 +161,7 @@ export function getLocalizedSpecialtyName(
 ): string {
   const clean = (uiLang || "ar").trim().toLowerCase();
   if (clean === "ar") return spec.nameAr;
-  const isArabicText = /[\u0600-\u06FF]/.test(spec.nameAr || "");
-  if (clean.startsWith("en") || (isArabicText && clean !== "fa" && clean !== "ur")) {
+  if (clean.startsWith("en")) {
     return spec.nameEn || spec.nameAr;
   }
   return spec.nameAr || spec.nameEn || "";

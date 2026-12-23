@@ -23,6 +23,7 @@ import {
   Keyboard,
   Languages,
   Lightbulb,
+  Lock,
   MapPin,
   MessageSquare,
   MessagesSquare,
@@ -61,6 +62,7 @@ import { AudioCover } from "../components/AudioCover";
 import { DailyStudyPlanCard } from "../components/DailyStudyPlanCard";
 import { GreetingsHeroCarousel } from "../components/GreetingsHeroCarousel";
 import { Icon3D, TileIcon3D } from "../components/Icon3D";
+import { BroadcastNoticeBanner } from "../components/BroadcastNoticeBanner";
 import { CorePathStepsCard } from "../components/CorePathStepsCard";
 import { NovaMoreFeaturesShowcase } from "../components/NovaMoreFeaturesShowcase";
 import { PodcastCapsulePlayer } from "../components/PodcastCapsulePlayer";
@@ -74,7 +76,9 @@ import { PathBuddyCompanion } from "../components/PathBuddyCompanion";
 import { UserAvatar } from "../components/UserAvatar";
 import { useAppUserStats } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
-import { isDevEnvironment, isDeveloperAdmin, isNirPassVisible } from "../lib/communityStories";
+import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
+import { useLevelProgress } from "../lib/levelSystem";
+import { getRequiredLevelForPath } from "../lib/levelUnlocks";
 import { useStageKeys } from "../lib/stageKeys";
 import {
   DEFAULT_MEDICAL_SPECIALTIES,
@@ -156,7 +160,10 @@ export function HomePage() {
   const [prefs] = usePrefs();
   const { user, profile, signInQuick, signInWithGoogle } = useAuth();
   const isDev = isDeveloperAdmin(user);
-  const showNirPass = isNirPassVisible(user);
+  const { visible: showNirPass } = useNirPassVisibility(user);
+  const { level: accountLevel } = useLevelProgress();
+  const isLockedPath = (to: string) =>
+    !isDev && getRequiredLevelForPath(to) > accountLevel;
   const stageKeys = useStageKeys(prefs.active);
   const langInfo = getLangInfo(prefs.active);
   const uiLangInfo = getUiLangInfo(prefs.uiLang);
@@ -1423,7 +1430,7 @@ export function HomePage() {
                   className="inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 text-[10.5px] font-extrabold tabular-nums text-[#3B2518] transition hover:border-[#9E6E46]"
                 >
                   <Ticket className="size-3 text-[#9E6E46]" strokeWidth={2.2} />
-                  <span>{stageKeys.keys}</span>
+                  <span>{stageKeys.vouchers ?? 0}</span>
                 </Link>
                 <Link
                   to="/nir-pass"
@@ -1461,15 +1468,12 @@ export function HomePage() {
             <h1 className="font-display text-[15px] font-extrabold tracking-tight text-[#3B2518]">
               لوحة التحكم ومسار اليوم
             </h1>
-            <span className="font-mono text-[11px] font-bold text-[#9E6E46] tabular-nums">
-              {levelPct}% · {levelInfo.code}
-            </span>
           </div>
 
           <GreetingsHeroCarousel
             lessonHref="/learn"
             reduceMotion={reduceMotion}
-            showDailyCheckIn={isDevEnvironment()}
+            showDailyCheckIn={true}
           />
 
           {!user && (
@@ -1506,6 +1510,7 @@ export function HomePage() {
           style={{ "--stagger-idx": 2 } as React.CSSProperties}
           className="stagger-in mb-5"
         >
+          <BroadcastNoticeBanner />
           <h2 className="mb-2.5 px-0.5 font-display text-[15px] font-extrabold tracking-tight text-[#3B2518]">
             مسار التعلّم
           </h2>
@@ -1531,40 +1536,68 @@ export function HomePage() {
                     strokeLinecap="round"
                   />
                 </svg>
-                {col.map((node) => (
-                  <Link
-                    key={node.num}
-                    to={node.to}
-                    onMouseEnter={() => prefetchRoute(node.to)}
-                    onTouchStart={() => prefetchRoute(node.to)}
-                    className={cn(
-                      "group relative flex min-h-[46px] items-center gap-2.5 py-1.5 transition active:scale-[0.98]",
-                      node.shift,
-                    )}
-                  >
-                    <span
+                {col.map((node) => {
+                  const locked = isLockedPath(node.to);
+                  const reqLv = getRequiredLevelForPath(node.to);
+                  return (
+                    <Link
+                      key={node.num}
+                      to={node.to}
+                      onMouseEnter={() => prefetchRoute(node.to)}
+                      onTouchStart={() => prefetchRoute(node.to)}
                       className={cn(
-                        "relative z-10 grid size-5 shrink-0 place-items-center rounded-full border transition",
-                        node.active
-                          ? "border-[#4A3222] bg-[#FAF6EE] shadow-[0_0_10px_rgba(158,110,70,0.4)]"
-                          : "border-[#9E6E46]/55 bg-[#FAF6EE] group-hover:border-[#4A3222]",
+                        "group relative flex min-h-[46px] items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition active:scale-[0.98]",
+                        node.shift,
+                        locked && "bg-[#ECEFF2]/85 ring-1 ring-[#94A0AD]/45",
                       )}
                     >
                       <span
                         className={cn(
-                          "size-2 rounded-full transition",
-                          node.active ? "bg-[#4A3222]" : "bg-[#9E6E46]/45 group-hover:bg-[#4A3222]",
+                          "relative z-10 grid size-5 shrink-0 place-items-center rounded-full border transition",
+                          locked
+                            ? "border-[#94A0AD] bg-[#DCE1E7]"
+                            : node.active
+                              ? "border-[#4A3222] bg-[#FAF6EE] shadow-[0_0_10px_rgba(158,110,70,0.4)]"
+                              : "border-[#9E6E46]/55 bg-[#FAF6EE] group-hover:border-[#4A3222]",
                         )}
-                      />
-                    </span>
-                    <span className="truncate text-[12.5px] font-bold text-[#3B2518] transition group-hover:text-[#4A3222]">
-                      <span className="me-1 font-mono text-[11px] text-[#9E6E46]">
-                        {node.num}.
+                      >
+                        {locked ? (
+                          <Lock className="size-2.5 text-[#475569]" strokeWidth={2.5} />
+                        ) : (
+                          <span
+                            className={cn(
+                              "size-2 rounded-full transition",
+                              node.active ? "bg-[#4A3222]" : "bg-[#9E6E46]/45 group-hover:bg-[#4A3222]",
+                            )}
+                          />
+                        )}
                       </span>
-                      {node.title}
-                    </span>
-                  </Link>
-                ))}
+                      <span
+                        className={cn(
+                          "truncate text-[12.5px] font-bold transition",
+                          locked
+                            ? "text-[#475569]"
+                            : "text-[#3B2518] group-hover:text-[#4A3222]",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "me-1 font-mono text-[11px]",
+                            locked ? "text-[#64748B]" : "text-[#9E6E46]",
+                          )}
+                        >
+                          {node.num}.
+                        </span>
+                        {node.title}
+                        {locked && (
+                          <span className="ms-1.5 inline-flex items-center rounded-full bg-[#DCE1E7] px-1.5 py-[1px] text-[9.5px] font-extrabold text-[#475569]">
+                            م{reqLv}
+                          </span>
+                        )}
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             ))}
           </div>
@@ -1693,6 +1726,12 @@ export function HomePage() {
               >
                 {levelInfo.code}
               </span>
+              {isLockedPath("/stories") && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#9E6E46]">
+                  <Lock className="size-3" />
+                  <span>يُفتح في المستوى ٢</span>
+                </span>
+              )}
             </div>
             <Link
               to="/stories"
@@ -1791,6 +1830,12 @@ export function HomePage() {
               >
                 {levelInfo.code}
               </span>
+              {isLockedPath("/podcasts") && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#9E6E46]">
+                  <Lock className="size-3" />
+                  <span>يُفتح في المستوى ٤</span>
+                </span>
+              )}
             </div>
             <Link
               to="/podcasts"
@@ -2377,11 +2422,18 @@ export function HomePage() {
                 to="/stories"
                 onMouseEnter={() => prefetchRoute("/stories")}
                 onTouchStart={() => prefetchRoute("/stories")}
-                className="surface surface-interactive group flex flex-col justify-between gap-2.5 rounded-[22px] p-3.5 text-start"
+                className={cn(
+                  "surface surface-interactive group flex flex-col justify-between gap-2.5 rounded-[22px] p-3.5 text-start",
+                  isLockedPath("/stories") && "opacity-75",
+                )}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="grid size-9 place-items-center rounded-[12px] border-[1.5px] border-foreground bg-accent text-foreground">
-                    <BookOpen className="size-[17px]" strokeWidth={1.95} />
+                    {isLockedPath("/stories") ? (
+                      <Lock className="size-[17px]" strokeWidth={1.95} />
+                    ) : (
+                      <BookOpen className="size-[17px]" strokeWidth={1.95} />
+                    )}
                   </span>
                   <ArrowLeft
                     className="size-3.5 text-foreground/60 transition-transform duration-150 group-hover:-translate-x-1 group-hover:text-foreground"
@@ -2391,7 +2443,7 @@ export function HomePage() {
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold text-muted-foreground">مكتبة القصص</p>
                   <p className="font-display mt-0.5 truncate text-[14.5px] font-extrabold text-foreground">
-                    صفر إلى C2
+                    {isLockedPath("/stories") ? "يُفتح في المستوى ٢" : "صفر إلى C2"}
                   </p>
                   <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground">
                     قصص متدرجة وروايات
@@ -4284,7 +4336,7 @@ function SpecialtiesShowcase({
   uiDir: "rtl" | "ltr";
   hasWallpaper?: boolean;
 }) {
-  const { data } = useQuery(medicalSpecialtiesQuery("all", lang));
+  const { data } = useQuery(medicalSpecialtiesQuery("all", lang, uiLang));
   const specialties = data?.length ? data : DEFAULT_MEDICAL_SPECIALTIES;
   const featuredSpecialties = useMemo(() => {
     const domains = ["medical", "engineering", "tech", "business", "sciences"] as const;

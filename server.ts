@@ -195,7 +195,26 @@ import {
   verifyFirebaseIdToken,
   verifyModerationProof,
   verifyPrimaryAdminRequest,
+  verifyStoryReportsModeratorRequest,
+  verifyDevOrModChatRequest,
 } from "./server/storyModeration.ts";
+import {
+  appendModChatMessage,
+  getModChatSnapshot,
+  getModChatUnreadCount,
+  markModChatRead,
+} from "./server/modChatStore.ts";
+import {
+  createBroadcastAdmin,
+  deleteBroadcastAdmin,
+  dismissBroadcastForUser,
+  getActiveBroadcastRecordsForCaller,
+  listBroadcastsAdmin,
+  saveBroadcastTranslation,
+  setBroadcastActiveAdmin,
+  toPublicBroadcastView,
+  voteBroadcastForUser,
+} from "./server/broadcastsStore.ts";
 import {
   claimOrVerifyQuickSession,
   createRateLimiter,
@@ -207,7 +226,20 @@ import {
   SYNC_CODE_PATTERN,
 } from "./server/security.ts";
 import { listSecurityEvents, recordSecurityEvent } from "./server/securityAudit.ts";
-import { loginEmailAccount, registerEmailAccount } from "./server/emailAuth.ts";
+import {
+  getEmailAccountByUid,
+  listEmailAccountsForAdmin,
+  loginEmailAccount,
+  registerEmailAccount,
+} from "./server/emailAuth.ts";
+import {
+  claimDeveloperGiftForCaller,
+  computeGiftPlanExpiresAt,
+  createDeveloperGift,
+  getPendingGiftsForCaller,
+  listAllDeveloperGiftsAdmin,
+  type GiftProPlan,
+} from "./server/giftsStore.ts";
 import {
   appendServerDeveloperReply,
   appendServerUserSupportMessage,
@@ -236,6 +268,7 @@ import { getMovieClipById, getMoviesList, getMovieStreamUrlById } from "./server
 import { attachDuelGameWebSocket, getDuelLobbyStats } from "./server/duelGameServer.ts";
 import { generatePlacementTest, type PlacementTestMode } from "./server/placementEngine.ts";
 import { buildExpandedSpecialtyBucket } from "./server/specialtyExpansion.ts";
+import { getLocalizedSpecialtyLab } from "./server/specialtyLabService.ts";
 import {
   checkinEventForUser,
   claimEventRewardForUser,
@@ -246,6 +279,7 @@ import {
   listPublicCosmetics,
   saveCustomCosmeticAdmin,
 } from "./server/eventsStudioService.ts";
+import { getAppFeatureFlags, setNirPassPublishedForAll } from "./server/appConfigStore.ts";
 import { loadUiBundle, resolveCustomUiLanguage, translateUiBatch } from "./server/uiTranslateService.ts";
 import {
   getLocalizedStoryCoverTitle,
@@ -439,6 +473,9 @@ const allSpecialties: MedicalSpecialtyMeta[] = readJsonCompressedStrict<MedicalS
 );
 const specialtyById = new Map<string, MedicalSpecialtyMeta>(
   allSpecialties.map((s) => [s.id, s]),
+);
+const origSpecialtyEnById = new Map<string, string>(
+  allSpecialties.map((s) => [s.id, s.nameEn]),
 );
 const specialtyCache = new Map<string, SpecialtyBucket>();
 
@@ -3061,9 +3098,21 @@ async function startServer() {
         : sourceList;
     res.json(
       uiLang !== "ar"
-        ? await localizeSpecialtiesMetaForUiLang(filteredList, uiLang)
+        ? await localizeSpecialtiesMetaForUiLang(filteredList, uiLang, origSpecialtyEnById)
         : filteredList,
     );
+  });
+
+  app.get(["/api/specialties/lab", "/api/medical/lab"], async (req, res) => {
+    const lang = String(req.query.lang ?? "en");
+    const uiLang = getRequestUiLang(req);
+    res.setHeader("Vary", "X-UI-Lang");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    try {
+      res.json(await getLocalizedSpecialtyLab(lang, uiLang));
+    } catch {
+      res.status(500).json({ error: "تعذر تحميل المختبر التخصصي" });
+    }
   });
 
   app.get(["/api/specialties/items", "/api/medical/items"], async (req, res) => {
@@ -3095,7 +3144,7 @@ async function startServer() {
 
     const meta =
       uiLang !== "ar"
-        ? (await localizeSpecialtiesMetaForUiLang([rawMeta], uiLang))[0] ?? rawMeta
+        ? (await localizeSpecialtiesMetaForUiLang([rawMeta], uiLang, origSpecialtyEnById))[0] ?? rawMeta
         : rawMeta;
 
     let poolWithEn = bucket[kind].map((row, origIdx) => ({
@@ -4075,6 +4124,43 @@ async function startServer() {
     }
     res.setHeader("Cache-Control", "no-store");
     res.json(getAdminLiveUsersSnapshot());
+  });
+
+  app.get("/api/app-config/nir-pass", (_req, res) => {
+    const flags = getAppFeatureFlags();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      publishedForAll: flags.nirPassPublishedForAll,
+      updatedAt: flags.updatedAt,
+    });
+  });
+
+  app.post("/api/admin/app-config/nir-pass", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      recordSecurityEvent({
+        type: "PRIMARY_ADMIN_DENIED",
+        severity: "high",
+        ip: getClientIpAddress(req),
+        path: req.originalUrl,
+      });
+      res.status(403).json({
+        error: "صلاحية نشر أو إخفاء النير باس للجميع حصرية بمطوّر التطبيق فقط.",
+      });
+      return;
+    }
+    const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
+    if (typeof body.publishedForAll !== "boolean") {
+      res.status(400).json({ error: "قيمة التفعيل غير صالحة." });
+      return;
+    }
+    const updated = setNirPassPublishedForAll(body.publishedForAll, admin.uid);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      publishedForAll: updated.nirPassPublishedForAll,
+      updatedAt: updated.updatedAt,
+    });
   });
 
   app.get("/api/leaderboard/today", (req, res) => {
@@ -5577,9 +5663,9 @@ async function startServer() {
   });
 
   app.get("/api/admin/story-reports", async (req, res) => {
-    const admin = await verifyDeveloperAdminRequest(req.header("authorization"));
+    const admin = await verifyStoryReportsModeratorRequest(req.header("authorization"));
     if (!admin) {
-      res.status(403).json({ error: "صلاحية عرض البلاغات حصرية لمطوّر التطبيق فقط." });
+      res.status(403).json({ error: "صلاحية عرض البلاغات حصرية لمطوّر التطبيق أو مشرف البلاغات فقط." });
       return;
     }
     res.setHeader("Cache-Control", "no-store");
@@ -5587,9 +5673,9 @@ async function startServer() {
   });
 
   app.patch("/api/admin/story-reports/:reportId", async (req, res) => {
-    const admin = await verifyDeveloperAdminRequest(req.header("authorization"));
+    const admin = await verifyStoryReportsModeratorRequest(req.header("authorization"));
     if (!admin) {
-      res.status(403).json({ error: "صلاحية تحديث البلاغات حصرية لمطوّر التطبيق فقط." });
+      res.status(403).json({ error: "صلاحية تحديث البلاغات حصرية لمطوّر التطبيق أو مشرف البلاغات فقط." });
       return;
     }
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -5599,9 +5685,9 @@ async function startServer() {
   });
 
   app.delete("/api/admin/story-reports/:reportId", async (req, res) => {
-    const admin = await verifyDeveloperAdminRequest(req.header("authorization"));
+    const admin = await verifyStoryReportsModeratorRequest(req.header("authorization"));
     if (!admin) {
-      res.status(403).json({ error: "صلاحية حذف البلاغات حصرية لمطوّر التطبيق فقط." });
+      res.status(403).json({ error: "صلاحية حذف البلاغات حصرية لمطوّر التطبيق أو مشرف البلاغات فقط." });
       return;
     }
     const deleted = deleteServerStoryReport(req.params.reportId);
@@ -5702,6 +5788,463 @@ async function startServer() {
       detail: `by=${admin.uid}`,
     });
     res.json({ ok: true, subscription: updated });
+  });
+
+  // =========================================================================
+  // Developer Gift System Routes (Primary Developer Writes, Verified User Claims)
+  // =========================================================================
+  app.get("/api/admin/gifts/search-users", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية البحث وإرسال الهدايا حصرية لمطوّر التطبيق فقط." });
+      return;
+    }
+
+    const rawQ = String(req.query.q ?? "").trim().toLowerCase();
+    type GiftCandidate = {
+      userId: string;
+      displayName: string;
+      email?: string;
+      accountType: "google" | "quick";
+      activeLang: string;
+      xp: number;
+      isPro: boolean;
+      lastSeenAt: number;
+    };
+    const candidates = new Map<string, GiftCandidate>();
+    const ensureCandidate = (rawUid: string): GiftCandidate | null => {
+      const uid = rawUid.trim();
+      if (!uid || uid === "guest" || uid.length > 128) return null;
+      let item = candidates.get(uid);
+      if (!item) {
+        const sub = getServerSubscription(uid);
+        item = {
+          userId: uid,
+          displayName: "متعلّم nearfa",
+          accountType: uid.startsWith("u_") ? "quick" : "google",
+          activeLang: "en",
+          xp: 0,
+          isPro: isServerSubscriptionPro(sub),
+          lastSeenAt: 0,
+        };
+        candidates.set(uid, item);
+      }
+      return item;
+    };
+
+    for (const acct of listEmailAccountsForAdmin()) {
+      const c = ensureCandidate(acct.uid);
+      if (!c) continue;
+      c.email = acct.email;
+      const nm = sanitizeInspectorName(acct.name);
+      if (nm) c.displayName = nm;
+      c.lastSeenAt = Math.max(c.lastSeenAt, acct.updatedAt || acct.createdAt || 0);
+    }
+
+    for (const t of listAllServerSupportThreads()) {
+      const c = ensureCandidate(t.userId);
+      if (!c) continue;
+      const nm = sanitizeInspectorName(t.userName);
+      if (nm && c.displayName === "متعلّم nearfa") c.displayName = nm;
+      if (t.userLang) c.activeLang = t.userLang;
+      c.lastSeenAt = Math.max(c.lastSeenAt, t.updatedAt || 0);
+    }
+
+    for (const lb of listRecentLeaderboardUsers()) {
+      const c = ensureCandidate(lb.userId);
+      if (!c) continue;
+      const nm = sanitizeInspectorName(lb.displayName);
+      if (nm && c.displayName === "متعلّم nearfa") c.displayName = nm;
+      if (lb.learningLang) c.activeLang = lb.learningLang;
+      c.lastSeenAt = Math.max(c.lastSeenAt, lb.updatedAtMs || 0);
+    }
+
+    for (const sub of listAllServerSubscriptions()) {
+      const c = ensureCandidate(sub.userId);
+      if (!c) continue;
+      const nm = sanitizeInspectorName(sub.userName);
+      if (nm && c.displayName === "متعلّم nearfa") c.displayName = nm;
+      c.lastSeenAt = Math.max(c.lastSeenAt, sub.updatedAt || 0);
+    }
+
+    for (const v of listAllVaultRecords()) {
+      if (!v.key || v.key.startsWith("NF-")) continue;
+      const c = ensureCandidate(v.key);
+      if (!c) continue;
+      const parsed = extractSnapshotSummary(v.snapshot);
+      c.activeLang = parsed.activeLang || c.activeLang;
+      c.xp = Math.max(c.xp, parsed.xp);
+      c.lastSeenAt = Math.max(c.lastSeenAt, v.updatedAt || 0);
+    }
+
+    const filtered = Array.from(candidates.values())
+      .filter((u) => {
+        if (!rawQ) return true;
+        return (
+          u.displayName.toLowerCase().includes(rawQ) ||
+          u.userId.toLowerCase().includes(rawQ) ||
+          (u.email?.toLowerCase().includes(rawQ) ?? false)
+        );
+      })
+      .sort((a, b) => b.lastSeenAt - a.lastSeenAt || b.xp - a.xp)
+      .slice(0, 20);
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ users: filtered });
+  });
+
+  app.get("/api/admin/gifts", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية عرض الهدايا حصرية لمطوّر التطبيق فقط." });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ gifts: listAllDeveloperGiftsAdmin() });
+  });
+
+  app.post("/api/admin/gifts", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      recordSecurityEvent({
+        type: "PRIMARY_ADMIN_DENIED",
+        severity: "high",
+        ip: getClientIpAddress(req),
+        path: req.originalUrl,
+      });
+      res.status(403).json({ error: "صلاحية إرسال الهدايا حصرية لمطوّر التطبيق فقط." });
+      return;
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    let targetUserId = typeof body.targetUserId === "string" ? body.targetUserId.trim() : "";
+    const targetEmail = typeof body.targetEmail === "string" ? body.targetEmail.trim().toLowerCase() : "";
+    const targetName = typeof body.targetName === "string" ? body.targetName.trim() : "";
+
+    // Resolve email-account UID automatically if developer entered an email
+    if (!targetUserId && targetEmail) {
+      const matchedAcct = listEmailAccountsForAdmin().find((a) => a.email === targetEmail);
+      if (matchedAcct) targetUserId = matchedAcct.uid;
+    }
+
+    const proPlan = String(body.proPlan ?? "none") as GiftProPlan;
+    const result = createDeveloperGift({
+      targetUserId: targetUserId || undefined,
+      targetEmail: targetEmail || undefined,
+      targetName: targetName || undefined,
+      targetDisplayLabel:
+        typeof body.targetDisplayLabel === "string" ? body.targetDisplayLabel : undefined,
+      bonusXp: Number(body.bonusXp ?? 0),
+      proPlan,
+      title: String(body.title ?? ""),
+      message: String(body.message ?? ""),
+      createdByUid: admin.uid,
+    });
+
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+
+    // If UID is already resolved and gift includes Pro, activate it immediately too
+    if (result.gift.targetUserId && result.gift.proPlan !== "none") {
+      upsertServerSubscription({
+        userId: result.gift.targetUserId,
+        plan: result.gift.proPlan,
+        status: "active",
+        expiresAt: computeGiftPlanExpiresAt(result.gift.proPlan),
+        userName: result.gift.targetName || result.gift.targetDisplayLabel,
+        note: `هدية المطوّر: ${result.gift.title}`,
+        grantedBy: admin.uid,
+      });
+    }
+
+    recordSecurityEvent({
+      type: "DEV_GIFT_CREATED",
+      severity: "info",
+      ip: getClientIpAddress(req),
+      uid: result.gift.targetUserId || result.gift.targetEmail || result.gift.targetName || "unknown",
+      detail: `xp=${result.gift.bonusXp} plan=${result.gift.proPlan} by=${admin.uid}`,
+    });
+
+    res.json({ ok: true, gift: result.gift });
+  });
+
+  app.get("/api/gifts/pending", async (req, res) => {
+    const caller = await resolveVerifiedCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ error: caller.error });
+      return;
+    }
+    const emailAcct = !caller.email ? getEmailAccountByUid(caller.uid) : null;
+    const effectiveEmail = caller.email || emailAcct?.email || "";
+    const displayName =
+      String(req.query.name ?? "").trim().slice(0, 60) || emailAcct?.name || "";
+    const pending = getPendingGiftsForCaller({
+      uid: caller.uid,
+      email: effectiveEmail || undefined,
+      displayName: displayName || undefined,
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ gifts: pending });
+  });
+
+  app.post("/api/gifts/:giftId/claim", async (req, res) => {
+    const caller = await resolveVerifiedCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ error: caller.error });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const emailAcct = !caller.email ? getEmailAccountByUid(caller.uid) : null;
+    const effectiveEmail = caller.email || emailAcct?.email || "";
+    const displayName =
+      (typeof body.displayName === "string" ? body.displayName.trim().slice(0, 60) : "") ||
+      emailAcct?.name ||
+      "";
+
+    const claim = claimDeveloperGiftForCaller({
+      giftId: String(req.params.giftId ?? ""),
+      uid: caller.uid,
+      email: effectiveEmail || undefined,
+      displayName: displayName || undefined,
+    });
+    if (!claim.ok) {
+      res.status(claim.status).json({ error: claim.error });
+      return;
+    }
+
+    let subscriptionGranted = false;
+    if (claim.gift.proPlan !== "none") {
+      const subRes = upsertServerSubscription({
+        userId: caller.uid,
+        plan: claim.gift.proPlan,
+        status: "active",
+        expiresAt: computeGiftPlanExpiresAt(claim.gift.proPlan),
+        userName: displayName || claim.gift.targetName,
+        note: `هدية المطوّر: ${claim.gift.title}`,
+        grantedBy: claim.gift.createdByUid,
+      });
+      subscriptionGranted = subRes.ok;
+    }
+
+    res.json({
+      ok: true,
+      gift: claim.gift,
+      subscriptionGranted,
+    });
+  });
+
+  // ---- Strictly Isolated Private Chat: Primary Developer <-> Reports Moderator ----
+  app.get("/api/mod-chat/unread", async (req, res) => {
+    const auth = await verifyDevOrModChatRequest(req.header("authorization"));
+    if (!auth) {
+      res.status(403).json({ error: "هذه المحادثة خاصة بالمطوّر ومشرف البلاغات فقط." });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ unreadCount: getModChatUnreadCount(auth.role), myRole: auth.role });
+  });
+
+  app.get("/api/mod-chat/messages", async (req, res) => {
+    const auth = await verifyDevOrModChatRequest(req.header("authorization"));
+    if (!auth) {
+      res.status(403).json({ error: "هذه المحادثة خاصة بالمطوّر ومشرف البلاغات فقط." });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json(getModChatSnapshot(auth.role));
+  });
+
+  app.post("/api/mod-chat/messages", async (req, res) => {
+    const auth = await verifyDevOrModChatRequest(req.header("authorization"));
+    if (!auth) {
+      res.status(403).json({ error: "هذه المحادثة خاصة بالمطوّر ومشرف البلاغات فقط." });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = appendModChatMessage({
+      senderRole: auth.role,
+      senderEmail: auth.user.email,
+      senderName: typeof body.senderName === "string" ? body.senderName : "",
+      text: body.text,
+      imageDataUrl: body.imageDataUrl,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, message: result.message });
+  });
+
+  app.post("/api/mod-chat/read", async (req, res) => {
+    const auth = await verifyDevOrModChatRequest(req.header("authorization"));
+    if (!auth) {
+      res.status(403).json({ error: "هذه المحادثة خاصة بالمطوّر ومشرف البلاغات فقط." });
+      return;
+    }
+    res.json(markModChatRead(auth.role));
+  });
+
+  // ---- Developer In-App Broadcast Notifications & Optional Polls ----
+  app.get("/api/admin/broadcasts", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية إدارة الإشعارات حصرية للمطوّر الأساسي فقط." });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ broadcasts: listBroadcastsAdmin() });
+  });
+
+  app.post("/api/admin/broadcasts", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية إرسال الإشعارات حصرية للمطوّر الأساسي فقط." });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = createBroadcastAdmin({
+      title: body.title,
+      body: body.body,
+      targetMode: body.targetMode,
+      targetUserIds: body.targetUserIds,
+      targetEmails: body.targetEmails,
+      pollQuestion: body.pollQuestion,
+      pollOptions: body.pollOptions,
+      createdByEmail: admin.email,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, broadcast: result.broadcast });
+  });
+
+  app.patch("/api/admin/broadcasts/:id", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية تعديل الإشعارات حصرية للمطوّر الأساسي فقط." });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = setBroadcastActiveAdmin(String(req.params.id ?? ""), Boolean(body.active));
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, broadcast: result.broadcast });
+  });
+
+  app.delete("/api/admin/broadcasts/:id", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية حذف الإشعارات حصرية للمطوّر الأساسي فقط." });
+      return;
+    }
+    const deleted = deleteBroadcastAdmin(String(req.params.id ?? ""));
+    if (!deleted) {
+      res.status(404).json({ error: "الإشعار غير موجود." });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.get("/api/broadcasts/active", async (req, res) => {
+    const rawLang = String(req.query.lang ?? "ar").trim().toLowerCase().slice(0, 16) || "ar";
+    const baseLang = rawLang.split("-")[0] || "ar";
+    let caller: { uid?: string; email?: string } | null = null;
+    if (req.header("authorization")) {
+      const verified = await resolveVerifiedCaller(req);
+      if (verified.ok) {
+        const emailAcct = !verified.email ? getEmailAccountByUid(verified.uid) : null;
+        caller = { uid: verified.uid, email: verified.email || emailAcct?.email || "" };
+      }
+    }
+    const records = getActiveBroadcastRecordsForCaller(caller);
+
+    if (baseLang !== "ar" && records.length > 0) {
+      for (const rec of records) {
+        const cached = rec.translations?.[rawLang] ?? rec.translations?.[baseLang];
+        if (!cached) {
+          try {
+            const rawTexts: string[] = [rec.title];
+            if (rec.body) rawTexts.push(rec.body);
+            if (rec.pollQuestion) rawTexts.push(rec.pollQuestion);
+            for (const opt of rec.pollOptions) rawTexts.push(opt.label);
+            const targetLangName = String(req.query.langName ?? baseLang).trim().slice(0, 40) || baseLang;
+            const trMap = await translateUiBatch(rawLang, targetLangName, rawTexts);
+            let cursor = 0;
+            const trTitle = trMap[rawTexts[cursor++]] || rec.title;
+            const trBody = rec.body ? trMap[rawTexts[cursor++]] || rec.body : "";
+            const trPollQuestion = rec.pollQuestion
+              ? trMap[rawTexts[cursor++]] || rec.pollQuestion
+              : undefined;
+            const trPollOptions: Record<string, string> = {};
+            for (const opt of rec.pollOptions) {
+              trPollOptions[opt.id] = trMap[rawTexts[cursor++]] || opt.label;
+            }
+            const entry = {
+              title: trTitle,
+              body: trBody,
+              ...(trPollQuestion ? { pollQuestion: trPollQuestion } : {}),
+              pollOptions: trPollOptions,
+            };
+            saveBroadcastTranslation(rec.id, rawLang, entry);
+            rec.translations = { ...(rec.translations || {}), [rawLang]: entry };
+          } catch {
+            // Fall back gracefully to original text if translation service is busy
+          }
+        }
+      }
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      broadcasts: records.map((rec) => toPublicBroadcastView(rec, caller?.uid ?? null, rawLang)),
+    });
+  });
+
+  app.post("/api/broadcasts/:id/dismiss", async (req, res) => {
+    const caller = await resolveVerifiedCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ error: caller.error });
+      return;
+    }
+    const result = dismissBroadcastForUser(String(req.params.id ?? ""), caller.uid);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  app.post("/api/broadcasts/:id/vote", async (req, res) => {
+    const caller = await resolveVerifiedCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ error: caller.error });
+      return;
+    }
+    const emailAcct = !caller.email ? getEmailAccountByUid(caller.uid) : null;
+    const effectiveEmail = caller.email || emailAcct?.email || "";
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const optionId = typeof body.optionId === "string" ? body.optionId.trim() : "";
+    const rawLang = typeof body.lang === "string" ? body.lang.trim().toLowerCase().slice(0, 16) : "ar";
+
+    const result = voteBroadcastForUser({
+      broadcastId: String(req.params.id ?? ""),
+      uid: caller.uid,
+      email: effectiveEmail || undefined,
+      optionId,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      broadcast: toPublicBroadcastView(result.broadcast, caller.uid, rawLang),
+    });
   });
 
   app.get("/api/admin/security-events", async (req, res) => {

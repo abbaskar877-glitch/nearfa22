@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Ban,
@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Feather,
+  Flag,
   Heart,
   LayoutGrid,
   List,
@@ -25,6 +26,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { StoryLibraryMiniIndicators } from "../components/StoryActionBar";
 import { STORY_LEVEL_CODES, StoryCover } from "../components/StoryCover";
+import { StoryReportsOnlySheet } from "../components/StoryReportsOnlySheet";
 import { Button } from "../components/ui/button";
 import { useAuth } from "../lib/auth";
 import {
@@ -32,6 +34,7 @@ import {
   countStoryWords,
   isCommunityStoryAuthor,
   isDeveloperAdmin,
+  isReportsOnlyModerator,
   listCommunityStories,
   loadLocalStoryDraft,
   type LocalStoryDraft,
@@ -67,6 +70,7 @@ type StoriesTab = "app" | "path" | "community";
 type PathTrackKind = "general" | "oxford";
 type CommunityScope = "all" | "mine";
 const VIEW_MODE_KEY = "lugha-stories-view-mode";
+const STORIES_BATCH_SIZE = 24;
 
 export function StoriesPage() {
   const [prefs] = usePrefs();
@@ -107,9 +111,13 @@ export function StoriesPage() {
       return "grid3";
     }
   });
+  const [visibleCount, setVisibleCount] = useState(STORIES_BATCH_SIZE);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const [isAdmin, setIsAdmin] = useState(false);
   const isPrimaryDev = isDeveloperAdmin(user);
+  const reportsOnlyMod = isReportsOnlyModerator(user);
+  const [reportsSheetOpen, setReportsSheetOpen] = useState(false);
   const [moderationOpen, setModerationOpen] = useState(false);
   const [bansLoading, setBansLoading] = useState(false);
   const [bannedList, setBannedList] = useState<BannedAuthorEntry[]>([]);
@@ -358,6 +366,52 @@ export function StoriesPage() {
     });
   }, [communityQuery.data, communityScope, communityLangFilter, level, deferredSearch, user]);
 
+  const activeTotalCount =
+    activeTab === "path"
+      ? pathTrack === "oxford"
+        ? oxfordStories.length
+        : pathStories.length
+      : activeTab === "app"
+        ? unifiedAppStories.length
+        : filteredCommunityStories.length;
+
+  useEffect(() => {
+    setVisibleCount(STORIES_BATCH_SIZE);
+  }, [activeTab, pathTrack, level, deferredSearch, communityScope, communityLangFilter, prefs.active]);
+
+  useEffect(() => {
+    if (visibleCount >= activeTotalCount) return;
+    const el = loadMoreSentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(activeTotalCount, prev + STORIES_BATCH_SIZE));
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, activeTotalCount]);
+
+  const visibleOxfordStories = useMemo(
+    () => oxfordStories.slice(0, visibleCount),
+    [oxfordStories, visibleCount],
+  );
+  const visiblePathStories = useMemo(
+    () => pathStories.slice(0, visibleCount),
+    [pathStories, visibleCount],
+  );
+  const visibleAppStories = useMemo(
+    () => unifiedAppStories.slice(0, visibleCount),
+    [unifiedAppStories, visibleCount],
+  );
+  const visibleCommunityStories = useMemo(
+    () => filteredCommunityStories.slice(0, visibleCount),
+    [filteredCommunityStories, visibleCount],
+  );
+
   const changeTab = (nextTab: StoriesTab) => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === "app") next.delete("tab");
@@ -396,6 +450,19 @@ export function StoriesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          {reportsOnlyMod && (
+            <button
+              type="button"
+              onClick={() => setReportsSheetOpen(true)}
+              aria-label="إبلاغات القصص والروايات"
+              title="إبلاغات القصص والروايات"
+              className="surface inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 text-xs font-bold text-rose-600 transition hover:bg-rose-500/18 active:scale-95 dark:text-rose-300"
+            >
+              <Flag className="size-3.5" />
+              <span>البلاغات</span>
+            </button>
+          )}
+
           {activeTab === "community" && (
             <Button asChild size="sm" className="h-10 gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap">
               <Link to="/stories/write">
@@ -661,13 +728,13 @@ export function StoriesPage() {
                     : "grid grid-cols-3 gap-2.5 sm:gap-3"
                 }
               >
-                {oxfordStories.map((story) => {
+                {visibleOxfordStories.map((story) => {
                   const done = isOxfordStoryDone(story.levelId, story.groupIdx, oxfordProgress);
                   return (
                     <Link
                       key={story.id}
                       to={`/oxford/story/${story.levelId}/${story.groupIdx}?from=stories`}
-                      className="group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
+                      className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
                     >
                       <StoryCover
                         id={story.id}
@@ -675,6 +742,7 @@ export function StoriesPage() {
                         alt={story.arabicTitle}
                         level={story.level}
                         lang={prefs.active}
+                        uiLang={prefs.uiLang}
                         wordCount={story.wordCount}
                         parts={story.parts}
                         coverPreset={story.coverPreset}
@@ -704,12 +772,16 @@ export function StoriesPage() {
                   : "mt-5 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card"
               }
             >
-              {oxfordStories.map((story) => {
+              {visibleOxfordStories.map((story) => {
                 const done = isOxfordStoryDone(story.levelId, story.groupIdx, oxfordProgress);
                 return (
                   <li
                     key={story.id}
-                    className={isTablet ? "surface rounded-2xl p-3.5" : "px-3.5 py-3.5"}
+                    className={
+                      isTablet
+                        ? "story-row-cv surface rounded-2xl p-3.5"
+                        : "story-row-cv px-3.5 py-3.5"
+                    }
                   >
                     <Button
                       asChild
@@ -723,6 +795,7 @@ export function StoriesPage() {
                           alt={story.arabicTitle}
                           level={story.level}
                           lang={prefs.active}
+                          uiLang={prefs.uiLang}
                           coverPreset={story.coverPreset}
                           variant="compact"
                           className="w-16"
@@ -794,13 +867,13 @@ export function StoriesPage() {
                   : "grid grid-cols-3 gap-2.5 sm:gap-3"
               }
             >
-              {pathStories.map((story) => {
+              {visiblePathStories.map((story) => {
                 const done = isUnitStoryDone(story.unitId, pathProgress);
                 return (
                   <Link
                     key={story.id}
                     to={`/path-story/${story.unitId}?from=stories`}
-                    className="group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
+                    className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
                   >
                     <StoryCover
                       id={story.id}
@@ -808,6 +881,7 @@ export function StoriesPage() {
                       alt={story.arabicTitle}
                       level={story.level}
                       lang={prefs.active}
+                      uiLang={prefs.uiLang}
                       wordCount={story.wordCount}
                       parts={story.parts}
                       coverPreset={story.coverPreset}
@@ -837,12 +911,16 @@ export function StoriesPage() {
                 : "mt-5 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card"
             }
           >
-            {pathStories.map((story) => {
+            {visiblePathStories.map((story) => {
               const done = isUnitStoryDone(story.unitId, pathProgress);
               return (
                 <li
                   key={story.id}
-                  className={isTablet ? "surface rounded-2xl p-3.5" : "px-3.5 py-3.5"}
+                  className={
+                    isTablet
+                      ? "story-row-cv surface rounded-2xl p-3.5"
+                      : "story-row-cv px-3.5 py-3.5"
+                  }
                 >
                   <Button
                     asChild
@@ -856,6 +934,7 @@ export function StoriesPage() {
                         alt={story.arabicTitle}
                         level={story.level}
                         lang={prefs.active}
+                        uiLang={prefs.uiLang}
                         coverPreset={story.coverPreset}
                         variant="compact"
                         className="w-16"
@@ -935,11 +1014,11 @@ export function StoriesPage() {
                   : "grid grid-cols-3 gap-2.5 sm:gap-3"
               }
             >
-              {unifiedAppStories.map((story) => (
+              {visibleAppStories.map((story) => (
                 <Link
                   key={story.key}
                   to={story.to}
-                  className="group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
+                  className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
                 >
                   <StoryCover
                     id={story.id}
@@ -947,6 +1026,7 @@ export function StoriesPage() {
                     level={story.level}
                     alt={story.arabicTitle}
                     lang={prefs.active}
+                    uiLang={prefs.uiLang}
                     wordCount={story.wordCount}
                     parts={story.parts}
                     authorName={story.authorName}
@@ -974,10 +1054,14 @@ export function StoriesPage() {
                 : "mt-5 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card"
             }
           >
-            {unifiedAppStories.map((story) => (
+            {visibleAppStories.map((story) => (
               <li
                 key={story.key}
-                className={isTablet ? "surface rounded-2xl p-3.5" : "px-3.5 py-3.5"}
+                className={
+                  isTablet
+                    ? "story-row-cv surface rounded-2xl p-3.5"
+                    : "story-row-cv px-3.5 py-3.5"
+                }
               >
                 <Button
                   asChild
@@ -991,6 +1075,7 @@ export function StoriesPage() {
                       level={story.level}
                       alt={story.arabicTitle}
                       lang={prefs.active}
+                      uiLang={prefs.uiLang}
                       variant="compact"
                       className="w-16"
                     />
@@ -1036,6 +1121,7 @@ export function StoriesPage() {
                 alt={localDraft.title.trim() || "مسودة"}
                 level={localDraft.level}
                 lang={localDraft.lang}
+                uiLang={prefs.uiLang}
                 coverType={localDraft.coverType}
                 coverPreset={localDraft.coverPreset}
                 coverImage={localDraft.coverType === "image" ? localDraft.coverImage : undefined}
@@ -1113,11 +1199,11 @@ export function StoriesPage() {
                     : "grid grid-cols-3 gap-x-3 gap-y-4 sm:gap-x-3.5 sm:gap-y-5"
                 }
               >
-                {filteredCommunityStories.map((story) => (
+                {visibleCommunityStories.map((story) => (
                   <Link
                     key={story.storyId}
                     to={`/stories/community/${story.storyId}`}
-                    className="group block transition active:scale-[0.98]"
+                    className="story-card-cv group block transition active:scale-[0.98]"
                   >
                     <StoryCover
                       id={story.storyId}
@@ -1125,6 +1211,7 @@ export function StoriesPage() {
                       alt={story.title}
                       level={story.level}
                       lang={story.lang}
+                      uiLang={prefs.uiLang}
                       wordCount={story.wordCount}
                       coverType={story.coverType}
                       coverPreset={story.coverPreset}
@@ -1169,15 +1256,15 @@ export function StoriesPage() {
                   : "divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card"
               }
             >
-              {filteredCommunityStories.map((story) => {
+              {visibleCommunityStories.map((story) => {
                 const mine = isCommunityStoryAuthor(story, user);
                 return (
                   <li
                     key={story.storyId}
                     className={
                       isTablet
-                        ? "surface flex items-center gap-2 rounded-2xl p-3"
-                        : "flex items-center gap-2 px-3.5 py-3 transition hover:bg-muted/30"
+                        ? "story-row-cv surface flex items-center gap-2 rounded-2xl p-3"
+                        : "story-row-cv flex items-center gap-2 px-3.5 py-3 transition hover:bg-muted/30"
                     }
                   >
                     <Link
@@ -1190,6 +1277,7 @@ export function StoriesPage() {
                         alt={story.title}
                         level={story.level}
                         lang={story.lang}
+                        uiLang={prefs.uiLang}
                         coverType={story.coverType}
                         coverPreset={story.coverPreset}
                         coverImage={story.coverImage}
@@ -1244,6 +1332,26 @@ export function StoriesPage() {
             </ul>
           )}
         </div>
+      )}
+
+      {visibleCount < activeTotalCount && (
+        <div ref={loadMoreSentinelRef} className="mt-5 flex flex-col items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setVisibleCount((prev) => Math.min(activeTotalCount, prev + STORIES_BATCH_SIZE))
+            }
+            className="h-9 rounded-xl px-5 text-xs font-bold"
+          >
+            عرض المزيد ({activeTotalCount - visibleCount})
+          </Button>
+        </div>
+      )}
+
+      {reportsOnlyMod && reportsSheetOpen && (
+        <StoryReportsOnlySheet onClose={() => setReportsSheetOpen(false)} />
       )}
 
       {isAdmin && moderationOpen && (

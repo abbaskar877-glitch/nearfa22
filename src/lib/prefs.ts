@@ -426,11 +426,22 @@ function resolveRequestedVoiceId(voice?: TtsVoiceId | "a" | "b"): TtsVoiceId {
 }
 
 const ttsBlobCache = new Map<string, string>();
+const ttsAudioBufferCache = new Map<string, AudioBuffer>();
 const ttsPendingFetch = new Map<string, Promise<string>>();
+let sharedAudioCtx: AudioContext | null = null;
 let activeTtsAudio: HTMLAudioElement | null = null;
+let activePlaybackHandle: DecodedSpeechHandle | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let activeSequenceTimer: ReturnType<typeof setTimeout> | null = null;
 let activeSpeakToken = 0;
+
+export interface DecodedSpeechHandle {
+  stop: () => void;
+  setPlaybackRate: (rate: number) => void;
+  getDuration: () => number;
+  getCurrentTime: () => number;
+  isEnded: () => boolean;
+}
 
 export interface SpeechPlaybackState {
   activeKey: string | null;
@@ -860,6 +871,15 @@ export function stopAllSpeech() {
     clearTimeout(activeSequenceTimer);
     activeSequenceTimer = null;
   }
+  if (activePlaybackHandle) {
+    const h = activePlaybackHandle;
+    activePlaybackHandle = null;
+    try {
+      h.stop();
+    } catch {
+      // ignore
+    }
+  }
   if (activeTtsAudio) {
     const audio = activeTtsAudio;
     activeTtsAudio = null;
@@ -894,6 +914,196 @@ export function stopAllSpeech() {
   }
 }
 
+function getSharedAudioCtx(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  if (sharedAudioCtx && sharedAudioCtx.state !== "closed") return sharedAudioCtx;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  try {
+    sharedAudioCtx = new Ctor();
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function padDecodedBufferSilence(ctx: AudioContext, buf: AudioBuffer): AudioBuffer {
+  const sr = buf.sampleRate;
+  const chCount = buf.numberOfChannels;
+  const checkHead = Math.min(buf.length, Math.floor(sr * 0.08));
+  let headPeak = 0;
+  for (let ch = 0; ch < chCount; ch++) {
+    const data = buf.getChannelData(ch);
+    for (let i = 0; i < checkHead; i++) {
+      const v = Math.abs(data[i]);
+      if (v > headPeak) headPeak = v;
+    }
+  }
+  const checkTailStart = Math.max(0, buf.length - Math.floor(sr * 0.08));
+  let tailPeak = 0;
+  for (let ch = 0; ch < chCount; ch++) {
+    const data = buf.getChannelData(ch);
+    for (let i = checkTailStart; i < buf.length; i++) {
+      const v = Math.abs(data[i]);
+      if (v > tailPeak) tailPeak = v;
+    }
+  }
+  const padHead = headPeak < 0.004 ? 0 : Math.floor(sr * 0.12);
+  const padTail = tailPeak < 0.004 ? 0 : Math.floor(sr * 0.12);
+  if (padHead === 0 && padTail === 0) return buf;
+  const out = ctx.createBuffer(chCount, padHead + buf.length + padTail, sr);
+  for (let ch = 0; ch < chCount; ch++) {
+    out.getChannelData(ch).set(buf.getChannelData(ch), padHead);
+  }
+  return out;
+}
+
+export async function playDecodedSpeechUrl(
+  blobUrl: string,
+  opts: {
+    playbackRate?: number;
+    onPlay?: () => void;
+    onEnded?: () => void;
+    onError?: () => void;
+  } = {},
+): Promise<DecodedSpeechHandle> {
+  let rate = opts.playbackRate ?? 1.0;
+  const ctx = getSharedAudioCtx();
+  if (ctx) {
+    try {
+      if (ctx.state === "suspended") {
+        await ctx.resume();
+      }
+      let buffer = ttsAudioBufferCache.get(blobUrl);
+      if (!buffer) {
+        const resp = await fetch(blobUrl);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const rawBytes = await resp.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(rawBytes.slice(0));
+        buffer = padDecodedBufferSilence(ctx, decoded);
+        if (ttsAudioBufferCache.size >= 120) {
+          const oldestKey = ttsAudioBufferCache.keys().next().value;
+          if (oldestKey) ttsAudioBufferCache.delete(oldestKey);
+        }
+        ttsAudioBufferCache.set(blobUrl, buffer);
+      }
+
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.value = rate;
+      source.connect(ctx.destination);
+
+      let stopped = false;
+      let ended = false;
+      let rateOffsetSec = 0;
+      const startCtxTime = ctx.currentTime + 0.025;
+      let lastRateChangeCtxTime = startCtxTime;
+
+      const handle: DecodedSpeechHandle = {
+        stop: () => {
+          if (stopped) return;
+          stopped = true;
+          ended = true;
+          source.onended = null;
+          try {
+            source.stop();
+          } catch {
+            // ignore
+          }
+          try {
+            source.disconnect();
+          } catch {
+            // ignore
+          }
+        },
+        setPlaybackRate: (nextRate: number) => {
+          const now = ctx.currentTime;
+          if (now > lastRateChangeCtxTime) {
+            rateOffsetSec += (now - lastRateChangeCtxTime) * rate;
+            lastRateChangeCtxTime = now;
+          }
+          rate = nextRate;
+          try {
+            source.playbackRate.value = nextRate;
+          } catch {
+            // ignore
+          }
+        },
+        getDuration: () => buffer!.duration,
+        getCurrentTime: () => {
+          if (ended) return buffer!.duration;
+          const now = ctx.currentTime;
+          if (now <= startCtxTime) return 0;
+          const elapsed = rateOffsetSec + Math.max(0, now - lastRateChangeCtxTime) * rate;
+          return Math.min(buffer!.duration, elapsed);
+        },
+        isEnded: () => ended || stopped,
+      };
+
+      source.onended = () => {
+        ended = true;
+        try {
+          source.disconnect();
+        } catch {
+          // ignore
+        }
+        if (!stopped) {
+          opts.onEnded?.();
+        }
+      };
+
+      source.start(startCtxTime);
+      opts.onPlay?.();
+      return handle;
+    } catch {
+      // Fall back to HTMLAudioElement below if Web Audio decoding fails
+    }
+  }
+
+  const audio = new Audio(blobUrl);
+  audio.playbackRate = rate;
+  activeTtsAudio = audio;
+  let stopped = false;
+  const handle: DecodedSpeechHandle = {
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      audio.onplay = null;
+      audio.onended = null;
+      audio.onerror = null;
+      try {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      } catch {
+        // ignore
+      }
+      if (activeTtsAudio === audio) activeTtsAudio = null;
+    },
+    setPlaybackRate: (nextRate: number) => {
+      audio.playbackRate = nextRate;
+    },
+    getDuration: () => (Number.isFinite(audio.duration) ? audio.duration : 0),
+    getCurrentTime: () => audio.currentTime || 0,
+    isEnded: () => stopped || audio.ended,
+  };
+  audio.onplay = () => {
+    if (!stopped) opts.onPlay?.();
+  };
+  audio.onended = () => {
+    if (activeTtsAudio === audio) activeTtsAudio = null;
+    if (!stopped) opts.onEnded?.();
+  };
+  audio.onerror = () => {
+    if (activeTtsAudio === audio) activeTtsAudio = null;
+    if (!stopped) opts.onError?.();
+  };
+  await audio.play();
+  return handle;
+}
+
 export async function fetchNeuralTtsBlobUrl(
   text: string,
   lang: string,
@@ -907,7 +1117,7 @@ export async function fetchNeuralTtsBlobUrl(
   const slowBucket =
     rate <= 0.68 ? "vslow" : rate <= 0.8 ? "slow" : rate >= 1.12 ? "fast" : "norm";
   const voiceId = resolveRequestedVoiceId(voice);
-  const key = `v4|${langKey}|${slowBucket}|${voiceId}|${style}|${clean}`;
+  const key = `v5|${langKey}|${slowBucket}|${voiceId}|${style}|${clean}`;
 
   const cached = ttsBlobCache.get(key);
   if (cached) return cached;
@@ -921,7 +1131,7 @@ export async function fetchNeuralTtsBlobUrl(
       lang: langKey,
       rate: String(rate),
       voice: voiceId,
-      v: "4",
+      v: "5",
     });
     if (style === "podcast") qs.set("style", "podcast");
     const res = await fetch(`/api/tts?${qs.toString()}`);
@@ -934,7 +1144,11 @@ export async function fetchNeuralTtsBlobUrl(
       if (oldest) {
         const oldUrl = ttsBlobCache.get(oldest);
         ttsBlobCache.delete(oldest);
-        if (oldUrl) URL.revokeObjectURL(oldUrl);
+        ttsAudioBufferCache.delete(oldest);
+        if (oldUrl) {
+          ttsAudioBufferCache.delete(oldUrl);
+          URL.revokeObjectURL(oldUrl);
+        }
       }
     }
     ttsBlobCache.set(key, url);
@@ -1032,7 +1246,7 @@ function speakWithBrowserFallback(
       voiceInfo.gender,
     );
     if (voice) utt.voice = voice;
-    utt.pitch = voiceInfo.gender === "female" ? 1.03 : 0.90;
+    utt.pitch = voiceInfo.gender === "female" ? 1.03 : 0.96;
     // Deliberate, clear rate so consonants never clip on mobile synthesizers
     const baseRate = wordCount <= 2 ? Math.min(rate, 0.88) : Math.min(rate, 0.94);
     utt.rate = Math.max(0.72, Math.min(1.15, baseRate));
@@ -1061,7 +1275,7 @@ function speakWithBrowserFallback(
   };
 
   // Brief delay after cancel() prevents Android Chromium/Brave from clipping the first syllable
-  window.setTimeout(dispatchUtterance, 55);
+  window.setTimeout(dispatchUtterance, 85);
 }
 
 function computeCleanPlaybackRate(rate: number): number {
@@ -1131,34 +1345,26 @@ export function speak(
       const blobUrl = await fetchNeuralTtsBlobUrl(chunks[idx], lang, rate, voiceOpt, styleOpt);
       if (activeSpeakToken !== myToken) return;
 
-      const audio = new Audio(blobUrl);
-      audio.playbackRate = computeCleanPlaybackRate(rate);
-      activeTtsAudio = audio;
-      audio.onended = () => {
-        if (activeTtsAudio === audio) activeTtsAudio = null;
-        if (activeSpeakToken === myToken) {
-          void playChunk(idx + 1);
-        }
-      };
-      audio.onerror = () => {
-        if (activeTtsAudio === audio) activeTtsAudio = null;
-        if (activeSpeakToken === myToken) {
-          speakWithBrowserFallback(chunks.slice(idx).join(" "), lang, rate, myToken);
-        }
-      };
-      await audio.play();
+      const handle = await playDecodedSpeechUrl(blobUrl, {
+        playbackRate: computeCleanPlaybackRate(rate),
+        onEnded: () => {
+          if (activePlaybackHandle === handle) activePlaybackHandle = null;
+          if (activeSpeakToken === myToken) {
+            void playChunk(idx + 1);
+          }
+        },
+        onError: () => {
+          if (activePlaybackHandle === handle) activePlaybackHandle = null;
+          if (activeSpeakToken === myToken) {
+            speakWithBrowserFallback(chunks.slice(idx).join(" "), lang, rate, myToken);
+          }
+        },
+      });
       if (activeSpeakToken !== myToken) {
-        audio.onended = null;
-        audio.onerror = null;
-        try {
-          audio.pause();
-          audio.removeAttribute("src");
-          audio.load();
-        } catch {
-          // ignore
-        }
-        if (activeTtsAudio === audio) activeTtsAudio = null;
+        handle.stop();
+        return;
       }
+      activePlaybackHandle = handle;
     } catch {
       if (activeSpeakToken === myToken) {
         speakWithBrowserFallback(chunks.slice(idx).join(" "), lang, rate, myToken);
@@ -1235,30 +1441,22 @@ export function speakSequence(
       const blobUrl = await fetchNeuralTtsBlobUrl(curr.text, lang, rate, voiceOpt);
       if (activeSpeakToken !== myToken) return;
 
-      const audio = new Audio(blobUrl);
-      audio.playbackRate = computeCleanPlaybackRate(rate);
-      activeTtsAudio = audio;
-      audio.onended = () => {
-        if (activeTtsAudio === audio) activeTtsAudio = null;
-        finishItem();
-      };
-      audio.onerror = () => {
-        if (activeTtsAudio === audio) activeTtsAudio = null;
-        finishItem();
-      };
-      await audio.play();
+      const handle = await playDecodedSpeechUrl(blobUrl, {
+        playbackRate: computeCleanPlaybackRate(rate),
+        onEnded: () => {
+          if (activePlaybackHandle === handle) activePlaybackHandle = null;
+          finishItem();
+        },
+        onError: () => {
+          if (activePlaybackHandle === handle) activePlaybackHandle = null;
+          finishItem();
+        },
+      });
       if (activeSpeakToken !== myToken) {
-        audio.onended = null;
-        audio.onerror = null;
-        try {
-          audio.pause();
-          audio.removeAttribute("src");
-          audio.load();
-        } catch {
-          // ignore
-        }
-        if (activeTtsAudio === audio) activeTtsAudio = null;
+        handle.stop();
+        return;
       }
+      activePlaybackHandle = handle;
     } catch {
       if (activeSpeakToken === myToken && typeof window !== "undefined" && window.speechSynthesis) {
         window.speechSynthesis.cancel();

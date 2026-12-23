@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { addAccountBonusXp } from "./levelSystem";
 import {
   addBonusNormalKeys,
   addGems,
@@ -7,7 +8,7 @@ import {
   getLocalAdDateKey,
 } from "./stageKeys";
 
-export type DailyRewardType = "normalKey" | "goldenKey" | "gem" | "voucher";
+export type DailyRewardType = "normalKey" | "goldenKey" | "xp" | "gem" | "voucher";
 
 export interface DailyRewardSpec {
   day: number;
@@ -31,6 +32,14 @@ export const DAILY_CHECKIN_EVENT = "nearfa-daily-checkin-change";
 
 const REWARD_CYCLE: Array<Omit<DailyRewardSpec, "day" | "isMilestone">> = [
   {
+    type: "xp",
+    amount: 80,
+    labelAr: "80 نقطة XP",
+    shortAr: "80 XP",
+    labelEn: "80 XP",
+    shortEn: "80 XP",
+  },
+  {
     type: "normalKey",
     amount: 2,
     labelAr: "مفتاحان عاديان",
@@ -39,20 +48,12 @@ const REWARD_CYCLE: Array<Omit<DailyRewardSpec, "day" | "isMilestone">> = [
     shortEn: "2 Keys",
   },
   {
-    type: "gem",
-    amount: 1,
-    labelAr: "جوهرة واحدة",
-    shortAr: "1 جوهرة",
-    labelEn: "1 Gem",
-    shortEn: "1 Gem",
-  },
-  {
-    type: "voucher",
-    amount: 1,
-    labelAr: "قسيمة واحدة",
-    shortAr: "1 قسيمة",
-    labelEn: "1 Voucher",
-    shortEn: "1 Voucher",
+    type: "xp",
+    amount: 120,
+    labelAr: "120 نقطة XP",
+    shortAr: "120 XP",
+    labelEn: "120 XP",
+    shortEn: "120 XP",
   },
   {
     type: "normalKey",
@@ -63,20 +64,20 @@ const REWARD_CYCLE: Array<Omit<DailyRewardSpec, "day" | "isMilestone">> = [
     shortEn: "1 Key",
   },
   {
-    type: "gem",
-    amount: 2,
-    labelAr: "جوهرتان",
-    shortAr: "2 جوهرة",
-    labelEn: "2 Gems",
-    shortEn: "2 Gems",
+    type: "xp",
+    amount: 160,
+    labelAr: "160 نقطة XP",
+    shortAr: "160 XP",
+    labelEn: "160 XP",
+    shortEn: "160 XP",
   },
   {
-    type: "voucher",
+    type: "normalKey",
     amount: 2,
-    labelAr: "قسيمتان",
-    shortAr: "2 قسيمة",
-    labelEn: "2 Vouchers",
-    shortEn: "2 Vouchers",
+    labelAr: "مفتاحان عاديان",
+    shortAr: "2 مفتاح",
+    labelEn: "2 Normal Keys",
+    shortEn: "2 Keys",
   },
   {
     type: "goldenKey",
@@ -89,7 +90,8 @@ const REWARD_CYCLE: Array<Omit<DailyRewardSpec, "day" | "isMilestone">> = [
 ];
 
 /**
- * Infinite reward schedule: works for day 1, day 7, day 365, day 10,000+ forever.
+ * Endless streak reward schedule: day 1, day 7, day 8, day 9, day 365+ forever.
+ * Every 7th day grants a Golden Key milestone; no reset ever occurs unless a day is missed.
  */
 export function getRewardForDay(day: number): DailyRewardSpec {
   const safeDay = Math.max(1, Math.floor(day));
@@ -177,6 +179,8 @@ export function claimDailyCheckIn(now = Date.now()): {
     addBonusNormalKeys(reward.amount, now);
   } else if (reward.type === "goldenKey") {
     addGoldenKeys(reward.amount, now);
+  } else if (reward.type === "xp") {
+    addAccountBonusXp(reward.amount);
   } else if (reward.type === "gem") {
     addGems(reward.amount, now);
   } else if (reward.type === "voucher") {

@@ -40,7 +40,7 @@ export function MedicalHubPage() {
   const isTablet = prefs.deviceMode === "tablet";
   const langInfo = getLangInfo(prefs.active);
   const activeLangName = getLocalizedLangName(prefs.active, prefs.uiLang);
-  const query = useQuery(medicalSpecialtiesQuery("all", prefs.active));
+  const query = useQuery(medicalSpecialtiesQuery("all", prefs.active, prefs.uiLang));
   const [domainFilter, setDomainFilter] = useState<"all" | SpecialtyDomain>("all");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_CARDS);

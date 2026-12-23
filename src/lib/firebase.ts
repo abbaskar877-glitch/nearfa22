@@ -166,18 +166,43 @@ async function isConfiguredDatabaseReachable(): Promise<boolean> {
   }
 }
 
+const CONN_CHECK_CACHE_KEY = "nearfa-fs-conn-checked-v1";
+const CONN_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 let connectionTested = false;
 
-export async function testConnection(): Promise<void> {
-  if (connectionTested || !db) return;
+export async function testConnection(force = false): Promise<void> {
+  if (!db) return;
+  if (!force && connectionTested) return;
+
+  if (!force && typeof window !== "undefined") {
+    try {
+      const lastOk = Number(localStorage.getItem(CONN_CHECK_CACHE_KEY) || "0");
+      if (Number.isFinite(lastOk) && lastOk > 0 && Date.now() - lastOk < CONN_CHECK_COOLDOWN_MS) {
+        connectionTested = true;
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   connectionTested = true;
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return;
   }
 
+  const markOk = () => {
+    try {
+      localStorage.setItem(CONN_CHECK_CACHE_KEY, String(Date.now()));
+    } catch {
+      // ignore
+    }
+  };
+
   try {
     await getDocFromServer(doc(db, "test", "connection"));
+    markOk();
   } catch (error) {
     if (!isFirestoreOfflineOrUnavailable(error)) {
       return;
@@ -188,6 +213,7 @@ export async function testConnection(): Promise<void> {
     }
     try {
       await getDocFromServer(doc(db, "test", "connection"));
+      markOk();
     } catch (retryError) {
       if (isFirestoreOfflineOrUnavailable(retryError) && navigator.onLine !== false) {
         const reachable = await isConfiguredDatabaseReachable();
@@ -201,6 +227,6 @@ export async function testConnection(): Promise<void> {
 
 if (typeof window !== "undefined") {
   window.setTimeout(() => {
-    void testConnection().catch(() => {});
+    void testConnection(false).catch(() => {});
   }, 500);
 }

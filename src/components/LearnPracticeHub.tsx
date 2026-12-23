@@ -16,6 +16,7 @@ import {
   GraduationCap,
   Hand,
   Keyboard,
+  Lock,
   Map as MapIcon,
   MapPin,
   MessageSquare,
@@ -32,8 +33,10 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin, isNirPassVisible } from "../lib/communityStories";
+import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
 import type { HomeItemId } from "../lib/customization";
+import { useLevelProgress } from "../lib/levelSystem";
+import { getRequiredLevelForPath } from "../lib/levelUnlocks";
 import { useNirPass } from "../lib/nirPass";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
@@ -78,7 +81,8 @@ export function LearnPracticeHub({
 }: LearnPracticeHubProps) {
   const { user } = useAuth();
   const isDev = isDeveloperAdmin(user);
-  const showNirPass = isNirPassVisible(user);
+  const { visible: showNirPass } = useNirPassVisibility(user);
+  const { level } = useLevelProgress();
   const [activeTab, setActiveTab] = useState<LearnHubTabId>("start");
   const nirPass = useNirPass();
 
@@ -445,6 +449,8 @@ export function LearnPracticeHub({
         {shownList.map((item, idx) => {
           const Icon = item.icon;
           const showBorder = idx < shownList.length - 1 || hasMore;
+          const requiredLevel = getRequiredLevelForPath(item.to);
+          const isLocked = !isDev && requiredLevel > level;
           return (
             <Link
               key={item.id}
@@ -453,32 +459,59 @@ export function LearnPracticeHub({
               onTouchStart={() => prefetchRoute(item.to)}
               onFocus={() => prefetchRoute(item.to)}
               className={cn(
-                "group flex min-h-[58px] items-center gap-3 px-3.5 py-2.5 text-start transition-colors duration-150 hover:bg-secondary/45 active:bg-secondary/70",
+                "group flex min-h-[58px] items-center gap-3 px-3.5 py-2.5 text-start transition-colors duration-150",
+                isLocked
+                  ? "bg-slate-200/55 hover:bg-slate-200/75 dark:bg-slate-800/45 dark:hover:bg-slate-800/60"
+                  : "hover:bg-secondary/45 active:bg-secondary/70",
                 showBorder && "border-b",
               )}
               style={showBorder ? { borderColor: "var(--list-divider)" } : undefined}
             >
-              {/* Ink-Outlined Peach Icon Tile */}
-              <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-accent text-foreground transition-transform duration-150 group-hover:scale-[1.04] group-active:scale-95">
-                <Icon className="size-[18px]" strokeWidth={1.9} />
+              {/* Ink-Outlined Icon Tile */}
+              <span
+                className={cn(
+                  "relative grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] transition-transform duration-150 group-hover:scale-[1.04] group-active:scale-95",
+                  isLocked
+                    ? "border-slate-400/75 bg-slate-300/75 text-slate-600 dark:border-slate-600 dark:bg-slate-700/80 dark:text-slate-300"
+                    : "border-foreground bg-accent text-foreground",
+                )}
+              >
+                {isLocked ? (
+                  <Lock className="size-[17px]" strokeWidth={2.2} />
+                ) : (
+                  <Icon className="size-[18px]" strokeWidth={1.9} />
+                )}
               </span>
 
               {/* Crisp Compact Stacked Typography */}
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-extrabold leading-snug text-foreground">
-                  {item.title}
+                <span
+                  className={cn(
+                    "flex items-center gap-1.5 truncate text-[14px] font-extrabold leading-snug",
+                    isLocked ? "text-slate-600 dark:text-slate-300" : "text-foreground",
+                  )}
+                >
+                  <span className="truncate">{item.title}</span>
                 </span>
-                <span className="mt-0.5 block truncate text-[11.5px] font-medium leading-snug text-muted-foreground">
-                  {item.sub}
+                <span
+                  className={cn(
+                    "mt-0.5 block truncate text-[11.5px] font-medium leading-snug",
+                    isLocked ? "text-slate-500 dark:text-slate-400" : "text-muted-foreground",
+                  )}
+                >
+                  {isLocked ? `مغلق · يُفتح في المستوى ${requiredLevel}` : item.sub}
                 </span>
               </span>
 
-              {/* Tabular Counter Pill when item has live pending count */}
-              {item.badge !== undefined && item.badge > 0 && (
+              {isLocked ? (
+                <span className="shrink-0 rounded-full border border-slate-400/60 bg-slate-300/65 px-2 py-0.5 text-[10px] font-extrabold text-slate-700 tabular-nums dark:border-slate-600 dark:bg-slate-700/70 dark:text-slate-200">
+                  م{requiredLevel}
+                </span>
+              ) : item.badge !== undefined && item.badge > 0 ? (
                 <span className="shrink-0 rounded-full border border-foreground bg-primary px-2.5 py-0.5 font-display text-[11.5px] font-extrabold text-primary-foreground tabular-nums">
                   {item.badge}
                 </span>
-              )}
+              ) : null}
             </Link>
           );
         })}

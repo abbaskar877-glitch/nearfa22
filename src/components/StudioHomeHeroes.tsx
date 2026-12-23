@@ -18,7 +18,7 @@ import { toast } from "sonner";
 import { UserAvatar } from "./UserAvatar";
 import type { StudioAppDesignId } from "../lib/customization";
 import type { AuthUser } from "../lib/auth";
-import { isNirPassVisible } from "../lib/communityStories";
+import { useNirPassVisibility } from "../lib/communityStories";
 import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
@@ -122,6 +122,7 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
   } = props;
 
   const [prefs] = usePrefs();
+  const { visible: showNirPass } = useNirPassVisibility((user ?? null) as AuthUser | null);
   const activeLangCode = prefs.active;
   const displayName = user ? (profile?.name?.trim() || "nearfa") : "nearfa";
   const initialLetter = (profile?.name?.[0] || "N").toUpperCase();
@@ -262,7 +263,7 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
               <span className="truncate">القصص</span>
               <span className="font-mono text-[10px] text-muted-foreground">02</span>
             </Link>
-            {isNirPassVisible((user ?? null) as AuthUser | null) && (
+            {showNirPass && (
               <Link
                 to="/nir-pass"
                 onMouseEnter={() => prefetchRoute("/nir-pass")}

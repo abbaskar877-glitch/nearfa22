@@ -5,6 +5,7 @@ import type {
 } from "./cartoons";
 import type { PodcastEpisodeFull, PodcastsListResponse } from "./podcasts";
 import type { StagePayload } from "./questions";
+import type { SpecialtyLabPayload } from "./specialtyLabsData";
 
 export interface StorySummary {
   id: string;
@@ -270,10 +271,11 @@ const SPECIALTIES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 function readCachedSpecialties(
   domain: string,
   lang: string,
+  uiLang: string,
 ): { data: MedicalSpecialtyMeta[]; updatedAt: number } | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(`lugha_spec_cache_v4_${lang}_${domain}`);
+    const raw = window.localStorage.getItem(`lugha_spec_cache_v5_${lang}_${uiLang}_${domain}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { ts?: number; data?: MedicalSpecialtyMeta[] };
     if (!Array.isArray(parsed.data) || parsed.data.length === 0) return null;
@@ -285,11 +287,16 @@ function readCachedSpecialties(
   }
 }
 
-function writeCachedSpecialties(domain: string, lang: string, data: MedicalSpecialtyMeta[]): void {
+function writeCachedSpecialties(
+  domain: string,
+  lang: string,
+  uiLang: string,
+  data: MedicalSpecialtyMeta[],
+): void {
   if (typeof window === "undefined" || !Array.isArray(data) || data.length === 0) return;
   try {
     window.localStorage.setItem(
-      `lugha_spec_cache_v4_${lang}_${domain}`,
+      `lugha_spec_cache_v5_${lang}_${uiLang}_${domain}`,
       JSON.stringify({ ts: Date.now(), data }),
     );
   } catch {
@@ -300,16 +307,18 @@ function writeCachedSpecialties(domain: string, lang: string, data: MedicalSpeci
 export const medicalSpecialtiesQuery = (
   domain: "all" | SpecialtyDomain = "all",
   lang = "en",
+  uiLang = "ar",
 ) => {
   const resolvedDomain = domain || "all";
-  const cached = readCachedSpecialties(resolvedDomain, lang);
+  const resolvedUi = uiLang || "ar";
+  const cached = readCachedSpecialties(resolvedDomain, lang, resolvedUi);
   return queryOptions({
-    queryKey: ["specialties", lang, resolvedDomain],
+    queryKey: ["specialties", lang, resolvedUi, resolvedDomain],
     queryFn: async () => {
       const data = await fetchJson<MedicalSpecialtyMeta[]>(
-        `/api/specialties?domain=${encodeURIComponent(resolvedDomain)}&lang=${encodeURIComponent(lang)}`,
+        `/api/specialties?domain=${encodeURIComponent(resolvedDomain)}&lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(resolvedUi)}`,
       );
-      writeCachedSpecialties(resolvedDomain, lang, data);
+      writeCachedSpecialties(resolvedDomain, lang, resolvedUi, data);
       return data;
     },
     initialData: cached?.data,
@@ -327,12 +336,15 @@ export const medicalItemsQuery = (
   search = "",
   page = 0,
   lang = "en",
-) =>
-  queryOptions({
-    queryKey: ["specialties-items", lang, specialty, kind, category, level, search, page],
+  uiLang = "ar",
+) => {
+  const resolvedUi = uiLang || "ar";
+  return queryOptions({
+    queryKey: ["specialties-items", lang, resolvedUi, specialty, kind, category, level, search, page],
     queryFn: () => {
       const qs = new URLSearchParams({
         lang,
+        uiLang: resolvedUi,
         specialty,
         kind,
         category: String(category),
@@ -345,17 +357,38 @@ export const medicalItemsQuery = (
     staleTime: Infinity,
     gcTime: 1800000,
   });
+};
 
-export const medicalStageQuery = (specialty: string, unit: number, lang = "en") =>
-  queryOptions({
-    queryKey: ["specialties-stage", lang, specialty, unit],
+export const medicalStageQuery = (
+  specialty: string,
+  unit: number,
+  lang = "en",
+  uiLang = "ar",
+) => {
+  const resolvedUi = uiLang || "ar";
+  return queryOptions({
+    queryKey: ["specialties-stage", lang, resolvedUi, specialty, unit],
     queryFn: () =>
       fetchJson<StagePayload>(
-        `/api/specialties/stage?specialty=${encodeURIComponent(specialty)}&unit=${unit}&lang=${encodeURIComponent(lang)}`,
+        `/api/specialties/stage?specialty=${encodeURIComponent(specialty)}&unit=${unit}&lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(resolvedUi)}`,
       ),
     staleTime: Infinity,
     gcTime: 3600000,
   });
+};
+
+export const medicalLabQuery = (lang = "en", uiLang = "ar") => {
+  const resolvedUi = uiLang || "ar";
+  return queryOptions({
+    queryKey: ["specialties-lab", lang, resolvedUi],
+    queryFn: () =>
+      fetchJson<SpecialtyLabPayload>(
+        `/api/specialties/lab?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(resolvedUi)}`,
+      ),
+    staleTime: Infinity,
+    gcTime: 3600000,
+  });
+};
 
 export const realCartoonLanguagesQuery = () =>
   queryOptions({

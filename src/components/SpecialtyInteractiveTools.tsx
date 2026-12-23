@@ -1,28 +1,36 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Activity, ArrowUpRight, Stethoscope, Volume2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { speak } from "../lib/prefs";
-import { CLINICAL_LAB_MARKERS } from "../lib/specialtyLabsData";
+import { medicalLabQuery } from "../lib/queries";
+import { buildDefaultSpecialtyLabPayload } from "../lib/specialtyLabsData";
 import { cn } from "../lib/utils";
 
-function ttsLang(lang: string): string {
-  return lang === "ar" ? "en" : lang;
+function targetDir(lang: string): "rtl" | "ltr" {
+  return lang === "ar" || lang === "fa" || lang === "ur" || lang === "ps" ? "rtl" : "ltr";
 }
 
-const LAB_RANGES = [
-  { id: "hb", ar: "الهيموغلوبين (Hb)", unit: "g/dL", low: 12.0, high: 17.5, def: 14.0, lowAr: "فقر دم محتمل (Anemia)", highAr: "ارتفاع خضاب الدم (Polycythemia)" },
-  { id: "glucose", ar: "السكر الصائم (FBS)", unit: "mg/dL", low: 70, high: 99, def: 92, lowAr: "هبوط سكر الدم (Hypoglycemia)", highAr: "ارتفاع سكر الدم — فحص سكري مطلوب" },
-  { id: "k", ar: "البوتاسيوم (Serum K⁺)", unit: "mEq/L", low: 3.5, high: 5.1, def: 4.2, lowAr: "نقص البوتاسيوم (Hypokalemia)", highAr: "فرط البوتاسيوم — خطر قلبي (Hyperkalemia)" },
-  { id: "wbc", ar: "كريات الدم البيضاء (WBC)", unit: "×10³/µL", low: 4.0, high: 11.0, def: 7.4, lowAr: "نقص الكريات البيض (Leukopenia)", highAr: "ارتفاع يشير لالتهاب/عدوى (Leukocytosis)" },
-];
-
-export function ClinicalVitalsLab({ lang }: { lang: string }) {
-  const [selectedId, setSelectedId] = useState(CLINICAL_LAB_MARKERS[0].id);
+export function ClinicalVitalsLab({
+  lang,
+  uiLang = "ar",
+}: {
+  lang: string;
+  uiLang?: string;
+}) {
+  const { data } = useQuery(medicalLabQuery(lang, uiLang));
+  const lab = useMemo(
+    () => data ?? buildDefaultSpecialtyLabPayload(lang, uiLang),
+    [data, lang, uiLang],
+  );
+  const markers = lab.markers;
+  const [selectedId, setSelectedId] = useState(markers[0].id);
   const [viewAbnormal, setViewAbnormal] = useState<"normal" | "high" | "low">("normal");
   const active = useMemo(
-    () => CLINICAL_LAB_MARKERS.find((m) => m.id === selectedId) ?? CLINICAL_LAB_MARKERS[0],
-    [selectedId],
+    () => markers.find((m) => m.id === selectedId) ?? markers[0],
+    [markers, selectedId],
   );
+  const tDir = targetDir(lang);
 
   return (
     <section className="space-y-4">
@@ -63,7 +71,7 @@ export function ClinicalVitalsLab({ lang }: { lang: string }) {
         </div>
 
         <div className="mt-3 divide-y divide-border/55">
-          {CLINICAL_LAB_MARKERS.map((m) => {
+          {markers.map((m) => {
             const isSelected = m.id === active.id;
             return (
               <button
@@ -71,7 +79,7 @@ export function ClinicalVitalsLab({ lang }: { lang: string }) {
                 type="button"
                 onClick={() => {
                   setSelectedId(m.id);
-                  speak(m.en, ttsLang(lang));
+                  speak(m.targetName, lang);
                 }}
                 className={cn(
                   "flex w-full items-center justify-between gap-2 px-2 py-2.5 text-right transition",
@@ -83,10 +91,18 @@ export function ClinicalVitalsLab({ lang }: { lang: string }) {
                     <span dir="ltr" className="font-mono text-primary">
                       {m.abbr}
                     </span>{" "}
-                    · {m.ar}
+                    · {m.meaning}
                   </p>
-                  <p dir="ltr" className="truncate font-display text-[11px] text-muted-foreground">
-                    {m.en}
+                  <p
+                    data-target-text="true"
+                    dir={tDir}
+                    className={cn(
+                      "truncate font-display text-[11px] text-muted-foreground",
+                      tDir === "rtl" ? "text-right" : "text-left",
+                    )}
+                  >
+                    {m.targetName}
+                    {m.pron ? ` · ${m.pron}` : ""}
                   </p>
                 </div>
                 <div className="shrink-0 text-left" dir="ltr">
@@ -106,15 +122,22 @@ export function ClinicalVitalsLab({ lang }: { lang: string }) {
         <div className="mt-3 border-t border-border/55 pt-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p dir="ltr" className="font-display text-sm font-bold text-foreground">
-                {active.en} ({active.abbr})
+              <p
+                data-target-text="true"
+                dir={tDir}
+                className={cn(
+                  "font-display text-sm font-bold text-foreground",
+                  tDir === "rtl" ? "text-right" : "text-left",
+                )}
+              >
+                {active.targetName} ({active.abbr})
               </p>
-              <p className="text-xs text-primary">{active.ar}</p>
+              <p className="text-xs text-primary">{active.meaning}</p>
             </div>
             <button
               type="button"
-              aria-label={`استمع لنطق ${active.en}`}
-              onClick={() => speak(active.phraseEn, ttsLang(lang))}
+              aria-label={`استمع لنطق ${active.targetName}`}
+              onClick={() => speak(active.targetPhrase, lang)}
               className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary/12 px-3 text-xs font-semibold text-primary whitespace-nowrap"
             >
               <Volume2 className="size-4" />
@@ -146,20 +169,54 @@ export function ClinicalVitalsLab({ lang }: { lang: string }) {
             ))}
           </div>
 
-          <p className="mt-2.5 text-xs leading-relaxed text-foreground/90">
-            {viewAbnormal === "normal"
-              ? `المدى المرجعي الطبيعي: ${active.normalRange} ${active.unit}. مثال جملة سريرية: "${active.phraseEn}"`
-              : viewAbnormal === "high"
-                ? active.highMeaningAr
-                : active.lowMeaningAr}
-          </p>
+          <div className="mt-2.5 space-y-1 text-xs leading-relaxed text-foreground/90">
+            {viewAbnormal === "normal" ? (
+              <>
+                <p>
+                  <span>المدى المرجعي الطبيعي: </span>
+                  <span dir="ltr" className="font-mono font-semibold">
+                    {active.normalRange} {active.unit}
+                  </span>
+                </p>
+                <p
+                  data-target-text="true"
+                  dir={tDir}
+                  className={cn(
+                    "font-medium text-primary",
+                    tDir === "rtl" ? "text-right" : "text-left",
+                  )}
+                >
+                  &ldquo;{active.targetPhrase}&rdquo;
+                </p>
+                {active.phrasePron && (
+                  <p className="text-[11px] text-muted-foreground">{active.phrasePron}</p>
+                )}
+              </>
+            ) : (
+              <p>{viewAbnormal === "high" ? active.highMeaning : active.lowMeaning}</p>
+            )}
+          </div>
         </div>
       </div>
     </section>
   );
 }
 
-export function MedicalClinicalCalculatorsLab({ lang }: { lang: string }) {
+export function MedicalClinicalCalculatorsLab({
+  lang,
+  uiLang = "ar",
+}: {
+  lang: string;
+  uiLang?: string;
+}) {
+  const { data } = useQuery(medicalLabQuery(lang, uiLang));
+  const lab = useMemo(
+    () => data ?? buildDefaultSpecialtyLabPayload(lang, uiLang),
+    [data, lang, uiLang],
+  );
+  const labRanges = lab.labRanges;
+  const tDir = targetDir(lang);
+
   const [patientKg, setPatientKg] = useState(24);
   const [doseMgKgDay, setDoseMgKgDay] = useState(40);
   const [dosesPerDay, setDosesPerDay] = useState(3);
@@ -167,18 +224,18 @@ export function MedicalClinicalCalculatorsLab({ lang }: { lang: string }) {
   const [ivHours, setIvHours] = useState(4);
   const [dropFactor, setDropFactor] = useState<15 | 20 | 60>(20);
   const [markerIdx, setMarkerIdx] = useState(0);
-  const [markerVal, setMarkerVal] = useState(LAB_RANGES[0].def);
+  const [markerVal, setMarkerVal] = useState(labRanges[0].def);
 
   const totalDailyMg = patientKg * doseMgKgDay;
   const singleDoseMg = totalDailyMg / dosesPerDay;
   const gttPerMin = Math.round((ivVolMl * dropFactor) / (ivHours * 60));
 
-  const marker = LAB_RANGES[markerIdx];
+  const marker = labRanges[markerIdx] ?? labRanges[0];
   const markerStatus =
     markerVal < marker.low
-      ? { label: `منخفض: ${marker.lowAr}`, cls: "text-amber-500" }
+      ? { label: marker.lowLabel, cls: "text-amber-500" }
       : markerVal > marker.high
-        ? { label: `مرتفع: ${marker.highAr}`, cls: "text-red-500" }
+        ? { label: marker.highLabel, cls: "text-red-500" }
         : { label: "ضمن المدى الطبيعي السريري (Normal)", cls: "text-emerald-500" };
 
   return (
@@ -317,7 +374,7 @@ export function MedicalClinicalCalculatorsLab({ lang }: { lang: string }) {
       <div className="rounded-xl border border-border/60 bg-background/60 p-3 space-y-2">
         <p className="text-xs font-bold text-foreground">فاحص المدى الطبيعي للتحاليل المخبرية</p>
         <div className="flex flex-wrap gap-1.5">
-          {LAB_RANGES.map((m, idx) => (
+          {labRanges.map((m, idx) => (
             <button
               key={m.id}
               type="button"
@@ -331,7 +388,7 @@ export function MedicalClinicalCalculatorsLab({ lang }: { lang: string }) {
                   : "border-border bg-card text-muted-foreground"
               }`}
             >
-              {m.ar.split("(")[0]}
+              {m.label.split("(")[0]}
             </button>
           ))}
         </div>
@@ -345,7 +402,7 @@ export function MedicalClinicalCalculatorsLab({ lang }: { lang: string }) {
             className="h-9 w-28 rounded-lg border border-border bg-card px-2.5 font-mono text-xs font-bold tabular-nums"
           />
           <span dir="ltr" className="font-mono text-xs text-muted-foreground">
-            {marker.unit} (الطبيعي: {marker.low}–{marker.high})
+            {marker.unit} ({marker.low}–{marker.high})
           </span>
         </div>
         <p className={`text-xs font-bold ${markerStatus.cls}`}>{markerStatus.label}</p>
@@ -353,15 +410,23 @@ export function MedicalClinicalCalculatorsLab({ lang }: { lang: string }) {
 
       <button
         type="button"
-        onClick={() => speak("Intravenous Infusion Rate and Reference Range", ttsLang(lang))}
+        onClick={() => speak(lab.infusionBanner.targetPhrase, lang)}
         className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/40 px-3 py-2 text-right transition hover:border-primary/40"
       >
         <div className="min-w-0">
-          <p dir="ltr" className="truncate font-mono text-xs font-semibold text-foreground">
-            Intravenous Infusion Rate & Reference Range
+          <p
+            data-target-text="true"
+            dir={tDir}
+            className={cn(
+              "truncate font-mono text-xs font-semibold text-foreground",
+              tDir === "rtl" ? "text-right" : "text-left",
+            )}
+          >
+            {lab.infusionBanner.targetPhrase}
           </p>
-          <p className="text-[11px] text-muted-foreground">
-            معدل التسريب الوريدي والمدى المرجعي · إنترفينوس إنفيوجن ريت
+          <p className="truncate text-[11px] text-muted-foreground">
+            {lab.infusionBanner.meaning}
+            {lab.infusionBanner.pron ? ` · ${lab.infusionBanner.pron}` : ""}
           </p>
         </div>
         <Volume2 className="size-4 shrink-0 text-primary" />

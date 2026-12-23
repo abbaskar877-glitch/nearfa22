@@ -152,17 +152,32 @@ export const SMART_XP_REWARDS: XpRewardRule[] = [
 ];
 
 /**
- * Steep quadratic XP curve:
- * - Lv 1 → 2: 850 XP
- * - Lv 5 → 6: 2,900 XP
- * - Lv 10 → 11: 7,000 XP
- * - Lv 15 → 16: 12,900 XP
- * - Lv 20 → 21: 20,500 XP
- * - Lv 24 → 25: 27,850 XP (Cumulative Lv 25 = 260,550 XP — True Beast Tier!)
+ * Progressive XP curve tuned for smooth early momentum & deep late-game challenge:
+ * - Lv 1 → 2:   240 XP (exact 2 path stages at 120 XP each!)
+ * - Lv 2 → 3:   360 XP (3 stages)
+ * - Lv 3 → 4:   480 XP (4 stages)
+ * - Lv 4 → 5:   620 XP (Cum: 1,700 XP — smooth & enjoyable)
+ * - Lv 5 → 6:   800 XP
+ * - Lv 6 → 7: 1,000 XP
+ * - Lv 7 → 8: 1,250 XP (Cum: 4,750 XP — all app features unlocked!)
+ * - Lv 8 → 9+: Steep quadratic climb up to Lv 50 (Beast Tier at Lv 25)
  */
+const EARLY_LEVEL_STEP_XP: Record<number, number> = {
+  1: 240,
+  2: 360,
+  3: 480,
+  4: 620,
+  5: 800,
+  6: 1000,
+  7: 1250,
+};
+
 export function xpRequiredForLevelStep(level: number): number {
   const safeLv = Math.max(1, Math.min(MAX_ACCOUNT_LEVEL, Math.floor(level)));
-  return Math.round((500 + safeLv * 300 + safeLv * safeLv * 35) / 50) * 50;
+  const early = EARLY_LEVEL_STEP_XP[safeLv];
+  if (early) return early;
+  const d = safeLv - 7;
+  return Math.round((1900 + d * 1100 + d * d * 160) / 50) * 50;
 }
 
 /**

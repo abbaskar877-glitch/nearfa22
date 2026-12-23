@@ -1,5 +1,10 @@
+import { Lock } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
+import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import { useCustomization } from "../lib/customization";
+import { useLevelProgress } from "../lib/levelSystem";
+import { getRequiredLevelForPath } from "../lib/levelUnlocks";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 import { NavIcon3D } from "./Icon3D";
@@ -58,7 +63,7 @@ export const hasBottomNav = (pathname: string) =>
   !pathname.startsWith("/kids") &&
   !/^\/(medical|specialties)\/[^/]+\/lesson/.test(pathname);
 
-function NavIcon({ kind, active }: { kind: NavKind; active: boolean }) {
+function NavIcon({ kind, active, locked }: { kind: NavKind; active: boolean; locked?: boolean }) {
   const map: Record<NavKind, "home" | "stories" | "path" | "vocab" | "settings"> = {
     home: "home",
     stories: "stories",
@@ -66,14 +71,30 @@ function NavIcon({ kind, active }: { kind: NavKind; active: boolean }) {
     vocab: "vocab",
     account: "settings",
   };
-  return <NavIcon3D name={map[kind]} active={active} />;
+  return (
+    <span className="relative inline-flex">
+      <NavIcon3D name={map[kind]} active={active} />
+      {locked && (
+        <span
+          aria-hidden="true"
+          className="absolute -top-1 -left-1.5 grid size-3.5 place-items-center rounded-full bg-amber-950/90 text-amber-200 ring-1 ring-white/45"
+        >
+          <Lock className="size-2" strokeWidth={2.5} />
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function BottomNav() {
   const { pathname } = useLocation();
   const { customization } = useCustomization();
+  const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
+  const { level } = useLevelProgress();
   if (!hasBottomNav(pathname)) return null;
 
+  const isNavLocked = (to: string) => !isDev && getRequiredLevelForPath(to) > level;
   const designId = customization.homeLayout.designId;
 
   // 0. WARM CREAM & ESPRESSO FLAGSHIP DOCK
@@ -109,7 +130,7 @@ export function BottomNav() {
                         : "",
                     )}
                   >
-                    <NavIcon kind={id} active={active} />
+                    <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   </span>
                   <span className={cn("leading-none", active ? "font-extrabold text-[#3B2518]" : "font-medium")}>
                     {label}
@@ -155,7 +176,7 @@ export function BottomNav() {
                     />
                   )}
                   <span className="transition-transform duration-150 group-active:scale-90">
-                    <NavIcon kind={id} active={active} />
+                    <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   </span>
                   <span className={cn("leading-none", active ? "font-bold text-primary" : "font-medium")}>
                     {label}
@@ -199,7 +220,7 @@ export function BottomNav() {
                     />
                   )}
                   <span className="transition-transform duration-150 group-hover:-translate-y-0.5 group-active:scale-90">
-                    <NavIcon kind={id} active={active} />
+                    <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   </span>
                   <span className={cn("leading-none", active ? "font-bold" : "font-medium")}>
                     {label}
@@ -238,7 +259,7 @@ export function BottomNav() {
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <NavIcon kind={id} active={active} />
+                  <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   <span className={cn("leading-none", active ? "font-semibold" : "font-medium")}>
                     {label}
                   </span>
@@ -276,7 +297,7 @@ export function BottomNav() {
                       : "border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                   )}
                 >
-                  <NavIcon kind={id} active={active} />
+                  <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   <span className={cn("leading-none", active ? "font-extrabold" : "font-bold")}>
                     {label}
                   </span>
@@ -318,7 +339,7 @@ export function BottomNav() {
                       className="absolute top-0.5 h-[2px] w-6 rounded-full bg-primary"
                     />
                   )}
-                  <NavIcon kind={id} active={active} />
+                  <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   <span className={cn("leading-none", active ? "font-semibold" : "font-medium")}>
                     {label}
                   </span>
@@ -360,7 +381,7 @@ export function BottomNav() {
                       className="absolute top-0 h-[2px] w-9 bg-foreground"
                     />
                   )}
-                  <NavIcon kind={id} active={active} />
+                  <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   <span className={cn("leading-none", active ? "font-bold" : "font-medium")}>
                     {label}
                   </span>
@@ -396,7 +417,7 @@ export function BottomNav() {
                     active ? "text-primary" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <NavIcon kind={id} active={active} />
+                  <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   <span
                     className={cn(
                       "leading-none",
@@ -437,7 +458,7 @@ export function BottomNav() {
                     active ? "text-primary" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <NavIcon kind={id} active={active} />
+                  <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                   <span className={cn("leading-none", active ? "font-bold" : "font-medium")}>
                     {label}
                   </span>
@@ -474,7 +495,7 @@ export function BottomNav() {
                 )}
               >
                 <span className="transition-transform duration-150 group-active:scale-90">
-                  <NavIcon kind={id} active={active} />
+                  <NavIcon kind={id} active={active} locked={isNavLocked(to)} />
                 </span>
                 <span className={cn("leading-none tracking-tight", active ? "font-extrabold" : "font-medium")}>
                   {label}

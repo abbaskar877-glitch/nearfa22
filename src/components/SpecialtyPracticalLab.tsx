@@ -27,10 +27,12 @@ function LabPaneFallback() {
 
 export function SpecialtyPracticalLab({
   lang,
+  uiLang = "ar",
 }: {
   specialtyId?: string;
   domain?: SpecialtyDomain;
   lang: string;
+  uiLang?: string;
 }) {
   const [subTab, setSubTab] = useState<"tools" | "cases">("tools");
 
@@ -84,15 +86,15 @@ export function SpecialtyPracticalLab({
       {subTab === "tools" && (
         <div className="space-y-4">
           <Suspense fallback={<LabPaneFallback />}>
-            <ClinicalVitalsLab lang={lang} />
-            <MedicalClinicalCalculatorsLab lang={lang} />
+            <ClinicalVitalsLab lang={lang} uiLang={uiLang} />
+            <MedicalClinicalCalculatorsLab lang={lang} uiLang={uiLang} />
           </Suspense>
         </div>
       )}
 
       {subTab === "cases" && (
         <Suspense fallback={<LabPaneFallback />}>
-          <SpecialtyCaseAndFormulaLab lang={lang} />
+          <SpecialtyCaseAndFormulaLab lang={lang} uiLang={uiLang} />
         </Suspense>
       )}
     </div>

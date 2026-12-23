@@ -6,7 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../data");
 const STORE_FILE = path.join(DATA_DIR, "live_presence.json");
 
-const ONLINE_WINDOW_MS = 120_000; // 2 minutes active heartbeat window
+const ONLINE_WINDOW_MS = 5 * 60_000; // 5 minutes active heartbeat window
 const MAX_RECORDS = 1500;
 
 export type LocationSource = "gps" | "network" | "timezone";

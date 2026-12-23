@@ -647,7 +647,7 @@ export function securityHeadersMiddleware(
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader(
     "Permissions-Policy",
-    "microphone=(self), camera=(self), geolocation=(), payment=(), usb=()",
+    "microphone=(self), camera=(self), geolocation=(self), payment=(), usb=()",
   );
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");

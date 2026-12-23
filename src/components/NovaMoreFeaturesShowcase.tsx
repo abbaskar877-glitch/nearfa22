@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Headphones,
   Keyboard,
+  Lock,
   MapPin,
   PenLine,
   Puzzle,
@@ -21,7 +22,9 @@ import {
 import { Link } from "react-router-dom";
 import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin, isNirPassVisible } from "../lib/communityStories";
+import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
+import { useLevelProgress } from "../lib/levelSystem";
+import { getRequiredLevelForPath } from "../lib/levelUnlocks";
 import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
@@ -191,9 +194,12 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
   reduceMotion,
 }: NovaMoreFeaturesShowcaseProps) {
   const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
+  const { level } = useLevelProgress();
   const [prefs] = usePrefs();
   const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
-  const showNirPass = isNirPassVisible(user);
+  const { visible: showNirPass } = useNirPassVisibility(user);
+  const isLockedPath = (to: string) => !isDev && getRequiredLevelForPath(to) > level;
   const TimelineChevron = isAr ? ChevronLeft : ChevronRight;
   const hoverPrefetch = (to: string) => ({
     onMouseEnter: () => prefetchRoute(to),
@@ -284,25 +290,48 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
           </svg>
 
           <div dir={isAr ? "rtl" : "ltr"} className="grid grid-cols-3 gap-2 sm:gap-3">
-            {CARTOON_BRANCHES.map(({ to, label, labelEn, Icon }) => (
-              <Link
-                key={to}
-                to={to}
-                {...hoverPrefetch(to)}
-                className="group flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-[16px] border-[1.5px] border-[#4A3222]/80 bg-[#F7F1E3] px-1.5 py-2 text-center text-[#3B2518] shadow-[0_6px_14px_-10px_rgba(59,37,24,0.34),inset_0_0_0_1.5px_rgba(158,110,70,0.16)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9E6E46] hover:bg-[#FAF6EE] active:scale-[0.97] sm:min-h-[60px] sm:flex-row sm:gap-2 sm:px-2.5"
-              >
-                {to === "/level-zero" ? (
-                  <AwardZeroIcon />
-                ) : (
-                  <span className="grid size-6 shrink-0 place-items-center rounded-lg border border-[#9E6E46]/35 bg-[#EFE6D3] text-[#4A3222]">
-                    <Icon className="size-3.5" strokeWidth={2.1} />
+            {CARTOON_BRANCHES.map(({ to, label, labelEn, Icon }) => {
+              const locked = isLockedPath(to);
+              const reqLv = getRequiredLevelForPath(to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  {...hoverPrefetch(to)}
+                  className={cn(
+                    "group flex min-h-[54px] min-w-0 flex-col items-center justify-center gap-1 overflow-hidden rounded-[16px] border-[1.5px] px-1.5 py-2 text-center transition duration-200 hover:-translate-y-0.5 active:scale-[0.97] sm:min-h-[60px] sm:flex-row sm:gap-2 sm:px-2.5",
+                    locked
+                      ? "border-[#94A0AD]/75 bg-[#ECEFF2] text-[#52606D] shadow-none hover:border-[#64748B]"
+                      : "border-[#4A3222]/80 bg-[#F7F1E3] text-[#3B2518] shadow-[0_6px_14px_-10px_rgba(59,37,24,0.34),inset_0_0_0_1.5px_rgba(158,110,70,0.16)] hover:border-[#9E6E46] hover:bg-[#FAF6EE]",
+                  )}
+                >
+                  {locked ? (
+                    <span className="grid size-6 shrink-0 place-items-center rounded-lg border border-[#94A0AD]/70 bg-[#DCE1E7] text-[#475569]">
+                      <Lock className="size-3.5" strokeWidth={2.2} />
+                    </span>
+                  ) : to === "/level-zero" ? (
+                    <AwardZeroIcon />
+                  ) : (
+                    <span className="grid size-6 shrink-0 place-items-center rounded-lg border border-[#9E6E46]/35 bg-[#EFE6D3] text-[#4A3222]">
+                      <Icon className="size-3.5" strokeWidth={2.1} />
+                    </span>
+                  )}
+                  <span
+                    className={cn(
+                      "max-w-full truncate font-display text-[11px] font-extrabold leading-tight sm:text-[13.5px]",
+                      locked ? "text-[#475569]" : "text-[#3B2518]",
+                    )}
+                  >
+                    {isAr ? label : labelEn}
+                    {locked && (
+                      <span className="block text-[9px] font-bold text-[#64748B]">
+                        {isAr ? `مستوى ${reqLv}` : `Lv ${reqLv}`}
+                      </span>
+                    )}
                   </span>
-                )}
-                <span className="max-w-full truncate font-display text-[11px] font-extrabold leading-tight text-[#3B2518] sm:text-[13.5px]">
-                  {isAr ? label : labelEn}
-                </span>
-              </Link>
-            ))}
+                </Link>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -340,44 +369,100 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
             className="pointer-events-none absolute -bottom-1 start-[22px] size-3.5 -translate-x-1/2 rounded-full bg-[#9E6E46] sm:start-[26px]"
           />
 
-          {TIMELINE_FEATURES.map(({ num, to, title, titleEn, sub, subEn, Icon }) => (
-            <Link
-              key={num}
-              to={to}
-              {...hoverPrefetch(to)}
-              className="group relative flex items-center gap-2.5 sm:gap-4"
-            >
-              {/* Numbered Bronze Ring Node */}
-              <span className="relative z-10 grid size-11 shrink-0 place-items-center rounded-full border-2 border-[#9E6E46] bg-[#FAF6EE] font-display text-[14px] font-black text-[#3B2518] shadow-[0_6px_14px_-6px_rgba(59,37,24,0.28)] transition group-hover:scale-105 group-hover:border-[#4A3222] sm:size-[52px] sm:text-[16px]">
-                {num}
-              </span>
-
-              {/* Circular Embossed Cream Icon Medallion */}
-              <span className="relative z-10 grid size-12 shrink-0 place-items-center rounded-full border-[2.5px] border-[#9E6E46] bg-[#F7F1E3] text-[#3B2518] shadow-[0_8px_18px_-8px_rgba(59,37,24,0.28),inset_0_0_0_4px_#FAF6EE] transition group-hover:scale-105 group-hover:text-[#9E6E46] sm:size-[58px]">
-                <Icon className="size-5 sm:size-6" strokeWidth={1.9} />
-              </span>
-
-              {/* Rounded Cream Pill Card with Signature Bronze Right-End C-Arc */}
-              <div className="relative min-w-0 flex-1 overflow-hidden rounded-[999px] bg-[#F7F1E3] px-5 py-3.5 shadow-[0_10px_22px_-14px_rgba(59,37,24,0.26)] transition duration-200 group-hover:-translate-y-0.5 group-hover:bg-[#FAF6EE] sm:px-6 sm:py-4">
-                {/* Signature thick bronze C-arc hugging the start edge */}
+          {TIMELINE_FEATURES.map(({ num, to, title, titleEn, sub, subEn, Icon }) => {
+            const locked = isLockedPath(to);
+            const reqLv = getRequiredLevelForPath(to);
+            return (
+              <Link
+                key={num}
+                to={to}
+                {...hoverPrefetch(to)}
+                className="group relative flex items-center gap-2.5 sm:gap-4"
+              >
+                {/* Numbered Ring Node */}
                 <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 start-0 w-[62%] rounded-s-[999px] border-s-[4px] border-t-[2.5px] border-b-[2.5px] border-[#9E6E46]/85 transition-all duration-200 group-hover:border-[#4A3222]"
-                />
-                <div className="relative z-10 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="truncate font-display text-[15px] font-extrabold text-[#3B2518] sm:text-[17.5px]">
-                      {isAr ? title : titleEn}
-                    </h3>
-                    <p className="mt-0.5 truncate text-[11px] font-medium text-[#755B4A] sm:text-[12.5px]">
-                      {isAr ? sub : subEn}
-                    </p>
+                  className={cn(
+                    "relative z-10 grid size-11 shrink-0 place-items-center rounded-full border-2 font-display text-[14px] font-black transition group-hover:scale-105 sm:size-[52px] sm:text-[16px]",
+                    locked
+                      ? "border-[#94A0AD] bg-[#ECEFF2] text-[#64748B]"
+                      : "border-[#9E6E46] bg-[#FAF6EE] text-[#3B2518] shadow-[0_6px_14px_-6px_rgba(59,37,24,0.28)] group-hover:border-[#4A3222]",
+                  )}
+                >
+                  {num}
+                </span>
+
+                {/* Circular Embossed Icon Medallion */}
+                <span
+                  className={cn(
+                    "relative z-10 grid size-12 shrink-0 place-items-center rounded-full border-[2.5px] transition group-hover:scale-105 sm:size-[58px]",
+                    locked
+                      ? "border-[#94A0AD] bg-[#E3E7EC] text-[#475569] shadow-[inset_0_0_0_4px_#F4F6F8]"
+                      : "border-[#9E6E46] bg-[#F7F1E3] text-[#3B2518] shadow-[0_8px_18px_-8px_rgba(59,37,24,0.28),inset_0_0_0_4px_#FAF6EE] group-hover:text-[#9E6E46]",
+                  )}
+                >
+                  {locked ? (
+                    <Lock className="size-5 text-[#475569]" strokeWidth={2.2} />
+                  ) : (
+                    <Icon className="size-5 sm:size-6" strokeWidth={1.9} />
+                  )}
+                </span>
+
+                {/* Rounded Pill Card with Signature Start-End C-Arc */}
+                <div
+                  className={cn(
+                    "relative min-w-0 flex-1 overflow-hidden rounded-[999px] px-5 py-3.5 transition duration-200 group-hover:-translate-y-0.5 sm:px-6 sm:py-4",
+                    locked
+                      ? "bg-[#ECEFF2] shadow-none"
+                      : "bg-[#F7F1E3] shadow-[0_10px_22px_-14px_rgba(59,37,24,0.26)] group-hover:bg-[#FAF6EE]",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute inset-y-0 start-0 w-[62%] rounded-s-[999px] border-s-[4px] border-t-[2.5px] border-b-[2.5px] transition-all duration-200",
+                      locked
+                        ? "border-[#94A0AD]/70"
+                        : "border-[#9E6E46]/85 group-hover:border-[#4A3222]",
+                    )}
+                  />
+                  <div className="relative z-10 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3
+                        className={cn(
+                          "truncate font-display text-[15px] font-extrabold sm:text-[17.5px]",
+                          locked ? "text-[#475569]" : "text-[#3B2518]",
+                        )}
+                      >
+                        {isAr ? title : titleEn}
+                      </h3>
+                      <p
+                        className={cn(
+                          "mt-0.5 truncate text-[11px] font-medium sm:text-[12.5px]",
+                          locked ? "text-[#64748B]" : "text-[#755B4A]",
+                        )}
+                      >
+                        {locked
+                          ? isAr
+                            ? `مغلق · يُفتح في المستوى ${reqLv}`
+                            : `Locked · Level ${reqLv}`
+                          : isAr
+                            ? sub
+                            : subEn}
+                      </p>
+                    </div>
+                    {locked ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#94A0AD]/70 bg-[#DCE1E7] px-2 py-0.5 text-[10px] font-extrabold text-[#475569] tabular-nums">
+                        <Lock className="size-3" />
+                        <span>{reqLv}</span>
+                      </span>
+                    ) : (
+                      <TimelineChevron className="size-4 shrink-0 text-[#9E6E46] transition group-hover:text-[#3B2518]" />
+                    )}
                   </div>
-                  <TimelineChevron className="size-4 shrink-0 text-[#9E6E46] transition group-hover:text-[#3B2518]" />
                 </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       </div>
 
@@ -396,6 +481,8 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         <div className="space-y-4">
           {S_CURVE_FEATURES.filter((item) => showNirPass || item.to !== "/nir-pass").map((item) => {
             const isLeft = item.side === "left";
+            const locked = isLockedPath(item.to);
+            const reqLv = getRequiredLevelForPath(item.to);
             return (
               <Link
                 key={item.num}
@@ -420,28 +507,38 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                           : "M 50 6 A 44 44 0 1 1 50 94"
                       }
                       fill="none"
-                      stroke={item.dark ? "#3B2518" : "#9E6E46"}
+                      stroke={locked ? "#94A0AD" : item.dark ? "#3B2518" : "#9E6E46"}
                       strokeWidth="10"
                       strokeLinecap="round"
                     />
                   </svg>
                   <div
                     className={cn(
-                      "relative z-10 grid size-[56px] place-items-center rounded-full border-2 bg-[#FAF6EE] shadow-[0_8px_18px_-8px_rgba(59,37,24,0.3)] transition duration-200 group-hover:scale-105 sm:size-[66px]",
-                      item.dark ? "border-[#C99B63]" : "border-[#9E6E46]",
+                      "relative z-10 grid size-[56px] place-items-center rounded-full border-2 transition duration-200 group-hover:scale-105 sm:size-[66px]",
+                      locked
+                        ? "border-[#94A0AD] bg-[#E3E7EC]"
+                        : item.dark
+                          ? "border-[#C99B63] bg-[#FAF6EE] shadow-[0_8px_18px_-8px_rgba(59,37,24,0.3)]"
+                          : "border-[#9E6E46] bg-[#FAF6EE] shadow-[0_8px_18px_-8px_rgba(59,37,24,0.3)]",
                     )}
                   >
-                    <SCurveBadgeIcon item={item} />
+                    {locked ? (
+                      <Lock className="size-6 text-[#475569]" strokeWidth={2.2} />
+                    ) : (
+                      <SCurveBadgeIcon item={item} />
+                    )}
                   </div>
                 </div>
 
                 {/* Alternating Pointed Ribbon Banner */}
                 <div
                   className={cn(
-                    "relative min-w-0 flex-1 rounded-[18px] px-4 py-3.5 shadow-[0_10px_24px_-16px_rgba(59,37,24,0.32)] transition duration-200 group-hover:-translate-y-0.5 sm:px-5 sm:py-4",
-                    item.dark
-                      ? "border border-[#9E6E46]/45 bg-gradient-to-l from-[#3B2518] to-[#4A301F] text-[#FAF6EE]"
-                      : "border border-[#9E6E46]/45 bg-[#F7F1E3] text-[#3B2518]",
+                    "relative min-w-0 flex-1 rounded-[18px] px-4 py-3.5 transition duration-200 group-hover:-translate-y-0.5 sm:px-5 sm:py-4",
+                    locked
+                      ? "border border-[#94A0AD]/75 bg-[#ECEFF2] text-[#475569] shadow-none"
+                      : item.dark
+                        ? "border border-[#9E6E46]/45 bg-gradient-to-l from-[#3B2518] to-[#4A301F] text-[#FAF6EE] shadow-[0_10px_24px_-16px_rgba(59,37,24,0.32)]"
+                        : "border border-[#9E6E46]/45 bg-[#F7F1E3] text-[#3B2518] shadow-[0_10px_24px_-16px_rgba(59,37,24,0.32)]",
                     isLeft ? "text-start" : "text-end",
                   )}
                 >
@@ -449,7 +546,11 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                     dir="ltr"
                     className={cn(
                       "inline-flex items-center gap-1 font-mono text-[11px] font-extrabold",
-                      item.dark ? "text-[#F1CFA0]" : "text-[#9E6E46]",
+                      locked
+                        ? "text-[#64748B]"
+                        : item.dark
+                          ? "text-[#F1CFA0]"
+                          : "text-[#9E6E46]",
                     )}
                   >
                     <span>•</span>
@@ -458,7 +559,11 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                   <h3
                     className={cn(
                       "mt-0.5 font-display text-[15px] font-extrabold sm:text-[17px]",
-                      item.dark ? "text-[#FAF6EE]" : "text-[#3B2518]",
+                      locked
+                        ? "text-[#475569]"
+                        : item.dark
+                          ? "text-[#FAF6EE]"
+                          : "text-[#3B2518]",
                     )}
                   >
                     {isAr ? item.title : item.titleEn}
@@ -466,10 +571,20 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                   <p
                     className={cn(
                       "mt-0.5 text-[11px] leading-relaxed sm:text-[12px]",
-                      item.dark ? "text-[#E9D7C2]/90" : "text-[#755B4A]",
+                      locked
+                        ? "font-semibold text-[#64748B]"
+                        : item.dark
+                          ? "text-[#E9D7C2]/90"
+                          : "text-[#755B4A]",
                     )}
                   >
-                    {isAr ? item.sub : item.subEn}
+                    {locked
+                      ? isAr
+                        ? `مغلق · يُفتح في المستوى ${reqLv}`
+                        : `Locked · Unlocks at Level ${reqLv}`
+                      : isAr
+                        ? item.sub
+                        : item.subEn}
                   </p>
                 </div>
               </Link>

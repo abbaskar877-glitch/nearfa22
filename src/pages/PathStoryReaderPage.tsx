@@ -26,9 +26,11 @@ import { Button } from "../components/ui/button";
 import { emitNiEvent } from "../lib/niCompanion";
 import { isUnitStoryDone, usePathProgress } from "../lib/path";
 import {
+  type DecodedSpeechHandle,
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
   pickBestSpeechVoice,
+  playDecodedSpeechUrl,
   speak,
   SPEECH_LOCALE,
   stopAllSpeech,
@@ -160,7 +162,7 @@ function usePathStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVo
   const runIdRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rafRef = useRef<number | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioRef = useRef<DecodedSpeechHandle | null>(null);
   const audioBucketRef = useRef<"slow" | "norm" | null>(null);
   const uttRef = useRef<SpeechSynthesisUtterance | null>(null);
   const lastLineRef = useRef<{ text: string; idx: number } | null>(null);
@@ -181,13 +183,8 @@ function usePathStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVo
       const a = audioRef.current;
       audioRef.current = null;
       audioBucketRef.current = null;
-      a.onplay = null;
-      a.onended = null;
-      a.onerror = null;
       try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
+        a.stop();
       } catch {
         // ignore
       }
@@ -367,11 +364,9 @@ function usePathStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVo
           const blobUrl = await fetchNeuralTtsBlobUrl(chunkText, speechLang, fetchRate, ttsVoice);
           if (runIdRef.current !== myRun) return;
 
-          const audio = new Audio(blobUrl);
           const curParams = getNeuralFetchParams(rateRef.current);
-          audio.playbackRate =
+          const effectivePlaybackRate =
             curParams.fetchRate === fetchRate ? curParams.playbackRate : playbackRate;
-          audioRef.current = audio;
           audioBucketRef.current = fetchRate <= 0.7 ? "slow" : "norm";
           setCursor({ line: lineIdx, word: fromIdx });
 
@@ -383,13 +378,12 @@ function usePathStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVo
             totalWeight += w;
           }
 
+          let handleRef: DecodedSpeechHandle | null = null;
           const tickCursor = () => {
-            if (runIdRef.current !== myRun || audioRef.current !== audio) return;
-            const dur =
-              Number.isFinite(audio.duration) && audio.duration > 0
-                ? audio.duration
-                : totalWeight;
-            const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
+            if (runIdRef.current !== myRun || !handleRef || audioRef.current !== handleRef) return;
+            const rawDur = handleRef.getDuration();
+            const dur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : totalWeight;
+            const frac = dur > 0 ? Math.min(0.999, Math.max(0, handleRef.getCurrentTime() / dur)) : 0;
             const targetWeight = frac * totalWeight;
             let acc = 0;
             let activeWord = fromIdx;
@@ -406,43 +400,51 @@ function usePathStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVo
                 ? prev
                 : { line: lineIdx, word: activeWord },
             );
-            if (!audio.paused && !audio.ended) {
+            if (!handleRef.isEnded()) {
               rafRef.current = requestAnimationFrame(tickCursor);
             }
           };
 
-          audio.onplay = () => {
-            if (runIdRef.current !== myRun) return;
+          const handle = await playDecodedSpeechUrl(blobUrl, {
+            playbackRate: effectivePlaybackRate,
+            onPlay: () => {
+              if (runIdRef.current !== myRun) return;
+              rafRef.current = requestAnimationFrame(tickCursor);
+            },
+            onEnded: () => {
+              if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+              }
+              if (audioRef.current === handle) {
+                audioRef.current = null;
+                audioBucketRef.current = null;
+              }
+              if (runIdRef.current !== myRun) return;
+              void playNeuralChunk(chunkIdx + 1);
+            },
+            onError: () => {
+              if (rafRef.current !== null) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+              }
+              if (audioRef.current === handle) {
+                audioRef.current = null;
+                audioBucketRef.current = null;
+              }
+              if (runIdRef.current !== myRun) return;
+              speakChunkBrowserFallback(chunkIdx);
+            },
+          });
+          if (runIdRef.current !== myRun) {
+            handle.stop();
+            return;
+          }
+          handleRef = handle;
+          audioRef.current = handle;
+          if (rafRef.current === null && !handle.isEnded()) {
             rafRef.current = requestAnimationFrame(tickCursor);
-          };
-
-          audio.onended = () => {
-            if (rafRef.current !== null) {
-              cancelAnimationFrame(rafRef.current);
-              rafRef.current = null;
-            }
-            if (audioRef.current === audio) {
-              audioRef.current = null;
-              audioBucketRef.current = null;
-            }
-            if (runIdRef.current !== myRun) return;
-            void playNeuralChunk(chunkIdx + 1);
-          };
-
-          audio.onerror = () => {
-            if (rafRef.current !== null) {
-              cancelAnimationFrame(rafRef.current);
-              rafRef.current = null;
-            }
-            if (audioRef.current === audio) {
-              audioRef.current = null;
-              audioBucketRef.current = null;
-            }
-            if (runIdRef.current !== myRun) return;
-            speakChunkBrowserFallback(chunkIdx);
-          };
-
-          await audio.play();
+          }
         } catch {
           if (runIdRef.current !== myRun) return;
           speakChunkBrowserFallback(chunkIdx);
@@ -483,7 +485,7 @@ function usePathStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVo
     const nextBucket = fetchRate <= 0.7 ? "slow" : "norm";
     if (audioRef.current && playing !== null) {
       if (audioBucketRef.current === nextBucket) {
-        audioRef.current.playbackRate = playbackRate;
+        audioRef.current.setPlaybackRate(playbackRate);
       } else if (lastLineRef.current && lastLineRef.current.idx === playing) {
         startSingleLine(lastLineRef.current.text, lastLineRef.current.idx, rate);
       }
@@ -642,22 +644,41 @@ export function PathStoryReaderPage() {
     }
   };
 
-  const handleWordClick = (rawWord: string, lineIdx: number, wordIdx: number, context: string) => {
-    const clean = cleanClickableWord(rawWord);
-    if (!clean) return;
-    if (
-      selectedWord &&
-      selectedWord.lineIdx === lineIdx &&
-      selectedWord.wordIdx === wordIdx
-    ) {
-      setSelectedWord(null);
-      return;
-    }
-    setSelectedWord({ word: clean, lineIdx, wordIdx, context });
-    if (prefs.sound && playing === null) {
-      speak(clean, prefs.active, speed, `path-story-word-${lineIdx}-${wordIdx}-${clean}`);
-    }
+  const wordContextRef = useRef({
+    sound: prefs.sound,
+    active: prefs.active,
+    speed,
+    playing,
+    selectedWord,
+  });
+  wordContextRef.current = {
+    sound: prefs.sound,
+    active: prefs.active,
+    speed,
+    playing,
+    selectedWord,
   };
+
+  const handleWordClick = useCallback(
+    (rawWord: string, lineIdx: number, wordIdx: number, context: string) => {
+      const clean = cleanClickableWord(rawWord);
+      if (!clean) return;
+      const snap = wordContextRef.current;
+      if (
+        snap.selectedWord &&
+        snap.selectedWord.lineIdx === lineIdx &&
+        snap.selectedWord.wordIdx === wordIdx
+      ) {
+        setSelectedWord(null);
+        return;
+      }
+      setSelectedWord({ word: clean, lineIdx, wordIdx, context });
+      if (snap.sound && snap.playing === null) {
+        speak(clean, snap.active, snap.speed, `path-story-word-${lineIdx}-${wordIdx}-${clean}`);
+      }
+    },
+    [],
+  );
 
   const handleCompleteStory = () => {
     completeUnitStory(unitId, 30);
@@ -1010,9 +1031,7 @@ export function PathStoryReaderPage() {
                         selectedWord?.lineIdx === item.index ? selectedWord.wordIdx : -1
                       }
                       highlightWords={highlightWordSet}
-                      onWordClick={(rawWord, wordIdx) =>
-                        handleWordClick(rawWord, item.index, wordIdx, item.text)
-                      }
+                      onWordClick={handleWordClick}
                     />
                     {showPron && item.pron && (
                       <p dir="auto" className="mt-1 text-[13px] leading-6 text-foreground/80">
@@ -1041,6 +1060,7 @@ export function PathStoryReaderPage() {
                     id={`part-${idx}`}
                     className={cn(
                       "scroll-mt-24 px-1 py-3.5 transition-colors sm:px-2",
+                      !isPlayingLine && "story-row-cv",
                       isPlayingLine && "rounded-xl bg-secondary/45 px-2",
                     )}
                   >
@@ -1138,9 +1158,7 @@ export function PathStoryReaderPage() {
                         selectedWord?.lineIdx === idx ? selectedWord.wordIdx : -1
                       }
                       highlightWords={highlightWordSet}
-                      onWordClick={(rawWord, wordIdx) =>
-                        handleWordClick(rawWord, idx, wordIdx, item.text)
-                      }
+                      onWordClick={handleWordClick}
                     />
 
                     {showPron && item.pron && (
@@ -1324,7 +1342,7 @@ const InteractivePathLine = React.memo(function InteractivePathLine({
   activeWord: number;
   selectedWordIdx: number;
   highlightWords: Set<string>;
-  onWordClick: (word: string, wordIdx: number) => void;
+  onWordClick: (word: string, lineIdx: number, wordIdx: number, context: string) => void;
 }) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -1337,50 +1355,94 @@ const InteractivePathLine = React.memo(function InteractivePathLine({
     }
   }, [activeWord]);
 
-  const isUnitWord = (clean: string) => {
-    const low = clean.trim().toLowerCase();
-    if (!low) return false;
-    if (highlightWords.has(low)) return true;
-    if (low.length >= 4) {
-      for (const hw of highlightWords) {
-        if (hw.length >= 4 && (low.startsWith(hw) || hw.startsWith(low))) {
-          return true;
+  const norm = lang.trim().toLowerCase().split("-")[0];
+
+  const segmented = useMemo(() => {
+    const isUnitWord = (clean: string) => {
+      const low = clean.trim().toLowerCase();
+      if (!low) return false;
+      if (highlightWords.has(low)) return true;
+      if (low.length >= 4) {
+        for (const hw of highlightWords) {
+          if (hw.length >= 4 && (low.startsWith(hw) || hw.startsWith(low))) {
+            return true;
+          }
         }
       }
-    }
-    return false;
-  };
+      return false;
+    };
 
-  const norm = lang.trim().toLowerCase().split("-")[0];
-  if (
-    (norm === "ja" || norm === "zh" || norm === "th") &&
-    typeof Intl !== "undefined" &&
-    "Segmenter" in Intl
-  ) {
-    const Seg = Intl.Segmenter as unknown as new (
-      locale: string,
-      opts: { granularity: string },
-    ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
-    const segLocale = norm === "zh" ? "zh-CN" : norm === "th" ? "th" : "ja";
+    if (
+      (norm === "ja" || norm === "zh" || norm === "th") &&
+      typeof Intl !== "undefined" &&
+      "Segmenter" in Intl
+    ) {
+      const Seg = Intl.Segmenter as unknown as new (
+        locale: string,
+        opts: { granularity: string },
+      ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+      const segLocale = norm === "zh" ? "zh-CN" : norm === "th" ? "th" : "ja";
+      let wordCounter = -1;
+      const items: Array<{ segment: string; wordIdx: number | null; isLearned: boolean }> = [];
+      for (const seg of new Seg(segLocale, { granularity: "word" }).segment(text)) {
+        if (!seg.isWordLike) {
+          items.push({ segment: seg.segment, wordIdx: null, isLearned: false });
+        } else {
+          wordCounter++;
+          items.push({
+            segment: seg.segment,
+            wordIdx: wordCounter,
+            isLearned: isUnitWord(seg.segment),
+          });
+        }
+      }
+      return { mode: "segmenter" as const, items };
+    }
+
     let wordCounter = -1;
+    const parts = text.split(/(\s+)/).map((part) => {
+      if (!part || /^\s+$/.test(part)) {
+        return { kind: "space" as const, text: part };
+      }
+      wordCounter++;
+      const currentWordIdx = wordCounter;
+      const m = part.match(/^([^\p{L}\p{N}’']*)([\p{L}\p{N}’'-]+)([^\p{L}\p{N}’']*)$/u);
+      const lead = m ? m[1] : "";
+      const core = m ? m[2] : part;
+      const trail = m ? m[3] : "";
+      const clickable = Boolean(cleanClickableWord(core));
+      if (!clickable) {
+        return { kind: "nonword" as const, text: part, wordIdx: currentWordIdx };
+      }
+      return {
+        kind: "word" as const,
+        lead,
+        core,
+        trail,
+        wordIdx: currentWordIdx,
+        isLearned: isUnitWord(core),
+      };
+    });
+    return { mode: "words" as const, parts };
+  }, [text, norm, highlightWords]);
+
+  if (segmented.mode === "segmenter") {
     return (
       <p dir="auto" className="break-words text-[16px] font-medium leading-[1.75] sm:text-[17px]">
-        {[...new Seg(segLocale, { granularity: "word" }).segment(text)].map((seg, idx) => {
-          if (!seg.isWordLike) return <span key={idx}>{seg.segment}</span>;
-          wordCounter++;
-          const currentWordIdx = wordCounter;
+        {segmented.items.map((seg, idx) => {
+          if (seg.wordIdx === null) return <span key={idx}>{seg.segment}</span>;
+          const currentWordIdx = seg.wordIdx;
           const isCurrent = currentWordIdx === activeWord;
           const isSelected = currentWordIdx === selectedWordIdx;
-          const isLearned = isUnitWord(seg.segment);
           return (
             <button
               key={`${lineIdx}-${idx}`}
               type="button"
               ref={isCurrent ? activeRef : undefined}
-              onClick={() => onWordClick(seg.segment, currentWordIdx)}
+              onClick={() => onWordClick(seg.segment, lineIdx, currentWordIdx, text)}
               className={cn(
                 "inline cursor-pointer rounded px-0.5 transition-colors hover:bg-primary/15",
-                isLearned && "underline decoration-primary/50 decoration-2 underline-offset-4",
+                seg.isLearned && "underline decoration-primary/50 decoration-2 underline-offset-4",
                 isCurrent && "reading-word",
                 !isCurrent && isSelected && "bg-primary/20 text-primary ring-1 ring-primary/40",
               )}
@@ -1393,50 +1455,39 @@ const InteractivePathLine = React.memo(function InteractivePathLine({
     );
   }
 
-  let wordCounter = -1;
   return (
     <p dir="auto" className="break-words text-[16px] font-medium leading-[1.75] sm:text-[17px]">
-      {text.split(/(\s+)/).map((part, idx) => {
-        if (!part || /^\s+$/.test(part)) return part;
-        wordCounter++;
-        const currentWordIdx = wordCounter;
-        const isCurrent = currentWordIdx === activeWord;
-        const isSelected = currentWordIdx === selectedWordIdx;
-        const m = part.match(/^([^\p{L}\p{N}’']*)([\p{L}\p{N}’'-]+)([^\p{L}\p{N}’']*)$/u);
-        const lead = m ? m[1] : "";
-        const core = m ? m[2] : part;
-        const trail = m ? m[3] : "";
-        const clickable = Boolean(cleanClickableWord(core));
-        const isLearned = clickable && isUnitWord(core);
-
-        if (!clickable) {
+      {segmented.parts.map((tok, idx) => {
+        if (tok.kind === "space") return tok.text;
+        const isCurrent = tok.wordIdx === activeWord;
+        if (tok.kind === "nonword") {
           return (
             <span
               key={idx}
               className={isCurrent ? "reading-word transition-colors" : undefined}
             >
-              {part}
+              {tok.text}
             </span>
           );
         }
-
+        const isSelected = tok.wordIdx === selectedWordIdx;
         return (
           <React.Fragment key={idx}>
-            {lead}
+            {tok.lead}
             <button
               type="button"
               ref={isCurrent ? activeRef : undefined}
-              onClick={() => onWordClick(core, currentWordIdx)}
+              onClick={() => onWordClick(tok.core, lineIdx, tok.wordIdx, text)}
               className={cn(
                 "inline cursor-pointer rounded px-0.5 text-inherit transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary",
-                isLearned && "underline decoration-primary/50 decoration-2 underline-offset-4",
+                tok.isLearned && "underline decoration-primary/50 decoration-2 underline-offset-4",
                 isCurrent && "reading-word",
                 !isCurrent && isSelected && "bg-primary/20 text-primary ring-1 ring-primary/40",
               )}
             >
-              {core}
+              {tok.core}
             </button>
-            {trail}
+            {tok.trail}
           </React.Fragment>
         );
       })}

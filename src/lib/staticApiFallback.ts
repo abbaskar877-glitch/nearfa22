@@ -6,6 +6,7 @@
  */
 
 import { localizeClientPhonetic } from './latinPhoneticRules';
+import { buildDefaultSpecialtyLabPayload } from './specialtyLabsData';
 
 type WordTuple = [string, string, string, number];
 interface SentenceItem {
@@ -1071,16 +1072,92 @@ export async function resolveStaticApiFallback(
       }
     }
 
-    // ── Specialties (metadata + per-specialty .gzbin) ─────────────────────────
+    // ── Specialties (metadata + per-specialty .gzbin + lab) ──────────────────
     if (path === '/api/specialties' || path === '/api/medical/specialties') {
-      const all = await loadJson<SpecialtyMeta[]>(nativeFetch, 'specialties.json');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [all, targetTrans, uiTrans] = await Promise.all([
+        loadJson<SpecialtyMeta[]>(nativeFetch, 'specialties.json'),
+        lang !== 'en' && lang !== 'en-gb' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
       const domain = (q.get('domain') ?? 'all').trim().toLowerCase();
       const filtered =
         domain && domain !== 'all' ? all.filter((s) => (s.domain ?? 'medical') === domain) : all;
-      return jsonResponse(filtered);
+      return jsonResponse(
+        filtered.map((s) => {
+          const tPair = targetTrans ? lookupDictPair(s.nameEn, targetTrans) : null;
+          const uiPair = uiTrans ? lookupDictPair(s.nameEn, uiTrans) : null;
+          return {
+            ...s,
+            nameAr: uiBase === 'en' ? s.nameEn : uiPair?.[0] || s.nameAr,
+            nameEn: tPair?.[0] || s.nameEn,
+          };
+        }),
+      );
+    }
+
+    if (path === '/api/specialties/lab' || path === '/api/medical/lab') {
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [targetTrans, uiTrans] = await Promise.all([
+        lang !== 'en' && lang !== 'en-gb' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
+      const base = buildDefaultSpecialtyLabPayload(lang, uiBase);
+      const mapTarget = (enText: string) => {
+        const hit = targetTrans ? translateLineWithDict(enText, targetTrans) : null;
+        const text = hit?.text || enText;
+        const pron = localizeClientPhonetic(hit?.pron || '', text, lang, { uiLang: uiBase });
+        return { text, pron };
+      };
+      const mapUi = (enText: string, arText: string) => {
+        if (uiBase === 'ar') return arText;
+        if (uiBase === 'en') return enText;
+        return (uiTrans && lookupDictPair(enText, uiTrans)?.[0]) || enText;
+      };
+      base.markers = base.markers.map((m) => {
+        const nm = mapTarget(m.en);
+        const ph = mapTarget(m.phraseEn);
+        return {
+          ...m,
+          targetName: nm.text,
+          pron: nm.pron,
+          targetPhrase: ph.text,
+          phrasePron: ph.pron,
+          meaning: mapUi(m.en, m.ar),
+        };
+      });
+      base.cases = base.cases.map((c) => {
+        const kp = mapTarget(c.keyPhraseEn);
+        return {
+          ...c,
+          targetKeyPhrase: kp.text,
+          keyPhrasePron: kp.pron,
+          keyPhraseMeaning: mapUi(c.keyPhraseEn, c.keyPhraseAr),
+        };
+      });
+      base.formulas = base.formulas.map((f) => {
+        const nm = mapTarget(f.en);
+        return {
+          ...f,
+          targetName: nm.text,
+          pron: nm.pron,
+          name: mapUi(f.en, f.nameAr),
+        };
+      });
+      const bTarget = mapTarget(base.infusionBanner.targetPhrase);
+      base.infusionBanner = {
+        targetPhrase: bTarget.text,
+        pron: bTarget.pron,
+        meaning: mapUi(base.infusionBanner.targetPhrase, base.infusionBanner.meaning),
+      };
+      return jsonResponse(base);
     }
 
     if (path === '/api/specialties/items' || path === '/api/medical/items') {
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       const specialty = q.get('specialty') || 'lab-analysis';
       const kind = q.get('kind') === 'sentences' ? 'sentences' : 'words';
       const category = Number(q.get('category') ?? -1);
@@ -1088,10 +1165,11 @@ export async function resolveStaticApiFallback(
       const search = (q.get('search') ?? '').trim().toLowerCase();
       const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
       const pageSize = 24;
-      const bucket = await loadGzJson<SpecialtyBucket>(
-        nativeFetch,
-        `specialties/${encodeURIComponent(specialty)}.gzbin`,
-      );
+      const [bucket, targetTrans, uiTrans] = await Promise.all([
+        loadGzJson<SpecialtyBucket>(nativeFetch, `specialties/${encodeURIComponent(specialty)}.gzbin`),
+        lang !== 'en' && lang !== 'en-gb' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
       let pool = bucket[kind];
       if (category >= 0 && category < bucket.meta.categories.length) {
         pool = pool.filter((r) => r[4] === category);
@@ -1107,46 +1185,79 @@ export async function resolveStaticApiFallback(
       }
       const total = pool.length;
       const slice = pool.slice(page * pageSize, (page + 1) * pageSize);
+      const metaNameUi =
+        uiBase === 'en'
+          ? bucket.meta.nameEn
+          : (uiTrans && lookupDictPair(bucket.meta.nameEn, uiTrans)?.[0]) || bucket.meta.nameAr;
       return jsonResponse({
-        specialty: bucket.meta,
+        specialty: { ...bucket.meta, nameAr: metaNameUi },
         kind,
-        items: slice.map((row, idx) => ({
-          id: page * pageSize + idx + 1,
-          text: String(row[0]),
-          pron: String(row[1]),
-          meaning: String(row[2]),
-          level: Number(row[3]),
-          category: Number(row[4]),
-        })),
+        items: slice.map((row, idx) => {
+          const enText = String(row[0]);
+          const arMeaning = String(row[2]);
+          const tHit = targetTrans ? translateLineWithDict(enText, targetTrans) : null;
+          const targetText = tHit?.text || enText;
+          const rawPron = tHit?.pron || String(row[1]);
+          const meaning =
+            uiBase === 'ar'
+              ? arMeaning
+              : uiBase === 'en'
+                ? enText
+                : (uiTrans && (lookupDictPair(enText, uiTrans)?.[0] || translateLineWithDict(enText, uiTrans)?.text)) ||
+                  enText;
+          return {
+            id: page * pageSize + idx + 1,
+            text: targetText,
+            pron: localizeClientPhonetic(rawPron, targetText, lang, { uiLang: uiBase }),
+            meaning,
+            level: Number(row[3]),
+            category: Number(row[4]),
+          };
+        }),
         total,
         pageSize,
       });
     }
 
     if (path === '/api/specialties/stage' || path === '/api/medical/stage') {
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       const specialty = q.get('specialty') || 'lab-analysis';
       const unit = Number(q.get('unit') ?? 0);
-      const bucket = await loadGzJson<SpecialtyBucket>(
-        nativeFetch,
-        `specialties/${encodeURIComponent(specialty)}.gzbin`,
-      );
+      const [bucket, targetTrans, uiTrans] = await Promise.all([
+        loadGzJson<SpecialtyBucket>(nativeFetch, `specialties/${encodeURIComponent(specialty)}.gzbin`),
+        lang !== 'en' && lang !== 'en-gb' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
       const wSlice = bucket.words.slice(unit * 20, (unit + 1) * 20);
       const sSlice = bucket.sentences.slice(unit * 20, (unit + 1) * 20);
+      const mapRow = (row: (string | number)[]) => {
+        const enText = String(row[0]);
+        const arGloss = String(row[2]);
+        const tHit = targetTrans ? translateLineWithDict(enText, targetTrans) : null;
+        const target = tHit?.text || enText;
+        const rawPron = tHit?.pron || String(row[1]);
+        const gloss =
+          uiBase === 'ar'
+            ? arGloss
+            : uiBase === 'en'
+              ? enText
+              : (uiTrans && (lookupDictPair(enText, uiTrans)?.[0] || translateLineWithDict(enText, uiTrans)?.text)) ||
+                enText;
+        return {
+          key: enText,
+          target,
+          pron: localizeClientPhonetic(rawPron, target, lang, { uiLang: uiBase }),
+          gloss,
+        };
+      };
       return jsonResponse({
         stage: unit,
         topic: 19,
-        words: wSlice.map((w) => ({
-          key: String(w[0]),
-          target: String(w[0]),
-          pron: String(w[1]),
-          gloss: String(w[2]),
-        })),
+        words: wSlice.map(mapRow),
         sentences: sSlice.map((s, idx) => ({
           id: unit * 20 + idx + 1,
-          key: String(s[0]),
-          target: String(s[0]),
-          pron: String(s[1]),
-          gloss: String(s[2]),
+          ...mapRow(s),
         })),
       });
     }
@@ -1645,6 +1756,9 @@ export async function resolveStaticApiFallback(
     }
     if (path === '/api/ui-translate/bundle') {
       return jsonResponse({ lang: q.get('lang') ?? 'ar', translations: {} });
+    }
+    if (path === '/api/app-config/nir-pass') {
+      return jsonResponse({ publishedForAll: false, updatedAt: 0 });
     }
   } catch (err) {
     console.warn('[static-api-fallback] error for', path, err);

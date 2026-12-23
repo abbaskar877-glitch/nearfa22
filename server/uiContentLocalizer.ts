@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { listJsonEntries, readJsonCompressed } from "./compressedFs.ts";
+import { listJsonEntries, readJsonCompressed, writeJsonCompressed } from "./compressedFs.ts";
 import { hasPackedDir } from "./dataPack.ts";
 import type { Request } from "express";
 import { pinyin } from "pinyin-pro";
@@ -15,6 +15,7 @@ import { isLatinPhoneticLang } from "../src/lib/latinPhoneticRules.ts";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "..", "data");
 const LANG_CACHE_DIR = path.join(DATA_DIR, "lang-cache");
+const UI_I18N_DIR = path.join(DATA_DIR, "ui-i18n");
 
 const ARABIC_CHAR_RE = /[\u0600-\u06FF]/;
 const ARABIC_SCRIPT_UI_CODES = new Set(["ar", "fa", "ur", "ckb", "ps", "sd", "ug"]);
@@ -1022,6 +1023,71 @@ export async function localizeStoryFullForUiLang<
   };
 }
 
+interface CachedSpecialtyMetaUiEntry {
+  nameAr: string;
+  taglineAr: string;
+  categories: string[];
+}
+
+const specMetaUiMemCache = new Map<string, Record<string, CachedSpecialtyMetaUiEntry>>();
+
+function getSpecMetaUiDiskPath(cleanUi: string): string {
+  return path.join(UI_I18N_DIR, `specialties-meta-${cleanUi}.json`);
+}
+
+function loadSpecMetaUiMap(cleanUi: string): Record<string, CachedSpecialtyMetaUiEntry> {
+  const existing = specMetaUiMemCache.get(cleanUi);
+  if (existing) return existing;
+  const fromDisk =
+    readJsonCompressed<Record<string, CachedSpecialtyMetaUiEntry>>(
+      getSpecMetaUiDiskPath(cleanUi),
+    ) ?? {};
+  specMetaUiMemCache.set(cleanUi, fromDisk);
+  return fromDisk;
+}
+
+async function translateUiStringsParallel(
+  texts: string[],
+  cleanUi: string,
+  bLang: string,
+): Promise<Record<string, string>> {
+  const bundle = loadUiBundle(bLang);
+  const out: Record<string, string> = {};
+  const missing: string[] = [];
+
+  for (const raw of texts) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const hit = bundle[clean] || bundle[raw];
+    if (hit) {
+      out[raw] = hit;
+      out[clean] = hit;
+    } else if (ARABIC_CHAR_RE.test(clean)) {
+      missing.push(clean);
+    } else {
+      out[raw] = raw;
+      out[clean] = clean;
+    }
+  }
+
+  const uniqueMissing = Array.from(new Set(missing));
+  if (uniqueMissing.length > 0) {
+    const chunks: string[][] = [];
+    for (let i = 0; i < uniqueMissing.length; i += 60) {
+      chunks.push(uniqueMissing.slice(i, i + 60));
+    }
+    for (let i = 0; i < chunks.length; i += 6) {
+      const parts = await Promise.all(
+        chunks.slice(i, i + 6).map((chunk) => translateUiBatch(cleanUi, cleanUi, chunk)),
+      );
+      for (const part of parts) {
+        Object.assign(out, part);
+      }
+    }
+  }
+  return out;
+}
+
 export async function localizeSpecialtiesMetaForUiLang<
   T extends {
     id: string;
@@ -1030,86 +1096,180 @@ export async function localizeSpecialtiesMetaForUiLang<
     taglineAr: string;
     categories: string[];
   },
->(list: T[], uiLang: string): Promise<T[]> {
+>(list: T[], uiLang: string, origEnById?: Map<string, string>): Promise<T[]> {
   const cleanUi = normalizeUiLang(uiLang);
   if (cleanUi === "ar") return list;
 
   const bLang = baseUiLang(cleanUi);
+  const arabicUi = isArabicScriptUi(cleanUi);
   const store = hasDiskLangCache(bLang) ? getLangStore(bLang) : null;
+  const cachedMap = loadSpecMetaUiMap(cleanUi);
+  const bundle = loadUiBundle(bLang);
 
-  // For English UI, nameEn is instant & exact; categories can be translated via cache/batch
   const needNameTranslate: Array<{ idx: number; arabic: string; enKey: string }> = [];
-  const needTaglineTranslate: Array<{ idx: number; arabic: string }> = [];
-  const needCategoryTexts = new Set<string>();
+  const needTaglineIdx: number[] = [];
+  const needCategoryIdx: number[] = [];
+  const batchArTexts = new Set<string>();
 
   const out = list.map((spec, idx) => {
-    const cachedMeta = store?.specialtiesMeta.get(spec.id);
-    if (bLang === "en") {
-      spec.categories.forEach((c) => needCategoryTexts.add(c));
-      needTaglineTranslate.push({ idx, arabic: spec.taglineAr });
+    const origEn = origEnById?.get(spec.id) || spec.nameEn;
+    const diskUiHit = cachedMap[spec.id];
+    const hasCleanDiskHit =
+      diskUiHit?.nameAr &&
+      diskUiHit?.taglineAr &&
+      Array.isArray(diskUiHit.categories) &&
+      diskUiHit.categories.length === spec.categories.length &&
+      (arabicUi || !ARABIC_CHAR_RE.test(diskUiHit.nameAr));
+
+    if (hasCleanDiskHit) {
       return {
         ...spec,
-        nameAr: spec.nameEn || spec.nameAr,
+        nameAr: bLang === "en" ? origEn : diskUiHit.nameAr,
+        taglineAr: diskUiHit.taglineAr,
+        categories: diskUiHit.categories,
       };
     }
 
-    if (cachedMeta?.nameAr) {
+    if (bLang === "en") {
+      needTaglineIdx.push(idx);
+      needCategoryIdx.push(idx);
+      if (spec.taglineAr && ARABIC_CHAR_RE.test(spec.taglineAr) && !bundle[spec.taglineAr]) {
+        batchArTexts.add(spec.taglineAr);
+      }
+      for (const c of spec.categories) {
+        if (c && ARABIC_CHAR_RE.test(c) && !bundle[c]) batchArTexts.add(c);
+      }
+      return {
+        ...spec,
+        nameAr: origEn || spec.nameAr,
+      };
+    }
+
+    const cachedMeta = store?.specialtiesMeta.get(spec.id);
+    if (
+      cachedMeta?.nameAr &&
+      cachedMeta.taglineAr &&
+      Array.isArray(cachedMeta.categories) &&
+      cachedMeta.categories.length === spec.categories.length &&
+      (arabicUi ||
+        (!ARABIC_CHAR_RE.test(cachedMeta.nameAr) &&
+          !ARABIC_CHAR_RE.test(cachedMeta.taglineAr)))
+    ) {
+      cachedMap[spec.id] = {
+        nameAr: cachedMeta.nameAr,
+        taglineAr: cachedMeta.taglineAr,
+        categories: cachedMeta.categories,
+      };
       return {
         ...spec,
         nameAr: cachedMeta.nameAr,
-        taglineAr: cachedMeta.taglineAr || spec.taglineAr,
-        categories: cachedMeta.categories?.length ? cachedMeta.categories : spec.categories,
+        taglineAr: cachedMeta.taglineAr,
+        categories: cachedMeta.categories,
       };
     }
 
-    const fromTr =
-      store?.byEnExact.get(spec.nameEn) || store?.byEnLower.get(spec.nameEn.toLowerCase());
-    if (fromTr) {
-      spec.categories.forEach((c) => needCategoryTexts.add(c));
-      needTaglineTranslate.push({ idx, arabic: spec.taglineAr });
+    const fromStore =
+      cachedMeta?.nameAr ||
+      store?.byEnExact.get(origEn) ||
+      store?.byEnLower.get(origEn.toLowerCase()) ||
+      bundle[spec.nameAr];
+
+    needTaglineIdx.push(idx);
+    needCategoryIdx.push(idx);
+    if (spec.taglineAr && ARABIC_CHAR_RE.test(spec.taglineAr) && !bundle[spec.taglineAr]) {
+      batchArTexts.add(spec.taglineAr);
+    }
+    for (const c of spec.categories) {
+      if (c && ARABIC_CHAR_RE.test(c) && !bundle[c]) batchArTexts.add(c);
+    }
+
+    if (fromStore && (arabicUi || !ARABIC_CHAR_RE.test(fromStore))) {
       return {
         ...spec,
-        nameAr: fromTr,
+        nameAr: fromStore,
       };
     }
 
-    needNameTranslate.push({ idx, arabic: spec.nameAr, enKey: spec.nameEn });
-    needTaglineTranslate.push({ idx, arabic: spec.taglineAr });
-    spec.categories.forEach((c) => needCategoryTexts.add(c));
+    needNameTranslate.push({ idx, arabic: spec.nameAr, enKey: origEn });
+    if (spec.nameAr && ARABIC_CHAR_RE.test(spec.nameAr)) {
+      batchArTexts.add(spec.nameAr);
+    }
     return spec;
   });
 
-  if (needNameTranslate.length > 0) {
-    const trNames = await localizeMeaningListAsync(
-      needNameTranslate.map((x) => ({ enKey: x.enKey, arabic: x.arabic })),
-      cleanUi,
-    );
-    needNameTranslate.forEach((x, i) => {
-      if (trNames[i]) out[x.idx] = { ...out[x.idx], nameAr: trNames[i] };
-    });
+  if (needNameTranslate.length === 0 && needTaglineIdx.length === 0 && needCategoryIdx.length === 0) {
+    return out;
   }
 
-  // Also translate taglines and categories cleanly via batch cache (capped for latency, cached on disk)
-  if (needCategoryTexts.size > 0 || needTaglineTranslate.length > 0) {
-    const catArr = Array.from(needCategoryTexts);
-    const catMap: Record<string, string> = {};
-    for (let i = 0; i < catArr.length; i += 60) {
-      const part = await translateUiBatch(cleanUi, cleanUi, catArr.slice(i, i + 60));
-      Object.assign(catMap, part);
-    }
+  let translatedMap: Record<string, string> = {};
+  if (batchArTexts.size > 0) {
+    translatedMap = await translateUiStringsParallel(Array.from(batchArTexts), cleanUi, bLang);
+  }
 
-    const tagArr = needTaglineTranslate.map((t) => t.arabic);
-    const tagMap: Record<string, string> = {};
-    for (let i = 0; i < tagArr.length; i += 60) {
-      const part = await translateUiBatch(cleanUi, cleanUi, tagArr.slice(i, i + 60));
-      Object.assign(tagMap, part);
-    }
+  // Fallback name lookup via English key if batch left any Arabic untranslated
+  if (needNameTranslate.length > 0) {
+    const unresolved = needNameTranslate.filter((x) => {
+      const hit = translatedMap[x.arabic] || bundle[x.arabic];
+      return !hit || (!arabicUi && ARABIC_CHAR_RE.test(hit));
+    });
+    const extraMeanings = unresolved.length
+      ? await localizeMeaningListAsync(
+          unresolved.map((x) => ({ enKey: x.enKey, arabic: x.arabic })),
+          cleanUi,
+        )
+      : [];
+    const extraByIdx = new Map<number, string>();
+    unresolved.forEach((x, i) => {
+      if (extraMeanings[i]) extraByIdx.set(x.idx, extraMeanings[i]);
+    });
 
-    for (let i = 0; i < out.length; i++) {
-      const spec = out[i];
-      const nextCats = spec.categories.map((c) => catMap[c] || c);
-      const nextTag = tagMap[spec.taglineAr] || (bLang === "en" ? `${spec.nameEn} vocabulary & real-world sentences` : spec.taglineAr);
-      out[i] = { ...spec, categories: nextCats, taglineAr: nextTag };
+    for (const x of needNameTranslate) {
+      const resolvedName =
+        translatedMap[x.arabic] ||
+        bundle[x.arabic] ||
+        extraByIdx.get(x.idx) ||
+        (!arabicUi ? x.enKey : x.arabic);
+      out[x.idx] = { ...out[x.idx], nameAr: resolvedName };
+    }
+  }
+
+  let cacheDirty = false;
+  const resolveText = (raw: string, fallback = raw): string => {
+    const trimmed = raw.trim();
+    const tr = translatedMap[raw] || translatedMap[trimmed] || bundle[raw] || bundle[trimmed];
+    if (tr && (arabicUi || !ARABIC_CHAR_RE.test(tr))) return tr;
+    return !arabicUi && ARABIC_CHAR_RE.test(raw) ? fallback : raw;
+  };
+
+  for (let i = 0; i < out.length; i++) {
+    const spec = out[i];
+    const origEn = origEnById?.get(spec.id) || spec.nameEn;
+    const nextCats = spec.categories.map((c) => resolveText(c, c));
+    const tagFallback =
+      bLang === "en" ? `${origEn} — vocabulary & real-world sentences` : spec.taglineAr;
+    const nextTag = resolveText(spec.taglineAr, tagFallback);
+    out[i] = { ...spec, categories: nextCats, taglineAr: nextTag };
+    const prev = cachedMap[spec.id];
+    if (
+      !prev ||
+      prev.nameAr !== out[i].nameAr ||
+      prev.taglineAr !== nextTag ||
+      prev.categories.join("|") !== nextCats.join("|")
+    ) {
+      cachedMap[spec.id] = {
+        nameAr: out[i].nameAr,
+        taglineAr: nextTag,
+        categories: nextCats,
+      };
+      cacheDirty = true;
+    }
+  }
+
+  if (cacheDirty) {
+    try {
+      writeJsonCompressed(getSpecMetaUiDiskPath(cleanUi), cachedMap, 6);
+    } catch {
+      // ignore disk errors
     }
   }
 

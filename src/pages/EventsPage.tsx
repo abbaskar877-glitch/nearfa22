@@ -31,7 +31,7 @@ import {
   type ClientAppEvent,
 } from "../lib/eventsClient";
 import { addAccountBonusXp, useLevelProgress } from "../lib/levelSystem";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
 import { usePrefs } from "../lib/prefs";
 import { addGoldenKeys, addNormalKeys, useStageKeys } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
@@ -111,6 +111,7 @@ export function EventsPage() {
   const levelProgress = useLevelProgress();
 
   const isDev = isDeveloperAdmin(user);
+  const { visible: showNirPass } = useNirPassVisibility(user);
   const [typeFilter, setTypeFilter] = useState<"all" | AppEventType>("all");
   const [events, setEvents] = useState<ClientAppEvent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -223,13 +224,15 @@ export function EventsPage() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Link
-            to="/nir-pass"
-            className="surface inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-reward transition hover:border-reward/40 whitespace-nowrap"
-          >
-            <Crown className="size-3.5" />
-            <span>نير باس</span>
-          </Link>
+          {showNirPass && (
+            <Link
+              to="/nir-pass"
+              className="surface inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-reward transition hover:border-reward/40 whitespace-nowrap"
+            >
+              <Crown className="size-3.5" />
+              <span>نير باس</span>
+            </Link>
+          )}
           <Link
             to="/dev/events"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-extrabold text-primary-foreground shadow-xs transition hover:bg-primary/90"

@@ -39,12 +39,12 @@ export function MedicalLessonPage() {
   const lang = prefs.active;
   const [retryKey, setRetryKey] = useState(0);
 
-  const specsQuery = useQuery(medicalSpecialtiesQuery("all", lang));
+  const specsQuery = useQuery(medicalSpecialtiesQuery("all", lang, prefs.uiLang));
   const specMeta = specsQuery.data?.find((s) => s.id === specialty);
   const maxUnits = specMeta ? Math.ceil(specMeta.wordCount / 20) : 250;
 
   const stageQuery = useQuery({
-    ...medicalStageQuery(specialty, unit, lang),
+    ...medicalStageQuery(specialty, unit, lang, prefs.uiLang),
     enabled: Number.isInteger(unit) && unit >= 0 && unit < maxUnits,
   });
 
@@ -320,6 +320,7 @@ function MedicalSessionView({
               <li key={w.key} className="flex items-center gap-3 px-4 py-2.5">
                 <div className="min-w-0 flex-1">
                   <p
+                    data-target-text="true"
                     dir={RTL_LANGS.has(lang) ? "rtl" : "ltr"}
                     className={cn(
                       "font-semibold",

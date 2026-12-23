@@ -6,7 +6,6 @@ import {
   initializeFirestore,
   serverTimestamp,
   setDoc,
-  updateDoc,
   type Firestore,
 } from "firebase/firestore";
 import { ACTIVE_FIREBASE_CONFIG as firebaseConfig } from "./permanentBackend";
@@ -43,10 +42,10 @@ import { ACTIVITY_EVENT, readActivityDays } from "./studyActivity";
 import { applyTheme, DEFAULT_CUSTOM_COLORS, type CustomThemeConfig, type ThemeId } from "./themes";
 import { mergeUserTasks, USER_TASKS_EVENT, USER_TASKS_STORAGE_KEY } from "./userTasks";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
-import { LEVEL_XP_EVENT } from "./levelSystem";
+import { computeLevelProgress, LEVEL_XP_EVENT, readTotalAccountXp } from "./levelSystem";
 import { NIR_PASS_EVENT, NIR_PASS_STORAGE_KEY, sanitizeNirPassState } from "./nirPass";
 
-const SYNC_VERSION = 1;
+const SYNC_VERSION = 2;
 const CANONICAL_MASTER_PROJECT_ID = "gen-lang-client-0863272818";
 const CANONICAL_MASTER_DB_ID = "ai-studio-5f6c237c-7969-43f3-8874-5763326d7b1c";
 
@@ -262,14 +261,18 @@ let inFlightSync: Promise<boolean> | null = null;
 let queuedSyncReason: string | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-const FIRESTORE_SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000;
-const FIRESTORE_PROFILE_MIN_INTERVAL_MS = 10 * 60 * 1000;
+const CLOUD_PULL_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours minimum between automatic cloud pulls
+const DIRTY_BATCH_WRITE_INTERVAL_MS = 60 * 60 * 1000; // 60 minutes minimum between automatic foreground dirty writes
+const EXPRESS_VAULT_DEBOUNCE_MS = 20_000;
+const MILESTONE_COMPLETED_EVENT = "nearfa-milestone-completed";
+const STUDY_LOCAL_KEY = "nearfa-real-study-daily";
 const FS_SYNC_CACHE_SESSION_KEY = "nearfa-fs-sync-throttle-v1";
 
 const hydratedCloudOwners = new Set<string>();
 const lastServerVaultHashByOwner = new Map<string, string>();
 let lastFsProgressCache: { ownerKey: string; hash: string; at: number } | null = null;
 let lastFsProfileCache: { fbUid: string; hash: string; at: number } | null = null;
+let vaultDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function computePayloadFingerprint(value: unknown): string {
   let str = "";
@@ -328,15 +331,6 @@ function ensureThrottleCacheLoaded(): void {
   }
 }
 
-function stripProfileVolatileFields(payload: Record<string, unknown>): Record<string, unknown> {
-  const copy = { ...payload };
-  delete copy.profileUpdatedAt;
-  delete copy.updatedAt;
-  delete copy.createdAt;
-  delete copy.lastKnownDbId;
-  return copy;
-}
-
 export function cancelPendingCloudSyncAndBumpEpoch(): void {
   syncSessionEpoch += 1;
   queuedSyncReason = null;
@@ -353,6 +347,10 @@ export function cancelPendingCloudSyncAndBumpEpoch(): void {
     clearTimeout(debounceTimer);
     debounceTimer = null;
   }
+  if (vaultDebounceTimer) {
+    clearTimeout(vaultDebounceTimer);
+    vaultDebounceTimer = null;
+  }
   setSyncState({
     status: "idle",
     isGoogleCloud: false,
@@ -365,31 +363,34 @@ export async function flushCloudProgressBeforeSignOut(timeoutMs = 1500): Promise
   const fb = auth.currentUser;
   if (!fb || !fb.uid || !fb.emailVerified) return;
   const fbUid = fb.uid;
-  const cleanPayload = enforceFirestoreCaps(collectLocalProgressSnapshot());
+  const meta = readSyncMeta();
+  const snap = collectLocalProgressSnapshot();
+  const profile = collectLocalAccountProfile(fbUid, meta.syncCode ?? null);
   ensureThrottleCacheLoaded();
-  const payloadHash = computePayloadFingerprint(cleanPayload);
-  if (lastFsProgressCache && lastFsProgressCache.ownerKey === fbUid && lastFsProgressCache.hash === payloadHash) {
+  const payloadHash = computeMeaningfulSyncFingerprint(snap, profile);
+  if (
+    !meta.isDirty ||
+    (meta.lastFsPayloadHash && meta.lastFsPayloadHash === payloadHash) ||
+    (lastFsProgressCache && lastFsProgressCache.ownerKey === fbUid && lastFsProgressCache.hash === payloadHash)
+  ) {
     return;
   }
-  const syncRef = doc(db, "users", fbUid, "sync", "progress");
 
+  const unifiedPayload = buildUnifiedUserDocPayload(fbUid, snap, profile, {
+    includeCreatedAt: !meta.remoteExistsByUid?.[fbUid],
+    clientUpdatedAt: meta.localUpdatedAt || Date.now(),
+  });
+  const userRef = doc(db, "users", fbUid);
   const writeOp = (async () => {
     try {
-      const existing = await getDoc(syncRef);
-      if (auth.currentUser?.uid !== fbUid) return;
-      if (!existing.exists()) {
-        await setDoc(syncRef, {
-          userId: fbUid,
-          ...cleanPayload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(syncRef, {
-          ...cleanPayload,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      await setDoc(userRef, unifiedPayload, { merge: true });
+      writeSyncMeta({
+        isDirty: false,
+        lastFsWriteAt: Date.now(),
+        lastSyncedAt: Date.now(),
+        lastFsPayloadHash: payloadHash,
+        remoteExistsByUid: { ...(meta.remoteExistsByUid ?? {}), [fbUid]: true },
+      });
     } catch {
       // Best-effort pre-signout save; never block sign-out
     }
@@ -591,24 +592,115 @@ function enforceFirestoreCaps(snap: CloudProgressSnapshot): CloudProgressSnapsho
   return payload;
 }
 
-function readSyncMeta(): { lastSyncedAt?: number; syncCode?: string } {
+interface SyncMetaStore {
+  lastSyncedAt?: number;
+  lastPullAt?: number;
+  lastPullUid?: string;
+  lastFsWriteAt?: number;
+  lastFsPayloadHash?: string;
+  isDirty?: boolean;
+  localUpdatedAt?: number;
+  syncCode?: string;
+  remoteExistsByUid?: Record<string, boolean>;
+  migratedLegacyByUid?: Record<string, boolean>;
+}
+
+function readSyncMeta(): SyncMetaStore {
   try {
     const raw = localStorage.getItem(SYNC_META_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as { lastSyncedAt?: number; syncCode?: string };
+    const parsed = JSON.parse(raw) as SyncMetaStore;
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return {};
   }
 }
 
-function writeSyncMeta(patch: { lastSyncedAt?: number; syncCode?: string }) {
+function writeSyncMeta(patch: Partial<SyncMetaStore>) {
   try {
     const next = { ...readSyncMeta(), ...patch };
     localStorage.setItem(SYNC_META_KEY, JSON.stringify(next));
   } catch {
     // ignore
   }
+}
+
+function computeMeaningfulSyncFingerprint(
+  snapArg?: CloudProgressSnapshot,
+  profileArg?: CollectedAccountProfile | null,
+): string {
+  const snap = enforceFirestoreCaps(snapArg ?? collectLocalProgressSnapshot());
+  const { fbUid } = getEffectiveSyncIdentity();
+  const meta = readSyncMeta();
+  const profile =
+    profileArg !== undefined
+      ? profileArg
+      : fbUid
+        ? collectLocalAccountProfile(fbUid, meta.syncCode ?? null)
+        : null;
+  const totalXp = Math.max(snap.summary.xp, readTotalAccountXp());
+  const levelInfo = computeLevelProgress(totalXp);
+  const completedLessons = computeCompletedLessonsList(snap);
+
+  return computePayloadFingerprint({
+    xp: totalXp,
+    level: levelInfo.level,
+    streakDays: snap.summary.streakDays,
+    completedLessons,
+    activeLang: snap.activeLang,
+    learningLangs: snap.learningLangs,
+    dailyGoal: snap.dailyGoal,
+    deviceMode: snap.deviceMode,
+    prefs: snap.prefs,
+    pathByLang: snap.pathByLang,
+    pathLevelByLang: snap.pathLevelByLang,
+    levelZeroByLang: snap.levelZeroByLang,
+    schoolByLang: snap.schoolByLang,
+    specialtiesByLang: snap.specialtiesByLang,
+    activeSpecialtyByLang: snap.activeSpecialtyByLang,
+    activityDaysByLang: snap.activityDaysByLang,
+    reviewItems: snap.reviewItems,
+    storyPositions: snap.storyPositions,
+    cartoonProgress: snap.cartoonProgress,
+    placementByLang: snap.placementByLang,
+    dailyRoutine: snap.dailyRoutine,
+    profileSettings: profile
+      ? {
+          displayName: profile.displayName,
+          avatarSrc: profile.avatarSrc,
+          coverSrc: profile.coverSrc,
+          theme: profile.theme,
+          customTheme: profile.customTheme,
+          uiLang: profile.uiLang,
+          ttsVoice: profile.ttsVoice,
+          pathLayout: profile.pathLayout,
+          fontScale: profile.fontScale,
+          homeLayout: profile.homeLayout,
+          wallpaperDim: profile.wallpaperDim,
+          wallpaperBlur: profile.wallpaperBlur,
+        }
+      : null,
+  });
+}
+
+function markLocalChangesDirty(): boolean {
+  const meta = readSyncMeta();
+  const { fbUid, isGoogleCloud } = getEffectiveSyncIdentity();
+  if (isGoogleCloud && fbUid && meta.lastFsPayloadHash && meta.remoteExistsByUid?.[fbUid]) {
+    const currentHash = computeMeaningfulSyncFingerprint();
+    if (currentHash === meta.lastFsPayloadHash) {
+      if (meta.isDirty) {
+        writeSyncMeta({ isDirty: false });
+      }
+      return false;
+    }
+  }
+  const now = Date.now();
+  writeSyncMeta({
+    isDirty: true,
+    localUpdatedAt: now,
+  });
+  return true;
 }
 
 function setSyncState(patch: Partial<CloudSyncState>) {
@@ -1343,13 +1435,17 @@ function mergeReviewItems(local: ReviewItem[], remote: ReviewItem[]): ReviewItem
 export function mergeSnapshots(
   local: CloudProgressSnapshot,
   remoteInput: Partial<CloudProgressSnapshot> | Record<string, unknown>,
+  timing?: { localUpdatedAt?: number; remoteUpdatedAt?: number },
 ): CloudProgressSnapshot {
   const remote = normalizeIncomingSnapshot(remoteInput);
   const localHasData = hasMeaningfulProgress(local);
   const remoteHasData = hasMeaningfulProgress(remote);
+  const remoteIsNewer =
+    typeof timing?.remoteUpdatedAt === "number" &&
+    timing.remoteUpdatedAt > (timing.localUpdatedAt ?? 0);
 
   const activeLang =
-    !localHasData && remoteHasData && isLangAvailable(remote.activeLang)
+    (!localHasData || remoteIsNewer) && remoteHasData && isLangAvailable(remote.activeLang)
       ? remote.activeLang
       : local.activeLang;
 
@@ -1700,19 +1796,23 @@ export function mergeSnapshots(
     .filter(isLangAvailable)
     .slice(0, 30);
 
+  const preferRemoteScalars = !localHasData || remoteIsNewer;
+
   return enforceFirestoreCaps({
     version: SYNC_VERSION,
     activeLang,
     learningLangs: learningLangs.length ? learningLangs : [activeLang],
-    dailyGoal: localHasData ? local.dailyGoal : remote.dailyGoal || local.dailyGoal,
-    deviceMode: localHasData ? local.deviceMode : remote.deviceMode || local.deviceMode,
-    prefs: localHasData ? local.prefs : remote.prefs,
+    dailyGoal: preferRemoteScalars ? remote.dailyGoal || local.dailyGoal : local.dailyGoal,
+    deviceMode: preferRemoteScalars ? remote.deviceMode || local.deviceMode : local.deviceMode,
+    prefs: preferRemoteScalars ? remote.prefs : local.prefs,
     pathByLang,
     pathLevelByLang,
     levelZeroByLang,
     schoolByLang,
     specialtiesByLang,
-    activeSpecialtyByLang,
+    activeSpecialtyByLang: preferRemoteScalars
+      ? { ...local.activeSpecialtyByLang, ...remote.activeSpecialtyByLang }
+      : activeSpecialtyByLang,
     activityDaysByLang,
     reviewItems,
     storyPositions,
@@ -2504,179 +2604,311 @@ function applyRemoteAccountProfile(fbUid: string, remote: Record<string, unknown
   }
 }
 
-async function writeProfileToTargetDb(
-  targetDb: Firestore,
-  fbUid: string,
-  payload: Record<string, unknown>,
-  docExists: boolean,
-  isPrimaryDb: boolean,
-) {
-  const ref = doc(targetDb, "users", fbUid, "account", "profile");
-  try {
-    if (!docExists) {
-      const check = await getDoc(ref);
-      if (!check.exists()) {
-        await setDoc(ref, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        return;
-      }
+function computeCompletedLessonsList(snap: CloudProgressSnapshot): string[] {
+  const out: string[] = [];
+  for (const [lang, lp] of Object.entries(snap.pathByLang)) {
+    for (const [node, done] of Object.entries(lp.done ?? {})) {
+      if (done) out.push(`path:${lang}:${node}`);
     }
-    await updateDoc(ref, {
-      ...payload,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    if (isPrimaryDb && isFirestorePermissionError(err)) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `users/${fbUid}/account/profile`);
-      } catch {
-        // logged structured error
+    for (const [unit, done] of Object.entries(lp.storyDone ?? {})) {
+      if (done) out.push(`story:${lang}:${unit}`);
+    }
+  }
+  for (const [lang, lz] of Object.entries(snap.levelZeroByLang)) {
+    for (const id of lz.completedIds ?? []) {
+      out.push(`lz:${lang}:${id}`);
+    }
+  }
+  for (const [lang, sch] of Object.entries(snap.schoolByLang)) {
+    for (const id of sch.masteredIds ?? []) {
+      out.push(`school:${lang}:${id}`);
+    }
+  }
+  for (const [lang, med] of Object.entries(snap.specialtiesByLang)) {
+    for (const [id, val] of Object.entries(med ?? {})) {
+      if ((Number(val) || 0) > 0) out.push(`spec:${lang}:${id}`);
+    }
+  }
+  for (const [ck, cv] of Object.entries(snap.cartoonProgress)) {
+    if (ck.startsWith("lugha-oxford-progress-v1") && cv && typeof cv === "object") {
+      const units = (cv as { completedUnits?: Record<string, unknown> }).completedUnits;
+      if (units && typeof units === "object") {
+        for (const uid of Object.keys(units)) {
+          out.push(`oxford:${uid}`);
+        }
       }
     }
   }
+  return Array.from(new Set(out))
+    .map((s) => s.slice(0, 80))
+    .slice(0, 1500);
 }
 
-async function syncAccountProfileWithFirestore(
+function countCompletedMilestones(snap: CloudProgressSnapshot): number {
+  let count = 0;
+  for (const lp of Object.values(snap.pathByLang)) {
+    count += Object.keys(lp.done ?? {}).length;
+    count += Object.keys(lp.storyDone ?? {}).length;
+  }
+  for (const lz of Object.values(snap.levelZeroByLang)) {
+    count += lz.completedIds?.length ?? 0;
+  }
+  for (const sch of Object.values(snap.schoolByLang)) {
+    count += sch.masteredIds?.length ?? 0;
+  }
+  for (const med of Object.values(snap.specialtiesByLang)) {
+    for (const val of Object.values(med ?? {})) {
+      if ((Number(val) || 0) > 0) count += 1;
+    }
+  }
+  for (const routine of Object.values(snap.dailyRoutine ?? {})) {
+    if (routine.lessonDone) count += 1;
+    if (routine.immersionDone) count += 1;
+  }
+  for (const [ck, cv] of Object.entries(snap.cartoonProgress ?? {})) {
+    if (!cv || typeof cv !== "object") continue;
+    if (ck.startsWith("lugha-oxford-progress-v1")) {
+      const oxf = cv as {
+        completedUnits?: Record<string, unknown>;
+        completedStories?: Record<string, unknown>;
+        completedReviews?: Record<string, unknown>;
+      };
+      count += Object.keys(oxf.completedUnits ?? {}).length;
+      count += Object.keys(oxf.completedStories ?? {}).length;
+      count += Object.keys(oxf.completedReviews ?? {}).length;
+    } else if (ck.startsWith("lugha-speaking-videos-v1")) {
+      const spk = cv as { completed?: Record<string, unknown> };
+      count += Object.keys(spk.completed ?? {}).length;
+    } else if (ck === "lugha-movies-progress-v1" || ck === "lugha-sign-progress-v1") {
+      const ids = (cv as { completedIds?: unknown[] }).completedIds;
+      if (Array.isArray(ids)) count += ids.length;
+    } else if (ck.startsWith("lugha-listening-v1-") || ck.startsWith("lugha-podcast-v1-")) {
+      if ((cv as { completed?: boolean }).completed) count += 1;
+    }
+  }
+  return count;
+}
+
+function readLocalStudyDailyMap(fbUid: string): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
+  try {
+    const raw = localStorage.getItem(STUDY_LOCAL_KEY);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw) as Record<
+      string,
+      Record<string, { totalSeconds?: number; breakdown?: Record<string, number> }>
+    >;
+    if (!parsed || typeof parsed !== "object") return out;
+    const dates = Object.keys(parsed)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort()
+      .slice(-30);
+    for (const dateKey of dates) {
+      const dayBucket = parsed[dateKey];
+      if (!dayBucket || typeof dayBucket !== "object") continue;
+      const entry = dayBucket[fbUid] ?? dayBucket["guest"] ?? dayBucket["local"];
+      if (!entry || typeof entry !== "object") continue;
+      const totalSeconds = Math.max(0, Math.min(86400, Math.floor(Number(entry.totalSeconds) || 0)));
+      if (totalSeconds <= 0) continue;
+      out[dateKey] = sanitizeForFirestore({
+        activeSeconds: totalSeconds,
+        ...(entry.breakdown && typeof entry.breakdown === "object"
+          ? { breakdown: entry.breakdown }
+          : {}),
+      });
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return out;
+}
+
+function mergeAndApplyRemoteStudyDailyMap(
   fbUid: string,
-  reason: string,
-  syncCode?: string | null,
-) {
-  ensureThrottleCacheLoaded();
-  const isProfileExplicit = reason === "profile-save" || reason === "manual";
-  const isInitialPull =
-    reason === "startup" || reason === "auth-or-online" || reason === "google-upgrade";
-
-  const localPre = collectLocalAccountProfile(fbUid, syncCode);
-  const localPrePayload = buildAccountProfilePayload(fbUid, localPre);
-  const localPreHash = computePayloadFingerprint(stripProfileVolatileFields(localPrePayload));
-
-  // Skip reading AND writing heavy profile docs (avatar/cover) on background progress ticks when unchanged
-  if (!isProfileExplicit && !isInitialPull) {
-    if (lastFsProfileCache && lastFsProfileCache.fbUid === fbUid) {
-      if (lastFsProfileCache.hash === localPreHash) {
-        return;
-      }
-      if (Date.now() - lastFsProfileCache.at < FIRESTORE_PROFILE_MIN_INTERVAL_MS) {
-        return;
-      }
-    } else if (reason !== "periodic-10m") {
-      return;
+  remoteMap: Record<string, unknown>,
+): Record<string, Record<string, unknown>> {
+  const localMap = readLocalStudyDailyMap(fbUid);
+  const merged: Record<string, Record<string, unknown>> = { ...localMap };
+  for (const [dateKey, rawVal] of Object.entries(remoteMap ?? {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !rawVal || typeof rawVal !== "object") continue;
+    const rv = rawVal as { activeSeconds?: unknown; totalSeconds?: unknown; breakdown?: Record<string, unknown> };
+    const rSec = Math.max(0, Math.min(86400, Math.floor(Number(rv.activeSeconds ?? rv.totalSeconds) || 0)));
+    const lv = (merged[dateKey] as { activeSeconds?: number; breakdown?: Record<string, number> } | undefined) ?? {};
+    const lSec = Math.max(0, Math.min(86400, Math.floor(Number(lv.activeSeconds) || 0)));
+    const bestSec = Math.max(lSec, rSec);
+    if (bestSec > 0) {
+      merged[dateKey] = sanitizeForFirestore({
+        activeSeconds: bestSec,
+        ...(rv.breakdown || lv.breakdown
+          ? {
+              breakdown: {
+                ...(rv.breakdown ?? {}),
+                ...(lv.breakdown ?? {}),
+              },
+            }
+          : {}),
+      });
     }
   }
 
-  const profilePath = `users/${fbUid}/account/profile`;
-  let primaryExists = false;
-  let bestRemote: Record<string, unknown> | null = null;
-  let bestRemoteTs = -1;
+  // Persist back to localStorage under STUDY_LOCAL_KEY for fbUid
+  try {
+    const raw = localStorage.getItem(STUDY_LOCAL_KEY);
+    const store = raw && typeof JSON.parse(raw) === "object" ? (JSON.parse(raw) as Record<string, Record<string, unknown>>) : {};
+    for (const [dateKey, entry] of Object.entries(merged)) {
+      if (!store[dateKey] || typeof store[dateKey] !== "object") store[dateKey] = {};
+      const existing = (store[dateKey][fbUid] as { totalSeconds?: number; pendingSyncSeconds?: number } | undefined) ?? {};
+      const remoteSec = Math.max(0, Math.floor(Number(entry.activeSeconds) || 0));
+      const curSec = Math.max(0, Math.floor(Number(existing.totalSeconds) || 0));
+      if (remoteSec > curSec) {
+        store[dateKey][fbUid] = {
+          ...existing,
+          totalSeconds: remoteSec,
+          pendingSyncSeconds: Math.max(0, Math.floor(Number(existing.pendingSyncSeconds) || 0)),
+          ...(entry.breakdown ? { breakdown: entry.breakdown } : {}),
+        };
+      }
+    }
+    localStorage.setItem(STUDY_LOCAL_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage errors
+  }
+
+  const trimmedDates = Object.keys(merged).sort().slice(-30);
+  const compact: Record<string, Record<string, unknown>> = {};
+  for (const dk of trimmedDates) compact[dk] = merged[dk];
+  return compact;
+}
+
+function buildUnifiedUserDocPayload(
+  fbUid: string,
+  snap: CloudProgressSnapshot,
+  profile: CollectedAccountProfile,
+  opts?: {
+    includeCreatedAt?: boolean;
+    clientUpdatedAt?: number;
+    studyDailyByDate?: Record<string, Record<string, unknown>>;
+  },
+): Record<string, unknown> {
+  const cleanSnap = enforceFirestoreCaps(snap);
+  const totalAccountXp = Math.max(cleanSnap.summary.xp, readTotalAccountXp());
+  const levelInfo = computeLevelProgress(totalAccountXp);
+  const completedLessons = computeCompletedLessonsList(cleanSnap);
+  const profileFields = buildAccountProfilePayload(fbUid, {
+    ...profile,
+    lastKnownDbId: getActiveFirestoreDbId(),
+  });
+
+  const studyDailyByDate = opts?.studyDailyByDate ?? readLocalStudyDailyMap(fbUid);
+  const clientUpdatedAt = Math.max(0, Math.floor(Number(opts?.clientUpdatedAt) || Date.now()));
+  const progressUpdatedAt = readSyncMeta().localUpdatedAt || clientUpdatedAt;
+
+  const settings = sanitizeForFirestore({
+    activeLang: cleanSnap.activeLang,
+    learningLangs: cleanSnap.learningLangs,
+    dailyGoal: cleanSnap.dailyGoal,
+    deviceMode: cleanSnap.deviceMode,
+    prefs: cleanSnap.prefs,
+    ...(profile.theme ? { theme: profile.theme } : {}),
+    ...(profile.customTheme ? { customTheme: profile.customTheme } : {}),
+    ...(profile.uiLang ? { uiLang: profile.uiLang } : {}),
+    ...(profile.ttsVoice ? { ttsVoice: profile.ttsVoice } : {}),
+    ...(profile.pathLayout ? { pathLayout: profile.pathLayout } : {}),
+    fontScale: profileFields.fontScale,
+    ...(profileFields.homeLayout ? { homeLayout: profileFields.homeLayout } : {}),
+    wallpaperDim: profileFields.wallpaperDim,
+    wallpaperBlur: profileFields.wallpaperBlur,
+  });
+
+  const docData: Record<string, unknown> = {
+    ...profileFields,
+    ...cleanSnap,
+    userId: fbUid,
+    version: SYNC_VERSION,
+    xp: Math.max(0, Math.floor(totalAccountXp)),
+    level: Math.max(1, Math.min(100, Math.floor(levelInfo.level))),
+    streakDays: Math.max(0, Math.floor(cleanSnap.summary.streakDays)),
+    completedLessons,
+    completedStages: Math.max(0, Math.floor(cleanSnap.summary.completedStages)),
+    totalStars: Math.max(0, Math.floor(cleanSnap.summary.totalStars)),
+    settings,
+    studyDailyByDate,
+    clientUpdatedAt,
+    progressUpdatedAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (opts?.includeCreatedAt) {
+    docData.createdAt = serverTimestamp();
+  }
+
+  // Enforce < 840KB safety cap if avatar/cover + large history are both present
+  try {
+    if (JSON.stringify(docData).length > 840_000) {
+      delete docData.coverSrc;
+    }
+    if (JSON.stringify(docData).length > 840_000 && Array.isArray(docData.reviewItems)) {
+      docData.reviewItems = (docData.reviewItems as unknown[]).slice(0, 600);
+    }
+  } catch {
+    // ignore serialization estimate failure
+  }
+
+  return docData;
+}
+
+async function writeUnifiedUserDocToFirestore(
+  fbUid: string,
+  snap: CloudProgressSnapshot,
+  profile: CollectedAccountProfile,
+  opts?: { clientUpdatedAt?: number; studyDailyByDate?: Record<string, Record<string, unknown>> },
+): Promise<boolean> {
+  const userRef = doc(db, "users", fbUid);
+  const meta = readSyncMeta();
+  const knownExists = Boolean(meta.remoteExistsByUid?.[fbUid]);
+
+  const sendWrite = async (includeCreatedAt: boolean) => {
+    const payload = buildUnifiedUserDocPayload(fbUid, snap, profile, {
+      includeCreatedAt,
+      clientUpdatedAt: opts?.clientUpdatedAt,
+      studyDailyByDate: opts?.studyDailyByDate,
+    });
+    await setDoc(userRef, payload, { merge: true });
+  };
 
   try {
-    const snap = await getDoc(doc(db, "users", fbUid, "account", "profile"));
-    if (snap.exists()) {
-      primaryExists = true;
-      const d = snap.data() as Record<string, unknown>;
-      const ts = Number(d.profileUpdatedAt) || 0;
-      if (ts >= bestRemoteTs) {
-        bestRemote = d;
-        bestRemoteTs = ts;
-      }
-    }
+    await sendWrite(!knownExists);
+    writeSyncMeta({
+      remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
+    });
+    return true;
   } catch (err) {
+    // Handle case where doc actually existed on server despite !knownExists (createdAt immutability)
+    // or was deleted externally despite knownExists (missing createdAt)
     if (isFirestorePermissionError(err)) {
       try {
-        handleFirestoreError(err, OperationType.GET, profilePath);
-      } catch {
-        // logged
-      }
-    }
-  }
-
-  if (
-    reason === "startup" ||
-    reason === "auth-or-online" ||
-    reason === "google-upgrade" ||
-    reason === "manual"
-  ) {
-    for (const oldDbId of getLegacyFirestoreDbIds()) {
-      try {
-        const oldDb = getFirestoreDbInstance(oldDbId);
-        const oldSnap = await getDoc(doc(oldDb, "users", fbUid, "account", "profile"));
-        if (oldSnap.exists()) {
-          const d = oldSnap.data() as Record<string, unknown>;
-          const ts = Number(d.profileUpdatedAt) || 0;
-          if (!bestRemote || ts > bestRemoteTs) {
-            bestRemote = d;
-            bestRemoteTs = ts;
-          }
-          if (typeof d.lastKnownDbId === "string") {
-            rememberLegacyDbId(d.lastKnownDbId);
+        const probe = await getDoc(userRef);
+        const existsNow = probe.exists();
+        writeSyncMeta({
+          remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: existsNow },
+        });
+        await sendWrite(!existsNow);
+        writeSyncMeta({
+          remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
+        });
+        return true;
+      } catch (retryErr) {
+        if (isFirestorePermissionError(retryErr)) {
+          try {
+            handleFirestoreError(retryErr, OperationType.WRITE, `users/${fbUid}`);
+          } catch {
+            // logged structured error
           }
         }
-      } catch {
-        // skip unavailable legacy DB
+        throw retryErr;
       }
     }
-  }
-
-  const localTs = readLocalProfileUpdatedAt();
-  const isFreshSignInPull =
-    reason === "startup" || reason === "auth-or-online" || reason === "google-upgrade";
-
-  if (!auth.currentUser || auth.currentUser.uid !== fbUid) {
-    return;
-  }
-
-  if (
-    bestRemote &&
-    reason !== "profile-save" &&
-    reason !== "pre-signout" &&
-    (localTs === 0 || bestRemoteTs > localTs || (isFreshSignInPull && bestRemoteTs >= localTs))
-  ) {
-    applyRemoteAccountProfile(fbUid, bestRemote);
-  }
-
-  if (!auth.currentUser || auth.currentUser.uid !== fbUid) {
-    return;
-  }
-
-  const collected = collectLocalAccountProfile(fbUid, syncCode);
-  const candidatePayload = buildAccountProfilePayload(fbUid, {
-    ...collected,
-    lastKnownDbId: getActiveFirestoreDbId(),
-    profileUpdatedAt: Math.max(collected.profileUpdatedAt, bestRemoteTs),
-  });
-  const finalHash = computePayloadFingerprint(stripProfileVolatileFields(candidatePayload));
-  const remoteHash = bestRemote
-    ? computePayloadFingerprint(stripProfileVolatileFields(bestRemote))
-    : "";
-
-  // Never re-write unchanged profile documents (avatar/cover base64 costs 50-250 write units each!)
-  if (primaryExists && !isProfileExplicit && (finalHash === remoteHash || (lastFsProfileCache?.fbUid === fbUid && lastFsProfileCache.hash === finalHash))) {
-    lastFsProfileCache = { fbUid, hash: finalHash, at: Date.now() };
-    persistThrottleCache();
-    return;
-  }
-
-  const mergedForWrite: CollectedAccountProfile = {
-    ...collected,
-    lastKnownDbId: getActiveFirestoreDbId(),
-    profileUpdatedAt: Math.max(collected.profileUpdatedAt, bestRemoteTs, Date.now()),
-  };
-  const payload = buildAccountProfilePayload(fbUid, mergedForWrite);
-
-  await writeProfileToTargetDb(db, fbUid, payload, primaryExists, true);
-  lastFsProfileCache = { fbUid, hash: finalHash, at: Date.now() };
-  persistThrottleCache();
-
-  if (shouldDualSyncToMasterHub()) {
-    try {
-      const masterDb = getFirestoreDbInstance(CANONICAL_MASTER_DB_ID);
-      await writeProfileToTargetDb(masterDb, fbUid, payload, false, false);
-    } catch {
-      // silent mirror failure
-    }
+    throw err;
   }
 }
 
@@ -2728,60 +2960,6 @@ async function loadFromVaultServer(keyOrCode: string): Promise<{
   }
 }
 
-async function saveQuickSnapshotToFirestore(
-  quickId: string,
-  payload: CloudProgressSnapshot,
-): Promise<{ ok: boolean; permissionError?: boolean; offline?: boolean }> {
-  if (!VALID_QUICK_ID_RE.test(quickId)) return { ok: false };
-  const ref = doc(db, "quick_sync", quickId);
-  const cleanPayload = enforceFirestoreCaps(payload);
-  try {
-    let docExists = false;
-    try {
-      const existing = await getDoc(ref);
-      docExists = existing.exists();
-    } catch (getErr) {
-      if (isFirestorePermissionError(getErr)) {
-        try {
-          handleFirestoreError(getErr, OperationType.GET, `quick_sync/${quickId}`);
-        } catch {
-          // logged
-        }
-        return { ok: false, permissionError: true };
-      }
-      throw getErr;
-    }
-
-    if (!docExists) {
-      await setDoc(ref, {
-        ownerKey: quickId,
-        ...cleanPayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        ...cleanPayload,
-        updatedAt: serverTimestamp(),
-      });
-    }
-    return { ok: true };
-  } catch (err) {
-    if (isFirestorePermissionError(err)) {
-      try {
-        handleFirestoreError(err, OperationType.WRITE, `quick_sync/${quickId}`);
-      } catch {
-        // logged
-      }
-      return { ok: false, permissionError: true };
-    }
-    if (isFirestoreOfflineOrUnavailable(err)) {
-      return { ok: false, offline: true };
-    }
-    return { ok: false };
-  }
-}
-
 async function saveSyncCodeToFirestore(
   syncCode: string,
   payload: CloudProgressSnapshot,
@@ -2793,17 +2971,25 @@ async function saveSyncCodeToFirestore(
   try {
     const existing = await getDoc(ref);
     if (!existing.exists()) {
-      await setDoc(ref, {
-        syncCode: code,
-        ...cleanPayload,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        ref,
+        {
+          syncCode: code,
+          ...cleanPayload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
     } else {
-      await updateDoc(ref, {
-        ...cleanPayload,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        ref,
+        {
+          ...cleanPayload,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
     }
     return true;
   } catch (err) {
@@ -2818,32 +3004,17 @@ async function saveSyncCodeToFirestore(
   }
 }
 
-async function mirrorProgressToMasterHub(fbUid: string, cleanPayload: CloudProgressSnapshot) {
-  if (!shouldDualSyncToMasterHub()) return;
-  try {
-    const masterDb = getFirestoreDbInstance(CANONICAL_MASTER_DB_ID);
-    const masterRef = doc(masterDb, "users", fbUid, "sync", "progress");
-    const existing = await getDoc(masterRef);
-    let mergedMaster = cleanPayload;
-    if (existing.exists()) {
-      mergedMaster = enforceFirestoreCaps(mergeSnapshots(cleanPayload, existing.data()));
-    }
-    if (!existing.exists()) {
-      await setDoc(masterRef, {
-        userId: fbUid,
-        ...mergedMaster,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(masterRef, {
-        ...mergedMaster,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch {
-    // non-fatal background master hub mirror
+function toEpochMsSafe(val: unknown): number {
+  if (typeof val === "number" && Number.isFinite(val)) return Math.floor(val);
+  if (
+    val &&
+    typeof val === "object" &&
+    "toMillis" in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === "function"
+  ) {
+    return Math.floor((val as { toMillis: () => number }).toMillis());
   }
+  return 0;
 }
 
 async function executeSyncCloudProgress(reason: string): Promise<boolean> {
@@ -2851,21 +3022,72 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
   const myEpoch = syncSessionEpoch;
   const { fbUid, isGoogleCloud, ownerKey, accountEmail } = getEffectiveSyncIdentity();
   const meta = readSyncMeta();
-  const isExplicitSync =
+  const nowMs = Date.now();
+
+  const isExplicitPull =
     reason === "manual" ||
     reason === "generate-code" ||
     reason === "restore-code" ||
     reason === "restore-previous-db" ||
     reason === "import-json" ||
     reason === "google-upgrade" ||
+    reason === "pin-signin" ||
+    reason === "email-password";
+
+  const isExplicitWrite =
+    reason === "manual" ||
+    reason === "profile-save" ||
     reason === "before-signout" ||
-    reason === "profile-save";
-  const isPeriodicTenMin = reason === "periodic-10m";
-  const shouldPullFirestore =
-    isExplicitSync ||
-    reason === "startup" ||
-    reason === "auth-or-online" ||
-    !hydratedCloudOwners.has(ownerKey);
+    reason === "visibility-hidden" ||
+    reason === "pagehide" ||
+    reason === "periodic-60m" ||
+    reason === "generate-code" ||
+    reason === "restore-code" ||
+    reason === "restore-previous-db" ||
+    reason === "import-json";
+
+  const localBefore = collectLocalProgressSnapshot();
+  const beforeStages = localBefore.summary.completedStages;
+  const beforeXp = localBefore.summary.xp;
+  const beforeReviews = localBefore.reviewItems.length;
+  const localCacheEmpty = !hasMeaningfulProgress(localBefore);
+  const isFreshSignInSession = Boolean(isGoogleCloud && fbUid && meta.lastPullUid !== fbUid);
+  const isCooldownExpired = !meta.lastPullAt || nowMs - meta.lastPullAt >= CLOUD_PULL_COOLDOWN_MS;
+
+  const shouldPullCloud = Boolean(
+    isGoogleCloud &&
+      fbUid &&
+      (isExplicitPull || localCacheEmpty || isFreshSignInSession || isCooldownExpired),
+  );
+
+  // Skip everything cleanly (0 reads, 0 writes) if not pulling AND no write trigger applies
+  const isDirty = Boolean(meta.isDirty);
+  const sixtyMinElapsed = nowMs - (meta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS;
+  const shouldAttemptFsWrite = Boolean(
+    isGoogleCloud &&
+      fbUid &&
+      isExplicitWrite &&
+      (reason === "profile-save" ||
+        reason === "before-signout" ||
+        reason === "generate-code" ||
+        reason === "restore-code" ||
+        reason === "restore-previous-db" ||
+        reason === "import-json" ||
+        (isDirty && (reason === "visibility-hidden" || reason === "pagehide" || (reason === "periodic-60m" && sixtyMinElapsed)))),
+  );
+
+  if (!shouldPullCloud && !shouldAttemptFsWrite) {
+    setSyncState({
+      status: typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "synced",
+      isGoogleCloud,
+      ownerKey,
+      accountEmail,
+      syncCode: meta.syncCode ?? syncState.syncCode,
+      lastSyncedAt: meta.lastSyncedAt ?? syncState.lastSyncedAt,
+      errorMessage: null,
+    });
+    return true;
+  }
 
   setSyncState({
     status: typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "syncing",
@@ -2877,143 +3099,163 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
     errorMessage: null,
   });
 
-  // 0) For Google verified users, sync profile & appearance (skip unchanged/throttled automatically)
-  if (isGoogleCloud && fbUid) {
-    await syncAccountProfileWithFirestore(fbUid, reason, meta.syncCode ?? syncState.syncCode);
-    if (myEpoch !== syncSessionEpoch) return false;
-  }
-
-  const localBefore = collectLocalProgressSnapshot();
-  const beforeStages = localBefore.summary.completedStages;
-  const beforeXp = localBefore.summary.xp;
-  const beforeReviews = localBefore.reviewItems.length;
   let merged = localBefore;
-
-  // 1) Pull from Firestore ONLY on initial session hydration / explicit actions (not every progress click)
-  let firestoreSnapExists = false;
+  let mergedStudyDaily = readLocalStudyDailyMap(fbUid || ownerKey);
+  let remoteUnifiedExists = Boolean(fbUid && meta.remoteExistsByUid?.[fbUid]);
+  let remotePayloadHash = "";
+  let remoteUpdatedAt = 0;
   let firestoreReadPermError = false;
-  let remoteProgressHash = "";
-  if (isGoogleCloud && fbUid && shouldPullFirestore) {
-    const syncRef = doc(db, "users", fbUid, "sync", "progress");
+  let pulledRemoteSnapshot = false;
+
+  const localUpdatedAt = meta.localUpdatedAt || 0;
+
+  // 1) Local-First Read: Pull single unified document `users/{fbUid}` ONLY on fresh session/empty/6h-cooldown/explicit
+  if (shouldPullCloud && fbUid) {
+    const userRef = doc(db, "users", fbUid);
     try {
-      const snap = await getDoc(syncRef);
+      const snap = await getDoc(userRef);
+      writeSyncMeta({
+        lastPullAt: Date.now(),
+        lastPullUid: fbUid,
+      });
+
       if (snap.exists()) {
-        firestoreSnapExists = true;
-        const remoteData = snap.data();
-        remoteProgressHash = computePayloadFingerprint(
-          enforceFirestoreCaps(mergeSnapshots(localBefore, remoteData)),
+        remoteUnifiedExists = true;
+        pulledRemoteSnapshot = true;
+        writeSyncMeta({
+          remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
+        });
+        const remoteData = snap.data() as Record<string, unknown>;
+        remoteUpdatedAt = Math.max(
+          Number(remoteData.clientUpdatedAt) || 0,
+          Number(remoteData.progressUpdatedAt) || 0,
+          toEpochMsSafe(remoteData.updatedAt),
         );
-        merged = mergeSnapshots(merged, remoteData);
+        const remoteProfileTs = Number(remoteData.profileUpdatedAt) || remoteUpdatedAt;
+        const localProfileTs = readLocalProfileUpdatedAt();
+
+        if (
+          reason !== "profile-save" &&
+          (localProfileTs === 0 || remoteProfileTs > localProfileTs || (isFreshSignInSession && remoteProfileTs >= localProfileTs))
+        ) {
+          applyRemoteAccountProfile(fbUid, remoteData);
+        }
+
+        merged = mergeSnapshots(merged, remoteData, {
+          localUpdatedAt,
+          remoteUpdatedAt,
+        });
+        if (remoteData.studyDailyByDate && typeof remoteData.studyDailyByDate === "object") {
+          mergedStudyDaily = mergeAndApplyRemoteStudyDailyMap(
+            fbUid,
+            remoteData.studyDailyByDate as Record<string, unknown>,
+          );
+        }
+        remotePayloadHash = computePayloadFingerprint(
+          enforceFirestoreCaps(normalizeIncomingSnapshot(remoteData)),
+        );
+      } else {
+        // Unified users/{fbUid} does not exist yet: perform ONE-TIME legacy migration if not migrated yet
+        remoteUnifiedExists = false;
+        writeSyncMeta({
+          remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: false },
+        });
+        const alreadyMigrated = Boolean(readSyncMeta().migratedLegacyByUid?.[fbUid]);
+        if (!alreadyMigrated) {
+          try {
+            const [legacyProgSnap, legacyProfSnap] = await Promise.all([
+              getDoc(doc(db, "users", fbUid, "sync", "progress")).catch(() => null),
+              getDoc(doc(db, "users", fbUid, "account", "profile")).catch(() => null),
+            ]);
+            if (legacyProgSnap?.exists()) {
+              pulledRemoteSnapshot = true;
+              merged = mergeSnapshots(merged, legacyProgSnap.data(), {
+                localUpdatedAt,
+                remoteUpdatedAt: toEpochMsSafe(legacyProgSnap.data()?.updatedAt),
+              });
+            }
+            if (legacyProfSnap?.exists()) {
+              const profData = legacyProfSnap.data() as Record<string, unknown>;
+              const remProfTs = Number(profData.profileUpdatedAt) || 0;
+              if (readLocalProfileUpdatedAt() === 0 || remProfTs > readLocalProfileUpdatedAt()) {
+                applyRemoteAccountProfile(fbUid, profData);
+              }
+            }
+            if (reason === "google-upgrade") {
+              const quickId = localStorage.getItem(PREV_QUICK_UID_KEY) || localStorage.getItem(QUICK_UID_KEY);
+              if (quickId && VALID_QUICK_ID_RE.test(quickId)) {
+                const qSnap = await getDoc(doc(db, "quick_sync", quickId)).catch(() => null);
+                if (qSnap?.exists()) {
+                  merged = mergeSnapshots(merged, qSnap.data());
+                }
+              }
+            }
+            writeSyncMeta({
+              migratedLegacyByUid: { ...(readSyncMeta().migratedLegacyByUid ?? {}), [fbUid]: true },
+              isDirty: true,
+            });
+          } catch {
+            // ignore legacy migration error
+          }
+        }
       }
     } catch (err) {
       if (isFirestorePermissionError(err)) {
         firestoreReadPermError = true;
         try {
-          handleFirestoreError(err, OperationType.GET, `users/${fbUid}/sync/progress`);
+          handleFirestoreError(err, OperationType.GET, `users/${fbUid}`);
         } catch {
           // logged
         }
       }
     }
-
-    // Also auto-pull silently from the Master Hub and any remembered Remix databases in the same Firebase project
-    if (
-      reason === "startup" ||
-      reason === "auth-or-online" ||
-      reason === "google-upgrade" ||
-      reason === "manual"
-    ) {
-      for (const oldDbId of getLegacyFirestoreDbIds()) {
-        try {
-          const oldDb = getFirestoreDbInstance(oldDbId);
-          const oldSnap = await getDoc(doc(oldDb, "users", fbUid, "sync", "progress"));
-          if (oldSnap.exists()) {
-            merged = mergeSnapshots(merged, oldSnap.data());
-          }
-        } catch {
-          // skip unavailable legacy DB
-        }
-      }
-    }
   }
 
-  const quickCandidates = new Set<string>();
-  if (VALID_QUICK_ID_RE.test(ownerKey)) quickCandidates.add(ownerKey);
-  try {
-    const quickUid = localStorage.getItem(QUICK_UID_KEY);
-    if (quickUid && VALID_QUICK_ID_RE.test(quickUid)) quickCandidates.add(quickUid);
-    const prevQuickUid = localStorage.getItem(PREV_QUICK_UID_KEY);
-    if (prevQuickUid && VALID_QUICK_ID_RE.test(prevQuickUid)) quickCandidates.add(prevQuickUid);
-  } catch {
-    // ignore
-  }
-  const hasVerifiedFbSession = Boolean(isGoogleCloud && fbUid && auth.currentUser?.emailVerified);
-  if (shouldPullFirestore && hasVerifiedFbSession) {
-    for (const qid of quickCandidates) {
-      try {
-        const qSnap = await getDoc(doc(db, "quick_sync", qid));
-        if (qSnap.exists()) {
-          merged = mergeSnapshots(merged, qSnap.data());
-        }
-      } catch {
-        // ignore transient or missing quick_sync read
-      }
-    }
-  }
+  let foundSyncCode = readSyncMeta().syncCode ?? null;
 
-  let foundSyncCode = meta.syncCode ?? null;
-  if (
-    shouldPullFirestore &&
-    hasVerifiedFbSession &&
-    foundSyncCode &&
-    VALID_SYNC_CODE_RE.test(normalizeSyncCodeClient(foundSyncCode))
-  ) {
-    const normCode = normalizeSyncCodeClient(foundSyncCode);
-    try {
-      const codeSnap = await getDoc(doc(db, "sync_codes", normCode));
-      if (codeSnap.exists()) {
-        merged = mergeSnapshots(merged, codeSnap.data());
-      }
-    } catch {
-      // ignore
+  // Express vault fallback ONLY on initial empty pull or non-Google quick accounts
+  const shouldPullExpressVault = Boolean(
+    (!isGoogleCloud && (localCacheEmpty || isCooldownExpired || isExplicitPull)) ||
+      (isGoogleCloud && isExplicitPull && !pulledRemoteSnapshot),
+  );
+  if (shouldPullExpressVault) {
+    const vaultRes = await loadFromVaultServer(ownerKey);
+    if (vaultRes?.ok && vaultRes.snapshot) {
+      merged = mergeSnapshots(merged, vaultRes.snapshot, {
+        localUpdatedAt,
+        remoteUpdatedAt: vaultRes.updatedAt || 0,
+      });
+      if (vaultRes.syncCode) foundSyncCode = vaultRes.syncCode;
     }
-  }
-
-  // 4) Check server vault on initial hydration / explicit sync (0 Firestore units)
-  if (shouldPullFirestore) {
-    const keysToPull = new Set<string>([ownerKey, ...quickCandidates]);
-    for (const k of keysToPull) {
-      const vaultRes = await loadFromVaultServer(k);
-      if (vaultRes?.ok && vaultRes.snapshot) {
-        merged = mergeSnapshots(merged, vaultRes.snapshot);
-        if (vaultRes.syncCode) foundSyncCode = vaultRes.syncCode;
-      }
-    }
+    hydratedCloudOwners.add(ownerKey);
+  } else if (shouldPullCloud) {
     hydratedCloudOwners.add(ownerKey);
   }
 
   if (myEpoch !== syncSessionEpoch) return false;
 
-  // 5) Apply merged state locally
+  // 2) Apply merged state locally only if meaningful progress/merge happened from remote
   merged = enforceFirestoreCaps(merged);
-  applySnapshotToLocalStorage(merged);
-
-  if (
-    reason !== "progress-event" &&
-    reason !== "pre-signout" &&
-    reason !== "periodic-10m" &&
-    (merged.summary.completedStages > beforeStages ||
-      merged.summary.xp > beforeXp ||
-      merged.reviewItems.length > beforeReviews)
-  ) {
-    window.dispatchEvent(new CustomEvent(PROGRESS_RESTORED_EVENT, { detail: merged.summary }));
+  const beforeHash = computePayloadFingerprint(localBefore);
+  const mergedHash = computePayloadFingerprint(merged);
+  if (mergedHash !== beforeHash || pulledRemoteSnapshot) {
+    applySnapshotToLocalStorage(merged);
+    if (
+      reason !== "progress-event" &&
+      reason !== "visibility-hidden" &&
+      reason !== "pagehide" &&
+      reason !== "periodic-60m" &&
+      (merged.summary.completedStages > beforeStages ||
+        merged.summary.xp > beforeXp ||
+        merged.reviewItems.length > beforeReviews)
+    ) {
+      window.dispatchEvent(new CustomEvent(PROGRESS_RESTORED_EVENT, { detail: merged.summary }));
+    }
   }
 
-  const mergedHash = computePayloadFingerprint(merged);
-
-  // 6) Persist to Express server vault (0 Firestore units) when changed or explicit
+  // Express server backup for cross-session fallback (0 Firestore units)
   let vaultSave: { ok: boolean; syncCode?: string; updatedAt?: number } = { ok: true };
-  if (isExplicitSync || lastServerVaultHashByOwner.get(ownerKey) !== mergedHash) {
+  if (isExplicitWrite || lastServerVaultHashByOwner.get(ownerKey) !== mergedHash) {
     vaultSave = await saveToVaultServer(ownerKey, merged, false);
     if (vaultSave.ok) {
       lastServerVaultHashByOwner.set(ownerKey, mergedHash);
@@ -3023,34 +3265,56 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
     }
   }
 
-  // 7) Persist to Firestore on a 10-minute cadence (and skip 100% of no-op writes!)
-  const nowMs = Date.now();
-  const sameOwnerCache =
-    lastFsProgressCache && lastFsProgressCache.ownerKey === ownerKey
-      ? lastFsProgressCache
-      : null;
-  const unchangedSinceLastFsWrite = Boolean(sameOwnerCache && sameOwnerCache.hash === mergedHash);
-  const unchangedFromRemotePull = Boolean(
-    firestoreSnapExists && remoteProgressHash && remoteProgressHash === mergedHash,
-  );
-  const withinTenMinCooldown = Boolean(
-    sameOwnerCache && nowMs - sameOwnerCache.at < FIRESTORE_SYNC_MIN_INTERVAL_MS,
+  // 3) Strict Dirty Check + Tab-Hide / 60-Min Batched Write to single doc `users/{fbUid}`
+  const refreshedMeta = readSyncMeta();
+  const profile = fbUid ? collectLocalAccountProfile(fbUid, foundSyncCode) : null;
+  const fullUnifiedFingerprint = computeMeaningfulSyncFingerprint(merged, profile);
+
+  const unchangedFromLastFsWrite = Boolean(
+    refreshedMeta.lastFsPayloadHash &&
+      refreshedMeta.lastFsPayloadHash === fullUnifiedFingerprint &&
+      remoteUnifiedExists,
   );
 
-  // Skip Firestore write if nothing changed, or if inside the 10-minute window for background events
-  if (
-    !isExplicitSync &&
-    (unchangedSinceLastFsWrite ||
-      unchangedFromRemotePull ||
-      (!isPeriodicTenMin && withinTenMinCooldown))
-  ) {
-    if (unchangedFromRemotePull && !sameOwnerCache) {
-      lastFsProgressCache = { ownerKey, hash: mergedHash, at: nowMs };
-      persistThrottleCache();
+  const dirtyAfterPull = Boolean(
+    !unchangedFromLastFsWrite &&
+      (refreshedMeta.isDirty ||
+        (shouldPullCloud && !remoteUnifiedExists && hasMeaningfulProgress(merged)) ||
+        (shouldPullCloud && remotePayloadHash && remotePayloadHash !== mergedHash)),
+  );
+
+  const allowWriteNow = Boolean(
+    isGoogleCloud &&
+      fbUid &&
+      dirtyAfterPull &&
+      (reason === "profile-save" ||
+        reason === "before-signout" ||
+        reason === "generate-code" ||
+        reason === "restore-code" ||
+        reason === "restore-previous-db" ||
+        reason === "import-json" ||
+        reason === "visibility-hidden" ||
+        reason === "pagehide" ||
+        (reason === "periodic-60m" &&
+          nowMs - (refreshedMeta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS)),
+  );
+
+  if (!allowWriteNow) {
+    if (shouldPullCloud && pulledRemoteSnapshot && !dirtyAfterPull) {
+      writeSyncMeta({
+        isDirty: false,
+        lastFsPayloadHash: fullUnifiedFingerprint,
+        lastSyncedAt: refreshedMeta.lastSyncedAt ?? nowMs,
+        ...(foundSyncCode ? { syncCode: foundSyncCode } : {}),
+      });
+    } else if (unchangedFromLastFsWrite && refreshedMeta.isDirty) {
+      writeSyncMeta({ isDirty: false });
+    } else if (dirtyAfterPull && !refreshedMeta.isDirty) {
+      writeSyncMeta({ isDirty: true });
     }
     setSyncState({
       status: "synced",
-      lastSyncedAt: meta.lastSyncedAt ?? nowMs,
+      lastSyncedAt: refreshedMeta.lastSyncedAt ?? nowMs,
       syncCode: foundSyncCode,
       isGoogleCloud,
       ownerKey,
@@ -3061,42 +3325,24 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
   }
 
   let cloudSaved = false;
-  if (isGoogleCloud && fbUid) {
-    const syncRef = doc(db, "users", fbUid, "sync", "progress");
-    const cleanPayload = enforceFirestoreCaps(merged);
+  if (isGoogleCloud && fbUid && profile) {
     try {
-      if (!firestoreSnapExists) {
-        const doubleCheck = await getDoc(syncRef);
-        if (!doubleCheck.exists()) {
-          await setDoc(syncRef, {
-            userId: fbUid,
-            ...cleanPayload,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(syncRef, {
-            ...cleanPayload,
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } else {
-        await updateDoc(syncRef, {
-          ...cleanPayload,
-          updatedAt: serverTimestamp(),
-        });
-      }
+      await writeUnifiedUserDocToFirestore(fbUid, merged, profile, {
+        clientUpdatedAt: localUpdatedAt || Date.now(),
+        studyDailyByDate: mergedStudyDaily,
+      });
       cloudSaved = true;
-      lastFsProgressCache = { ownerKey, hash: mergedHash, at: Date.now() };
+      lastFsProgressCache = { ownerKey, hash: fullUnifiedFingerprint, at: Date.now() };
       persistThrottleCache();
-      await mirrorProgressToMasterHub(fbUid, cleanPayload);
+      writeSyncMeta({
+        isDirty: false,
+        lastFsWriteAt: Date.now(),
+        lastFsPayloadHash: fullUnifiedFingerprint,
+        lastSyncedAt: Date.now(),
+        ...(foundSyncCode ? { syncCode: foundSyncCode } : {}),
+      });
     } catch (err) {
       if (isFirestorePermissionError(err) || firestoreReadPermError) {
-        try {
-          handleFirestoreError(err, OperationType.WRITE, `users/${fbUid}/sync/progress`);
-        } catch {
-          // logged
-        }
         setSyncState({
           status: "error",
           isGoogleCloud,
@@ -3107,6 +3353,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         return false;
       }
       if (isFirestoreOfflineOrUnavailable(err)) {
+        writeSyncMeta({ isDirty: true });
         setSyncState({
           status: "offline",
           isGoogleCloud,
@@ -3116,7 +3363,6 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         });
         return false;
       }
-      // If server vault succeeded (e.g. Firestore daily quota hit), stay smoothly synced
       if (vaultSave.ok) {
         cloudSaved = true;
       } else {
@@ -3131,31 +3377,18 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
       }
     }
   } else {
-    // Quick accounts persist progress through the authenticated Express vault without unauthenticated Firestore writes
     cloudSaved = vaultSave.ok;
     if (cloudSaved) {
-      lastFsProgressCache = { ownerKey, hash: mergedHash, at: Date.now() };
-      persistThrottleCache();
+      writeSyncMeta({
+        isDirty: false,
+        lastSyncedAt: Date.now(),
+        ...(foundSyncCode ? { syncCode: foundSyncCode } : {}),
+      });
     }
-  }
-
-  // Keep linked syncCode updated in Firestore only for verified Google sessions
-  if (
-    cloudSaved &&
-    isGoogleCloud &&
-    auth.currentUser?.emailVerified &&
-    foundSyncCode &&
-    VALID_SYNC_CODE_RE.test(normalizeSyncCodeClient(foundSyncCode))
-  ) {
-    await saveSyncCodeToFirestore(foundSyncCode, merged);
   }
 
   const now = Date.now();
   if (cloudSaved) {
-    writeSyncMeta({
-      lastSyncedAt: now,
-      ...(foundSyncCode ? { syncCode: foundSyncCode } : {}),
-    });
     setSyncState({
       status: "synced",
       lastSyncedAt: now,
@@ -3204,6 +3437,18 @@ export async function syncCloudProgressNow(reason = "manual"): Promise<boolean> 
   return inFlightSync;
 }
 
+export function notifyLessonOrMilestoneCompleted(): void {
+  if (typeof window === "undefined" || isApplyingRemote) return;
+  const changed = markLocalChangesDirty();
+  if (changed) {
+    scheduleExpressVaultBackup();
+    const meta = readSyncMeta();
+    if (meta.isDirty && Date.now() - (meta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS) {
+      void syncCloudProgressNow("periodic-60m");
+    }
+  }
+}
+
 export async function generateProgressSyncCode(): Promise<{
   ok: boolean;
   syncCode?: string;
@@ -3227,7 +3472,7 @@ export async function generateProgressSyncCode(): Promise<{
   }
 
   const now = Date.now();
-  writeSyncMeta({ lastSyncedAt: now, syncCode: candidateCode });
+  writeSyncMeta({ lastSyncedAt: now, syncCode: candidateCode, isDirty: true, localUpdatedAt: now });
   setSyncState({
     syncCode: candidateCode,
     lastSyncedAt: now,
@@ -3259,22 +3504,31 @@ export async function restoreFromPreviousFirebaseDb(oldDatabaseId: string): Prom
 
   try {
     const oldDb = getFirestoreDbInstance(dbId);
-    const oldSnap = await getDoc(doc(oldDb, "users", fbUser.uid, "sync", "progress"));
+    const [unifiedSnap, oldProgressSnap] = await Promise.all([
+      getDoc(doc(oldDb, "users", fbUser.uid)).catch(() => null),
+      getDoc(doc(oldDb, "users", fbUser.uid, "sync", "progress")).catch(() => null),
+    ]);
     let restoredAny = false;
-    if (oldSnap.exists()) {
+    const sourceSnap = unifiedSnap?.exists() ? unifiedSnap : oldProgressSnap?.exists() ? oldProgressSnap : null;
+    if (sourceSnap) {
       const local = collectLocalProgressSnapshot();
-      const merged = mergeSnapshots(local, oldSnap.data());
+      const merged = mergeSnapshots(local, sourceSnap.data());
       applySnapshotToLocalStorage(merged);
+      if (unifiedSnap?.exists()) {
+        applyRemoteAccountProfile(fbUser.uid, unifiedSnap.data() as Record<string, unknown>);
+      }
       restoredAny = true;
     }
-    try {
-      const oldProfileSnap = await getDoc(doc(oldDb, "users", fbUser.uid, "account", "profile"));
-      if (oldProfileSnap.exists()) {
-        applyRemoteAccountProfile(fbUser.uid, oldProfileSnap.data() as Record<string, unknown>);
-        restoredAny = true;
+    if (!unifiedSnap?.exists()) {
+      try {
+        const oldProfileSnap = await getDoc(doc(oldDb, "users", fbUser.uid, "account", "profile"));
+        if (oldProfileSnap.exists()) {
+          applyRemoteAccountProfile(fbUser.uid, oldProfileSnap.data() as Record<string, unknown>);
+          restoredAny = true;
+        }
+      } catch {
+        // ignore missing legacy profile
       }
-    } catch {
-      // ignore missing legacy profile
     }
     if (!restoredAny) {
       return {
@@ -3283,6 +3537,7 @@ export async function restoreFromPreviousFirebaseDb(oldDatabaseId: string): Prom
       };
     }
     rememberLegacyDbId(dbId);
+    markLocalChangesDirty();
     await syncCloudProgressNow("restore-previous-db");
     return {
       ok: true,
@@ -3359,7 +3614,9 @@ export async function restoreProgressByCode(codeOrKey: string): Promise<{
   applySnapshotToLocalStorage(merged);
 
   if (foundCode) {
-    writeSyncMeta({ syncCode: foundCode, lastSyncedAt: Date.now() });
+    writeSyncMeta({ syncCode: foundCode, lastSyncedAt: Date.now(), isDirty: true, localUpdatedAt: Date.now() });
+  } else {
+    markLocalChangesDirty();
   }
   await syncCloudProgressNow("restore-code");
 
@@ -3398,6 +3655,7 @@ export async function importProgressJsonText(rawJson: string): Promise<{
     const local = collectLocalProgressSnapshot();
     const merged = mergeSnapshots(local, payload);
     applySnapshotToLocalStorage(merged);
+    markLocalChangesDirty();
     await syncCloudProgressNow("import-json");
     return {
       ok: true,
@@ -3408,13 +3666,20 @@ export async function importProgressJsonText(rawJson: string): Promise<{
   }
 }
 
-function scheduleDebouncedSync(reason: string) {
+function scheduleExpressVaultBackup(): void {
   if (isApplyingRemote) return;
-  if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => {
-    debounceTimer = null;
-    void syncCloudProgressNow(reason);
-  }, 8000);
+  if (vaultDebounceTimer) clearTimeout(vaultDebounceTimer);
+  vaultDebounceTimer = setTimeout(() => {
+    vaultDebounceTimer = null;
+    const { ownerKey } = getEffectiveSyncIdentity();
+    const snap = collectLocalProgressSnapshot();
+    const hash = computePayloadFingerprint(snap);
+    if (lastServerVaultHashByOwner.get(ownerKey) !== hash) {
+      void saveToVaultServer(ownerKey, snap, false).then((res) => {
+        if (res.ok) lastServerVaultHashByOwner.set(ownerKey, hash);
+      });
+    }
+  }, EXPRESS_VAULT_DEBOUNCE_MS);
 }
 
 export function startAutoCloudSync(): () => void {
@@ -3424,6 +3689,7 @@ export function startAutoCloudSync(): () => void {
 
   const meta = readSyncMeta();
   const id = getEffectiveSyncIdentity();
+
   setSyncState({
     lastSyncedAt: meta.lastSyncedAt ?? null,
     syncCode: meta.syncCode ?? null,
@@ -3432,7 +3698,23 @@ export function startAutoCloudSync(): () => void {
     accountEmail: id.accountEmail,
   });
 
-  const onProgressEvent = () => scheduleDebouncedSync("progress-event");
+  // Strict Local-First Writes: EVERY action updates localStorage ONLY and marks isDirty (if meaningful change).
+  // Syncs to Firestore ONLY on visibilitychange === 'hidden' / pagehide OR >=60 min elapsed with isDirty === true.
+  const onProgressEvent = () => {
+    if (isApplyingRemote) return;
+    const changed = markLocalChangesDirty();
+    if (!changed) return;
+    scheduleExpressVaultBackup();
+
+    const currentMeta = readSyncMeta();
+    if (
+      currentMeta.isDirty &&
+      Date.now() - (currentMeta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS
+    ) {
+      void syncCloudProgressNow("periodic-60m");
+    }
+  };
+
   const onAuthOrOnline = (ev: Event) => {
     const detail = (ev as CustomEvent<{ signedOut?: boolean }>).detail;
     if (detail?.signedOut) {
@@ -3450,13 +3732,23 @@ export function startAutoCloudSync(): () => void {
     }
     void syncCloudProgressNow("auth-or-online");
   };
-  const onVisibility = () => {
+
+  const onVisibilityOrHide = () => {
     if (document.visibilityState === "hidden") {
-      void syncCloudProgressNow("visibility-hidden");
+      if (readSyncMeta().isDirty) {
+        void syncCloudProgressNow("visibility-hidden");
+      }
+    }
+  };
+
+  const onPageHide = () => {
+    if (readSyncMeta().isDirty) {
+      void syncCloudProgressNow("pagehide");
     }
   };
 
   window.addEventListener("lugha-sync", onProgressEvent);
+  window.addEventListener(MILESTONE_COMPLETED_EVENT, onProgressEvent);
   window.addEventListener(REVIEW_EVENT, onProgressEvent);
   window.addEventListener(SCHOOL_EVENT, onProgressEvent);
   window.addEventListener(PREFS_EVENT, onProgressEvent);
@@ -3465,6 +3757,10 @@ export function startAutoCloudSync(): () => void {
   window.addEventListener(DAILY_ROUTINE_EVENT, onProgressEvent);
   window.addEventListener(GOALS_CHANGE_EVENT, onProgressEvent);
   window.addEventListener(USER_TASKS_EVENT, onProgressEvent);
+  window.addEventListener(LEVEL_XP_EVENT, onProgressEvent);
+  window.addEventListener(NIR_PASS_EVENT, onProgressEvent);
+  window.addEventListener(ACTIVE_SPEC_EVENT, onProgressEvent);
+  window.addEventListener(ACTIVITY_EVENT, onProgressEvent);
   window.addEventListener("lugha-oxford-change", onProgressEvent);
   window.addEventListener("lugha-speaking-videos-change", onProgressEvent);
   window.addEventListener("lugha-movies-sync", onProgressEvent);
@@ -3483,7 +3779,8 @@ export function startAutoCloudSync(): () => void {
   window.addEventListener(CUSTOMIZATION_EVENT, onProgressEvent);
   window.addEventListener(AUTH_CHANGE_EVENT, onAuthOrOnline);
   window.addEventListener("online", onAuthOrOnline);
-  document.addEventListener("visibilitychange", onVisibility);
+  document.addEventListener("visibilitychange", onVisibilityOrHide);
+  window.addEventListener("pagehide", onPageHide);
 
   let disposed = false;
   const bootTimer = setTimeout(() => {
@@ -3497,23 +3794,33 @@ export function startAutoCloudSync(): () => void {
       });
   }, 400);
 
-  // Guaranteed 10-minute periodic cloud checkpoint if anything changed locally
-  const periodicTenMinTimer = setInterval(() => {
-    if (!disposed && document.visibilityState === "visible") {
-      void syncCloudProgressNow("periodic-10m");
+  // Guaranteed 60-minute check ONLY if >=60 minutes passed AND isDirty === true
+  const periodicSixtyMinTimer = setInterval(() => {
+    if (disposed || document.visibilityState !== "visible") return;
+    const currentMeta = readSyncMeta();
+    if (
+      currentMeta.isDirty &&
+      Date.now() - (currentMeta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS
+    ) {
+      void syncCloudProgressNow("periodic-60m");
     }
-  }, FIRESTORE_SYNC_MIN_INTERVAL_MS);
+  }, DIRTY_BATCH_WRITE_INTERVAL_MS);
 
   return () => {
     disposed = true;
     syncInitStarted = false;
     clearTimeout(bootTimer);
-    clearInterval(periodicTenMinTimer);
+    clearInterval(periodicSixtyMinTimer);
     if (debounceTimer) {
       clearTimeout(debounceTimer);
       debounceTimer = null;
     }
+    if (vaultDebounceTimer) {
+      clearTimeout(vaultDebounceTimer);
+      vaultDebounceTimer = null;
+    }
     window.removeEventListener("lugha-sync", onProgressEvent);
+    window.removeEventListener(MILESTONE_COMPLETED_EVENT, onProgressEvent);
     window.removeEventListener(REVIEW_EVENT, onProgressEvent);
     window.removeEventListener(SCHOOL_EVENT, onProgressEvent);
     window.removeEventListener(PREFS_EVENT, onProgressEvent);
@@ -3522,6 +3829,10 @@ export function startAutoCloudSync(): () => void {
     window.removeEventListener(DAILY_ROUTINE_EVENT, onProgressEvent);
     window.removeEventListener(GOALS_CHANGE_EVENT, onProgressEvent);
     window.removeEventListener(USER_TASKS_EVENT, onProgressEvent);
+    window.removeEventListener(LEVEL_XP_EVENT, onProgressEvent);
+    window.removeEventListener(NIR_PASS_EVENT, onProgressEvent);
+    window.removeEventListener(ACTIVE_SPEC_EVENT, onProgressEvent);
+    window.removeEventListener(ACTIVITY_EVENT, onProgressEvent);
     window.removeEventListener("lugha-oxford-change", onProgressEvent);
     window.removeEventListener("lugha-speaking-videos-change", onProgressEvent);
     window.removeEventListener("lugha-movies-sync", onProgressEvent);
@@ -3540,7 +3851,8 @@ export function startAutoCloudSync(): () => void {
     window.removeEventListener(CUSTOMIZATION_EVENT, onProgressEvent);
     window.removeEventListener(AUTH_CHANGE_EVENT, onAuthOrOnline);
     window.removeEventListener("online", onAuthOrOnline);
-    document.removeEventListener("visibilitychange", onVisibility);
+    document.removeEventListener("visibilitychange", onVisibilityOrHide);
+    window.removeEventListener("pagehide", onPageHide);
   };
 }
 
