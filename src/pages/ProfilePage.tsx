@@ -140,7 +140,7 @@ export function ProfilePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [prefs, setPrefs] = usePrefs();
-  const { user, profile, ready, signInWithGoogle, signInQuick, saveProfile } = useAuth();
+  const { user, profile, ready, signInWithGoogle, saveProfile } = useAuth();
   const isDev = isDeveloperAdmin(user);
   const { visible: showNirPass } = useNirPassVisibility(user);
   const { progress: pathProgress } = usePathProgress(prefs.active);
@@ -176,9 +176,6 @@ export function ProfilePage() {
   const [showAllLangs, setShowAllLangs] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
-  const [quickSetupOpen, setQuickSetupOpen] = useState(false);
-  const [quickName, setQuickName] = useState("");
-  const [quickEmail, setQuickEmail] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
   // Sync trigger counter for storage-backed multi-language stats
@@ -368,30 +365,6 @@ export function ProfilePage() {
 
   const displayName = user ? profile?.name || "متعلّم nearfa" : "متعلّم ضيف";
   const displayedLangs = showAllLangs ? langMasteries : langMasteries.slice(0, 3);
-
-  const handleQuickSetup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = quickName.trim();
-    if (!cleanName) {
-      toast.error("اكتب اسمك أولاً");
-      return;
-    }
-    setAuthBusy(true);
-    const err = await signInQuick({
-      name: cleanName,
-      email: quickEmail.trim() || undefined,
-      provider: "email",
-    });
-    setAuthBusy(false);
-    if (err) {
-      toast.error(err);
-    } else {
-      setQuickSetupOpen(false);
-      setQuickName("");
-      setQuickEmail("");
-      toast.success("تم إنشاء ملفك الشخصي بنجاح!");
-    }
-  };
 
   return (
     <main className="mx-auto min-h-screen max-w-4xl px-4 pb-12 pt-3 sm:px-6">

@@ -14,6 +14,7 @@ import {
   addGems,
   addGoldenKeys,
   addNormalKeys,
+  MAX_GOLDEN_KEYS,
   MAX_KEYS,
   readAndSyncStageKeys,
   STAGE_KEYS_EVENT,
@@ -1972,11 +1973,11 @@ export function claimNirPassTier(
     }
   }
 
-  if (!isDev && goldenKeys > 0 && keysState.goldenKeys + goldenKeys > 99) {
+  if (!isDev && goldenKeys > 0 && keysState.goldenKeys + goldenKeys > MAX_GOLDEN_KEYS) {
     return {
       ok: false,
       reason: "golden_keys_full",
-      messageAr: "وصلت إلى الحد الأقصى للمفاتيح الذهبية (99).",
+      messageAr: `وصلت إلى الحد الأقصى للمفاتيح الذهبية (${MAX_GOLDEN_KEYS}).`,
     };
   }
 

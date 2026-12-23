@@ -1633,8 +1633,8 @@ export function mergeSnapshots(
       cartoonProgressRaw[k] = {
         ...rVal,
         ...lVal,
-        keys: Math.max(Number(rVal.keys) || 0, Number(lVal.keys) || 0),
-        goldenKeys: Math.max(Number(rVal.goldenKeys) || 0, Number(lVal.goldenKeys) || 0),
+        keys: Math.min(60, Math.max(Number(rVal.keys) || 0, Number(lVal.keys) || 0)),
+        goldenKeys: Math.min(10, Math.max(Number(rVal.goldenKeys) || 0, Number(lVal.goldenKeys) || 0)),
         gems: Math.max(Number(rVal.gems) || 0, Number(lVal.gems) || 0),
         unlockedByLang,
         dailyTop300Claims: {

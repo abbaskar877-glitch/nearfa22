@@ -163,7 +163,7 @@ function getTimeGreetingAr(): string {
 
 export function HomePage() {
   const [prefs] = usePrefs();
-  const { user, profile, signInQuick, signInWithGoogle } = useAuth();
+  const { user, profile, signInWithGoogle } = useAuth();
   const isDev = isDeveloperAdmin(user);
   const { visible: showNirPass } = useNirPassVisibility(user);
   const { level: accountLevel } = useLevelProgress();
@@ -1249,7 +1249,6 @@ export function HomePage() {
             isRegisteredUser={studyTracker.isRegisteredUser}
             globalDailyUsageSeconds={appStats.dailyUsageSeconds}
             showGlobalUsage={isDev}
-            onQuickRegister={(name) => signInQuick({ name, provider: "email" })}
             onGoogleSignIn={signInWithGoogle}
           />
         )}
@@ -4449,36 +4448,15 @@ function Top300HomeCard({
   isRegisteredUser,
   globalDailyUsageSeconds,
   showGlobalUsage = false,
-  onQuickRegister,
   onGoogleSignIn,
 }: {
   todayActiveSeconds: number;
   isRegisteredUser: boolean;
   globalDailyUsageSeconds: number | null;
   showGlobalUsage?: boolean;
-  onQuickRegister: (name: string) => Promise<string | null>;
   onGoogleSignIn: () => Promise<string | null>;
 }) {
-  const [quickName, setQuickName] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const handleQuickSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = quickName.trim();
-    if (!clean) {
-      toast.error("اكتب اسمك للظهور في التوب ٣٠٠");
-      return;
-    }
-    setBusy(true);
-    const err = await onQuickRegister(clean);
-    setBusy(false);
-    if (err) {
-      toast.error(err);
-    } else {
-      setQuickName("");
-      toast.success("تم تفعيل اسمك في التوب ٣٠٠ للجميع!");
-    }
-  };
 
   return (
     <div className="surface overflow-hidden rounded-2xl">

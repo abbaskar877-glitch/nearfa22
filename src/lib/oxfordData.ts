@@ -376,12 +376,19 @@ export interface OxfordStoryFull {
   usedWordsCount: number;
 }
 
-export const oxfordStoriesQuery = (lang = "en", level = -1, search = "") =>
-  queryOptions({
-    queryKey: ["oxford-stories", lang, level, search],
+export const oxfordStoriesQuery = (
+  lang = "en",
+  level = -1,
+  search = "",
+  uiLang?: string,
+) => {
+  const resolvedUi = uiLang || getCurrentUiLangFallback();
+  return queryOptions({
+    queryKey: ["oxford-stories", lang, resolvedUi, level, search],
     queryFn: () => {
       const qs = new URLSearchParams({
         lang,
+        uiLang: resolvedUi,
         level: String(level),
         search,
       });
@@ -390,17 +397,40 @@ export const oxfordStoriesQuery = (lang = "en", level = -1, search = "") =>
     staleTime: 300_000,
     gcTime: 3_600_000,
   });
+};
 
-export const oxfordStoryQuery = (levelId: string, groupIdx: number, lang = "en") =>
-  queryOptions({
-    queryKey: ["oxford-story", levelId, groupIdx, lang],
+export const oxfordStoryQuery = (
+  levelId: string,
+  groupIdx: number,
+  lang = "en",
+  uiLang?: string,
+) => {
+  const resolvedUi = uiLang || getCurrentUiLangFallback();
+  return queryOptions({
+    queryKey: ["oxford-story", levelId, groupIdx, lang, resolvedUi],
     queryFn: () =>
       fetchJson<OxfordStoryFull>(
-        `/api/oxford/stories/${encodeURIComponent(levelId)}/${groupIdx}?lang=${encodeURIComponent(lang)}`,
+        `/api/oxford/stories/${encodeURIComponent(levelId)}/${groupIdx}?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(resolvedUi)}`,
       ),
     staleTime: Infinity,
     gcTime: 3_600_000,
   });
+};
+
+function getCurrentUiLangFallback(): string {
+  try {
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem("lugha-prefs") : null;
+    if (raw) {
+      const parsed = JSON.parse(raw) as { uiLang?: string };
+      if (typeof parsed?.uiLang === "string" && parsed.uiLang.trim()) {
+        return parsed.uiLang.trim().toLowerCase();
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return "ar";
+}
 
 export interface OxfordUnitCompletion {
   unitId: string;

@@ -6,7 +6,13 @@ import zlib from 'zlib';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-function extractPackToDist(packPath: string, distDir: string, stripBr = false, stripPrefix = ''): void {
+function extractPackToDist(
+  packPath: string,
+  distDir: string,
+  stripBr = false,
+  stripPrefix = '',
+  keyFilter?: (relPath: string) => boolean,
+): void {
   if (!fs.existsSync(packPath)) return;
   const fd = fs.openSync(packPath, 'r');
   try {
@@ -23,6 +29,7 @@ function extractPackToDist(packPath: string, distDir: string, stripBr = false, s
       let rel = rawKey.replace(/\\/g, '/').replace(/^\/+/, '');
       if (stripPrefix && rel.startsWith(stripPrefix)) rel = rel.slice(stripPrefix.length);
       if (stripBr && rel.endsWith('.br')) rel = rel.slice(0, -3);
+      if (keyFilter && !keyFilter(rel)) continue;
       const outFile = path.resolve(distDir, rel);
       fs.mkdirSync(path.dirname(outFile), { recursive: true });
       const buf = Buffer.alloc(len);
@@ -221,6 +228,25 @@ export default defineConfig(() => {
             extractPackToDist(path.join(dataDir, 'ui-i18n.pack'), path.join(distDir, 'ui-i18n'), true, 'ui-i18n/');
             extractPackToDist(path.join(dataDir, 'public-static.pack'), distDir, true);
             extractPackToDist(path.join(dataDir, 'curriculum-packs.pack'), distDir, true);
+            for (let i = 0; i <= 8; i++) {
+              extractPackToDist(
+                path.join(dataDir, `models.pack.${i}`),
+                distDir,
+                true,
+                '',
+                (rel) => !rel.startsWith('models/spec-'),
+              );
+            }
+            const dracoSrc = path.resolve(
+              import.meta.dirname,
+              'node_modules/three/examples/jsm/libs/draco/gltf',
+            );
+            if (fs.existsSync(dracoSrc)) {
+              fs.cpSync(dracoSrc, path.resolve(distDir, 'draco'), {
+                recursive: true,
+                force: true,
+              });
+            }
           }
           // Ensure GitHub Pages SPA fallback & raw static asset serving without Jekyll filtering
           const indexHtml = path.resolve(distDir, 'index.html');

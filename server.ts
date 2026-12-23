@@ -3646,7 +3646,18 @@ async function startServer() {
     res.json(await localizeSchoolPayloadForUiLang(base, `lesson_${req.params.id}`, lang, uiLang));
   });
 
+  app.options("/api/tts", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
+    res.setHeader("Access-Control-Max-Age", "86400");
+    res.sendStatus(204);
+  });
+
   app.get("/api/tts", ttsLimiter, async (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
     const text = String(req.query.text ?? "").trim();
     const lang = String(req.query.lang ?? "en");
     const rate = Number(req.query.rate ?? 0.9);
@@ -6819,7 +6830,7 @@ async function startServer() {
   );
   if (fs.existsSync(DRACO_DIR)) {
     app.use(
-      "/draco",
+      ["/draco", "/nearfa22/draco"],
       express.static(DRACO_DIR, { maxAge: "365d", immutable: true }),
     );
   }
@@ -6827,7 +6838,7 @@ async function startServer() {
   // Serve compressed 3D anatomical and specialty models transparently from data/models or public/models
   const MODELS_DATA_DIR = path.join(__dirname, "data", "models");
   const MODELS_PUBLIC_DIR = path.join(__dirname, "public", "models");
-  app.get("/models/:filename", (req, res, next) => {
+  app.get(["/models/:filename", "/nearfa22/models/:filename"], (req, res, next) => {
     const rawName = path.basename(req.params.filename || "");
     if (!rawName || !/^[a-z0-9._-]+$/i.test(rawName)) {
       next();
@@ -6855,6 +6866,7 @@ async function startServer() {
         next();
         return;
       }
+      res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("Content-Type", contentType);
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       res.setHeader("Vary", "Accept-Encoding");
@@ -6871,6 +6883,7 @@ async function startServer() {
       res.send(packedRaw);
       return;
     }
+    res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Vary", "Accept-Encoding");

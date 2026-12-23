@@ -629,38 +629,147 @@ function padWavSilence(wavBuf: Buffer, leadMs = 120, tailMs = 150): Buffer {
   return out;
 }
 
+type StandbyEdgeEntry = {
+  voiceName: string;
+  tts: MsEdgeTTS;
+  createdAt: number;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+};
+
+const MAX_STANDBY_VOICES = 10;
+const STANDBY_TTL_MS = 40_000;
+const standbyPool = new Map<string, StandbyEdgeEntry>();
+const standbyWarming = new Set<string>();
+
+function closeStandbyEntry(entry: StandbyEdgeEntry) {
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+  try {
+    entry.tts.close();
+  } catch {
+    // ignore
+  }
+}
+
+async function runSingleEdgeTurn(
+  tts: MsEdgeTTS,
+  text: string,
+  ratePercent: string,
+  pitch: string,
+): Promise<TtsAudioResult> {
+  const { audioStream } = tts.toStream(escapeXml(text), {
+    rate: ratePercent,
+    pitch,
+  });
+  const chunks: Buffer[] = [];
+  await new Promise<void>((resolve, reject) => {
+    audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    audioStream.on("end", () => resolve());
+    audioStream.on("error", (err: Error) => reject(err));
+  });
+  const buffer = Buffer.concat(chunks);
+  if (buffer.length === 0) {
+    throw new Error("Empty TTS stream");
+  }
+  return { buffer, contentType: "audio/mpeg" };
+}
+
+async function connectFreshEdge(voiceName: string): Promise<MsEdgeTTS> {
+  const tts = new MsEdgeTTS({
+    connectionTimeoutMs: 4200,
+    synthesisTimeoutMs: 7000,
+  });
+  await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+  return tts;
+}
+
+function prewarmEdgeStandby(voiceName: string): void {
+  if (standbyPool.has(voiceName) || standbyWarming.has(voiceName)) return;
+  if (standbyPool.size >= MAX_STANDBY_VOICES) {
+    const oldestKey = standbyPool.keys().next().value;
+    if (oldestKey) {
+      const old = standbyPool.get(oldestKey);
+      standbyPool.delete(oldestKey);
+      if (old) closeStandbyEntry(old);
+    }
+  }
+  standbyWarming.add(voiceName);
+  void connectFreshEdge(voiceName)
+    .then((tts) => {
+      standbyWarming.delete(voiceName);
+      if (standbyPool.has(voiceName)) {
+        try {
+          tts.close();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      const entry: StandbyEdgeEntry = {
+        voiceName,
+        tts,
+        createdAt: Date.now(),
+        idleTimer: setTimeout(() => {
+          const cur = standbyPool.get(voiceName);
+          if (cur === entry) {
+            standbyPool.delete(voiceName);
+            closeStandbyEntry(entry);
+          }
+        }, STANDBY_TTL_MS),
+      };
+      entry.idleTimer?.unref?.();
+      standbyPool.set(voiceName, entry);
+    })
+    .catch(() => {
+      standbyWarming.delete(voiceName);
+    });
+}
+
 async function synthesizeWithEdge(
   text: string,
   voiceName: string,
   ratePercent: string,
   pitch = "+0Hz",
 ): Promise<TtsAudioResult> {
-  const tts = new MsEdgeTTS({
-    connectionTimeoutMs: 4500,
-    synthesisTimeoutMs: 8000,
-  });
-  try {
-    await tts.setMetadata(
-      voiceName,
-      OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3,
-    );
-    const { audioStream } = tts.toStream(escapeXml(text), {
-      rate: ratePercent,
-      pitch,
-    });
-    const chunks: Buffer[] = [];
-    await new Promise<void>((resolve, reject) => {
-      audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
-      audioStream.on("end", () => resolve());
-      audioStream.on("error", (err: Error) => reject(err));
-    });
-    const buffer = Buffer.concat(chunks);
-    if (buffer.length === 0) {
-      throw new Error("Empty TTS stream");
+  const standby = standbyPool.get(voiceName);
+  if (standby) {
+    standbyPool.delete(voiceName);
+    if (standby.idleTimer) {
+      clearTimeout(standby.idleTimer);
+      standby.idleTimer = null;
     }
-    return { buffer, contentType: "audio/mpeg" };
+    try {
+      const result = await runSingleEdgeTurn(standby.tts, text, ratePercent, pitch);
+      try {
+        standby.tts.close();
+      } catch {
+        // ignore
+      }
+      prewarmEdgeStandby(voiceName);
+      return result;
+    } catch {
+      try {
+        standby.tts.close();
+      } catch {
+        // ignore
+      }
+      // Fall through cleanly to a fresh connection below
+    }
+  }
+
+  const fresh = await connectFreshEdge(voiceName);
+  try {
+    const result = await runSingleEdgeTurn(fresh, text, ratePercent, pitch);
+    prewarmEdgeStandby(voiceName);
+    return result;
   } finally {
-    tts.close();
+    try {
+      fresh.close();
+    } catch {
+      // ignore
+    }
   }
 }
 

@@ -71,9 +71,10 @@ interface NerveMeshEntry {
   nameAr: string;
 }
 
-const BRAIN_GLB_URL = "/models/brain.glb";
-const SPINAL_CORD_GLB_URL = "/models/spinal-cord.glb";
-const NERVES_GLB_URL = "/models/nerves.glb";
+const MODEL_BASE = `${(import.meta.env.BASE_URL || "/").replace(/\/$/, "")}/models`;
+const BRAIN_GLB_URL = `${MODEL_BASE}/brain.glb`;
+const SPINAL_CORD_GLB_URL = `${MODEL_BASE}/spinal-cord.glb`;
+const NERVES_GLB_URL = `${MODEL_BASE}/nerves.glb`;
 
 // Exact millimeter-to-world co-registration constants verified against /models/skeleton.glb (1.74m)
 const SKELETON_RAW_HEIGHT = 4.105752468109131;

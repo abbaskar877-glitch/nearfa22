@@ -21,19 +21,25 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function tokenEmail() {
+      return ('email' in request.auth.token && request.auth.token.email is string)
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
     function isPrimaryAdmin() {
-      return isVerified() && request.auth.token.email == 'ak44801991@gmail.com';
+      return isVerified() && tokenEmail() == 'ak44801991@gmail.com';
     }
 
     function isAdmin() {
       return isVerified() && (
-        request.auth.token.email == 'ak44801991@gmail.com'
+        tokenEmail() == 'ak44801991@gmail.com'
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
     function isReportsModerator() {
-      return isVerified() && request.auth.token.email == 'roorozozo966@gmail.com';
+      return isVerified() && tokenEmail() == 'roorozozo966@gmail.com';
     }
 
     function isValidId(id) {
@@ -950,13 +956,13 @@ service cloud.firestore {
         isPrimaryAdmin()
         || (isVerified() && (
           resource.data.targetUserId == request.auth.uid
-          || resource.data.targetEmail == request.auth.token.email
+          || resource.data.targetEmail == tokenEmail()
         ))
       );
       allow list: if isPrimaryAdmin()
         || (isVerified() && (
           resource.data.targetUserId == request.auth.uid
-          || resource.data.targetEmail == request.auth.token.email
+          || resource.data.targetEmail == tokenEmail()
         ));
       allow create: if isPrimaryAdmin()
         && isValidId(giftId)
@@ -973,7 +979,7 @@ service cloud.firestore {
         && incoming().claimedByUid == request.auth.uid
         && incoming().claimedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt', 'claimedByUid', 'claimedByName'])
-        && (existing().targetUserId == request.auth.uid || existing().targetEmail == request.auth.token.email);
+        && (existing().targetUserId == request.auth.uid || existing().targetEmail == tokenEmail());
       allow delete: if isValidId(giftId) && isPrimaryAdmin();
     }
 
@@ -991,7 +997,7 @@ service cloud.firestore {
             (isPrimaryAdmin() && incoming().senderRole == 'dev')
             || (isReportsModerator() && incoming().senderRole == 'mod')
           )
-          && incoming().senderEmail == request.auth.token.email
+          && incoming().senderEmail == tokenEmail()
           && incoming().text is string && incoming().text.size() <= 2000
           && (!('imageDataUrl' in incoming()) || (incoming().imageDataUrl is string && incoming().imageDataUrl.size() <= 480000))
           && incoming().createdAt == request.time;
@@ -1024,7 +1030,7 @@ service cloud.firestore {
             existing().targetMode == 'all'
             || (isVerified() && (
               request.auth.uid in existing().targetUserIds
-              || request.auth.token.email in existing().targetEmails
+              || tokenEmail() in existing().targetEmails
             ))
           )
         );
@@ -1046,7 +1052,7 @@ service cloud.firestore {
         && incoming().pollOptions is list && incoming().pollOptions.size() <= 8
         && incoming().active is bool
         && incoming().createdByUid == request.auth.uid
-        && incoming().createdByEmail == request.auth.token.email
+        && incoming().createdByEmail == tokenEmail()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isPrimaryAdmin()

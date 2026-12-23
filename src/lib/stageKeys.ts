@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 export const MAX_KEYS = 15;
-export const COMPENSATION_MAX_KEYS = 200;
+export const COMPENSATION_MAX_KEYS = 60;
+export const MAX_GOLDEN_KEYS = 10;
 export const FREE_KEYS_CAP = 9;
 export const INITIAL_KEYS = 9;
 export const INITIAL_GOLDEN_KEYS = 2;
@@ -66,7 +67,7 @@ function clampKeys(val: unknown, fallback = 0): number {
 function clampGoldenKeys(val: unknown, fallback = 0): number {
   const n = Math.floor(Number(val));
   if (!Number.isFinite(n)) return fallback;
-  return Math.min(99, Math.max(0, n));
+  return Math.min(MAX_GOLDEN_KEYS, Math.max(0, n));
 }
 
 function clampGems(val: unknown, fallback = 0): number {
@@ -161,9 +162,17 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
     } else {
       const parsed = JSON.parse(raw) as Partial<StageKeysStoreState>;
       const rawLast = Number(parsed.lastFreeKeyAt);
+      const clampedKeys = clampKeys(parsed.keys, INITIAL_KEYS);
+      const clampedGolden = clampGoldenKeys(parsed.goldenKeys, INITIAL_GOLDEN_KEYS);
+      if (
+        (typeof parsed.keys === "number" && parsed.keys !== clampedKeys) ||
+        (typeof parsed.goldenKeys === "number" && parsed.goldenKeys !== clampedGolden)
+      ) {
+        needsWrite = true;
+      }
       state = {
-        keys: clampKeys(parsed.keys, INITIAL_KEYS),
-        goldenKeys: clampGoldenKeys(parsed.goldenKeys, INITIAL_GOLDEN_KEYS),
+        keys: clampedKeys,
+        goldenKeys: clampedGolden,
         gems: clampGems(parsed.gems, 0),
         vouchers: clampGems(parsed.vouchers, 0),
         lastFreeKeyAt:
@@ -269,7 +278,7 @@ export function addGoldenKeys(amount: number, now = Date.now()): {
   const current = readAndSyncStageKeys(now);
   if (add <= 0) return { state: current, added: 0 };
 
-  const nextGolden = Math.min(99, current.goldenKeys + add);
+  const nextGolden = Math.min(MAX_GOLDEN_KEYS, current.goldenKeys + add);
   const added = nextGolden - current.goldenKeys;
   const nextState: StageKeysStoreState = {
     ...current,
@@ -502,7 +511,7 @@ export function syncTop300RankRewards(
 
   if (rank >= 1 && rank <= 3) {
     const targetGolden = rank === 1 ? 3 : rank === 2 ? 2 : 1;
-    const clamped = Math.min(99, nextGolden + targetGolden);
+    const clamped = Math.min(MAX_GOLDEN_KEYS, nextGolden + targetGolden);
     goldenGranted = clamped - nextGolden;
     nextGolden = clamped;
     nextGoldenTierGranted = targetGolden;
@@ -566,7 +575,7 @@ export function grantCompensationGiftIfEligible(now = Date.now()): CompensationG
 
   const current = readAndSyncStageKeys(now);
   const nextKeys = Math.min(COMPENSATION_MAX_KEYS, current.keys + COMPENSATION_NORMAL_KEYS);
-  const nextGolden = Math.min(99, current.goldenKeys + COMPENSATION_GOLDEN_KEYS);
+  const nextGolden = Math.min(MAX_GOLDEN_KEYS, current.goldenKeys + COMPENSATION_GOLDEN_KEYS);
   const normalAdded = Math.max(0, nextKeys - current.keys);
   const goldenAdded = Math.max(0, nextGolden - current.goldenKeys);
 

@@ -565,13 +565,44 @@ export async function resolveStaticApiFallback(
 
     // ── Illustrated Stories ───────────────────────────────────────────────────
     if (path === '/api/illustrated-stories') {
-      const data = await loadJson<{
-        catalog: { stories: Array<Record<string, unknown>>; counts: Record<string, number> };
-        detailsById: Record<string, unknown>;
-      }>(nativeFetch, 'illustrated-stories.json');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTitles, targetTrans, uiTitles, uiTrans] = await Promise.all([
+        loadJson<{
+          catalog: { stories: Array<Record<string, unknown>>; counts: Record<string, number> };
+          detailsById: Record<string, unknown>;
+        }>(nativeFetch, 'illustrated-stories.json'),
+        loadLangStoryTitles(nativeFetch, lang),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangStoryTitles(nativeFetch, uiBase)
+          : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
+      const localized: Array<Record<string, unknown>> = data.catalog.stories.map((s) => {
+        const id = String(s.id ?? '');
+        const enTitle = String(s.title ?? '');
+        const nextTitle =
+          lang === 'en'
+            ? enTitle
+            : readStoryTitleEntry(targetTitles, id, enTitle) ||
+              translateLineWithDict(enTitle, targetTrans)?.text ||
+              enTitle;
+        const nextAlt =
+          uiBase === 'ar'
+            ? String(s.arabicTitle ?? '')
+            : uiBase === 'en'
+              ? enTitle
+              : readStoryTitleEntry(uiTitles, id, enTitle) ||
+                translateLineWithDict(enTitle, uiTrans)?.text ||
+                enTitle;
+        return { ...s, title: nextTitle, arabicTitle: nextAlt };
+      });
       const level = (q.get('level') ?? 'all').trim().toUpperCase();
       const search = (q.get('search') ?? '').trim().toLowerCase();
-      const stories = data.catalog.stories.filter((s) => {
+      const stories = localized.filter((s) => {
         if (level !== 'ALL' && String(s.level ?? '').toUpperCase() !== level) return false;
         if (!search) return true;
         return (
@@ -586,12 +617,80 @@ export async function resolveStaticApiFallback(
     const illMatch = path.match(/^\/api\/illustrated-stories\/([^/]+)$/);
     if (illMatch) {
       const id = decodeURIComponent(illMatch[1]);
-      const data = await loadJson<{ detailsById: Record<string, unknown> }>(
-        nativeFetch,
-        'illustrated-stories.json',
-      );
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTitles, targetTrans, uiTitles, uiTrans] = await Promise.all([
+        loadJson<{ detailsById: Record<string, Record<string, unknown>> }>(
+          nativeFetch,
+          'illustrated-stories.json',
+        ),
+        loadLangStoryTitles(nativeFetch, lang),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangStoryTitles(nativeFetch, uiBase)
+          : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
       const found = data.detailsById[id];
-      return found ? jsonResponse(found) : jsonResponse({ error: 'القصة المصورة غير موجودة' }, 404);
+      if (!found) return jsonResponse({ error: 'القصة المصورة غير موجودة' }, 404);
+      const enTitle = String(found.title ?? '');
+      const nextTitle =
+        lang === 'en'
+          ? enTitle
+          : readStoryTitleEntry(targetTitles, id, enTitle) ||
+            translateLineWithDict(enTitle, targetTrans)?.text ||
+            enTitle;
+      const nextArabicTitle =
+        uiBase === 'ar'
+          ? String(found.arabicTitle ?? '')
+          : uiBase === 'en'
+            ? enTitle
+            : readStoryTitleEntry(uiTitles, id, enTitle) ||
+              translateLineWithDict(enTitle, uiTrans)?.text ||
+              enTitle;
+      const rawScenes = Array.isArray(found.scenes)
+        ? (found.scenes as Array<Record<string, unknown>>)
+        : [];
+      const scenes = rawScenes.map((sc) => {
+        const enText = String(sc.text ?? '');
+        const hit = lang !== 'en' ? translateLineWithDict(enText, targetTrans) : null;
+        const nextText = hit?.text ?? enText;
+        const rawPron = hit?.pron ?? String(sc.pron ?? '');
+        const uiHit = uiBase !== 'ar' && uiBase !== 'en' ? translateLineWithDict(enText, uiTrans) : null;
+        const nextArabic =
+          uiBase === 'ar' ? String(sc.arabic ?? '') : uiBase === 'en' ? enText : uiHit?.text ?? enText;
+        return {
+          ...sc,
+          text: nextText,
+          arabic: nextArabic,
+          pron: localizeClientPhonetic(rawPron, nextText, lang, { uiLang: uiBase }),
+        };
+      });
+      const rawVocab = Array.isArray(found.vocab)
+        ? (found.vocab as Array<Record<string, unknown>>)
+        : [];
+      const vocab = rawVocab.map((v) => {
+        const enWord = String(v.word ?? '');
+        const hit = lang !== 'en' ? translateLineWithDict(enWord, targetTrans) : null;
+        const nextWord = hit?.text ?? enWord;
+        const rawPron = hit?.pron ?? String(v.pron ?? '');
+        const uiHit = uiBase !== 'ar' && uiBase !== 'en' ? translateLineWithDict(enWord, uiTrans) : null;
+        return {
+          ...v,
+          word: nextWord,
+          ar: uiBase === 'ar' ? String(v.ar ?? '') : uiBase === 'en' ? enWord : uiHit?.text ?? enWord,
+          pron: localizeClientPhonetic(rawPron, nextWord, lang, { uiLang: uiBase }),
+        };
+      });
+      return jsonResponse({
+        ...found,
+        title: nextTitle,
+        arabicTitle: nextArabicTitle,
+        scenes,
+        vocab,
+      });
     }
 
     // ── Sentences ─────────────────────────────────────────────────────────────
@@ -753,13 +852,33 @@ export async function resolveStaticApiFallback(
 
     // ── Path Stories ──────────────────────────────────────────────────────────
     if (path === '/api/path-stories') {
-      const data = await loadJson<{
-        catalog: Array<Record<string, unknown>>;
-        detailsByUnit: Record<string, unknown>;
-      }>(nativeFetch, 'path-stories.json');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<{
+          catalog: Array<Record<string, unknown>>;
+          detailsByUnit: Record<string, unknown>;
+        }>(nativeFetch, 'path-stories.json'),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
+      const localizedCatalog: Array<Record<string, unknown>> = data.catalog.map((s) => {
+        const enTitle = String(s.title ?? '');
+        const nextTitle =
+          lang === 'en' ? enTitle : translateLineWithDict(enTitle, targetTrans)?.text ?? enTitle;
+        const nextAlt =
+          uiBase === 'ar'
+            ? String(s.arabicTitle ?? '')
+            : uiBase === 'en'
+              ? enTitle
+              : translateLineWithDict(enTitle, uiTrans)?.text ?? enTitle;
+        return { ...s, title: nextTitle, arabicTitle: nextAlt };
+      });
       const level = Number(q.get('level') ?? -1);
       const search = (q.get('search') ?? '').trim().toLowerCase();
-      const filtered = data.catalog.filter((s) => {
+      const filtered = localizedCatalog.filter((s) => {
         if (level >= 0 && Number(s.level) !== level) return false;
         if (!search) return true;
         return (
@@ -773,12 +892,70 @@ export async function resolveStaticApiFallback(
 
     const pathStoryMatch = path.match(/^\/api\/path-stories\/(\d+)$/);
     if (pathStoryMatch) {
-      const data = await loadJson<{ detailsByUnit: Record<string, unknown> }>(
-        nativeFetch,
-        'path-stories.json',
-      );
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<{ detailsByUnit: Record<string, Record<string, unknown>> }>(
+          nativeFetch,
+          'path-stories.json',
+        ),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
       const found = data.detailsByUnit[pathStoryMatch[1]];
-      return found ? jsonResponse(found) : jsonResponse({ error: 'قصة الوحدة غير موجودة' }, 404);
+      if (!found) return jsonResponse({ error: 'قصة الوحدة غير موجودة' }, 404);
+      const ver = (found.version || {}) as Record<string, unknown>;
+      const ar = (found.arabic || {}) as Record<string, unknown>;
+      const enTitle = String(ver.title ?? '');
+      const enLines = Array.isArray(ver.lines) ? (ver.lines as string[]) : [];
+      const baseProns = Array.isArray(ver.pron) ? (ver.pron as string[]) : [];
+      const nextTitle =
+        lang === 'en' ? enTitle : translateLineWithDict(enTitle, targetTrans)?.text ?? enTitle;
+      const nextLines =
+        lang === 'en'
+          ? enLines
+          : enLines.map((line) => translateLineWithDict(line, targetTrans)?.text ?? line);
+      const nextPron = (
+        lang === 'en'
+          ? baseProns
+          : enLines.map((line, i) => translateLineWithDict(line, targetTrans)?.pron ?? baseProns[i] ?? '')
+      ).map((p, i) => localizeClientPhonetic(p ?? '', nextLines[i] ?? '', lang, { uiLang: uiBase }));
+      const nextArabicTitle =
+        uiBase === 'ar'
+          ? String(ar.title ?? '')
+          : uiBase === 'en'
+            ? enTitle
+            : translateLineWithDict(enTitle, uiTrans)?.text ?? enTitle;
+      const nextArabicLines =
+        uiBase === 'ar'
+          ? (Array.isArray(ar.lines) ? (ar.lines as string[]) : enLines)
+          : uiBase === 'en'
+            ? enLines
+            : enLines.map((line) => translateLineWithDict(line, uiTrans)?.text ?? line);
+      const rawUnitWords = Array.isArray(found.unitWords)
+        ? (found.unitWords as Array<Record<string, unknown>>)
+        : [];
+      const unitWords = rawUnitWords.map((uw) => {
+        const wEn = String(uw.target ?? '');
+        const hit = lang !== 'en' ? translateLineWithDict(wEn, targetTrans) : null;
+        const wTarget = hit?.text ?? wEn;
+        const rawP = hit?.pron ?? String(uw.pron ?? '');
+        const uiHit = uiBase !== 'ar' && uiBase !== 'en' ? translateLineWithDict(wEn, uiTrans) : null;
+        return {
+          ...uw,
+          target: wTarget,
+          gloss: uiBase === 'ar' ? String(uw.gloss ?? '') : uiBase === 'en' ? wEn : uiHit?.text ?? wEn,
+          pron: localizeClientPhonetic(rawP, wTarget, lang, { uiLang: uiBase }),
+        };
+      });
+      return jsonResponse({
+        ...found,
+        version: { ...ver, title: nextTitle, lines: nextLines, pron: nextPron },
+        arabic: { ...ar, title: nextArabicTitle, lines: nextArabicLines },
+        unitWords,
+      });
     }
 
     // ── Oxford 5000 ───────────────────────────────────────────────────────────
@@ -908,13 +1085,30 @@ export async function resolveStaticApiFallback(
     }
 
     if (path === '/api/oxford/stories') {
-      const data = await loadJson<{ catalog: Array<Record<string, unknown>> }>(
-        nativeFetch,
-        'oxford-stories.json',
-      );
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<{ catalog: Array<Record<string, unknown>> }>(nativeFetch, 'oxford-stories.json'),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
+      const localized: Array<Record<string, unknown>> = data.catalog.map((s) => {
+        const enTitle = String(s.title ?? '');
+        const nextTitle =
+          lang === 'en' ? enTitle : translateLineWithDict(enTitle, targetTrans)?.text ?? enTitle;
+        const nextAlt =
+          uiBase === 'ar'
+            ? String(s.arabicTitle ?? '')
+            : uiBase === 'en'
+              ? enTitle
+              : translateLineWithDict(enTitle, uiTrans)?.text ?? enTitle;
+        return { ...s, title: nextTitle, arabicTitle: nextAlt };
+      });
       const level = q.has('level') ? Number(q.get('level')) : -1;
       const search = (q.get('search') ?? '').trim().toLowerCase();
-      const filtered = data.catalog.filter((s) => {
+      const filtered = localized.filter((s) => {
         if (level >= 0 && Number(s.level) !== level) return false;
         if (!search) return true;
         return (
@@ -928,12 +1122,70 @@ export async function resolveStaticApiFallback(
     const oxStoryMatch = path.match(/^\/api\/oxford\/stories\/([^/]+)\/(\d+)$/);
     if (oxStoryMatch) {
       const key = `${decodeURIComponent(oxStoryMatch[1])}:${oxStoryMatch[2]}`;
-      const data = await loadJson<{ detailsByKey: Record<string, unknown> }>(
-        nativeFetch,
-        'oxford-stories.json',
-      );
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<{ detailsByKey: Record<string, Record<string, unknown>> }>(
+          nativeFetch,
+          'oxford-stories.json',
+        ),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
       const found = data.detailsByKey[key];
-      return found ? jsonResponse(found) : jsonResponse({ error: 'قصة هذه الوحدة غير موجودة' }, 404);
+      if (!found) return jsonResponse({ error: 'قصة هذه الوحدة غير موجودة' }, 404);
+      const ver = (found.version || {}) as Record<string, unknown>;
+      const ar = (found.arabic || {}) as Record<string, unknown>;
+      const enTitle = String(ver.title ?? '');
+      const enLines = Array.isArray(ver.lines) ? (ver.lines as string[]) : [];
+      const baseProns = Array.isArray(ver.pron) ? (ver.pron as string[]) : [];
+      const nextTitle =
+        lang === 'en' ? enTitle : translateLineWithDict(enTitle, targetTrans)?.text ?? enTitle;
+      const nextLines =
+        lang === 'en'
+          ? enLines
+          : enLines.map((line) => translateLineWithDict(line, targetTrans)?.text ?? line);
+      const nextPron = (
+        lang === 'en'
+          ? baseProns
+          : enLines.map((line, i) => translateLineWithDict(line, targetTrans)?.pron ?? baseProns[i] ?? '')
+      ).map((p, i) => localizeClientPhonetic(p ?? '', nextLines[i] ?? '', lang, { uiLang: uiBase }));
+      const nextArabicTitle =
+        uiBase === 'ar'
+          ? String(ar.title ?? '')
+          : uiBase === 'en'
+            ? enTitle
+            : translateLineWithDict(enTitle, uiTrans)?.text ?? enTitle;
+      const nextArabicLines =
+        uiBase === 'ar'
+          ? (Array.isArray(ar.lines) ? (ar.lines as string[]) : enLines)
+          : uiBase === 'en'
+            ? enLines
+            : enLines.map((line) => translateLineWithDict(line, uiTrans)?.text ?? line);
+      const rawUnitWords = Array.isArray(found.unitWords)
+        ? (found.unitWords as Array<Record<string, unknown>>)
+        : [];
+      const unitWords = rawUnitWords.map((uw) => {
+        const wEn = String(uw.target ?? '');
+        const hit = lang !== 'en' ? translateLineWithDict(wEn, targetTrans) : null;
+        const wTarget = hit?.text ?? wEn;
+        const rawP = hit?.pron ?? String(uw.pron ?? '');
+        const uiHit = uiBase !== 'ar' && uiBase !== 'en' ? translateLineWithDict(wEn, uiTrans) : null;
+        return {
+          ...uw,
+          target: wTarget,
+          gloss: uiBase === 'ar' ? String(uw.gloss ?? '') : uiBase === 'en' ? wEn : uiHit?.text ?? wEn,
+          pron: localizeClientPhonetic(rawP, wTarget, lang, { uiLang: uiBase }),
+        };
+      });
+      return jsonResponse({
+        ...found,
+        version: { ...ver, title: nextTitle, lines: nextLines, pron: nextPron },
+        arabic: { ...ar, title: nextArabicTitle, lines: nextArabicLines },
+        unitWords,
+      });
     }
 
     // ── Places ────────────────────────────────────────────────────────────────

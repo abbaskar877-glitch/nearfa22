@@ -93,7 +93,7 @@ function formatCompactDuration(sec: number): string {
 
 export function Top300Page() {
   const navigate = useNavigate();
-  const { user, profile, signInWithGoogle, signInQuick } = useAuth();
+  const { user, profile, signInWithGoogle } = useAuth();
   const isDev = isDeveloperAdmin(user);
   const tracker = useRealStudyTrackerState();
   const appStats = useAppUserStats();
@@ -112,8 +112,6 @@ export function Top300Page() {
   const [nicknameDraft, setNicknameDraft] = useState(privacy.customNickname);
 
   const [authBusy, setAuthBusy] = useState(false);
-  const [quickName, setQuickName] = useState("");
-  const [showQuickForm, setShowQuickForm] = useState(true);
 
   const activePeriodMeta = useMemo(
     () => PERIOD_TABS.find((t) => t.id === period) ?? PERIOD_TABS[0],
@@ -271,26 +269,6 @@ export function Top300Page() {
       toast.error(err);
     } else {
       toast.success("تم ربط حساب Google وتثبيت وقتك في التوب ٣٠٠");
-      void loadLeaderboard(false);
-    }
-  };
-
-  const handleQuickRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    pulseLearningActivity();
-    if (!quickName.trim()) {
-      toast.error("اكتب اسمك أولاً");
-      return;
-    }
-    setAuthBusy(true);
-    const err = await signInQuick({ name: quickName.trim(), provider: "email" });
-    setAuthBusy(false);
-    if (err) {
-      toast.error(err);
-    } else {
-      toast.success("تم إنشاء حسابك وربط وقتك الفعلي بالتوب ٣٠٠");
-      setQuickName("");
-      setShowQuickForm(false);
       void loadLeaderboard(false);
     }
   };

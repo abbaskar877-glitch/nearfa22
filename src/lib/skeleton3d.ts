@@ -83,7 +83,8 @@ interface BoneMeshEntry {
   layerVisible: boolean;
 }
 
-const SKELETON_GLB_URL = "/models/skeleton.glb";
+const MODEL_BASE = `${(import.meta.env.BASE_URL || "/").replace(/\/$/, "")}/models`;
+const SKELETON_GLB_URL = `${MODEL_BASE}/skeleton.glb`;
 const TARGET_HEIGHT_METERS = 1.74;
 
 const BATCH_COLORS = {

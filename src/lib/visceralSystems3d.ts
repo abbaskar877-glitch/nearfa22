@@ -108,26 +108,28 @@ function composeXform(
   );
 }
 
+const MODEL_BASE = `${(import.meta.env.BASE_URL || "/").replace(/\/$/, "")}/models`;
+
 const MODEL_URLS: Record<VisceralSourceModel, string> = {
-  heart: "/models/heart.glb",
-  vessels: "/models/vessels.glb",
-  nose: "/models/nose.glb",
-  larynx: "/models/larynx.glb",
-  lungs: "/models/lungs.glb",
-  muscles_diaphragm: "/models/muscles.glb",
-  kidneys: "/models/kidneys.glb",
-  bladder: "/models/bladder.glb",
-  brain_endo: "/models/brain.glb",
-  thyroid: "/models/thyroid.glb",
-  adrenals: "/models/adrenals.glb",
-  pancreas: "/models/pancreas.glb",
-  thymus: "/models/thymus.glb",
-  spleen: "/models/spleen.glb",
-  lymph_node: "/models/lymph-node.glb",
-  skeleton_marrow: "/models/skeleton.glb",
-  reproductive_female: "/models/reproductive.glb",
-  prostate_male: "/models/prostate.glb",
-  skin: "/models/skin.glb",
+  heart: `${MODEL_BASE}/heart.glb`,
+  vessels: `${MODEL_BASE}/vessels.glb`,
+  nose: `${MODEL_BASE}/nose.glb`,
+  larynx: `${MODEL_BASE}/larynx.glb`,
+  lungs: `${MODEL_BASE}/lungs.glb`,
+  muscles_diaphragm: `${MODEL_BASE}/muscles.glb`,
+  kidneys: `${MODEL_BASE}/kidneys.glb`,
+  bladder: `${MODEL_BASE}/bladder.glb`,
+  brain_endo: `${MODEL_BASE}/brain.glb`,
+  thyroid: `${MODEL_BASE}/thyroid.glb`,
+  adrenals: `${MODEL_BASE}/adrenals.glb`,
+  pancreas: `${MODEL_BASE}/pancreas.glb`,
+  thymus: `${MODEL_BASE}/thymus.glb`,
+  spleen: `${MODEL_BASE}/spleen.glb`,
+  lymph_node: `${MODEL_BASE}/lymph-node.glb`,
+  skeleton_marrow: `${MODEL_BASE}/skeleton.glb`,
+  reproductive_female: `${MODEL_BASE}/reproductive.glb`,
+  prostate_male: `${MODEL_BASE}/prostate.glb`,
+  skin: `${MODEL_BASE}/skin.glb`,
 };
 
 const MODEL_TRANSFORMS: Record<VisceralSourceModel, THREE.Matrix4> = {

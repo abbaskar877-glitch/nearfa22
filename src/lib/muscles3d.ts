@@ -72,7 +72,8 @@ interface MuscleMeshEntry {
   currentlyVisible: boolean;
 }
 
-const MUSCLES_GLB_URL = "/models/muscles.glb";
+const MODEL_BASE = `${(import.meta.env.BASE_URL || "/").replace(/\/$/, "")}/models`;
+const MUSCLES_GLB_URL = `${MODEL_BASE}/muscles.glb`;
 
 // Exact millimeter-to-world co-registration constants matching /models/skeleton.glb
 const SKELETON_RAW_HEIGHT = 4.105752468109131;

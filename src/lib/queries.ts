@@ -5,6 +5,7 @@ import type {
 } from "./cartoons";
 import type { PodcastEpisodeFull, PodcastsListResponse } from "./podcasts";
 import type { StagePayload } from "./questions";
+import { getCurrentUiLang } from "./prefs";
 import type { SpecialtyLabPayload } from "./specialtyLabsData";
 
 export interface StorySummary {
@@ -60,12 +61,18 @@ async function fetchJson<T>(url: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export const storiesQuery = (lang: string, level = -1, search = "") =>
+export const storiesQuery = (
+  lang: string,
+  level = -1,
+  search = "",
+  uiLang = getCurrentUiLang(),
+) =>
   queryOptions({
-    queryKey: ["stories", lang, level, search],
+    queryKey: ["stories", lang, uiLang, level, search],
     queryFn: () => {
       const qs = new URLSearchParams({
         lang,
+        uiLang,
         level: String(level),
         search,
       });
@@ -74,12 +81,12 @@ export const storiesQuery = (lang: string, level = -1, search = "") =>
     staleTime: 600_000,
   });
 
-export const storyQuery = (lang: string, id: string) =>
+export const storyQuery = (lang: string, id: string, uiLang = getCurrentUiLang()) =>
   queryOptions({
-    queryKey: ["story", lang, id],
+    queryKey: ["story", lang, uiLang, id],
     queryFn: () =>
       fetchJson<StoryFull>(
-        `/api/story/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}`,
+        `/api/story/${encodeURIComponent(id)}?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(uiLang)}`,
       ),
     staleTime: Infinity,
   });
@@ -138,12 +145,18 @@ export interface PathStoryFull {
   usedWordsCount: number;
 }
 
-export const pathStoriesQuery = (lang: string, level = -1, search = "") =>
+export const pathStoriesQuery = (
+  lang: string,
+  level = -1,
+  search = "",
+  uiLang = getCurrentUiLang(),
+) =>
   queryOptions({
-    queryKey: ["path-stories", lang, level, search],
+    queryKey: ["path-stories", lang, uiLang, level, search],
     queryFn: () => {
       const qs = new URLSearchParams({
         lang,
+        uiLang,
         level: String(level),
         search,
       });
@@ -153,12 +166,12 @@ export const pathStoriesQuery = (lang: string, level = -1, search = "") =>
     gcTime: 3600_000,
   });
 
-export const pathStoryQuery = (lang: string, unitId: number) =>
+export const pathStoryQuery = (lang: string, unitId: number, uiLang = getCurrentUiLang()) =>
   queryOptions({
-    queryKey: ["path-story", lang, unitId],
+    queryKey: ["path-story", lang, uiLang, unitId],
     queryFn: () =>
       fetchJson<PathStoryFull>(
-        `/api/path-stories/${unitId}?lang=${encodeURIComponent(lang)}`,
+        `/api/path-stories/${unitId}?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(uiLang)}`,
       ),
     staleTime: Infinity,
     gcTime: 3600_000,

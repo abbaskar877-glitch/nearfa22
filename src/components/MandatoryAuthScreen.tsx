@@ -53,6 +53,15 @@ export function MandatoryAuthScreen() {
     return null;
   });
 
+  useEffect(() => {
+    const onRedirErr = (ev: Event) => {
+      const msg = (ev as CustomEvent<string>).detail;
+      if (msg) setErrorMsg(msg);
+    };
+    window.addEventListener("nearfa-google-redirect-error", onRedirErr);
+    return () => window.removeEventListener("nearfa-google-redirect-error", onRedirErr);
+  }, []);
+
   const inAppInfo = detectInAppBrowser();
   const currentHost = typeof window !== "undefined" ? window.location.hostname : "";
   const isUnauthorizedDomainError = Boolean(errorMsg && errorMsg.includes("Authorized domains"));

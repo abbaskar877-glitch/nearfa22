@@ -59,12 +59,10 @@ export function UserStoryComposerPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [prefs] = usePrefs();
-  const { user, profile, ready, signInWithGoogle, signInQuick } = useAuth();
+  const { user, profile, ready, signInWithGoogle } = useAuth();
 
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Quick sign-in state when guest opens composer
-  const [quickName, setQuickName] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
   // Existing story metadata
@@ -428,18 +426,6 @@ export function UserStoryComposerPage() {
       const msg = await signInWithGoogle();
       if (msg) toast.error(msg);
       else toast.success("تم تسجيل الدخول بنجاح");
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleQuickLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthBusy(true);
-    try {
-      const msg = await signInQuick({ name: quickName });
-      if (msg) toast.error(msg);
-      else toast.success("أهلاً بك! يمكنك الآن نشر قصتك للجميع");
     } finally {
       setAuthBusy(false);
     }

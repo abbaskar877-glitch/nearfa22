@@ -937,6 +937,22 @@ function getSharedAudioCtx(): AudioContext | null {
   }
 }
 
+function unlockSharedAudioCtx(): void {
+  const ctx = getSharedAudioCtx();
+  if (ctx && ctx.state === "suspended") {
+    void ctx.resume().catch(() => {});
+  }
+}
+
+const CANONICAL_TTS_ORIGIN =
+  "https://ais-pre-ax3ywggljgrispzvkt7if6-328205364334.europe-west1.run.app";
+
+function isStaticTtsHost(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname.toLowerCase();
+  return /(^|\.)github\.io$/.test(host);
+}
+
 function padDecodedBufferSilence(ctx: AudioContext, buf: AudioBuffer): AudioBuffer {
   const sr = buf.sampleRate;
   const chCount = buf.numberOfChannels;
@@ -1112,6 +1128,29 @@ export async function playDecodedSpeechUrl(
   return handle;
 }
 
+async function fetchAudioBlobFromEndpoint(url: string, timeoutMs: number): Promise<Blob> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, {
+      signal: controller?.signal,
+      cache: "force-cache",
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct && !ct.startsWith("audio/") && !ct.includes("octet-stream")) {
+      throw new Error(`Invalid TTS content-type: ${ct}`);
+    }
+    const blob = await res.blob();
+    if (!blob.size || (blob.type && !blob.type.toLowerCase().startsWith("audio/") && blob.type !== "application/octet-stream")) {
+      throw new Error("Empty or invalid audio blob");
+    }
+    return blob;
+  } finally {
+    if (timeoutId !== null) window.clearTimeout(timeoutId);
+  }
+}
+
 export async function fetchNeuralTtsBlobUrl(
   text: string,
   lang: string,
@@ -1142,34 +1181,41 @@ export async function fetchNeuralTtsBlobUrl(
       v: "7",
     });
     if (style === "podcast") qs.set("style", "podcast");
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timeoutId = controller ? window.setTimeout(() => controller.abort(), 6500) : null;
-    try {
-      const res = await fetch(`/api/tts?${qs.toString()}`, {
-        signal: controller?.signal,
-        cache: "force-cache",
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      if (!blob.size) throw new Error("Empty audio");
-      const url = URL.createObjectURL(blob);
-      if (ttsBlobCache.size >= 180) {
-        const oldest = ttsBlobCache.keys().next().value;
-        if (oldest) {
-          const oldUrl = ttsBlobCache.get(oldest);
-          ttsBlobCache.delete(oldest);
-          ttsAudioBufferCache.delete(oldest);
-          if (oldUrl) {
-            ttsAudioBufferCache.delete(oldUrl);
-            URL.revokeObjectURL(oldUrl);
-          }
+    const queryStr = qs.toString();
+
+    let blob: Blob;
+    if (isStaticTtsHost()) {
+      blob = await fetchAudioBlobFromEndpoint(`${CANONICAL_TTS_ORIGIN}/api/tts?${queryStr}`, 5500);
+    } else {
+      try {
+        blob = await fetchAudioBlobFromEndpoint(`/api/tts?${queryStr}`, 4500);
+      } catch (localErr) {
+        if (
+          typeof window !== "undefined" &&
+          window.location.origin !== CANONICAL_TTS_ORIGIN
+        ) {
+          blob = await fetchAudioBlobFromEndpoint(`${CANONICAL_TTS_ORIGIN}/api/tts?${queryStr}`, 5500);
+        } else {
+          throw localErr;
         }
       }
-      ttsBlobCache.set(key, url);
-      return url;
-    } finally {
-      if (timeoutId !== null) window.clearTimeout(timeoutId);
     }
+
+    const url = URL.createObjectURL(blob);
+    if (ttsBlobCache.size >= 180) {
+      const oldest = ttsBlobCache.keys().next().value;
+      if (oldest) {
+        const oldUrl = ttsBlobCache.get(oldest);
+        ttsBlobCache.delete(oldest);
+        ttsAudioBufferCache.delete(oldest);
+        if (oldUrl) {
+          ttsAudioBufferCache.delete(oldUrl);
+          URL.revokeObjectURL(oldUrl);
+        }
+      }
+    }
+    ttsBlobCache.set(key, url);
+    return url;
   })();
 
   ttsPendingFetch.set(key, job);
@@ -1291,6 +1337,19 @@ function speakWithBrowserFallback(
     synth.speak(utt);
   };
 
+  if (synth.getVoices().length === 0 && typeof synth.addEventListener === "function") {
+    let settled = false;
+    const finishWait = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener("voiceschanged", finishWait);
+      dispatchUtterance();
+    };
+    synth.addEventListener("voiceschanged", finishWait, { once: true });
+    window.setTimeout(finishWait, 220);
+    return;
+  }
+
   // Brief delay after cancel() prevents Android Chromium/Brave from clipping the first syllable
   window.setTimeout(dispatchUtterance, 40);
 }
@@ -1329,6 +1388,7 @@ export function speak(
   if (!clean) return;
 
   window.dispatchEvent(new CustomEvent("nearfa-learning-pulse", { detail: { kind: "speech" } }));
+  unlockSharedAudioCtx();
   stopAllSpeech();
   const myToken = activeSpeakToken;
   const itemKey = key ?? clean.slice(0, 120);
@@ -1416,6 +1476,7 @@ export function speakSequence(
   if (!cleanItems.length) return;
 
   window.dispatchEvent(new CustomEvent("nearfa-learning-pulse", { detail: { kind: "speech" } }));
+  unlockSharedAudioCtx();
   stopAllSpeech();
   const myToken = activeSpeakToken;
   const voiceOpt = opts?.voice;
