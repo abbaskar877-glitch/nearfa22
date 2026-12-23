@@ -65,11 +65,11 @@ const TIMELINE_FEATURES = [
   },
   {
     num: "03",
-    to: "/listening",
-    title: "إستماع يومي",
-    titleEn: "Daily Listening",
-    sub: "50 مقطع محادثة لتدريب الأذن",
-    subEn: "50 real conversations for ear training",
+    to: "/dictation",
+    title: "إملاء الجمل",
+    titleEn: "Sentence Dictation",
+    sub: "استمع واكتب الجمل مع تصحيح فوري",
+    subEn: "Listen & type sentences with instant checks",
     Icon: Headphones,
   },
   {

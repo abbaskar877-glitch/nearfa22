@@ -1183,18 +1183,27 @@ export async function fetchNeuralTtsBlobUrl(
     if (style === "podcast") qs.set("style", "podcast");
     const queryStr = qs.toString();
 
+    const localTimeoutMs = style === "podcast" ? 14000 : 4500;
+    const remoteTimeoutMs = style === "podcast" ? 16000 : 5500;
+
     let blob: Blob;
     if (isStaticTtsHost()) {
-      blob = await fetchAudioBlobFromEndpoint(`${CANONICAL_TTS_ORIGIN}/api/tts?${queryStr}`, 5500);
+      blob = await fetchAudioBlobFromEndpoint(
+        `${CANONICAL_TTS_ORIGIN}/api/tts?${queryStr}`,
+        remoteTimeoutMs,
+      );
     } else {
       try {
-        blob = await fetchAudioBlobFromEndpoint(`/api/tts?${queryStr}`, 4500);
+        blob = await fetchAudioBlobFromEndpoint(`/api/tts?${queryStr}`, localTimeoutMs);
       } catch (localErr) {
         if (
           typeof window !== "undefined" &&
           window.location.origin !== CANONICAL_TTS_ORIGIN
         ) {
-          blob = await fetchAudioBlobFromEndpoint(`${CANONICAL_TTS_ORIGIN}/api/tts?${queryStr}`, 5500);
+          blob = await fetchAudioBlobFromEndpoint(
+            `${CANONICAL_TTS_ORIGIN}/api/tts?${queryStr}`,
+            remoteTimeoutMs,
+          );
         } else {
           throw localErr;
         }

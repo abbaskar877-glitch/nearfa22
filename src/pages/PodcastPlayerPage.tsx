@@ -207,6 +207,8 @@ function PodcastPlayerPageInner() {
 
   // Playback engine refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
   const gapTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -218,6 +220,16 @@ function PodcastPlayerPageInner() {
   const lineRefs = useRef<Map<number, HTMLElement>>(new Map());
   const activeWordElRef = useRef<HTMLButtonElement | null>(null);
   const autoPlayedIdRef = useRef<string | null>(null);
+
+  const ensureSharedAudio = useCallback(() => {
+    if (typeof Audio === "undefined") return null;
+    if (!sharedAudioRef.current) {
+      const a = new Audio();
+      a.preload = "auto";
+      sharedAudioRef.current = a;
+    }
+    return sharedAudioRef.current;
+  }, []);
 
   useEffect(() => {
     speedRef.current = speed;
@@ -240,6 +252,10 @@ function PodcastPlayerPageInner() {
     setIsPlaying(false);
     setIsBuffering(false);
     setActiveWordIdx(-1);
+    if (fallbackTimerRef.current !== null) {
+      window.clearInterval(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
     if (gapTimerRef.current !== null) {
       window.clearTimeout(gapTimerRef.current);
       gapTimerRef.current = null;
@@ -252,6 +268,13 @@ function PodcastPlayerPageInner() {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
     if (audioRef.current) {
       const a = audioRef.current;
       a.onplay = null;
@@ -261,8 +284,6 @@ function PodcastPlayerPageInner() {
       a.onerror = null;
       try {
         a.pause();
-        a.removeAttribute("src");
-        a.load();
       } catch {
         // ignore
       }
@@ -398,6 +419,10 @@ function PodcastPlayerPageInner() {
       const clampedIdx = Math.max(0, Math.min(ep.lines.length - 1, startIdx));
 
       stopAllSpeech();
+      if (fallbackTimerRef.current !== null) {
+        window.clearInterval(fallbackTimerRef.current);
+        fallbackTimerRef.current = null;
+      }
       if (gapTimerRef.current !== null) {
         window.clearTimeout(gapTimerRef.current);
         gapTimerRef.current = null;
@@ -422,6 +447,27 @@ function PodcastPlayerPageInner() {
           // ignore
         }
         audioRef.current = null;
+      }
+
+      // Prime reusable audio element synchronously within the user tap gesture (fixes iOS/Android autoplay blocks)
+      const sharedEl = ensureSharedAudio();
+      if (sharedEl) {
+        try {
+          sharedEl.muted = true;
+          const p = sharedEl.play();
+          if (p && typeof p.then === "function") {
+            p.then(() => {
+              sharedEl.pause();
+              sharedEl.muted = false;
+            }).catch(() => {
+              sharedEl.muted = false;
+            });
+          } else {
+            sharedEl.muted = false;
+          }
+        } catch {
+          sharedEl.muted = false;
+        }
       }
 
       const myRun = ++runIdRef.current;
@@ -513,9 +559,75 @@ function PodcastPlayerPageInner() {
         if (runIdRef.current !== myRun || !isPlayingRef.current) return;
         setIsBuffering(false);
 
+        const playWithBrowserSpeechFallback = (fallbackText: string, onDone: () => void) => {
+          if (typeof window === "undefined" || !window.speechSynthesis) {
+            stopAudioEngine();
+            setAudioError("تعذر تشغيل الصوت على هذا المتصفح حالياً. اضغط تشغيل لإعادة المحاولة.");
+            return;
+          }
+          try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(fallbackText);
+            utter.lang = speechLang;
+            utter.rate = Math.max(0.7, Math.min(1.25, speedRef.current));
+            const voices = window.speechSynthesis.getVoices();
+            const base = speechLang.toLowerCase().split("-")[0];
+            const match =
+              voices.find((v) => v.lang.toLowerCase().startsWith(speechLang.toLowerCase())) ??
+              voices.find((v) => v.lang.toLowerCase().startsWith(base));
+            if (match) utter.voice = match;
+            const startedAt = Date.now();
+            const estMs = Math.max(
+              1000,
+              tokens
+                .slice(fromIdx, toIdx + 1)
+                .reduce((acc, tk) => acc + estimatePodcastWordSec(tk.text, speedRef.current) * 1000, 0),
+            );
+            setActiveWordIdx(fromIdx);
+            if (fallbackTimerRef.current !== null) window.clearInterval(fallbackTimerRef.current);
+            fallbackTimerRef.current = window.setInterval(() => {
+              if (runIdRef.current !== myRun || !isPlayingRef.current) {
+                if (fallbackTimerRef.current !== null) {
+                  window.clearInterval(fallbackTimerRef.current);
+                  fallbackTimerRef.current = null;
+                }
+                return;
+              }
+              const frac = Math.min(0.98, (Date.now() - startedAt) / estMs);
+              const span = Math.max(1, toIdx - fromIdx + 1);
+              setLineProgressFrac(Math.min(1, (fromIdx + frac * span) / Math.max(1, tokens.length)));
+              setActiveWordIdx(Math.min(toIdx, fromIdx + Math.floor(frac * span)));
+            }, 90);
+            utter.onend = () => {
+              if (fallbackTimerRef.current !== null) {
+                window.clearInterval(fallbackTimerRef.current);
+                fallbackTimerRef.current = null;
+              }
+              if (runIdRef.current === myRun && isPlayingRef.current) {
+                onDone();
+              }
+            };
+            utter.onerror = () => {
+              if (fallbackTimerRef.current !== null) {
+                window.clearInterval(fallbackTimerRef.current);
+                fallbackTimerRef.current = null;
+              }
+              if (runIdRef.current === myRun) {
+                stopAudioEngine();
+                setAudioError("تعذر تشغيل الصوت حالياً. اضغط تشغيل لإعادة المحاولة.");
+              }
+            };
+            window.speechSynthesis.speak(utter);
+          } catch {
+            stopAudioEngine();
+            setAudioError("تعذر تشغيل الصوت حالياً. اضغط تشغيل لإعادة المحاولة.");
+          }
+        };
+
         if (!blobUrl) {
-          stopAudioEngine();
-          setAudioError("تعذر الاتصال بمحرك الصوت الطبيعي حالياً. اضغط تشغيل لإعادة المحاولة.");
+          playWithBrowserSpeechFallback(chunkText, () => {
+            void playTurn(lineIdx, chunkIdx + 1);
+          });
           return;
         }
 
@@ -539,7 +651,9 @@ function PodcastPlayerPageInner() {
         const chunkTokenSpan = Math.max(1, toIdx - fromIdx + 1);
         const totalLineTokens = Math.max(1, tokens.length);
 
-        const audio = new Audio(blobUrl);
+        const audio = ensureSharedAudio() ?? new Audio();
+        audio.muted = false;
+        audio.src = blobUrl;
         audio.preload = "auto";
         audio.playbackRate = playbackRate;
         audioRef.current = audio;
@@ -613,16 +727,18 @@ function PodcastPlayerPageInner() {
           }
           if (audioRef.current === audio) audioRef.current = null;
           if (runIdRef.current !== myRun) return;
-          stopAudioEngine();
-          setAudioError("توقف بث المقطع الصوتي مؤقتاً. اضغط تشغيل للمتابعة.");
+          playWithBrowserSpeechFallback(chunkText, () => {
+            void playTurn(lineIdx, chunkIdx + 1);
+          });
         };
 
         try {
           await audio.play();
         } catch {
           if (runIdRef.current !== myRun) return;
-          stopAudioEngine();
-          setAudioError("اضغط على زر التشغيل لبدء الصوت في المتصفح.");
+          playWithBrowserSpeechFallback(chunkText, () => {
+            void playTurn(lineIdx, chunkIdx + 1);
+          });
         }
       };
 
@@ -630,6 +746,7 @@ function PodcastPlayerPageInner() {
     },
     [
       autoAdvance,
+      ensureSharedAudio,
       isCompleted,
       lang,
       markEpisodeCompleted,
@@ -640,6 +757,29 @@ function PodcastPlayerPageInner() {
       stopAudioEngine,
     ],
   );
+
+  // Pre-warm the active episode's opening audio line as soon as it loads so Play starts instantly
+  useEffect(() => {
+    if (!episode || !episode.lines.length) return;
+    const startIdx = Math.max(0, Math.min(episode.lines.length - 1, currentLineIdx));
+    const line = episode.lines[startIdx];
+    if (!line) return;
+    const voiceSlot = resolveLineVoice(line, presetRef.current);
+    const { fetchRate } = getNeuralRates(speedRef.current);
+    const tokens = tokenizePodcastWords(line.text, lang);
+    const chunks = splitPodcastChunks(tokens);
+    const firstRange = chunks[0];
+    const firstText = firstRange
+      ? line.text.slice(tokens[firstRange[0]].start, tokens[firstRange[1]].end)
+      : line.text;
+    if (firstText.trim()) {
+      void fetchNeuralTtsBlobUrl(firstText, speechLang, fetchRate, voiceSlot, "podcast").catch(
+        () => {},
+      );
+    }
+    prefetchUpcomingTurns(startIdx);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [episode?.id, speechLang, lang]);
 
   // Auto-play on next episode transition if requested
   useEffect(() => {
