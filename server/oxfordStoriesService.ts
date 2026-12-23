@@ -4,7 +4,6 @@ import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { isBritishLang, toBritishEnglishText } from "./britishEnglish.ts";
 import { getMultilingualWordOverride } from "./coreStageMultilingual.ts";
 import {
-  getOxfordGroupReviewDetail,
   getOxfordPassiveLocalizedLevelUnits,
   getOxfordRawLevels,
   type OxfordWord,
@@ -15,6 +14,7 @@ import {
   cachePath,
   computePhoneticForText,
   isTargetForeignLang,
+  isUntranslatedEnglishText,
   LANG_NAME_AR,
   normalizeTargetLang,
   readJsonFile,
@@ -693,6 +693,33 @@ function resolveLevelIdxFromId(levelId: string): number {
   return idx >= 0 ? idx : 0;
 }
 
+function isCachedOxfordStoryUntranslated(
+  story: PersistedOxfordStory,
+  lang: string,
+  rawEnglishSet?: Set<string>,
+): boolean {
+  if (!isTargetForeignLang(lang)) return false;
+  if (!Array.isArray(story.lines) || story.lines.length === 0) return true;
+  if (!story.title || isUntranslatedEnglishText(lang, story.title, story.title, true)) {
+    const words = (story.title || "").trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 2 && /^[A-Za-z0-9\s'".,!?:-]+$/.test(story.title)) return true;
+  }
+  let bad = 0;
+  for (const line of story.lines) {
+    const clean = (line || "").trim();
+    if (!clean) {
+      bad++;
+      continue;
+    }
+    if (rawEnglishSet && rawEnglishSet.has(clean.toLowerCase()) && clean.split(/\s+/).length >= 3) {
+      bad++;
+      continue;
+    }
+    if (isUntranslatedEnglishText(lang, clean, clean, true)) bad++;
+  }
+  return bad >= Math.max(1, Math.floor(story.lines.length * 0.25));
+}
+
 async function ensurePersistedOxfordStory(
   levelId: string,
   groupIdx: number,
@@ -705,10 +732,24 @@ async function ensurePersistedOxfordStory(
   const totalGroups = Math.max(1, Math.ceil(levelMeta.units.length / 4));
   const safeGroupIdx = Math.max(1, Math.min(totalGroups, Math.floor(groupIdx)));
 
+  const startIdx = (safeGroupIdx - 1) * 4;
+  const rawGroupUnits = levelMeta.units.slice(startIdx, startIdx + 4);
+  if (rawGroupUnits.length === 0) return null;
+  const rawWords = rawGroupUnits.flatMap((u) => u.words);
+  const startUnitNumber = rawGroupUnits[0].unitNumber;
+  const endUnitNumber = rawGroupUnits[rawGroupUnits.length - 1].unitNumber;
+  const rawEnglishSet = new Set<string>();
+  for (const w of rawWords) {
+    if (w.exampleEn) rawEnglishSet.add(w.exampleEn.trim().toLowerCase());
+    if (w.example2En) rawEnglishSet.add(w.example2En.trim().toLowerCase());
+  }
+
   const lang = normalizeTargetLang(rawLang) || "en";
   const memKey = `${lang}:${levelMeta.levelId}:${safeGroupIdx}`;
   const memHit = OX_STORY_MEM_CACHE.get(memKey);
-  if (memHit && memHit.schemaVersion === 2) return memHit;
+  if (memHit && memHit.schemaVersion === 2 && !isCachedOxfordStoryUntranslated(memHit, lang, rawEnglishSet)) {
+    return memHit;
+  }
 
   const diskPath = getStoryDiskPath(lang, levelMeta.levelId, safeGroupIdx);
   const diskHit = readJsonFile<PersistedOxfordStory>(diskPath);
@@ -717,7 +758,7 @@ async function ensurePersistedOxfordStory(
     diskHit.schemaVersion === 2 &&
     Array.isArray(diskHit.lines) &&
     diskHit.lines.length > 0 &&
-    (diskHit.source === "gemini" || !process.env.GEMINI_API_KEY)
+    !isCachedOxfordStoryUntranslated(diskHit, lang, rawEnglishSet)
   ) {
     OX_STORY_MEM_CACHE.set(memKey, diskHit);
     return diskHit;
@@ -727,22 +768,76 @@ async function ensurePersistedOxfordStory(
   if (pending) return pending;
 
   const job = (async (): Promise<PersistedOxfordStory | null> => {
-    const groupDetail = await getOxfordGroupReviewDetail(levelMeta.levelId, safeGroupIdx, lang);
-    if (!groupDetail) return null;
-
-    // Return rich curated Oxford story IMMEDIATELY (<20ms) so stories never hang or time out.
-    const storyData = await buildDeterministicOxfordStory({
+    // Build the deterministic Oxford story from the RAW group units (0ms) so we only
+    // translate the exact story title, lines, and unit word targets instead of all 4 units' examples.
+    const rawStory = await buildDeterministicOxfordStory({
       levelIdx,
       cefrCode: levelMeta.code,
       groupIdx: safeGroupIdx,
-      startUnitNumber: groupDetail.startUnitNumber,
-      endUnitNumber: groupDetail.endUnitNumber,
-      lang,
-      words: groupDetail.words,
+      startUnitNumber,
+      endUnitNumber,
+      lang: "en",
+      words: rawWords,
     });
 
-    const baseProns = await computeLinePronsBase(storyData.lines, lang);
-    const wordCount = countStoryWords(storyData.lines, lang);
+    let finalTitle = rawStory.title;
+    let finalLines = rawStory.lines;
+    let finalWordTargets = rawWords.map((w) => w.target);
+    let canPersist = true;
+
+    if (isTargetForeignLang(lang)) {
+      const uniqueInputs = Array.from(
+        new Set([rawStory.title, ...rawStory.lines, ...finalWordTargets].filter((s) => s.trim().length > 0)),
+      );
+      const trMap = await translateUniqueStrings(uniqueInputs, lang, {
+        chunkSize: 16,
+        concurrency: 3,
+      });
+      const resolveText = (src: string): string => trMap.get(src.trim())?.text?.trim() || src;
+
+      finalTitle = resolveText(rawStory.title);
+      finalLines = rawStory.lines.map(resolveText);
+      finalWordTargets = rawWords.map((w) => resolveText(w.target));
+
+      // One targeted retry pass for any untranslated title or sentence
+      const retryQueue: string[] = [];
+      if (isUntranslatedEnglishText(lang, rawStory.title, finalTitle, true)) {
+        retryQueue.push(rawStory.title);
+      }
+      for (let i = 0; i < rawStory.lines.length; i++) {
+        if (isUntranslatedEnglishText(lang, rawStory.lines[i], finalLines[i], true)) {
+          retryQueue.push(rawStory.lines[i]);
+        }
+      }
+      if (retryQueue.length > 0) {
+        const retryMap = await translateUniqueStrings(Array.from(new Set(retryQueue)), lang, {
+          chunkSize: 8,
+          concurrency: 2,
+        });
+        const retryTitle = retryMap.get(rawStory.title.trim())?.text?.trim();
+        if (retryTitle && !isUntranslatedEnglishText(lang, rawStory.title, retryTitle, true)) {
+          finalTitle = retryTitle;
+        }
+        finalLines = rawStory.lines.map((src, i) => {
+          if (!isUntranslatedEnglishText(lang, src, finalLines[i], true)) return finalLines[i];
+          const retryLine = retryMap.get(src.trim())?.text?.trim();
+          return retryLine || finalLines[i];
+        });
+      }
+
+      const badLines = rawStory.lines.filter((src, i) =>
+        isUntranslatedEnglishText(lang, src, finalLines[i], true),
+      ).length;
+      canPersist =
+        badLines === 0 && !isUntranslatedEnglishText(lang, rawStory.title, finalTitle, true);
+    } else if (isBritishLang(lang)) {
+      finalTitle = toBritishEnglishText(rawStory.title);
+      finalLines = rawStory.lines.map((line) => toBritishEnglishText(line));
+      finalWordTargets = rawWords.map((w) => toBritishEnglishText(w.target));
+    }
+
+    const baseProns = await computeLinePronsBase(finalLines, lang);
+    const wordCount = countStoryWords(finalLines, lang);
 
     const persisted: PersistedOxfordStory = {
       schemaVersion: 2,
@@ -751,40 +846,55 @@ async function ensurePersistedOxfordStory(
       level: levelIdx,
       lang,
       source: "curated",
-      title: storyData.title,
-      arabicTitle: storyData.arabicTitle,
-      synopsisArabic: storyData.synopsisArabic,
-      lines: storyData.lines,
-      arabicLines: storyData.arabicLines,
+      title: finalTitle,
+      arabicTitle: rawStory.arabicTitle,
+      synopsisArabic: rawStory.synopsisArabic,
+      lines: finalLines,
+      arabicLines: rawStory.arabicLines,
       baseProns,
       wordCount,
-      unitWordsRaw: groupDetail.words.map((w) => ({
+      unitWordsRaw: rawWords.map((w, i) => ({
         key: w.id,
-        target: w.target,
+        target: finalWordTargets[i] || w.target,
         glossAr: w.meaningAr,
-        basePron: w.pronAr,
+        basePron: isTargetForeignLang(lang) ? "" : w.pronAr,
       })),
       createdAt: Date.now(),
     };
 
-    OX_STORY_MEM_CACHE.set(memKey, persisted);
-    writeJsonFile(diskPath, persisted);
+    if (canPersist) {
+      OX_STORY_MEM_CACHE.set(memKey, persisted);
+      writeJsonFile(diskPath, persisted);
+    }
 
-    if (process.env.GEMINI_API_KEY) {
+    if (process.env.GEMINI_API_KEY && canPersist) {
+      const geminiWords = rawWords.map((w, i) => ({
+        ...w,
+        target: finalWordTargets[i] || w.target,
+      }));
       void Promise.race([
         generateOxfordStoryWithGemini({
           levelIdx,
           cefrCode: levelMeta.code,
           groupIdx: safeGroupIdx,
-          startUnitNumber: groupDetail.startUnitNumber,
-          endUnitNumber: groupDetail.endUnitNumber,
+          startUnitNumber,
+          endUnitNumber,
           lang,
-          words: groupDetail.words,
+          words: geminiWords,
         }),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
       ])
         .then(async (geminiOut) => {
           if (!geminiOut) return;
+          if (
+            isCachedOxfordStoryUntranslated(
+              { ...persisted, title: geminiOut.title, lines: geminiOut.lines },
+              lang,
+              rawEnglishSet,
+            )
+          ) {
+            return;
+          }
           const aiProns = await computeLinePronsBase(geminiOut.lines, lang);
           const upgraded: PersistedOxfordStory = {
             ...persisted,

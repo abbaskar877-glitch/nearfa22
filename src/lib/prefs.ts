@@ -1151,6 +1151,38 @@ async function fetchAudioBlobFromEndpoint(url: string, timeoutMs: number): Promi
   }
 }
 
+const NON_LATIN_SPEECH_LANGS = new Set([
+  "zh", "yue", "ja", "ko", "ru", "uk", "bg", "sr", "mk", "be",
+  "ar", "fa", "ur", "ps", "he", "el",
+  "hi", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa", "si", "ne",
+  "th", "lo", "my", "km", "ka", "hy", "am",
+]);
+
+const NATIVE_SCRIPT_CHAR_RE =
+  /[\u0370-\u03FF\u0400-\u052F\u0590-\u06FF\u0900-\u0DFF\u0E00-\u0EFF\u1000-\u109F\u1100-\u11FF\u1200-\u137F\u1780-\u17FF\u3040-\u30FF\u3130-\u318F\u3400-\u9FFF\uAC00-\uD7AF]/g;
+
+/**
+ * Prevent a non-Latin TTS voice (e.g. Chinese, Japanese, Arabic, Russian) from
+ * reading raw English text with a foreign accent. If the requested voice language
+ * uses a non-Latin script and the text is predominantly Latin/English letters,
+ * route playback to "en-US".
+ */
+export function resolveEffectiveSpeechLang(text: string, requestedLang: string): string {
+  const normKey = normalizeSpeechLangKey(requestedLang);
+  if (!NON_LATIN_SPEECH_LANGS.has(normKey)) return requestedLang;
+  const clean = (text || "").trim();
+  if (!clean) return requestedLang;
+  const latinMatches = clean.match(/[A-Za-z]/g);
+  const latinCount = latinMatches ? latinMatches.length : 0;
+  if (latinCount < 3) return requestedLang;
+  const nativeMatches = clean.match(NATIVE_SCRIPT_CHAR_RE);
+  const nativeCount = nativeMatches ? nativeMatches.length : 0;
+  if (nativeCount === 0 || (latinCount >= 6 && nativeCount / (latinCount + nativeCount) < 0.15)) {
+    return "en-US";
+  }
+  return requestedLang;
+}
+
 export async function fetchNeuralTtsBlobUrl(
   text: string,
   lang: string,
@@ -1160,7 +1192,8 @@ export async function fetchNeuralTtsBlobUrl(
 ): Promise<string> {
   const maxLen = style === "podcast" ? 900 : 600;
   const clean = text.trim().slice(0, maxLen);
-  const langKey = normalizeSpeechLangKey(lang);
+  const effectiveLang = resolveEffectiveSpeechLang(clean, lang);
+  const langKey = normalizeSpeechLangKey(effectiveLang);
   const slowBucket =
     rate <= 0.68 ? "vslow" : rate <= 0.8 ? "slow" : rate >= 1.12 ? "fast" : "norm";
   const voiceId = resolveRequestedVoiceId(voice);
@@ -1284,7 +1317,8 @@ function buildTtsCacheKey(
 ): string {
   const maxLen = style === "podcast" ? 900 : 600;
   const clean = text.trim().slice(0, maxLen);
-  const langKey = normalizeSpeechLangKey(lang);
+  const effectiveLang = resolveEffectiveSpeechLang(clean, lang);
+  const langKey = normalizeSpeechLangKey(effectiveLang);
   const slowBucket =
     rate <= 0.68 ? "vslow" : rate <= 0.8 ? "slow" : rate >= 1.12 ? "fast" : "norm";
   const voiceId = resolveRequestedVoiceId(voice);
@@ -1346,9 +1380,10 @@ function speakWithBrowserFallback(
     if (activeSpeakToken !== myToken) return;
     const utt = new SpeechSynthesisUtterance(spokenText);
     activeUtterance = utt;
-    const langKey = normalizeSpeechLangKey(lang);
+    const effectiveLang = resolveEffectiveSpeechLang(spokenText, lang);
+    const langKey = normalizeSpeechLangKey(effectiveLang);
     const voiceInfo = getAiVoiceInfo(getActiveTtsVoiceId());
-    utt.lang = SPEECH_LOCALE[langKey] ?? SPEECH_LOCALE[lang] ?? "en-US";
+    utt.lang = SPEECH_LOCALE[langKey] ?? SPEECH_LOCALE[effectiveLang] ?? "en-US";
     const voice = pickBestSpeechVoice(
       synth.getVoices(),
       utt.lang,
@@ -1616,9 +1651,10 @@ export function speakSequence(
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(curr.text);
         activeUtterance = utt;
-        const langKey = normalizeSpeechLangKey(lang);
+        const effectiveLang = resolveEffectiveSpeechLang(curr.text, lang);
+        const langKey = normalizeSpeechLangKey(effectiveLang);
         const voiceInfo = getAiVoiceInfo(getActiveTtsVoiceId());
-        utt.lang = SPEECH_LOCALE[langKey] ?? SPEECH_LOCALE[lang] ?? "en-US";
+        utt.lang = SPEECH_LOCALE[langKey] ?? SPEECH_LOCALE[effectiveLang] ?? "en-US";
         const voice = pickBestSpeechVoice(
           window.speechSynthesis.getVoices(),
           utt.lang,

@@ -31,6 +31,7 @@ import {
   getAiVoiceInfo,
   pickBestSpeechVoice,
   playDecodedSpeechUrl,
+  resolveEffectiveSpeechLang,
   speak,
   SPEECH_LOCALE,
   stopAllSpeech,
@@ -285,13 +286,15 @@ function usePathStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVo
         }
         const [fromIdx, toIdx] = chunks[chunkIdx];
         const charStart = tokens[fromIdx].start;
-        const utt = new SpeechSynthesisUtterance(lineText.slice(charStart, tokens[toIdx].end));
+        const chunkText = lineText.slice(charStart, tokens[toIdx].end);
+        const effectiveLang = resolveEffectiveSpeechLang(chunkText, speechLang);
+        const utt = new SpeechSynthesisUtterance(chunkText);
         uttRef.current = utt;
-        utt.lang = speechLang;
+        utt.lang = effectiveLang;
         utt.rate = activeSpeed;
         const voiceInfo = getAiVoiceInfo(ttsVoice);
         utt.pitch = voiceInfo.gender === "female" ? 1.04 : 0.94;
-        const voice = pickBestSpeechVoice(synth.getVoices(), speechLang, voiceInfo.gender);
+        const voice = pickBestSpeechVoice(synth.getVoices(), effectiveLang, voiceInfo.gender);
         if (voice) utt.voice = voice;
 
         let gotBoundary = false;
@@ -541,7 +544,7 @@ export function PathStoryReaderPage() {
 
   const [prefs] = usePrefs();
   const { progress, completeUnitStory } = usePathProgress(prefs.active);
-  const query = useQuery(pathStoryQuery(prefs.active, unitId));
+  const query = useQuery(pathStoryQuery(prefs.active, unitId, prefs.uiLang));
   const story = query.data;
 
   const isDone = isUnitStoryDone(unitId, progress);

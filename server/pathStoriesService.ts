@@ -2,10 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { isBritishLang, toBritishEnglishText } from "./britishEnglish.ts";
 import { resolvePhoneticForUiLang } from "./phoneticByUiEngine.ts";
 import {
   computePhoneticForText,
   isTargetForeignLang,
+  isUntranslatedEnglishText,
   LANG_NAME_AR,
   normalizeTargetLang,
   readJsonFile,
@@ -846,6 +848,50 @@ async function computeLinePronsBase(
 const STORY_IN_FLIGHT = new Map<string, Promise<PersistedPathStory>>();
 const STORY_MEM_CACHE = new Map<string, PersistedPathStory>();
 
+function hasUntranslatedStoryLines(
+  lang: string,
+  srcTitle: string,
+  tgtTitle: string,
+  srcLines: string[],
+  tgtLines: string[],
+): boolean {
+  if (!isTargetForeignLang(lang)) return false;
+  if (isUntranslatedEnglishText(lang, srcTitle, tgtTitle, true)) return true;
+  if (tgtLines.length === 0 || tgtLines.length !== srcLines.length) return true;
+  let bad = 0;
+  for (let i = 0; i < srcLines.length; i++) {
+    if (isUntranslatedEnglishText(lang, srcLines[i], tgtLines[i], true)) {
+      bad++;
+    }
+  }
+  return bad > 0;
+}
+
+function isCachedPathStoryUntranslated(
+  story: PersistedPathStory,
+  lang: string,
+  rawEnglishSet?: Set<string>,
+): boolean {
+  if (!isTargetForeignLang(lang)) return false;
+  if (!Array.isArray(story.lines) || story.lines.length === 0) return true;
+  const srcEnCheck = (line: string): boolean => {
+    const clean = (line || "").trim();
+    if (!clean) return true;
+    const norm = clean.toLowerCase();
+    if (rawEnglishSet && rawEnglishSet.has(norm) && clean.split(/\s+/).length >= 3) return true;
+    return isUntranslatedEnglishText(lang, clean, clean, true);
+  };
+  if (!story.title || isUntranslatedEnglishText(lang, story.title, story.title, true)) {
+    const words = (story.title || "").trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 2 && /^[A-Za-z0-9\s'".,!?:-]+$/.test(story.title)) return true;
+  }
+  let bad = 0;
+  for (const line of story.lines) {
+    if (srcEnCheck(line)) bad++;
+  }
+  return bad >= Math.max(1, Math.floor(story.lines.length * 0.25));
+}
+
 async function ensurePersistedUnitStory(
   deps: PathStoriesHostDeps,
   unitId: number,
@@ -855,8 +901,17 @@ async function ensurePersistedUnitStory(
   const lang = normalizeTargetLang(rawLang) || "en";
   const memKey = `${lang}:${safeUnitId}`;
 
+  const rawBundle = deps.getRawUnitBundle(safeUnitId);
+  const rawEnglishSet = new Set<string>(
+    rawBundle.sentences.map((s) => (s.target || "").trim().toLowerCase()).filter(Boolean),
+  );
+
   const memHit = STORY_MEM_CACHE.get(memKey);
-  if (memHit && memHit.schemaVersion === 2) {
+  if (
+    memHit &&
+    memHit.schemaVersion === 2 &&
+    !isCachedPathStoryUntranslated(memHit, lang, rawEnglishSet)
+  ) {
     return memHit;
   }
 
@@ -867,7 +922,7 @@ async function ensurePersistedUnitStory(
     diskHit.schemaVersion === 2 &&
     Array.isArray(diskHit.lines) &&
     diskHit.lines.length > 0 &&
-    (diskHit.source === "gemini" || !process.env.GEMINI_API_KEY)
+    !isCachedPathStoryUntranslated(diskHit, lang, rawEnglishSet)
   ) {
     STORY_MEM_CACHE.set(memKey, diskHit);
     return diskHit;
@@ -877,47 +932,114 @@ async function ensurePersistedUnitStory(
   if (pending) return pending;
 
   const task = (async (): Promise<PersistedPathStory> => {
-    const unitData = await deps.getLocalizedUnitBundle(safeUnitId, lang);
-    const uniqueWords = deduplicateWords(unitData.words);
+    // Build the deterministic story from the RAW English/Arabic bundle (0ms) so we never
+    // block for 45s translating all 200 stage items across 5 stages before opening a story.
+    const rawUnitData: LocalizedUnitData = { ...rawBundle, lang: "en" };
+    const rawStory = await buildDeterministicUnitStory(rawUnitData);
+    const uniqueRawWords = deduplicateWords(rawBundle.words).slice(0, 60);
 
-    // Build and return rich curated unit story IMMEDIATELY (<20ms) so stories NEVER hang or timeout.
-    const storyData = await buildDeterministicUnitStory(unitData);
-    const baseProns = await computeLinePronsBase(storyData.lines, lang);
-    const wordCount = countStoryWords(storyData.lines, lang);
+    let finalTitle = rawStory.title;
+    let finalLines = rawStory.lines;
+    let finalWordTargets = uniqueRawWords.map((w) => w.target);
+    let canPersist = true;
+
+    if (isTargetForeignLang(lang)) {
+      const uniqueInputs = Array.from(
+        new Set([rawStory.title, ...rawStory.lines, ...finalWordTargets].filter((s) => s.trim().length > 0)),
+      );
+      const trMap = await translateUniqueStrings(uniqueInputs, lang, {
+        chunkSize: 16,
+        concurrency: 3,
+      });
+
+      const resolveText = (src: string): string => trMap.get(src.trim())?.text?.trim() || src;
+
+      finalTitle = resolveText(rawStory.title);
+      finalLines = rawStory.lines.map(resolveText);
+      finalWordTargets = uniqueRawWords.map((w) => resolveText(w.target));
+
+      // One targeted retry pass for any title or story line that stayed untranslated
+      const retryQueue: string[] = [];
+      if (isUntranslatedEnglishText(lang, rawStory.title, finalTitle, true)) {
+        retryQueue.push(rawStory.title);
+      }
+      for (let i = 0; i < rawStory.lines.length; i++) {
+        if (isUntranslatedEnglishText(lang, rawStory.lines[i], finalLines[i], true)) {
+          retryQueue.push(rawStory.lines[i]);
+        }
+      }
+      if (retryQueue.length > 0) {
+        const retryMap = await translateUniqueStrings(Array.from(new Set(retryQueue)), lang, {
+          chunkSize: 8,
+          concurrency: 2,
+        });
+        const retryTitle = retryMap.get(rawStory.title.trim())?.text?.trim();
+        if (retryTitle && !isUntranslatedEnglishText(lang, rawStory.title, retryTitle, true)) {
+          finalTitle = retryTitle;
+        }
+        finalLines = rawStory.lines.map((src, i) => {
+          if (!isUntranslatedEnglishText(lang, src, finalLines[i], true)) return finalLines[i];
+          const retryLine = retryMap.get(src.trim())?.text?.trim();
+          return retryLine || finalLines[i];
+        });
+      }
+
+      canPersist = !hasUntranslatedStoryLines(lang, rawStory.title, finalTitle, rawStory.lines, finalLines);
+    } else if (isBritishLang(lang)) {
+      finalTitle = toBritishEnglishText(rawStory.title);
+      finalLines = rawStory.lines.map((line) => toBritishEnglishText(line));
+      finalWordTargets = uniqueRawWords.map((w) => toBritishEnglishText(w.target));
+    }
+
+    const baseProns = await computeLinePronsBase(finalLines, lang);
+    const wordCount = countStoryWords(finalLines, lang);
 
     const persisted: PersistedPathStory = {
       schemaVersion: 2,
       unitId: safeUnitId,
-      level: unitData.level,
+      level: rawBundle.level,
       lang,
       source: "curated",
-      title: storyData.title,
-      arabicTitle: storyData.arabicTitle,
-      synopsisArabic: storyData.synopsisArabic,
-      lines: storyData.lines,
-      arabicLines: storyData.arabicLines,
+      title: finalTitle,
+      arabicTitle: rawStory.arabicTitle,
+      synopsisArabic: rawStory.synopsisArabic,
+      lines: finalLines,
+      arabicLines: rawStory.arabicLines,
       baseProns,
       wordCount,
-      unitWordsRaw: uniqueWords.slice(0, 60).map((w) => ({
+      unitWordsRaw: uniqueRawWords.map((w, i) => ({
         key: w.key,
-        target: w.target,
+        target: finalWordTargets[i] || w.target,
         glossAr: w.gloss,
-        basePron: w.pron,
+        basePron: isTargetForeignLang(lang) ? "" : w.pron,
       })),
       createdAt: Date.now(),
     };
 
-    STORY_MEM_CACHE.set(memKey, persisted);
-    writeJsonFile(diskPath, persisted);
+    if (canPersist) {
+      STORY_MEM_CACHE.set(memKey, persisted);
+      writeJsonFile(diskPath, persisted);
+    }
 
     // Optional non-blocking background Gemini polish for future reads (never delays opening!)
-    if (process.env.GEMINI_API_KEY) {
+    if (process.env.GEMINI_API_KEY && canPersist) {
+      const geminiInput: LocalizedUnitData = {
+        ...rawBundle,
+        lang,
+        words: uniqueRawWords.map((w, i) => ({
+          ...w,
+          target: finalWordTargets[i] || w.target,
+        })),
+      };
       void Promise.race([
-        generateStoryWithGemini(unitData),
+        generateStoryWithGemini(geminiInput),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
       ])
         .then(async (geminiOut) => {
           if (!geminiOut) return;
+          if (isCachedPathStoryUntranslated({ ...persisted, title: geminiOut.title, lines: geminiOut.lines }, lang, rawEnglishSet)) {
+            return;
+          }
           const aiProns = await computeLinePronsBase(geminiOut.lines, lang);
           const upgraded: PersistedPathStory = {
             ...persisted,

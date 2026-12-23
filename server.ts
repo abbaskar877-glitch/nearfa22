@@ -3714,9 +3714,21 @@ async function startServer() {
       return;
     }
     try {
+      const baseLang = lang.trim().toLowerCase().replace(/_/g, "-").split("-")[0] || "en";
+      const isNonLatinVoice = /^(zh|yue|ja|ko|ru|uk|bg|sr|mk|be|ar|fa|ur|ps|he|el|hi|bn|ta|te|mr|gu|kn|ml|pa|si|ne|th|lo|my|km|ka|hy|am)$/.test(baseLang);
+      const latinCount = (text.match(/[A-Za-z]/g) || []).length;
+      const nativeCount = (
+        text.match(/[\u0370-\u03FF\u0400-\u052F\u0590-\u06FF\u0900-\u0DFF\u0E00-\u0EFF\u1000-\u109F\u1100-\u11FF\u1200-\u137F\u1780-\u17FF\u3040-\u30FF\u3130-\u318F\u3400-\u9FFF\uAC00-\uD7AF]/g) || []
+      ).length;
+      const effectiveTtsLang =
+        isNonLatinVoice &&
+        latinCount >= 3 &&
+        (nativeCount === 0 || (latinCount >= 6 && nativeCount / (latinCount + nativeCount) < 0.15))
+          ? "en-US"
+          : lang;
       const { buffer, contentType } = await synthesizeMaleSpeech({
         text,
-        lang,
+        lang: effectiveTtsLang,
         rate: Number.isFinite(rate) ? rate : style === "podcast" ? 1.0 : 0.9,
         voice: voice as "m1" | "m2" | "m3" | "f1" | "f2" | "f3" | "a" | "b",
         style,

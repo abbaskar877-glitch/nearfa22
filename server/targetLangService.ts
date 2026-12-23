@@ -1649,41 +1649,46 @@ async function callGeminiTranslateBatch(
     lang === "ru" ||
     EXTRA_NON_LATIN_SCRIPT_LANGS.has(lang);
   try {
-    const res = await ai.models.generateContent({
-      model: "gemini-3.1-flash-lite",
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text:
-                `Translate each English string in the JSON array below accurately into natural ${targetName}. ` +
-                `Preserve any "........" blanks as "........". ` +
-                `Return a JSON array with the EXACT same length and order (${texts.length} items).` +
-                (needsRoman
-                  ? ` Include accurate ${lang === "zh" ? "Pinyin" : "romanization"} in "r".`
-                  : ` Leave "r" as "".`) +
-                `\n\nInput JSON:\n${JSON.stringify(texts)}`,
+    const res = await Promise.race([
+      ai.models.generateContent({
+        model: "gemini-3.1-flash-lite",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text:
+                  `Translate each English string in the JSON array below accurately into natural ${targetName}. ` +
+                  `Preserve any "........" blanks as "........". ` +
+                  `Return a JSON array with the EXACT same length and order (${texts.length} items).` +
+                  (needsRoman
+                    ? ` Include accurate ${lang === "zh" ? "Pinyin" : "romanization"} in "r".`
+                    : ` Leave "r" as "".`) +
+                  `\n\nInput JSON:\n${JSON.stringify(texts)}`,
+              },
+            ],
+          },
+        ],
+        config: {
+          temperature: 0.2,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                t: { type: Type.STRING },
+                r: { type: Type.STRING },
+              },
+              required: ["t", "r"],
             },
-          ],
-        },
-      ],
-      config: {
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              t: { type: Type.STRING },
-              r: { type: Type.STRING },
-            },
-            required: ["t", "r"],
           },
         },
-      },
-    });
+      }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Gemini translate timeout")), 12_000),
+      ),
+    ]);
 
     const parsed = JSON.parse(res.text || "[]") as Array<{ t?: string; r?: string }>;
     if (!Array.isArray(parsed) || parsed.length !== texts.length) {
@@ -1934,7 +1939,7 @@ async function callClients5Batch(
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
         body: new URLSearchParams({ q }),
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(8000),
       },
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -2039,11 +2044,16 @@ async function callGtxBatch(
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
         body: new URLSearchParams({ q }),
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(8000),
       },
     );
-    if (res.status === 429 || res.status === 403 || res.status === 503) {
-      gtxBlockedUntil = Date.now() + 60_000;
+    if (res.status === 429 || res.status === 403 || res.status === 503 || res.url.includes("/sorry")) {
+      gtxBlockedUntil = Date.now() + 120_000;
+      return callFallbackTranslateBatch(texts, lang);
+    }
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("text/html")) {
+      gtxBlockedUntil = Date.now() + 120_000;
       return callFallbackTranslateBatch(texts, lang);
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

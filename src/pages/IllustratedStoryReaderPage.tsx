@@ -43,6 +43,7 @@ import {
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
   pickBestSpeechVoice,
+  resolveEffectiveSpeechLang,
   speak,
   SPEECH_LOCALE,
   stopAllSpeech,
@@ -157,11 +158,12 @@ function useSceneAudio(
             resolve(false);
             return;
           }
+          const effectiveLang = resolveEffectiveSpeechLang(text, speechLang);
           const utt = new SpeechSynthesisUtterance(text);
-          utt.lang = speechLang;
+          utt.lang = effectiveLang;
           utt.rate = speed;
           const info = getAiVoiceInfo(ttsVoice);
-          const voice = pickBestSpeechVoice(synth.getVoices(), speechLang, info.gender);
+          const voice = pickBestSpeechVoice(synth.getVoices(), effectiveLang, info.gender);
           if (voice) utt.voice = voice;
           utt.onboundary = (ev) => {
             if (runIdRef.current !== myRun) return;

@@ -35,6 +35,7 @@ import {
   getAiVoiceInfo,
   pickBestSpeechVoice,
   playDecodedSpeechUrl,
+  resolveEffectiveSpeechLang,
   speak,
   SPEECH_LOCALE,
   stopAllSpeech,
@@ -289,13 +290,15 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
         }
         const [fromIdx, toIdx] = chunks[chunkIdx];
         const charStart = tokens[fromIdx].start;
-        const utt = new SpeechSynthesisUtterance(lineText.slice(charStart, tokens[toIdx].end));
+        const chunkText = lineText.slice(charStart, tokens[toIdx].end);
+        const effectiveLang = resolveEffectiveSpeechLang(chunkText, speechLang);
+        const utt = new SpeechSynthesisUtterance(chunkText);
         uttRef.current = utt;
-        utt.lang = speechLang;
+        utt.lang = effectiveLang;
         utt.rate = activeSpeed;
         const voiceInfo = getAiVoiceInfo(ttsVoice);
         utt.pitch = voiceInfo.gender === "female" ? 1.04 : 0.94;
-        const voice = pickBestSpeechVoice(synth.getVoices(), speechLang, voiceInfo.gender);
+        const voice = pickBestSpeechVoice(synth.getVoices(), effectiveLang, voiceInfo.gender);
         if (voice) utt.voice = voice;
 
         let gotBoundary = false;
@@ -545,7 +548,7 @@ export function OxfordStoryReaderPage() {
 
   const [prefs] = usePrefs();
   const { progress, recordStoryCompletion } = useOxfordProgress(prefs.active);
-  const query = useQuery(oxfordStoryQuery(levelId, groupIdx, prefs.active));
+  const query = useQuery(oxfordStoryQuery(levelId, groupIdx, prefs.active, prefs.uiLang));
   const story = query.data;
 
   const isDone = isOxfordStoryDone(levelId, groupIdx, progress);

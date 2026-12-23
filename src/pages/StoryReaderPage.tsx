@@ -28,6 +28,7 @@ import {
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
   pickBestSpeechVoice,
+  resolveEffectiveSpeechLang,
   speak,
   SPEECH_LOCALE,
   stopAllSpeech,
@@ -284,15 +285,15 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
         }
         const [fromIdx, toIdx] = chunks[chunkIdx];
         const charStart = tokens[fromIdx].start;
-        const utt = new SpeechSynthesisUtterance(
-          lineText.slice(charStart, tokens[toIdx].end),
-        );
+        const chunkText = lineText.slice(charStart, tokens[toIdx].end);
+        const effectiveLang = resolveEffectiveSpeechLang(chunkText, speechLang);
+        const utt = new SpeechSynthesisUtterance(chunkText);
         uttRef.current = utt;
-        utt.lang = speechLang;
+        utt.lang = effectiveLang;
         utt.rate = activeSpeed;
         const voiceInfo = getAiVoiceInfo(ttsVoice);
         utt.pitch = voiceInfo.gender === "female" ? 1.04 : 0.94;
-        const voice = pickBestSpeechVoice(synth.getVoices(), speechLang, voiceInfo.gender);
+        const voice = pickBestSpeechVoice(synth.getVoices(), effectiveLang, voiceInfo.gender);
         if (voice) utt.voice = voice;
 
         let gotBoundary = false;
@@ -537,7 +538,7 @@ function cleanClickableWord(raw: string): string {
 export function StoryReaderPage() {
   const { id = "" } = useParams();
   const [prefs] = usePrefs();
-  const query = useQuery(storyQuery(prefs.active, id));
+  const query = useQuery(storyQuery(prefs.active, id, prefs.uiLang));
   const story = query.data;
 
   const storyLines = useMemo(() => (story ? splitStoryIntoLines(story) : []), [story]);
