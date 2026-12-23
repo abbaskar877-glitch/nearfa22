@@ -14,9 +14,25 @@ import type {
   IllustratedStorySummary,
   IllustratedSubject,
 } from "./illustratedStoriesTypes.ts";
-import { convertStoryFullToBritish, convertStorySummaryToBritish, isBritishLang } from "./britishEnglish.ts";
-import { isTargetForeignLang, localizeStoriesSummary, localizeStoryFull, type SupportedForeignLang } from "./targetLangService.ts";
-import { localizeStoriesSummaryForUiLang, localizeStoryFullForUiLang } from "./uiContentLocalizer.ts";
+import {
+  convertStoryFullToBritish,
+  convertStorySummaryToBritish,
+  isBritishLang,
+  toBritishEnglishText,
+} from "./britishEnglish.ts";
+import {
+  isTargetForeignLang,
+  isUntranslatedEnglishText,
+  localizeStoriesSummary,
+  localizeStoryFull,
+  translateUniqueStrings,
+  type SupportedForeignLang,
+} from "./targetLangService.ts";
+import {
+  localizeMeaningListAsync,
+  localizeStoriesSummaryForUiLang,
+  localizeStoryFullForUiLang,
+} from "./uiContentLocalizer.ts";
 import { resolvePhoneticForUiLang } from "./phoneticByUiEngine.ts";
 
 const LEVEL_0_ALL = [...ILLUSTRATED_STORIES_LEVEL_0, ...ILLUSTRATED_STORIES_LEVEL_0_PART_2];
@@ -366,16 +382,67 @@ export async function getIllustratedStoryDetail(opts: {
     processed = await localizeStoryFullForUiLang(processed, baseAdapter, lang, uiLang);
   }
 
-  const vocab = raw.vocab.map((v) => {
-    const rawPron = opts.englishDictHelper.pronounceWord(v.word);
+  const vocabTargets = isTargetForeignLang(lang)
+    ? await translateUniqueStrings(
+        raw.vocab.map((v) => v.word),
+        lang as SupportedForeignLang,
+        { chunkSize: 16, concurrency: 2 },
+      )
+    : null;
+
+  const vocabMeanings =
+    uiLang !== "ar"
+      ? await localizeMeaningListAsync(
+          raw.vocab.map((v) => ({
+            enKey: v.word,
+            arabic: v.ar,
+            targetFallback: v.word,
+          })),
+          uiLang,
+        )
+      : raw.vocab.map((v) => v.ar);
+
+  let hasUntranslatedContent = false;
+  if (isTargetForeignLang(lang)) {
+    if (
+      isUntranslatedEnglishText(lang as SupportedForeignLang, raw.titleEn, processed.version.title, true) ||
+      raw.scenes.some((sc, idx) =>
+        isUntranslatedEnglishText(
+          lang as SupportedForeignLang,
+          sc.en,
+          processed.version.lines[idx] ?? "",
+          true,
+        ),
+      )
+    ) {
+      hasUntranslatedContent = true;
+    }
+  }
+
+  const vocab = raw.vocab.map((v, idx) => {
+    let targetWord = v.word;
+    let rawPron = "";
+    if (isTargetForeignLang(lang) && vocabTargets) {
+      const hit = vocabTargets.get(v.word);
+      targetWord = hit?.text?.trim() || v.word;
+      rawPron = hit?.pron || "";
+      if (isUntranslatedEnglishText(lang as SupportedForeignLang, v.word, targetWord, false)) {
+        hasUntranslatedContent = true;
+      }
+    } else if (isBritishLang(lang)) {
+      targetWord = toBritishEnglishText(v.word);
+      rawPron = opts.englishDictHelper.pronounceWord(targetWord);
+    } else {
+      rawPron = opts.englishDictHelper.pronounceWord(v.word);
+    }
     return {
-      word: v.word,
-      ar: v.ar,
+      word: targetWord,
+      ar: vocabMeanings[idx] || v.ar,
       pron:
         uiLang !== "ar"
           ? resolvePhoneticForUiLang({
               rawPron,
-              targetText: v.word,
+              targetText: targetWord,
               learningLang: lang,
               uiLang,
             })
@@ -410,9 +477,11 @@ export async function getIllustratedStoryDetail(opts: {
     })),
   };
 
-  if (STORY_DETAIL_CACHE.size >= MAX_DETAIL_CACHE) {
-    STORY_DETAIL_CACHE.clear();
+  if (!hasUntranslatedContent) {
+    if (STORY_DETAIL_CACHE.size >= MAX_DETAIL_CACHE) {
+      STORY_DETAIL_CACHE.clear();
+    }
+    STORY_DETAIL_CACHE.set(detailKey, detail);
   }
-  STORY_DETAIL_CACHE.set(detailKey, detail);
   return detail;
 }

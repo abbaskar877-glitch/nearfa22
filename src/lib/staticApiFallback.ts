@@ -185,9 +185,24 @@ export function rewriteStaticStoryCoverUrl(rawUrl: string): string {
   }
 }
 
+export const LIVE_API_ORIGIN =
+  'https://ais-pre-ax3ywggljgrispzvkt7if6-328205364334.europe-west1.run.app';
+
+const LIVE_FIRST_EXCLUDED_RE =
+  /^\/api\/(admin|auth|progress|download-app-zip|analytics|leaderboard\/me|translate-media\/jobs|story-cover)(\/|$)/i;
+
+export function shouldTryLiveBackendFirst(pathname: string, method: string): boolean {
+  if (!isKnownStaticHost()) return false;
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  if (!pathname.startsWith('/api/')) return false;
+  if (LIVE_FIRST_EXCLUDED_RE.test(pathname)) return false;
+  return true;
+}
+
 export function shouldBypassBackendOnStaticHost(pathname: string, method: string): boolean {
   if (!isKnownStaticHost()) return false;
   if (method !== 'GET' && method !== 'HEAD') return false;
+  if (shouldTryLiveBackendFirst(pathname, method)) return false;
   return pathname.startsWith('/api/');
 }
 
@@ -385,6 +400,8 @@ function translateLineWithDict(
   const exact = lookupDictPair(text, dict);
   if (exact) return { text: exact[0], pron: exact[1] };
 
+  // Never perform partial word-by-word replacement (which produces half-target / half-English text).
+  // Only allow short phrases (<= 3 words) where 100% of words exist in the dictionary.
   const tokens = text.split(/(\s+)/);
   let matchedWords = 0;
   let totalWords = 0;
@@ -403,18 +420,15 @@ function translateLineWithDict(
       continue;
     }
     totalWords++;
+    if (totalWords > 3) return null;
     const [, pre, core, post] = m;
     const hit = dict[core] ?? dict[core.toLowerCase()];
-    if (hit) {
-      matchedWords++;
-      outText.push(`${pre}${hit[0]}${post}`);
-      outPron.push(`${pre}${hit[1]}${post}`);
-    } else {
-      outText.push(tok);
-      outPron.push(tok);
-    }
+    if (!hit) return null;
+    matchedWords++;
+    outText.push(`${pre}${hit[0]}${post}`);
+    outPron.push(`${pre}${hit[1]}${post}`);
   }
-  if (totalWords > 0 && matchedWords / totalWords >= 0.45) {
+  if (totalWords > 0 && matchedWords === totalWords) {
     return { text: outText.join('').trim(), pron: outPron.join('').trim() };
   }
   return null;
@@ -775,17 +789,18 @@ export async function resolveStaticApiFallback(
           });
         }
       }
-      const [pathWords, sentData, targetTrans] = await Promise.all([
-        lang === 'en'
-          ? loadJson<WordTuple[]>(nativeFetch, 'path-words.json')
-          : loadLangWords(nativeFetch, lang),
+      const [enPathWords, targetPathWords, sentData, targetTrans] = await Promise.all([
+        loadJson<WordTuple[]>(nativeFetch, 'path-words.json'),
+        lang === 'en' ? Promise.resolve(null as WordTuple[] | null) : loadLangWords(nativeFetch, lang),
         loadJson<SentencesSnapshot>(nativeFetch, 'sentences.json'),
         loadLangTranslations(nativeFetch, lang),
       ]);
       const idx = buildSentenceIndex(sentData.items);
       const start = stage * 20;
-      const words = pathWords.slice(start, start + 20).map((w) => ({
-        key: w[0],
+      const enSlice = enPathWords.slice(start, start + 20);
+      const displaySlice = lang === 'en' ? enSlice : (targetPathWords ?? []).slice(start, start + 20);
+      const words = displaySlice.map((w, i) => ({
+        key: enSlice[i]?.[0] ?? w[0],
         target: w[0],
         pron: localizeClientPhonetic(String(w[1] ?? ''), String(w[0] ?? ''), lang, { uiLang: uiBase }),
         gloss: w[2],
@@ -795,14 +810,18 @@ export async function resolveStaticApiFallback(
       const seenIds = new Set<number>();
       const picked: SentenceItem[] = [];
       const minLen = cefrLevel >= 3 ? 28 : cefrLevel === 2 ? 20 : 8;
+      const canUseSentence = (sent: SentenceItem) => {
+        if (lang === 'en') return true;
+        return Boolean(lookupDictPair(sent.text, targetTrans));
+      };
       for (const maxDelta of [1, 2]) {
         if (picked.length >= targetCount) break;
-        for (const w of words) {
-          const matches = idx.wordToIdx.get(w.target.toLowerCase());
+        for (const w of enSlice) {
+          const matches = idx.wordToIdx.get(String(w[0]).toLowerCase());
           if (!matches) continue;
           for (const sIdx of matches) {
             const sent = idx.sorted[sIdx];
-            if (seenIds.has(sent.id)) continue;
+            if (seenIds.has(sent.id) || !canUseSentence(sent)) continue;
             if (Math.abs(sent.level - cefrLevel) <= maxDelta && sent.text.length >= minLen) {
               seenIds.add(sent.id);
               picked.push(sent);
@@ -825,28 +844,45 @@ export async function resolveStaticApiFallback(
         const offset = ((stage % 130) * 11) % pool.length;
         for (let i = 0; i < pool.length && picked.length < targetCount; i++) {
           const sent = pool[(offset + i) % pool.length];
-          if (!seenIds.has(sent.id) && (cefrLevel < 3 || sent.text.length >= 24)) {
+          if (
+            !seenIds.has(sent.id) &&
+            canUseSentence(sent) &&
+            (cefrLevel < 3 || sent.text.length >= 24)
+          ) {
             seenIds.add(sent.id);
             picked.push(sent);
           }
         }
       }
-      return jsonResponse({
-        stage,
-        topic: Math.floor(stage / 10),
-        words,
-        sentences: picked.map((s) => {
-          const hit = lang !== 'en' && targetTrans ? translateLineWithDict(s.text, targetTrans) : null;
-          const tText = hit?.text ?? s.text;
-          const rawP = hit?.pron ?? s.pron;
+      const sentences = picked
+        .map((s) => {
+          if (lang === 'en') {
+            return {
+              id: s.id,
+              key: s.text,
+              target: s.text,
+              pron: localizeClientPhonetic(s.pron, s.text, lang, { uiLang: uiBase }),
+              gloss: s.meaning,
+            };
+          }
+          const exact = lookupDictPair(s.text, targetTrans);
+          if (!exact || !exact[0]?.trim()) return null;
+          const tText = exact[0].trim();
+          const rawP = exact[1] ?? '';
           return {
             id: s.id,
-            key: tText,
+            key: s.text,
             target: tText,
             pron: localizeClientPhonetic(rawP, tText, lang, { uiLang: uiBase }),
             gloss: s.meaning,
           };
-        }),
+        })
+        .filter((s): s is NonNullable<typeof s> => s !== null);
+      return jsonResponse({
+        stage,
+        topic: Math.floor(stage / 10),
+        words,
+        sentences,
       });
     }
 

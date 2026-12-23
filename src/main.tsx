@@ -4,9 +4,11 @@ import './index.css';
 import { getCurrentUiLang } from './lib/prefs.ts';
 import {
   isStaticStoryCoverRewriteNeeded,
+  LIVE_API_ORIGIN,
   resolveStaticApiFallback,
   rewriteStaticStoryCoverUrl,
   shouldBypassBackendOnStaticHost,
+  shouldTryLiveBackendFirst,
 } from './lib/staticApiFallback.ts';
 
 const RAW_BASE_URL = import.meta.env.BASE_URL || '/';
@@ -103,6 +105,44 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
         const uiLang = getCurrentUiLang();
         const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
         const isReadOnly = method === 'GET' || method === 'HEAD';
+
+        if (isReadOnly && shouldTryLiveBackendFirst(parsed.pathname, method)) {
+          if (!parsed.searchParams.has('uiLang')) {
+            parsed.searchParams.set('uiLang', uiLang);
+          }
+          const headers = new Headers(
+            init?.headers || (input instanceof Request ? input.headers : undefined),
+          );
+          if (!headers.has('X-UI-Lang')) {
+            headers.set('X-UI-Lang', uiLang);
+          }
+          const liveUrl = `${LIVE_API_ORIGIN}${parsed.pathname}${parsed.search}`;
+          return (async () => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 18000);
+            try {
+              const res = await nativeFetch(liveUrl, {
+                ...init,
+                headers,
+                signal: init?.signal ?? controller.signal,
+              });
+              const ct = (res.headers.get('content-type') || '').toLowerCase();
+              if (res.ok && ct.includes('application/json')) {
+                return res;
+              }
+            } catch {
+              // fall through to clean local snapshot fallback
+            } finally {
+              clearTimeout(timer);
+            }
+            const fallback = await resolveStaticApiFallback(nativeFetch, parsed);
+            if (fallback) return fallback;
+            return new Response(JSON.stringify({ error: 'غير متوفر حالياً' }), {
+              status: 503,
+              headers: { 'Content-Type': 'application/json; charset=utf-8' },
+            });
+          })();
+        }
 
         if (isReadOnly && shouldBypassBackendOnStaticHost(parsed.pathname, method)) {
           return (async () => {

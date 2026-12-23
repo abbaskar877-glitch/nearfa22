@@ -901,6 +901,28 @@ async function startServer() {
     });
   });
 
+  // Enable CORS on read-only public content endpoints so static hosts (e.g. GitHub Pages)
+  // always receive real, complete, single-language translations from the live backend.
+  const PRIVATE_OR_AUTH_API_RE =
+    /^\/api\/(admin|auth|progress|download-app-zip|analytics|leaderboard\/me|translate-media\/jobs)(\/|$)/i;
+  app.use((req, res, next) => {
+    if (
+      req.path.startsWith("/api/") &&
+      !PRIVATE_OR_AUTH_API_RE.test(req.path) &&
+      (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS")
+    ) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
+      res.setHeader("Access-Control-Max-Age", "86400");
+      if (req.method === "OPTIONS") {
+        res.sendStatus(204);
+        return;
+      }
+    }
+    next();
+  });
+
   app.get("/api/words", async (req, res) => {
     const lang = String(req.query.lang ?? "en");
     const uiLang = getRequestUiLang(req);
@@ -2888,7 +2910,18 @@ async function startServer() {
     }
   });
 
+  app.options("/api/path-stage", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
+    res.setHeader("Access-Control-Max-Age", "86400");
+    res.sendStatus(204);
+  });
+
   app.get("/api/path-stage", async (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
     const lang = String(req.query.lang ?? "en");
     const uiLang = getRequestUiLang(req);
     const stage = Number(req.query.stage ?? 0);
@@ -2924,25 +2957,37 @@ async function startServer() {
         gloss: string;
       }>;
     };
+    const baseStageRaw = getStageData(stage);
     let baseResult = enrichedStageResponseCache.get(baseCacheKey) as StageResultShape | undefined;
-    if (!baseResult) {
-      const base = getStageData(stage);
+    let isComplete = Boolean(
+      baseResult &&
+        baseResult.sentences.length >= baseStageRaw.sentences.length &&
+        baseResult.sentences.length > 0,
+    );
+    if (!baseResult || !isComplete) {
       const payload = isTargetForeignLang(lang)
-        ? await localizeStageData(base, lang)
+        ? await localizeStageData(baseStageRaw, lang)
         : isBritishLang(lang)
-          ? convertStageToBritish(base)
-          : base;
+          ? convertStageToBritish(baseStageRaw)
+          : baseStageRaw;
       const enrichedWords = enrichPathStageWords(payload.words, lang, getEasyWordExamples);
       const localizedWords = await localizeStageWordExamples(enrichedWords, lang);
       baseResult = {
         ...payload,
         words: localizedWords,
       };
-      enrichedStageResponseCache.set(baseCacheKey, baseResult);
+      isComplete =
+        baseResult.sentences.length >= baseStageRaw.sentences.length &&
+        baseResult.sentences.length > 0;
+      if (isComplete) {
+        enrichedStageResponseCache.set(baseCacheKey, baseResult);
+      }
     }
 
     const result = await localizeStagePayloadForUiLang(baseResult, lang, uiLang);
-    enrichedStageResponseCache.set(cacheKey, result);
+    if (isComplete) {
+      enrichedStageResponseCache.set(cacheKey, result);
+    }
     res.json(result);
   });
 

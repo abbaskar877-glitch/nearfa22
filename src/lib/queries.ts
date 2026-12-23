@@ -236,17 +236,19 @@ export const sentencesQuery = (
     gcTime: 1800000,
   });
 
-export const pathStageQuery = (lang: string, stage: number) =>
-  queryOptions({
-    queryKey: ["path-stage", lang, stage],
+export const pathStageQuery = (lang: string, stage: number) => {
+  const uiLang = getCurrentUiLang();
+  return queryOptions({
+    queryKey: ["path-stage", lang, stage, uiLang],
     queryFn: () =>
       fetchJson<StagePayload>(
-        `/api/path-stage?lang=${encodeURIComponent(lang)}&stage=${stage}`,
+        `/api/path-stage?lang=${encodeURIComponent(lang)}&stage=${stage}&uiLang=${encodeURIComponent(uiLang)}`,
       ),
     staleTime: Infinity,
     gcTime: 3600000,
     retry: 1,
   });
+};
 
 export type SpecialtyDomain = "medical" | "engineering" | "tech" | "business" | "sciences";
 

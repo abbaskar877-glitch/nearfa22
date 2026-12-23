@@ -1958,7 +1958,10 @@ async function callClients5Batch(
 
     if (splitText.length === texts.length) {
       return texts.map((orig, i) => {
-        const text = splitText[i] || orig;
+        const text = splitText[i];
+        if (!text) {
+          return { text: orig, pron: "", failed: true };
+        }
         return {
           text,
           pron: formatPhonetic(lang, text, ""),
@@ -2070,7 +2073,10 @@ async function callGtxBatch(
     if (splitText.length === texts.length) {
       const splitRm = fullRm ? fullRm.split(SPLIT_SEP_RE) : [];
       return texts.map((orig, i) => {
-        const text = splitText[i] || orig;
+        const text = splitText[i];
+        if (!text) {
+          return { text: orig, pron: "", failed: true };
+        }
         const rm = (splitRm[i] ?? "").trim();
         return {
           text,
@@ -2149,6 +2155,73 @@ async function ensurePairPhonetic(
   return { text: txt, pron: fixed || curPron };
 }
 
+function isNonLatinTargetLang(lang: SupportedForeignLang): boolean {
+  return (
+    lang === "ko" ||
+    lang === "ja" ||
+    lang === "zh" ||
+    lang === "ru" ||
+    lang === "fa" ||
+    EXTRA_NON_LATIN_SCRIPT_LANGS.has(lang)
+  );
+}
+
+function containsEnglishStopword(text: string): boolean {
+  const words = text
+    .toLowerCase()
+    .split(/[^a-z']+/)
+    .filter(Boolean);
+  return words.some((w) => EN_STOPWORD_ECHO_BLOCK.has(w));
+}
+
+export function isUntranslatedEnglishText(
+  lang: SupportedForeignLang,
+  src: string,
+  target: string,
+  isSentence = false,
+): boolean {
+  const cleanSrc = (src || "").trim();
+  const cleanTgt = (target || "").trim();
+  if (!cleanTgt) return true;
+  if (!/[a-zA-Z]/.test(cleanSrc)) return false;
+
+  const isNonLatin = isNonLatinTargetLang(lang);
+  const lowerSrc = cleanSrc.toLowerCase();
+  const lowerTgt = cleanTgt.toLowerCase();
+
+  if (isNonLatin) {
+    if (lowerTgt === lowerSrc && cleanSrc.length >= 3) return true;
+    // Detect mixed half-English sentences in non-Latin scripts
+    if (isSentence) {
+      const letters = cleanTgt.replace(/[^\p{L}]/gu, "");
+      const latinLetters = cleanTgt.replace(/[^A-Za-z]/g, "");
+      if (
+        letters.length >= 4 &&
+        latinLetters.length / letters.length >= 0.5 &&
+        containsEnglishStopword(cleanTgt)
+      ) {
+        return true;
+      }
+    } else if (/^[A-Za-z\s'-]+$/.test(cleanTgt) && cleanTgt.length >= 3) {
+      return true;
+    }
+    return false;
+  }
+
+  if (isSentence) {
+    const wordCount = cleanSrc.split(/\s+/).filter(Boolean).length;
+    if (wordCount >= 2 && lowerTgt === lowerSrc && containsEnglishStopword(cleanSrc)) {
+      return true;
+    }
+    return false;
+  }
+
+  if (cleanSrc.length >= 3 && lowerTgt === lowerSrc) {
+    return !isValidTranslatedDictWord(lang, cleanSrc, cleanTgt);
+  }
+  return false;
+}
+
 export async function translateUniqueStrings(
   inputs: string[],
   lang: SupportedForeignLang,
@@ -2162,7 +2235,8 @@ export async function translateUniqueStrings(
     const key = raw.trim();
     if (!key) continue;
     const hit = cache.get(key);
-    if (hit) {
+    const isSent = key.split(/\s+/).length >= 2;
+    if (hit && !isUntranslatedEnglishText(lang, key, hit.text, isSent)) {
       const fixed = await ensurePairPhonetic(lang, hit);
       if (fixed.pron !== hit.pron) {
         cache.set(key, fixed);
@@ -2182,6 +2256,7 @@ export async function translateUniqueStrings(
       chunks.push(missing.slice(i, i + chunkSize));
     }
 
+    const failedOrEchoed: string[] = [];
     let cursor = 0;
     const worker = async () => {
       while (cursor < chunks.length) {
@@ -2190,22 +2265,13 @@ export async function translateUniqueStrings(
         const results = await callGtxBatch(batch, lang);
         for (let i = 0; i < batch.length; i++) {
           const item = results[i];
-          if (item && !item.failed) {
-            const isNonLatinScript =
-              lang === "ko" ||
-              lang === "ja" ||
-              lang === "zh" ||
-              lang === "ru" ||
-              lang === "fa" ||
-              EXTRA_NON_LATIN_SCRIPT_LANGS.has(lang);
-            const looksUntranslated =
-              isNonLatinScript &&
-              item.text.trim().toLowerCase() === batch[i].trim().toLowerCase() &&
-              /[a-z]/.test(batch[i]) &&
-              batch[i].length > 3;
-            if (looksUntranslated) continue;
+          const src = batch[i];
+          const isSent = src.split(/\s+/).length >= 2;
+          if (item && !item.failed && !isUntranslatedEnglishText(lang, src, item.text, isSent)) {
             const fixed = await ensurePairPhonetic(lang, { text: item.text, pron: item.pron });
-            cache.set(batch[i], fixed);
+            cache.set(src, fixed);
+          } else {
+            failedOrEchoed.push(src);
           }
         }
       }
@@ -2214,6 +2280,28 @@ export async function translateUniqueStrings(
     await Promise.all(
       Array.from({ length: Math.min(concurrency, chunks.length) }, () => worker()),
     );
+
+    // One targeted retry pass via fallback translator for any failed/untranslated items
+    if (failedOrEchoed.length > 0) {
+      const uniqueRetry = Array.from(new Set(failedOrEchoed));
+      const retryChunks: string[][] = [];
+      for (let i = 0; i < uniqueRetry.length; i += Math.min(15, chunkSize)) {
+        retryChunks.push(uniqueRetry.slice(i, i + Math.min(15, chunkSize)));
+      }
+      for (const batch of retryChunks) {
+        const retryResults = await callFallbackTranslateBatch(batch, lang);
+        for (let i = 0; i < batch.length; i++) {
+          const item = retryResults[i];
+          const src = batch[i];
+          const isSent = src.split(/\s+/).length >= 2;
+          if (item && !item.failed && !isUntranslatedEnglishText(lang, src, item.text, isSent)) {
+            const fixed = await ensurePairPhonetic(lang, { text: item.text, pron: item.pron });
+            cache.set(src, fixed);
+          }
+        }
+      }
+    }
+
     scheduleFlushPhraseCache(lang);
 
     for (const raw of inputs) {
@@ -2733,13 +2821,43 @@ export async function localizeStageData(
 
   const diskFile = cachePath(lang, "stages", `${baseStage.stage}.json`);
   const disk = readJsonFile<StagePayload>(diskFile);
-  const diskMatchesKeys =
-    disk &&
-    Array.isArray(disk.words) &&
-    disk.words.length === baseStage.words.length &&
-    disk.words.every((dw, idx) => dw.key === baseStage.words[idx]?.key);
+  const diskHasCompleteWords =
+    Boolean(disk) &&
+    Array.isArray(disk?.words) &&
+    disk!.words.length === baseStage.words.length &&
+    disk!.words.every((dw, idx) => dw.key === baseStage.words[idx]?.key);
+  const diskHasCompleteSentences =
+    Boolean(disk) &&
+    Array.isArray(disk?.sentences) &&
+    disk!.sentences.length === baseStage.sentences.length &&
+    disk!.sentences.every((ds, idx) => ds.id === baseStage.sentences[idx]?.id);
+  const isWordLeak = (key: string, target: string) => {
+    if (getMultilingualWordOverride(key, lang)) return false;
+    const cleanKey = (key || "").trim().toLowerCase();
+    const cleanTgt = (target || "").trim().toLowerCase();
+    if (!cleanTgt) return true;
+    if (isNonLatinTargetLang(lang)) {
+      return isUntranslatedEnglishText(lang, key, target, false);
+    }
+    if (cleanKey.length >= 3 && cleanTgt === cleanKey && EN_STOPWORD_ECHO_BLOCK.has(cleanKey)) {
+      return true;
+    }
+    return false;
+  };
+  const diskBadWordCount = (disk?.words ?? []).filter(
+    (dw) =>
+      !getMultilingualWordOverride(dw.key, lang) &&
+      isUntranslatedEnglishText(lang, dw.key, dw.target, false),
+  ).length;
+  const diskHasUntranslatedEnglish =
+    Boolean(disk) &&
+    ((disk!.sentences ?? []).some((ds) =>
+      isUntranslatedEnglishText(lang, ds.key, ds.target, true),
+    ) ||
+      (disk!.words ?? []).some((dw) => isWordLeak(dw.key, dw.target)) ||
+      diskBadWordCount >= 3);
 
-  if (disk && diskMatchesKeys) {
+  if (disk && diskHasCompleteWords && diskHasCompleteSentences && !diskHasUntranslatedEnglish) {
     let adjusted = false;
     const patchedWords = await Promise.all(
       disk.words.map(async (w) => {
@@ -2769,6 +2887,8 @@ export async function localizeStageData(
     concurrency: 3,
   });
 
+  let hasAnyUntranslatedWord = false;
+  let badWordCount = 0;
   const localizedWords = await Promise.all(
     baseStage.words.map(async (w) => {
       const override = getMultilingualWordOverride(w.key, lang);
@@ -2782,30 +2902,53 @@ export async function localizeStageData(
         };
       }
       const pair = translated.get(w.target);
+      const nextTarget = pair?.text || w.target;
+      if (isWordLeak(w.key, nextTarget)) {
+        hasAnyUntranslatedWord = true;
+      } else if (isUntranslatedEnglishText(lang, w.key, nextTarget, false)) {
+        badWordCount++;
+      }
       return {
         ...w,
-        target: pair?.text || w.target,
+        target: nextTarget,
         pron: pair?.pron || w.pron,
       };
     }),
   );
+  if (badWordCount >= 3) hasAnyUntranslatedWord = true;
+
+  const localizedSentencesAll = baseStage.sentences.map((s) => {
+    const pair = translated.get(s.target);
+    const nextTarget = pair?.text || s.target;
+    return {
+      ...s,
+      target: nextTarget,
+      pron: pair?.pron || s.pron,
+      _untranslated: isUntranslatedEnglishText(lang, s.key, nextTarget, true),
+    };
+  });
+
+  const cleanSentences = localizedSentencesAll
+    .filter((s) => !s._untranslated)
+    .map(({ _untranslated: _ignored, ...rest }) => rest);
+
+  const isStageCompleteAndClean =
+    cleanSentences.length === baseStage.sentences.length &&
+    cleanSentences.length > 0 &&
+    !hasAnyUntranslatedWord;
 
   const payload: StagePayload = {
     stage: baseStage.stage,
     topic: baseStage.topic,
     words: localizedWords,
-    sentences: baseStage.sentences.map((s) => {
-      const pair = translated.get(s.target);
-      return {
-        ...s,
-        target: pair?.text || s.target,
-        pron: pair?.pron || s.pron,
-      };
-    }),
+    sentences: cleanSentences,
   };
 
-  writeJsonFile(diskFile, payload);
-  stageMemCache.set(memKey, payload);
+  // Never permanently cache incomplete stages or stages containing untranslated English
+  if (isStageCompleteAndClean) {
+    writeJsonFile(diskFile, payload);
+    stageMemCache.set(memKey, payload);
+  }
   return payload;
 }
 
@@ -3022,7 +3165,19 @@ export async function localizeStoryFull(
 
   const diskFile = cachePath(lang, "stories", `${story.id}.json`);
   const disk = readJsonFile<StoryFull>(diskFile);
-  if (disk && disk.version && Array.isArray(disk.version.lines)) {
+  const diskMatchesLines =
+    Boolean(disk?.version) &&
+    Array.isArray(disk?.version?.lines) &&
+    disk!.version.lines.length === story.version.lines.length &&
+    disk!.version.lines.length > 0;
+  const diskHasUntranslated =
+    diskMatchesLines &&
+    (isUntranslatedEnglishText(lang, story.version.title, disk!.version.title, true) ||
+      story.version.lines.some((srcLine, i) =>
+        isUntranslatedEnglishText(lang, srcLine, disk!.version.lines[i] ?? "", true),
+      ));
+
+  if (disk && diskMatchesLines && !diskHasUntranslated) {
     const needsPronRefresh = disk.version.lines.some((line, i) =>
       storyLineNeedsPronRefresh(lang, line, disk.version.pron?.[i] ?? ""),
     );
@@ -3062,14 +3217,20 @@ export async function localizeStoryFull(
   });
 
   const titlePair = translated.get(story.version.title);
+  const nextTitle = titlePair?.text || story.version.title;
   const lines: string[] = [];
   const pron: string[] = [];
-  let translatedLineCount = 0;
+  let untranslatedCount = 0;
+  if (isUntranslatedEnglishText(lang, story.version.title, nextTitle, true)) {
+    untranslatedCount++;
+  }
   for (let i = 0; i < story.version.lines.length; i++) {
     const srcLine = story.version.lines[i];
     const pair = translated.get(srcLine);
     const nextLine = pair?.text || srcLine;
-    if (nextLine !== srcLine) translatedLineCount++;
+    if (isUntranslatedEnglishText(lang, srcLine, nextLine, true)) {
+      untranslatedCount++;
+    }
     lines.push(nextLine);
     const rawPron = pair?.pron || story.version.pron[i] || "";
     pron.push(
@@ -3083,13 +3244,14 @@ export async function localizeStoryFull(
     ...story,
     version: {
       ...story.version,
-      title: titlePair?.text || story.version.title,
+      title: nextTitle,
       lines,
       pron,
     },
   };
 
-  if (translatedLineCount > 0) {
+  // Only persist and mem-cache when the entire story (title + every scene/line) is cleanly translated
+  if (untranslatedCount === 0 && lines.length === story.version.lines.length && lines.length > 0) {
     writeJsonFile(diskFile, localized);
     storyFullMemCache.set(memKey, localized);
   }
@@ -3172,7 +3334,16 @@ export async function localizeSpecialtyStagePayload(
 ): Promise<StagePayload> {
   const diskFile = cachePath(lang, "spec-stages", `${specialtyId}_u${unit}.json`);
   const disk = readJsonFile<StagePayload>(diskFile);
-  if (disk && Array.isArray(disk.words)) return disk;
+  const diskValid =
+    Boolean(disk) &&
+    Array.isArray(disk?.words) &&
+    disk!.words.length === basePayload.words.length &&
+    Array.isArray(disk?.sentences) &&
+    disk!.sentences.length === basePayload.sentences.length &&
+    !basePayload.sentences.some((bs, i) =>
+      isUntranslatedEnglishText(lang, bs.target, disk!.sentences[i]?.target ?? "", true),
+    );
+  if (disk && diskValid) return disk;
 
   const allTexts = [
     ...basePayload.words.map((w) => w.target),
@@ -3203,7 +3374,12 @@ export async function localizeSpecialtyStagePayload(
     }),
   };
 
-  writeJsonFile(diskFile, out);
+  const hasUntranslatedSentence = basePayload.sentences.some((bs, i) =>
+    isUntranslatedEnglishText(lang, bs.target, out.sentences[i]?.target ?? "", true),
+  );
+  if (!hasUntranslatedSentence && out.sentences.length === basePayload.sentences.length) {
+    writeJsonFile(diskFile, out);
+  }
   return out;
 }
 

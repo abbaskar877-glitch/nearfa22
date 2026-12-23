@@ -11,6 +11,7 @@ import {
   cachePath,
   computePhoneticForText,
   isTargetForeignLang,
+  isUntranslatedEnglishText,
   LANG_NAME_AR,
   readJsonFile,
   translateUniqueStrings,
@@ -1173,11 +1174,17 @@ export async function localizeStageWordExamples<
       return stripInternal(w, w.examples);
     }
     const pool = w._candidateExamples?.length ? w._candidateExamples : w.examples;
-    const localizedPool = pool.map((ex, idx) => ({
-      target: translated.get(ex.target)?.text?.trim() || ex.target,
-      gloss: ex.gloss,
-      origIdx: idx,
-    }));
+    const localizedPool = pool
+      .map((ex, idx) => {
+        const nextTarget = translated.get(ex.target)?.text?.trim() || "";
+        return {
+          src: ex.target,
+          target: nextTarget,
+          gloss: ex.gloss,
+          origIdx: idx,
+        };
+      })
+      .filter((item) => item.target && !isUntranslatedEnglishText(lang, item.src, item.target, true));
     const taught = typeof w.target === "string" ? w.target : "";
     if (taught && localizedPool.length > 3) {
       localizedPool.sort(
