@@ -10,6 +10,7 @@ import {
   setDoc,
   Timestamp,
 } from "firebase/firestore";
+import { isPrimaryAdminEmail, STORY_REPORTS_MODERATOR_EMAIL } from "./communityStories";
 import { auth, db } from "./firebase";
 
 export type ModChatRole = "dev" | "mod";
@@ -31,8 +32,7 @@ export interface ModChatSnapshot {
   myRole: ModChatRole;
 }
 
-const DEV_EMAIL = "ak44801991@gmail.com";
-const MOD_EMAIL = "roorozozo966@gmail.com";
+const MOD_EMAIL = STORY_REPORTS_MODERATOR_EMAIL;
 const CHAT_META_DOC = () => doc(db, "dev_mod_chat", "main");
 const CHAT_MESSAGES_COL = () => collection(db, "dev_mod_chat", "main", "messages");
 const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
@@ -52,7 +52,7 @@ function resolveVerifiedChatIdentity(): { role: ModChatRole; email: string } | n
   const fb = auth.currentUser;
   if (!fb || !fb.emailVerified) return null;
   const email = (fb.email || "").trim().toLowerCase();
-  if (email === DEV_EMAIL) return { role: "dev", email };
+  if (isPrimaryAdminEmail(email)) return { role: "dev", email };
   if (email === MOD_EMAIL) return { role: "mod", email };
   return null;
 }

@@ -1,5 +1,5 @@
 import type { AuthUser } from "./auth";
-import { auth } from "./firebase";
+import { auth, hasFirebaseCloudAccess } from "./firebase";
 
 const QUICK_UID_STORAGE = "nearfa-quick-uid";
 const QUICK_SECRET_STORAGE = "nearfa-quick-secret-v1";
@@ -217,12 +217,9 @@ export async function getVerifiedCallerAuthHeaders(
   }
 
   const fbUser = auth.currentUser;
-  const fbPasswordSignedIn = Boolean(
-    fbUser?.providerData?.some((p) => p?.providerId === "password"),
-  );
   if (
     fbUser &&
-    (fbUser.emailVerified || fbPasswordSignedIn) &&
+    hasFirebaseCloudAccess(fbUser) &&
     (!preferredUid || fbUser.uid === preferredUid)
   ) {
     try {

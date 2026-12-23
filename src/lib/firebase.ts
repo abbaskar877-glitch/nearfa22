@@ -64,6 +64,22 @@ export const auth = (() => {
   }
 })();
 
+export function hasFirebaseCloudAccess(
+  fbUser: {
+    isAnonymous?: boolean;
+    emailVerified?: boolean;
+    providerData?: Array<{ providerId?: string } | null>;
+  } | null | undefined = auth?.currentUser,
+): boolean {
+  if (!fbUser || fbUser.isAnonymous) return false;
+  if (fbUser.emailVerified) return true;
+  return Boolean(
+    fbUser.providerData?.some(
+      (p) => p?.providerId === "password" || p?.providerId === "phone",
+    ),
+  );
+}
+
 export enum OperationType {
   CREATE = "create",
   UPDATE = "update",

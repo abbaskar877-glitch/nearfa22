@@ -1,13 +1,58 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, LoaderCircle, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { ConfirmationResult } from "firebase/auth";
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LoaderCircle,
+  Lock,
+  Mail,
+  Phone,
+  ShieldCheck,
+  UserRound,
+} from "lucide-react";
 import { toast } from "sonner";
 import { NiRobot } from "./NiRobot";
 import {
   detectInAppBrowser,
+  normalizePhoneE164,
   REDIRECT_ERROR_SESSION_KEY,
   useAuth,
 } from "../lib/auth";
 import type { NiMood } from "../lib/niCompanion";
+import { cn } from "../lib/utils";
+
+type AuthMode = "signin" | "signup" | "phone";
+
+const COUNTRY_CODES = [
+  { code: "+964", flag: "🇮🇶", name: "العراق" },
+  { code: "+966", flag: "🇸🇦", name: "السعودية" },
+  { code: "+20", flag: "🇪🇬", name: "مصر" },
+  { code: "+971", flag: "🇦🇪", name: "الإمارات" },
+  { code: "+962", flag: "🇯🇴", name: "الأردن" },
+  { code: "+965", flag: "🇰🇼", name: "الكويت" },
+  { code: "+974", flag: "🇶🇦", name: "قطر" },
+  { code: "+973", flag: "🇧🇭", name: "البحرين" },
+  { code: "+968", flag: "🇴🇲", name: "عُمان" },
+  { code: "+961", flag: "🇱🇧", name: "لبنان" },
+  { code: "+970", flag: "🇵🇸", name: "فلسطين" },
+  { code: "+963", flag: "🇸🇾", name: "سوريا" },
+  { code: "+967", flag: "🇾🇪", name: "اليمن" },
+  { code: "+212", flag: "🇲🇦", name: "المغرب" },
+  { code: "+213", flag: "🇩🇿", name: "الجزائر" },
+  { code: "+216", flag: "🇹🇳", name: "تونس" },
+  { code: "+218", flag: "🇱🇾", name: "ليبيا" },
+  { code: "+249", flag: "🇸🇩", name: "السودان" },
+  { code: "+90", flag: "🇹🇷", name: "تركيا" },
+  { code: "+44", flag: "🇬🇧", name: "بريطانيا" },
+  { code: "+49", flag: "🇩🇪", name: "ألمانيا" },
+  { code: "+33", flag: "🇫🇷", name: "فرنسا" },
+  { code: "+1", flag: "🇺🇸", name: "أمريكا" },
+] as const;
 
 interface TopRoamerState {
   x: number;
@@ -36,10 +81,33 @@ function pickTopStageX(stageW: number, side: "left" | "right" | "any"): number {
 }
 
 export function MandatoryAuthScreen() {
-  const { signInWithGoogle } = useAuth();
+  const {
+    signInWithGoogle,
+    signInWithEmail,
+    signUpWithEmail,
+    sendPasswordReset,
+    startPhoneAuth,
+    confirmPhoneAuthCode,
+  } = useAuth();
+
+  const [mode, setMode] = useState<AuthMode>("signin");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  const [dialCode, setDialCode] = useState("+964");
+  const [phoneInput, setPhoneInput] = useState("");
+  const [smsCode, setSmsCode] = useState("");
+  const [phoneConfirmation, setPhoneConfirmation] = useState<ConfirmationResult | null>(null);
+  const [sentPhoneLabel, setSentPhoneLabel] = useState("");
+
   const [busyGoogle, setBusyGoogle] = useState(false);
+  const [busySubmit, setBusySubmit] = useState(false);
+  const [busyReset, setBusyReset] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedHost, setCopiedHost] = useState(false);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(() => {
     try {
       const saved = sessionStorage.getItem(REDIRECT_ERROR_SESSION_KEY);
@@ -252,6 +320,12 @@ export function MandatoryAuthScreen() {
     moodOverrideRef.current = false;
   };
 
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setErrorMsg(null);
+    setInfoMsg(null);
+  };
+
   const handleCopyText = async (value: string, kind: "url" | "host") => {
     try {
       await navigator.clipboard.writeText(value);
@@ -270,8 +344,9 @@ export function MandatoryAuthScreen() {
   };
 
   const handleGoogleSignIn = async () => {
-    if (busyGoogle) return;
+    if (busyGoogle || busySubmit) return;
     setErrorMsg(null);
+    setInfoMsg(null);
     setBusyGoogle(true);
     setTemporaryReaction("think", "think");
     try {
@@ -288,6 +363,124 @@ export function MandatoryAuthScreen() {
       setBusyGoogle(false);
     }
   };
+
+  const handleEmailSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busySubmit || busyGoogle) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setBusySubmit(true);
+    setTemporaryReaction("think", "think");
+
+    try {
+      const err =
+        mode === "signup"
+          ? await signUpWithEmail(name, email, password)
+          : await signInWithEmail(email, password);
+      if (err) {
+        setErrorMsg(err);
+        setTemporaryReaction("sad", "comfort", 2000);
+      } else {
+        setTemporaryReaction("celebrate", "celebrate", 2500);
+        toast.success(
+          mode === "signup"
+            ? "تم إنشاء حسابك بنجاح! أهلاً بك في nearfa"
+            : "تم تسجيل الدخول بنجاح!",
+        );
+      }
+    } finally {
+      setBusySubmit(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (busyReset || busySubmit) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setBusyReset(true);
+    try {
+      const err = await sendPasswordReset(email);
+      if (err) {
+        setErrorMsg(err);
+      } else {
+        setInfoMsg("تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني.");
+        toast.success("تفقد بريدك الإلكتروني لتغيير كلمة المرور");
+      }
+    } finally {
+      setBusyReset(false);
+    }
+  };
+
+  const handleSendSms = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busySubmit || busyGoogle) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+
+    const e164 = normalizePhoneE164(phoneInput, dialCode);
+    if (!e164) {
+      setErrorMsg("أدخل رقم هاتف صحيحاً (مثال: 7701234567 أو مع رمز الدولة).");
+      return;
+    }
+
+    setBusySubmit(true);
+    setTemporaryReaction("think", "think");
+    try {
+      const { confirmation, error } = await startPhoneAuth(e164, "nearfa-phone-recaptcha");
+      if (error || !confirmation) {
+        setErrorMsg(error || "تعذّر إرسال رمز التحقق الآن.");
+        setTemporaryReaction("sad", "comfort", 2000);
+      } else {
+        setPhoneConfirmation(confirmation);
+        setSentPhoneLabel(e164);
+        setSmsCode("");
+        setInfoMsg(`تم إرسال رمز التحقق إلى ${e164}`);
+        setTemporaryReaction("happy", "happy", 1800);
+      }
+    } finally {
+      setBusySubmit(false);
+    }
+  };
+
+  const handleConfirmSms = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!phoneConfirmation || busySubmit || busyGoogle) return;
+    setErrorMsg(null);
+    setInfoMsg(null);
+    setBusySubmit(true);
+    setTemporaryReaction("think", "think");
+
+    try {
+      const err = await confirmPhoneAuthCode(phoneConfirmation, smsCode, name);
+      if (err) {
+        setErrorMsg(err);
+        setTemporaryReaction("sad", "comfort", 2000);
+      } else {
+        setTemporaryReaction("celebrate", "celebrate", 2500);
+        toast.success("تم تأكيد رقم الهاتف وإنشاء الحساب بنجاح!");
+      }
+    } finally {
+      setBusySubmit(false);
+    }
+  };
+
+  const headingText =
+    mode === "signup"
+      ? "إنشاء حساب جديد"
+      : mode === "phone"
+        ? phoneConfirmation
+          ? "أدخل رمز التحقق"
+          : "التسجيل برقم الهاتف"
+        : "سجّل دخولك إلى حسابك";
+
+  const subheadingText =
+    mode === "signup"
+      ? "أنشئ حسابك الشخصي لحفظ مستواك ومزامنة تقدّمك تلقائياً على جميع أجهزتك."
+      : mode === "phone"
+        ? phoneConfirmation
+          ? `أدخل الرمز المكوّن من 6 أرقام المرسل عبر رسالة نصية إلى ${sentPhoneLabel}.`
+          : "أدخل اسمك ورقم هاتفك لتصلك رسالة SMS برمز التحقق الفوري."
+        : "أدخل بريدك الإلكتروني وكلمة المرور، أو تابع مباشرة باختيار حساب Google.";
 
   return (
     <div
@@ -313,16 +506,14 @@ export function MandatoryAuthScreen() {
         />
       </div>
 
-      <div className="relative z-10 w-full max-w-[420px]">
+      <div className="relative z-10 w-full max-w-[430px]">
         <header className="mb-1 text-center">
           <div className="inline-flex items-center gap-2.5">
             <span className="font-display text-2xl font-extrabold tracking-tight text-[#3B2518]">
               nearfa
             </span>
             <span className="h-4 w-px bg-[#9E6E46]/45" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#755B4A]">
-              تعلّم اللغات بذكاء
-            </span>
+            <span className="text-xs font-semibold text-[#755B4A]">تعلّم اللغات بذكاء</span>
           </div>
         </header>
 
@@ -351,15 +542,63 @@ export function MandatoryAuthScreen() {
           </div>
         </div>
 
-        {/* Clean Google-Only Auth Card */}
-        <section className="rounded-[28px] border border-[#9E6E46]/40 bg-[#F7F1E3] p-6 shadow-[0_24px_60px_-28px_rgba(59,37,24,0.32)]">
-          <div className="mb-5 text-center">
+        {/* Clean Warm Cream & Espresso Auth Card */}
+        <section className="rounded-[28px] border border-[#9E6E46]/40 bg-[#F7F1E3] p-5 sm:p-6 shadow-[0_24px_60px_-28px_rgba(59,37,24,0.32)]">
+          <div className="mb-4 text-center">
             <h1 className="font-display text-[22px] font-extrabold leading-snug tracking-tight text-[#3B2518]">
-              سجّل دخولك بحساب Google
+              {headingText}
             </h1>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-[#755B4A]">
-              سجّل بحسابك الحقيقي لحفظ مستواك ونقاطك ومزامنتها تلقائياً على جميع أجهزتك.
-            </p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#755B4A]">{subheadingText}</p>
+          </div>
+
+          {/* Segmented Auth Mode Switcher */}
+          <div
+            role="tablist"
+            aria-label="طريقة الدخول"
+            className="mb-4 grid grid-cols-3 gap-1 rounded-2xl border border-[#9E6E46]/30 bg-[#EFE6D5] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "signin"}
+              onClick={() => switchMode("signin")}
+              className={cn(
+                "h-10 rounded-xl px-2 text-xs font-extrabold transition",
+                mode === "signin"
+                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
+                  : "text-[#6E523F] hover:text-[#3B2518]",
+              )}
+            >
+              تسجيل الدخول
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "signup"}
+              onClick={() => switchMode("signup")}
+              className={cn(
+                "h-10 rounded-xl px-2 text-xs font-extrabold transition",
+                mode === "signup"
+                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
+                  : "text-[#6E523F] hover:text-[#3B2518]",
+              )}
+            >
+              إنشاء حساب
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "phone"}
+              onClick={() => switchMode("phone")}
+              className={cn(
+                "h-10 rounded-xl px-2 text-xs font-extrabold transition",
+                mode === "phone"
+                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
+                  : "text-[#6E523F] hover:text-[#3B2518]",
+              )}
+            >
+              برقم الهاتف
+            </button>
           </div>
 
           {inAppInfo.isInApp && (
@@ -367,20 +606,29 @@ export function MandatoryAuthScreen() {
               <div className="flex items-start gap-2">
                 <ExternalLink className="mt-0.5 size-4 shrink-0 text-[#8C5E3A]" />
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold">افتح التطبيق في Safari أو Chrome</p>
+                  <p className="font-bold">للدخول عبر Google افتح في Safari أو Chrome</p>
                   <p className="mt-1 text-[#6E523F]">
-                    شركة Google تمنع تسجيل الدخول داخل متصفح {inAppInfo.name}. انسخ الرابط وافتحه في المتصفح الأساسي لهاتفك وسيعمل فوراً.
+                    متصفح {inAppInfo.name} يحظر نافذة Google أحياناً، لكن يمكنك الدخول هنا بالبريد أو الهاتف أو نسخ الرابط للمتصفح الأساسي.
                   </p>
                   <button
                     type="button"
                     onClick={() => void handleCopyText(window.location.href, "url")}
-                    className="mt-2.5 inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#4A3222] px-3.5 text-[11.5px] font-bold text-[#FAF6EE] transition active:scale-95"
+                    className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95"
                   >
                     {copiedUrl ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                    <span>{copiedUrl ? "تم نسخ الرابط" : "نسخ الرابط للفتح في Safari / Chrome"}</span>
+                    <span>{copiedUrl ? "تم نسخ الرابط" : "نسخ الرابط لفتحه في Safari / Chrome"}</span>
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+
+          {infoMsg && (
+            <div
+              role="status"
+              className="mb-4 rounded-2xl border border-[#3E7B58]/35 bg-[#EEF7F1] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#255A3D]"
+            >
+              {infoMsg}
             </div>
           )}
 
@@ -401,28 +649,252 @@ export function MandatoryAuthScreen() {
                     <span>{copiedHost ? "تم النسخ" : `نسخ ${currentHost}`}</span>
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => void handleCopyText(window.location.href, "url")}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#7B2323]/30 bg-white/80 px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95"
-                >
-                  {copiedUrl ? <Check className="size-3" /> : <Copy className="size-3" />}
-                  <span>{copiedUrl ? "تم النسخ" : "نسخ الرابط لفتحه في Safari / Chrome"}</span>
-                </button>
+                {inAppInfo.isInApp && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(window.location.href, "url")}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#7B2323]/30 bg-white/80 px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95"
+                  >
+                    {copiedUrl ? <Check className="size-3" /> : <Copy className="size-3" />}
+                    <span>{copiedUrl ? "تم النسخ" : "نسخ الرابط لفتحه في Safari / Chrome"}</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
 
+          {/* Email Sign-In / Sign-Up Form */}
+          {(mode === "signin" || mode === "signup") && (
+            <form onSubmit={handleEmailSubmit} className="space-y-3">
+              {mode === "signup" && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-[#4A3222]">
+                    الاسم الكامل
+                  </label>
+                  <div className="relative">
+                    <UserRound className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                    <input
+                      type="text"
+                      required
+                      maxLength={40}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="مثال: علي حسين"
+                      className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-10 pl-3.5 text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#4A3222]">
+                  البريد الإلكتروني
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                  <input
+                    type="email"
+                    dir="ltr"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-10 pl-3.5 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="text-xs font-bold text-[#4A3222]">كلمة المرور</label>
+                  {mode === "signin" && (
+                    <button
+                      type="button"
+                      disabled={busyReset}
+                      onClick={() => void handleForgotPassword()}
+                      className="text-[11.5px] font-bold text-[#8C5E3A] hover:underline disabled:opacity-60"
+                    >
+                      {busyReset ? "جارٍ الإرسال..." : "نسيت كلمة المرور؟"}
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    dir="ltr"
+                    required
+                    minLength={6}
+                    autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-10 pl-10 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                    className="absolute top-1/2 left-3 -translate-y-1/2 text-[#755B4A] hover:text-[#3B2518]"
+                  >
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busySubmit || busyGoogle}
+                onMouseEnter={() => setTemporaryReaction("happy", "happy")}
+                onMouseLeave={releaseReaction}
+                className="flex h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-5 text-[15px] font-extrabold text-[#FAF6EE] shadow-[0_14px_30px_-14px_rgba(59,37,24,0.55)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-70"
+              >
+                {busySubmit && <LoaderCircle className="size-4 animate-spin" />}
+                <span>
+                  {busySubmit
+                    ? "جارٍ التنفيذ..."
+                    : mode === "signup"
+                      ? "إنشاء حساب جديد"
+                      : "تسجيل الدخول"}
+                </span>
+              </button>
+            </form>
+          )}
+
+          {/* Phone Number Auth Form */}
+          {mode === "phone" && !phoneConfirmation && (
+            <form onSubmit={handleSendSms} className="space-y-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#4A3222]">
+                  الاسم (يظهر في ملفك الشخصي)
+                </label>
+                <div className="relative">
+                  <UserRound className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                  <input
+                    type="text"
+                    required
+                    maxLength={40}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="مثال: علي حسين"
+                    className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-10 pl-3.5 text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#4A3222]">
+                  رقم الهاتف
+                </label>
+                <div className="flex gap-2" dir="ltr">
+                  <select
+                    aria-label="رمز الدولة"
+                    value={dialCode}
+                    onChange={(e) => setDialCode(e.target.value)}
+                    className="h-12 max-w-[132px] shrink-0 rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-xs font-bold text-[#3B2518] focus:border-[#4A3222] focus:outline-none"
+                  >
+                    {COUNTRY_CODES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {c.code} ({c.name})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="relative flex-1">
+                    <Phone className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      required
+                      value={phoneInput}
+                      onChange={(e) => setPhoneInput(e.target.value)}
+                      placeholder="770 123 4567"
+                      className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-3.5 pl-10 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busySubmit || busyGoogle}
+                onMouseEnter={() => setTemporaryReaction("happy", "happy")}
+                onMouseLeave={releaseReaction}
+                className="flex h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-5 text-[15px] font-extrabold text-[#FAF6EE] shadow-[0_14px_30px_-14px_rgba(59,37,24,0.55)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-70"
+              >
+                {busySubmit && <LoaderCircle className="size-4 animate-spin" />}
+                <span>{busySubmit ? "جارٍ إرسال الرمز..." : "إرسال رمز التحقق SMS"}</span>
+              </button>
+            </form>
+          )}
+
+          {mode === "phone" && phoneConfirmation && (
+            <form onSubmit={handleConfirmSms} className="space-y-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#4A3222]">
+                  رمز التحقق (SMS)
+                </label>
+                <div className="relative">
+                  <KeyRound className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    required
+                    maxLength={8}
+                    value={smsCode}
+                    onChange={(e) => setSmsCode(e.target.value)}
+                    placeholder="123456"
+                    className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-10 pl-3.5 text-center font-mono text-lg font-extrabold tracking-[0.35em] text-[#3B2518] placeholder:tracking-normal placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busySubmit || busyGoogle}
+                className="flex h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-5 text-[15px] font-extrabold text-[#FAF6EE] shadow-[0_14px_30px_-14px_rgba(59,37,24,0.55)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-70"
+              >
+                {busySubmit && <LoaderCircle className="size-4 animate-spin" />}
+                <span>{busySubmit ? "جارٍ التأكيد..." : "تأكيد وإنشاء الحساب"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPhoneConfirmation(null);
+                  setSmsCode("");
+                  setErrorMsg(null);
+                  setInfoMsg(null);
+                }}
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#9E6E46]/35 bg-[#EFE6D5] text-xs font-bold text-[#4A3222] transition hover:bg-[#E7DAC1]"
+              >
+                <ArrowRight className="size-3.5" />
+                <span>تغيير رقم الهاتف</span>
+              </button>
+            </form>
+          )}
+
+          {/* reCAPTCHA anchor for Firebase Phone Auth */}
+          <div id="nearfa-phone-recaptcha" className="mt-1 flex justify-center" />
+
+          {/* Divider + Google Account Picker Button */}
+          <div className="my-4 flex items-center gap-3 text-[11.5px] font-bold text-[#755B4A]">
+            <span className="h-px flex-1 bg-[#9E6E46]/30" />
+            <span>أو</span>
+            <span className="h-px flex-1 bg-[#9E6E46]/30" />
+          </div>
+
           <button
             type="button"
-            disabled={busyGoogle}
+            disabled={busyGoogle || busySubmit}
             onClick={handleGoogleSignIn}
             onMouseEnter={() => setTemporaryReaction("happy", "happy")}
             onMouseLeave={releaseReaction}
-            className="flex h-[54px] w-full items-center justify-center gap-3 rounded-2xl bg-[#4A3222] px-5 text-[15px] font-extrabold text-[#FAF6EE] shadow-[0_14px_30px_-14px_rgba(59,37,24,0.55)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-70"
+            className="flex h-[52px] w-full items-center justify-center gap-3 rounded-2xl border border-[#9E6E46]/45 bg-[#FAF6EE] px-5 text-[14.5px] font-extrabold text-[#3B2518] shadow-xs transition hover:bg-[#EFE6D5] active:scale-[0.985] disabled:opacity-70"
           >
             {busyGoogle ? (
-              <LoaderCircle className="size-5 animate-spin text-[#FAF6EE]" />
+              <LoaderCircle className="size-5 animate-spin text-[#4A3222]" />
             ) : (
               <span className="grid size-7 place-items-center rounded-full bg-white shadow-xs">
                 <svg
@@ -451,12 +923,12 @@ export function MandatoryAuthScreen() {
                 </svg>
               </span>
             )}
-            <span>{busyGoogle ? "جارٍ تسجيل الدخول..." : "المتابعة بحساب Google"}</span>
+            <span>{busyGoogle ? "جارٍ فتح حسابات Google..." : "المتابعة بحساب Google (اختيار الحساب)"}</span>
           </button>
 
-          <div className="mt-5 flex items-center justify-center gap-2 border-t border-[#9E6E46]/25 pt-4 text-[11.5px] text-[#755B4A]">
+          <div className="mt-4 flex items-center justify-center gap-2 border-t border-[#9E6E46]/25 pt-3.5 text-[11.5px] text-[#755B4A]">
             <ShieldCheck className="size-4 shrink-0 text-[#9E6E46]" />
-            <span>دخول آمن وموثّق عبر Google فقط</span>
+            <span>حساب موثّق عبر Google أو البريد أو الهاتف — لا يوجد دخول عشوائي</span>
           </div>
         </section>
       </div>

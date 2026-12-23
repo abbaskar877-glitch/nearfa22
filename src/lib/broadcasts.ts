@@ -15,7 +15,8 @@ import {
 } from "firebase/firestore";
 import type { AuthUser } from "./auth";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
-import { auth, db } from "./firebase";
+import { isPrimaryAdminEmail } from "./communityStories";
+import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 import { getAdminIdToken } from "./moderationAdmin";
 
 export type BroadcastTargetMode = "all" | "users";
@@ -57,7 +58,6 @@ const GUEST_DISMISSED_KEY = "nearfa-dismissed-broadcasts-v1";
 const MY_VOTES_KEY = "nearfa-broadcast-votes-v1";
 export const BROADCASTS_UPDATED_EVENT = "nearfa-broadcasts-updated";
 const BROADCASTS_COL = () => collection(db, "broadcasts");
-const PRIMARY_ADMIN_EMAIL = "ak44801991@gmail.com";
 
 function toEpochMs(val: unknown): number {
   if (typeof val === "number" && Number.isFinite(val)) return val;
@@ -80,7 +80,7 @@ function makeBroadcastId(): string {
 function requirePrimaryAdminFirebase(): { uid: string; email: string } {
   const fb = auth.currentUser;
   const email = (fb?.email || "").trim().toLowerCase();
-  if (!fb || !fb.emailVerified || email !== PRIMARY_ADMIN_EMAIL) {
+  if (!fb || !fb.emailVerified || !isPrimaryAdminEmail(email)) {
     throw new Error("صلاحية المطوّر غير مفعّلة. سجّل الدخول بحساب المطوّر عبر Google.");
   }
   return { uid: fb.uid, email };
@@ -196,7 +196,7 @@ export async function fetchActiveBroadcasts(params: {
     });
 
     const fbUser = auth.currentUser;
-    if (fbUser?.emailVerified) {
+    if (hasFirebaseCloudAccess(fbUser) && fbUser) {
       const qMine = query(
         BROADCASTS_COL(),
         where("active", "==", true),

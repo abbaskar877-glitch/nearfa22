@@ -21,6 +21,13 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isActiveAccount() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || request.auth.token.firebase.sign_in_provider in ['password', 'phone']
+      );
+    }
+
     function tokenEmail() {
       return ('email' in request.auth.token && request.auth.token.email is string)
         ? request.auth.token.email.lower()
@@ -28,12 +35,12 @@ service cloud.firestore {
     }
 
     function isPrimaryAdmin() {
-      return isVerified() && tokenEmail() == 'ak44801991@gmail.com';
+      return isVerified() && tokenEmail() in ['ak44801991@gmail.com', 'ab4141ai@gmail.com'];
     }
 
     function isAdmin() {
       return isVerified() && (
-        tokenEmail() == 'ak44801991@gmail.com'
+        tokenEmail() in ['ak44801991@gmail.com', 'ab4141ai@gmail.com']
         || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -442,11 +449,11 @@ service cloud.firestore {
     match /leaderboard_days/{dateKey}/entries/{userId} {
       allow get: if isValidDateKey(dateKey) && isValidId(userId) && (
         isAdmin()
-        || (isVerified() && request.auth.uid == userId)
+        || (isActiveAccount() && request.auth.uid == userId)
         || (resource != null && existing().isPublic == true)
       );
       allow list: if isValidDateKey(dateKey) && (isAdmin() || (existing().isPublic == true && existing().activeSeconds > 0));
-      allow create: if isVerified()
+      allow create: if isActiveAccount()
         && isValidDateKey(dateKey)
         && isValidId(userId)
         && request.auth.uid == userId
@@ -460,7 +467,7 @@ service cloud.firestore {
             && incoming().activeSeconds <= get(/databases/$(database)/documents/users/$(userId)/daily_study/$(dateKey)).data.activeSeconds + 600
           )
         );
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidDateKey(dateKey)
         && isValidId(userId)
         && request.auth.uid == userId
@@ -472,7 +479,7 @@ service cloud.firestore {
         && incoming().activeSeconds >= existing().activeSeconds
         && incoming().activeSeconds - existing().activeSeconds <= 600
         && incoming().updatedAt == request.time;
-      allow delete: if isVerified() && isValidDateKey(dateKey) && isValidId(userId) && request.auth.uid == userId;
+      allow delete: if isActiveAccount() && isValidDateKey(dateKey) && isValidId(userId) && request.auth.uid == userId;
     }
 
     // Legacy quick leaderboard entries: historical public entries readable when opted-in; no unauthenticated client writes.
@@ -485,15 +492,15 @@ service cloud.firestore {
 
     // Single unified owner-only user progress + settings + profile document at users/{uid}
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isVerified() && request.auth.uid == userId));
+      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isActiveAccount() && request.auth.uid == userId));
       allow list: if isPrimaryAdmin();
-      allow create: if isVerified()
+      allow create: if isActiveAccount()
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidUserUnifiedDoc(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidUserUnifiedDoc(incoming(), userId)
@@ -513,13 +520,13 @@ service cloud.firestore {
           'updatedAt'
         ])
         && incoming().updatedAt == request.time;
-      allow delete: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+      allow delete: if isActiveAccount() && isValidId(userId) && request.auth.uid == userId;
     }
 
     match /users/{userId}/daily_study/{dateKey} {
-      allow get: if isValidId(userId) && isValidDateKey(dateKey) && (isAdmin() || (isVerified() && request.auth.uid == userId));
-      allow list: if isValidId(userId) && (isAdmin() || (isVerified() && request.auth.uid == userId && existing().userId == request.auth.uid));
-      allow create: if isVerified()
+      allow get: if isValidId(userId) && isValidDateKey(dateKey) && (isAdmin() || (isActiveAccount() && request.auth.uid == userId));
+      allow list: if isValidId(userId) && (isAdmin() || (isActiveAccount() && request.auth.uid == userId && existing().userId == request.auth.uid));
+      allow create: if isActiveAccount()
         && isValidId(userId)
         && isValidDateKey(dateKey)
         && request.auth.uid == userId
@@ -527,7 +534,7 @@ service cloud.firestore {
         && incoming().activeSeconds <= 600
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidId(userId)
         && isValidDateKey(dateKey)
         && request.auth.uid == userId
@@ -539,20 +546,20 @@ service cloud.firestore {
         && incoming().activeSeconds >= existing().activeSeconds
         && incoming().activeSeconds - existing().activeSeconds <= 600
         && incoming().updatedAt == request.time;
-      allow delete: if isVerified() && isValidId(userId) && isValidDateKey(dateKey) && request.auth.uid == userId;
+      allow delete: if isActiveAccount() && isValidId(userId) && isValidDateKey(dateKey) && request.auth.uid == userId;
     }
 
     match /users/{userId}/sync/{docId} {
-      allow get: if isValidId(userId) && docId == 'progress' && (isAdmin() || (isVerified() && request.auth.uid == userId));
+      allow get: if isValidId(userId) && docId == 'progress' && (isAdmin() || (isActiveAccount() && request.auth.uid == userId));
       allow list: if false;
-      allow create: if isVerified()
+      allow create: if isActiveAccount()
         && isValidId(userId)
         && docId == 'progress'
         && request.auth.uid == userId
         && isValidUserProgressBackup(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidId(userId)
         && docId == 'progress'
         && request.auth.uid == userId
@@ -566,20 +573,20 @@ service cloud.firestore {
           'storyPositions', 'cartoonProgress', 'placementByLang', 'dailyRoutine', 'summary', 'updatedAt'
         ])
         && incoming().updatedAt == request.time;
-      allow delete: if isVerified() && isValidId(userId) && docId == 'progress' && request.auth.uid == userId;
+      allow delete: if isActiveAccount() && isValidId(userId) && docId == 'progress' && request.auth.uid == userId;
     }
 
     match /users/{userId}/account/{docId} {
-      allow get: if isValidId(userId) && docId == 'profile' && isVerified() && request.auth.uid == userId;
+      allow get: if isValidId(userId) && docId == 'profile' && isActiveAccount() && request.auth.uid == userId;
       allow list: if false;
-      allow create: if isVerified()
+      allow create: if isActiveAccount()
         && isValidId(userId)
         && docId == 'profile'
         && request.auth.uid == userId
         && isValidUserAccountProfile(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidId(userId)
         && docId == 'profile'
         && request.auth.uid == userId
@@ -593,19 +600,19 @@ service cloud.firestore {
           'lastKnownDbId', 'profileUpdatedAt', 'updatedAt'
         ])
         && incoming().updatedAt == request.time;
-      allow delete: if isVerified() && isValidId(userId) && docId == 'profile' && request.auth.uid == userId;
+      allow delete: if isActiveAccount() && isValidId(userId) && docId == 'profile' && request.auth.uid == userId;
     }
 
     match /community_stories/{storyId} {
       allow get: if isValidStoryId(storyId) && (
         isAdmin()
-        || (isVerified() && resource != null && existing().authorId == request.auth.uid)
+        || (isActiveAccount() && resource != null && existing().authorId == request.auth.uid)
         || (resource == null || existing().isPublished == true)
       );
       allow list: if existing().isPublished == true
-        || (isVerified() && existing().authorId == request.auth.uid)
+        || (isActiveAccount() && existing().authorId == request.auth.uid)
         || isAdmin();
-      allow create: if isVerified()
+      allow create: if isActiveAccount()
         && isValidStoryId(storyId)
         && isValidCommunityStory(incoming(), storyId)
         && incoming().authorId == request.auth.uid
@@ -613,7 +620,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && !exists(/databases/$(database)/documents/banned_authors/$(request.auth.uid));
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidStoryId(storyId)
         && isValidCommunityStory(incoming(), storyId)
         && incoming().storyId == existing().storyId
@@ -650,24 +657,24 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isValidStoryId(storyId) && resource != null && ((isVerified() && existing().authorId == request.auth.uid) || isAdmin());
+      allow delete: if isValidStoryId(storyId) && resource != null && ((isActiveAccount() && existing().authorId == request.auth.uid) || isAdmin());
 
       match /chapters/{chapterId} {
         allow get: if isValidStoryId(storyId) && isValidChapterId(chapterId)
           && exists(/databases/$(database)/documents/community_stories/$(storyId))
           && (
             get(/databases/$(database)/documents/community_stories/$(storyId)).data.isPublished == true
-            || (isVerified() && get(/databases/$(database)/documents/community_stories/$(storyId)).data.authorId == request.auth.uid)
+            || (isActiveAccount() && get(/databases/$(database)/documents/community_stories/$(storyId)).data.authorId == request.auth.uid)
             || isAdmin()
           );
         allow list: if isValidStoryId(storyId)
           && exists(/databases/$(database)/documents/community_stories/$(storyId))
           && (
             get(/databases/$(database)/documents/community_stories/$(storyId)).data.isPublished == true
-            || (isVerified() && get(/databases/$(database)/documents/community_stories/$(storyId)).data.authorId == request.auth.uid)
+            || (isActiveAccount() && get(/databases/$(database)/documents/community_stories/$(storyId)).data.authorId == request.auth.uid)
             || isAdmin()
           );
-        allow create: if isVerified()
+        allow create: if isActiveAccount()
           && isValidStoryId(storyId)
           && isValidChapterId(chapterId)
           && isValidCommunityChapter(incoming(), storyId, chapterId)
@@ -679,7 +686,7 @@ service cloud.firestore {
             existsAfter(/databases/$(database)/documents/community_stories/$(storyId))
             && getAfter(/databases/$(database)/documents/community_stories/$(storyId)).data.authorId == request.auth.uid
           );
-        allow update: if isVerified()
+        allow update: if isActiveAccount()
           && isValidStoryId(storyId)
           && isValidChapterId(chapterId)
           && isValidCommunityChapter(incoming(), storyId, chapterId)
@@ -694,7 +701,7 @@ service cloud.firestore {
         allow delete: if isValidStoryId(storyId) && isValidChapterId(chapterId) && (
           isAdmin()
           || (
-            isVerified()
+            isActiveAccount()
             && exists(/databases/$(database)/documents/community_stories/$(storyId))
             && get(/databases/$(database)/documents/community_stories/$(storyId)).data.authorId == request.auth.uid
           )
@@ -702,9 +709,9 @@ service cloud.firestore {
       }
 
       match /likes/{userId} {
-        allow get: if isValidStoryId(storyId) && isValidId(userId) && isVerified() && request.auth.uid == userId;
+        allow get: if isValidStoryId(storyId) && isValidId(userId) && isActiveAccount() && request.auth.uid == userId;
         allow list: if false;
-        allow create: if isVerified()
+        allow create: if isActiveAccount()
           && isValidStoryId(storyId)
           && isValidId(userId)
           && request.auth.uid == userId
@@ -716,7 +723,7 @@ service cloud.firestore {
           && incoming().userId == userId
           && incoming().createdAt == request.time;
         allow update: if false;
-        allow delete: if isVerified() && isValidStoryId(storyId) && isValidId(userId) && request.auth.uid == userId;
+        allow delete: if isActiveAccount() && isValidStoryId(storyId) && isValidId(userId) && request.auth.uid == userId;
       }
     }
 
@@ -774,7 +781,7 @@ service cloud.firestore {
     }
 
     match /banned_authors/{authorId} {
-      allow get: if isValidId(authorId) && (isAdmin() || (isVerified() && request.auth.uid == authorId));
+      allow get: if isValidId(authorId) && (isAdmin() || (isActiveAccount() && request.auth.uid == authorId));
       allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidId(authorId)
@@ -794,9 +801,9 @@ service cloud.firestore {
     }
 
     match /support_threads/{threadId} {
-      allow get: if isValidId(threadId) && (isAdmin() || (isVerified() && request.auth.uid == threadId));
-      allow list: if isAdmin() || (isVerified() && existing().userId == request.auth.uid);
-      allow create: if isVerified()
+      allow get: if isValidId(threadId) && (isAdmin() || (isActiveAccount() && request.auth.uid == threadId));
+      allow list: if isAdmin() || (isActiveAccount() && existing().userId == request.auth.uid);
+      allow create: if isActiveAccount()
         && isValidId(threadId)
         && request.auth.uid == threadId
         && isValidSupportThread(incoming(), threadId)
@@ -807,7 +814,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && !exists(/databases/$(database)/documents/banned_authors/$(threadId));
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidId(threadId)
         && isValidSupportThread(incoming(), threadId)
         && incoming().threadId == existing().threadId
@@ -850,9 +857,9 @@ service cloud.firestore {
       allow delete: if isValidId(threadId) && isAdmin();
 
       match /messages/{messageId} {
-        allow get: if isValidId(threadId) && isValidId(messageId) && (isAdmin() || (isVerified() && request.auth.uid == threadId));
-        allow list: if isValidId(threadId) && (isAdmin() || (isVerified() && request.auth.uid == threadId));
-        allow create: if isVerified()
+        allow get: if isValidId(threadId) && isValidId(messageId) && (isAdmin() || (isActiveAccount() && request.auth.uid == threadId));
+        allow list: if isValidId(threadId) && (isAdmin() || (isActiveAccount() && request.auth.uid == threadId));
+        allow create: if isActiveAccount()
           && isValidId(threadId)
           && isValidId(messageId)
           && isValidSupportMessage(incoming(), threadId, messageId)
@@ -878,7 +885,7 @@ service cloud.firestore {
     }
 
     match /subscriptions/{userId} {
-      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isVerified() && request.auth.uid == userId));
+      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isActiveAccount() && request.auth.uid == userId));
       allow list: if isPrimaryAdmin();
       allow create: if isPrimaryAdmin()
         && isValidId(userId)
@@ -900,7 +907,7 @@ service cloud.firestore {
     match /story_reports/{reportId} {
       allow get: if isValidId(reportId) && (isAdmin() || isReportsModerator());
       allow list: if isAdmin() || isReportsModerator();
-      allow create: if isVerified()
+      allow create: if isActiveAccount()
         && isValidId(reportId)
         && isValidStoryReport(incoming(), reportId)
         && incoming().reporterId == request.auth.uid
@@ -919,14 +926,14 @@ service cloud.firestore {
     }
 
     match /live_presence/{userId} {
-      allow get: if isValidId(userId) && (isAdmin() || (isVerified() && request.auth.uid == userId));
+      allow get: if isValidId(userId) && (isAdmin() || (isActiveAccount() && request.auth.uid == userId));
       allow list: if isAdmin();
-      allow create: if isVerified()
+      allow create: if isActiveAccount()
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidLivePresence(incoming(), userId)
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidLivePresence(incoming(), userId)
@@ -937,7 +944,7 @@ service cloud.firestore {
           'deviceType', 'dateKey', 'lastSeenMs', 'updatedAt'
         ])
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(userId) && (isAdmin() || (isVerified() && request.auth.uid == userId));
+      allow delete: if isValidId(userId) && (isAdmin() || (isActiveAccount() && request.auth.uid == userId));
     }
 
     match /app_config/{docId} {
@@ -954,16 +961,12 @@ service cloud.firestore {
     match /developer_gifts/{giftId} {
       allow get: if isValidId(giftId) && (
         isPrimaryAdmin()
-        || (isVerified() && (
-          resource.data.targetUserId == request.auth.uid
-          || resource.data.targetEmail == tokenEmail()
-        ))
+        || (isActiveAccount() && resource.data.targetUserId == request.auth.uid)
+        || (isVerified() && resource.data.targetEmail == tokenEmail())
       );
       allow list: if isPrimaryAdmin()
-        || (isVerified() && (
-          resource.data.targetUserId == request.auth.uid
-          || resource.data.targetEmail == tokenEmail()
-        ));
+        || (isActiveAccount() && resource.data.targetUserId == request.auth.uid)
+        || (isVerified() && resource.data.targetEmail == tokenEmail());
       allow create: if isPrimaryAdmin()
         && isValidId(giftId)
         && incoming().bonusXp is int
@@ -972,14 +975,17 @@ service cloud.firestore {
         && incoming().status == 'pending'
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time;
-      allow update: if isVerified()
+      allow update: if isActiveAccount()
         && isValidId(giftId)
         && existing().status == 'pending'
         && incoming().status == 'claimed'
         && incoming().claimedByUid == request.auth.uid
         && incoming().claimedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt', 'claimedByUid', 'claimedByName'])
-        && (existing().targetUserId == request.auth.uid || existing().targetEmail == tokenEmail());
+        && (
+          existing().targetUserId == request.auth.uid
+          || (isVerified() && existing().targetEmail == tokenEmail())
+        );
       allow delete: if isValidId(giftId) && isPrimaryAdmin();
     }
 
@@ -1006,7 +1012,7 @@ service cloud.firestore {
     }
 
     match /user_overrides/{userId} {
-      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isVerified() && request.auth.uid == userId));
+      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isActiveAccount() && request.auth.uid == userId));
       allow list: if isPrimaryAdmin();
       allow create, update: if isPrimaryAdmin()
         && isValidId(userId)
@@ -1028,10 +1034,8 @@ service cloud.firestore {
           existing().active == true
           && (
             existing().targetMode == 'all'
-            || (isVerified() && (
-              request.auth.uid in existing().targetUserIds
-              || tokenEmail() in existing().targetEmails
-            ))
+            || (isActiveAccount() && request.auth.uid in existing().targetUserIds)
+            || (isVerified() && tokenEmail() in existing().targetEmails)
           )
         );
       allow create: if isPrimaryAdmin()

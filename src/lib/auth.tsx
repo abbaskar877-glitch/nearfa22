@@ -1,14 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   browserLocalPersistence,
+  createUserWithEmailAndPassword,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
+  RecaptchaVerifier,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   setPersistence,
+  signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signInWithRedirect,
   signOut as fbSignOut,
-  User as FirebaseUser,
+  updateProfile,
+  type ConfirmationResult,
+  type User as FirebaseUser,
 } from "firebase/auth";
 import { auth } from "./firebase";
 import {
@@ -24,8 +32,15 @@ import {
   getVerifiedCallerAuthHeaders,
 } from "./callerAuth";
 
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: "select_account" });
+function buildGoogleProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.addScope("email");
+  provider.addScope("profile");
+  provider.setCustomParameters({
+    prompt: "select_account",
+  });
+  return provider;
+}
 
 export const REDIRECT_ERROR_SESSION_KEY = "nearfa-google-redirect-error-v1";
 const REDIRECT_TRIED_SESSION_KEY = "nearfa-google-redirect-tried-v1";
@@ -47,6 +62,39 @@ export function detectInAppBrowser(): { isInApp: boolean; name: string } {
 function isMobileBrowser(): boolean {
   if (typeof navigator === "undefined") return false;
   return /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || "");
+}
+
+function toAsciiDigits(raw: string): string {
+  return raw
+    .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06F0));
+}
+
+export function normalizePhoneE164(rawPhone: string, dialCode = "+964"): string | null {
+  const clean = toAsciiDigits(rawPhone).trim();
+  if (!clean) return null;
+
+  if (clean.startsWith("+")) {
+    const digits = clean.slice(1).replace(/\D+/g, "");
+    return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
+  }
+
+  if (clean.startsWith("00")) {
+    const digits = clean.slice(2).replace(/\D+/g, "");
+    return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
+  }
+
+  const cleanDial = dialCode.replace(/[^\d+]/g, "");
+  const dialDigits = cleanDial.startsWith("+") ? cleanDial.slice(1) : cleanDial;
+  let localDigits = clean.replace(/\D+/g, "");
+  if (!localDigits) return null;
+
+  if (localDigits.startsWith(dialDigits) && localDigits.length >= dialDigits.length + 7) {
+    return `+${localDigits}`;
+  }
+  localDigits = localDigits.replace(/^0+/, "");
+  const full = `${dialDigits}${localDigits}`;
+  return full.length >= 8 && full.length <= 15 ? `+${full}` : null;
 }
 
 function mapGoogleAuthError(code: string): string {
@@ -76,10 +124,63 @@ function mapGoogleAuthError(code: string): string {
   return "تعذّر إتمام تسجيل الدخول بحساب Google. جرّب فتح التطبيق في Safari أو Chrome ثم أعد المحاولة.";
 }
 
+function mapEmailAuthError(code: string): string {
+  switch (code) {
+    case "auth/invalid-email":
+      return "صيغة البريد الإلكتروني غير صحيحة.";
+    case "auth/user-not-found":
+    case "auth/wrong-password":
+    case "auth/invalid-credential":
+      return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
+    case "auth/email-already-in-use":
+      return "هذا البريد الإلكتروني مسجّل بالفعل. انتقل لتبويب «تسجيل الدخول» أو أدخل عبر Google.";
+    case "auth/weak-password":
+      return "كلمة المرور ضعيفة جداً؛ استخدم 6 أحرف أو أرقام على الأقل.";
+    case "auth/too-many-requests":
+      return "تم إرسال محاولات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.";
+    case "auth/operation-not-allowed":
+      return "تسجيل الدخول بالبريد الإلكتروني غير مفعّل بعد في Firebase Authentication (فعّل Email/Password).";
+    case "auth/network-request-failed":
+      return "تعذّر الاتصال بالشبكة. تحقق من الإنترنت وحاول مجدداً.";
+    case "auth/user-disabled":
+      return "تم إيقاف هذا الحساب من الإدارة.";
+    default:
+      return "تعذّر إتمام العملية. تأكد من البيانات المدخلة وحاول مرة أخرى.";
+  }
+}
+
+function mapPhoneAuthError(code: string): string {
+  const host = typeof window !== "undefined" ? window.location.hostname : "";
+  switch (code) {
+    case "auth/invalid-phone-number":
+    case "auth/missing-phone-number":
+      return "رقم الهاتف غير صالح. تأكد من اختيار رمز الدولة وكتابة الرقم بشكل صحيح.";
+    case "auth/operation-not-allowed":
+      return "التحقق برقم الهاتف غير مفعّل بعد في Firebase Authentication (فعّل Phone في Sign-in method).";
+    case "auth/unauthorized-domain":
+      return `النطاق (${host}) غير مضاف في Authorized domains داخل Firebase Authentication.`;
+    case "auth/captcha-check-failed":
+      return "فشل التحقق الأمني (reCAPTCHA). أعد المحاولة أو افتح التطبيق في Safari / Chrome.";
+    case "auth/invalid-verification-code":
+      return "رمز التحقق غير صحيح. تأكد من الأرقام الستة وحاول مجدداً.";
+    case "auth/code-expired":
+    case "auth/session-expired":
+      return "انتهت صلاحية رمز التحقق. اطلب رمزاً جديداً الآن.";
+    case "auth/too-many-requests":
+    case "auth/quota-exceeded":
+      return "تم تجاوز الحد المسموح لرسائل SMS حالياً. انتظر قليلاً أو ادخل عبر Google / البريد.";
+    case "auth/network-request-failed":
+      return "تعذّر الاتصال بالشبكة. تحقق من الإنترنت وأعد المحاولة.";
+    default:
+      return "تعذّر إتمام التحقق برقم الهاتف. تأكد من الرقم واتصالك ثم حاول مجدداً.";
+  }
+}
+
 export interface AuthUser {
   id: string;
   email: string;
-  provider?: "google" | "email";
+  phoneNumber?: string;
+  provider?: "google" | "email" | "phone";
   emailCustom?: boolean;
 }
 
@@ -106,6 +207,18 @@ interface AuthContextValue {
   profile: UserProfile | null;
   ready: boolean;
   signInWithGoogle: () => Promise<string | null>;
+  signInWithEmail: (email: string, password: string) => Promise<string | null>;
+  signUpWithEmail: (name: string, email: string, password: string) => Promise<string | null>;
+  sendPasswordReset: (email: string) => Promise<string | null>;
+  startPhoneAuth: (
+    phoneE164: string,
+    recaptchaContainerId: string,
+  ) => Promise<{ confirmation: ConfirmationResult | null; error: string | null }>;
+  confirmPhoneAuthCode: (
+    confirmation: ConfirmationResult,
+    code: string,
+    displayName?: string,
+  ) => Promise<string | null>;
   signOut: () => Promise<void>;
   saveProfile: (input: {
     name: string;
@@ -180,7 +293,10 @@ function isCustomDataAvatar(src?: string): boolean {
   return typeof src === "string" && src.startsWith("data:image/");
 }
 
-function mergeFirebaseUser(fbUser: FirebaseUser): {
+function mergeFirebaseUser(
+  fbUser: FirebaseUser,
+  preferredName?: string,
+): {
   nextUser: AuthUser;
   nextProfile: UserProfile;
 } {
@@ -220,28 +336,37 @@ function mergeFirebaseUser(fbUser: FirebaseUser): {
         ? undefined
         : override?.coverSrc;
 
+  const hasPhoneProvider =
+    Boolean(fbUser.phoneNumber) ||
+    fbUser.providerData.some((p) => p?.providerId === "phone");
   const hasPasswordProvider = fbUser.providerData.some((p) => p?.providerId === "password");
   const hasGoogleProvider = fbUser.providerData.some((p) => p?.providerId === "google.com");
-  const resolvedProvider: "google" | "email" =
-    hasPasswordProvider && !hasGoogleProvider
+
+  const resolvedProvider: "google" | "email" | "phone" = hasGoogleProvider
+    ? "google"
+    : hasPasswordProvider
       ? "email"
-      : !hasGoogleProvider && sameExistingUser?.user?.provider === "email"
-        ? "email"
-        : "google";
+      : hasPhoneProvider
+        ? "phone"
+        : sameExistingUser?.user?.provider ?? "email";
 
   const nextUser: AuthUser = {
     id: fbUser.uid,
     email:
       (hasCustomEmail && customEmail) ||
       fbUser.email ||
-      `${fbUser.uid}@${resolvedProvider === "email" ? "nearfa.app" : "google.auth"}`,
+      fbUser.phoneNumber ||
+      `${fbUser.uid}@nearfa.app`,
+    ...(fbUser.phoneNumber ? { phoneNumber: fbUser.phoneNumber } : {}),
     provider: resolvedProvider,
     emailCustom: hasCustomEmail || undefined,
   };
 
+  const cleanPreferred = preferredName?.trim();
   const nextProfile: UserProfile = {
     name:
       (hasCustomName && customName) ||
+      cleanPreferred ||
       fbUser.displayName ||
       sameExistingUser?.profile?.name ||
       "متعلّم nearfa",
@@ -345,21 +470,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(() =>
     hasValidStored ? initialStored.profile : null,
   );
-  // Instant boot when local session exists so the app NEVER stalls on a black loading spinner!
+  // Instant boot when local session exists so the app NEVER stalls on a blank loading spinner!
   const [ready, setReady] = useState<boolean>(() => hasValidStored);
   const signingOutRef = useRef(false);
+  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
+
+  const commitFirebaseUser = useCallback((fbUser: FirebaseUser, preferredName?: string) => {
+    const { nextUser, nextProfile } = mergeFirebaseUser(fbUser, preferredName);
+    setUser(nextUser);
+    setProfile(nextProfile);
+    writeStoredAuth(nextUser, nextProfile);
+    emitAuthChanged();
+    return { nextUser, nextProfile };
+  }, []);
 
   useEffect(() => {
     if (
       hasValidStored &&
       initialStored.user &&
-      initialStored.user.provider !== "google" &&
       /^u_[a-zA-Z0-9_-]{8,78}$/.test(initialStored.user.id)
     ) {
       void ensureQuickSessionToken({ uid: initialStored.user.id });
     }
 
-    // Hard safety timeout: never stall the app on startup if Firebase Auth network is slow/blocked
     const readyFallbackTimer = window.setTimeout(() => {
       setReady(true);
     }, 1200);
@@ -391,11 +524,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             } catch {
               // ignore
             }
-            const { nextUser, nextProfile } = mergeFirebaseUser(res.user);
-            setUser(nextUser);
-            setProfile(nextProfile);
-            writeStoredAuth(nextUser, nextProfile);
-            emitAuthChanged();
+            commitFirebaseUser(res.user);
           }
         })
         .catch((err) => {
@@ -428,7 +557,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (signingOutRef.current) return;
       const detail = (ev as CustomEvent<{ user?: AuthUser; profile?: UserProfile }>).detail;
       if (detail?.user && detail?.profile) {
-        if (detail.user.provider === "google" && auth.currentUser?.uid !== detail.user.id) {
+        if (auth.currentUser && auth.currentUser.uid !== detail.user.id) {
           return;
         }
         setUser(detail.user);
@@ -436,7 +565,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else {
         const latest = readStoredAuth();
         if (latest.user) {
-          if (latest.user.provider === "google" && auth.currentUser?.uid !== latest.user.id) {
+          if (auth.currentUser && auth.currentUser.uid !== latest.user.id) {
             return;
           }
           setUser(latest.user);
@@ -454,15 +583,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setReady(true);
           return;
         }
-        if (fbUser) {
-          const { nextUser, nextProfile } = mergeFirebaseUser(fbUser);
-          setUser(nextUser);
-          setProfile(nextProfile);
-          writeStoredAuth(nextUser, nextProfile);
-          emitAuthChanged();
+        if (fbUser && !fbUser.isAnonymous) {
+          commitFirebaseUser(fbUser);
         } else {
           const currentStored = readStoredAuth();
-          if (currentStored.user?.provider === "google") {
+          if (
+            currentStored.user &&
+            !/^u_[a-zA-Z0-9_-]{8,78}$/.test(currentStored.user.id)
+          ) {
             writeStoredAuth(null, null);
             setUser(null);
             setProfile(null);
@@ -480,7 +608,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener(ACCOUNT_PROFILE_RESTORED_EVENT, onProfileRestored);
       unsubscribe();
     };
-  }, []);
+  }, [commitFirebaseUser]);
 
   const signInWithGoogle = useCallback(async (): Promise<string | null> => {
     if (!auth) {
@@ -497,6 +625,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return mapGoogleAuthError("in-app-browser");
     }
 
+    const provider = buildGoogleProvider();
     const isTopWindow = typeof window !== "undefined" && window.self === window.top;
     const mobile = isMobileBrowser();
     const redirectTried = (() => {
@@ -514,7 +643,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // ignore
       }
       try {
-        await signInWithRedirect(auth, googleProvider);
+        await signInWithRedirect(auth, provider);
         return null;
       } catch (redirErr) {
         try {
@@ -532,18 +661,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const popupStartedAt = Date.now();
     try {
-      // Invoke signInWithPopup synchronously inside the user tap gesture so mobile Safari/Chrome don't block the popup
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, provider);
       try {
         sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
       } catch {
         // ignore
       }
-      const { nextUser, nextProfile } = mergeFirebaseUser(result.user);
-      setUser(nextUser);
-      setProfile(nextProfile);
-      writeStoredAuth(nextUser, nextProfile);
-      emitAuthChanged();
+      commitFirebaseUser(result.user);
       return null;
     } catch (err) {
       const code =
@@ -563,10 +687,173 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return mapGoogleAuthError(code);
     }
+  }, [commitFirebaseUser]);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<string | null> => {
+      if (!auth) return "خدمة تسجيل الدخول غير متاحة حالياً.";
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return "أدخل بريداً إلكترونياً صحيحاً.";
+      }
+      if (!password || password.length < 6) {
+        return "أدخل كلمة مرور مكونة من 6 أحرف على الأقل.";
+      }
+      try {
+        const res = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        commitFirebaseUser(res.user);
+        return null;
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        return mapEmailAuthError(code);
+      }
+    },
+    [commitFirebaseUser],
+  );
+
+  const signUpWithEmail = useCallback(
+    async (name: string, email: string, password: string): Promise<string | null> => {
+      if (!auth) return "خدمة إنشاء الحساب غير متاحة حالياً.";
+      const cleanName = name.trim().slice(0, 40);
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanName || cleanName.length < 2) {
+        return "اكتب اسمك الكامل (حرفان على الأقل).";
+      }
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return "أدخل بريداً إلكترونياً صحيحاً.";
+      }
+      if (!password || password.length < 6) {
+        return "كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل.";
+      }
+      try {
+        const res = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        await updateProfile(res.user, { displayName: cleanName }).catch(() => {});
+        void sendEmailVerification(res.user).catch(() => {});
+        writeProfileOverride(res.user.uid, {
+          name: cleanName,
+          nameCustom: true,
+          email: cleanEmail,
+        });
+        commitFirebaseUser(res.user, cleanName);
+        return null;
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        return mapEmailAuthError(code);
+      }
+    },
+    [commitFirebaseUser],
+  );
+
+  const sendPasswordReset = useCallback(async (email: string): Promise<string | null> => {
+    if (!auth) return "خدمة استعادة كلمة المرور غير متاحة حالياً.";
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return "أدخل البريد الإلكتروني المرتبط بحسابك أولاً.";
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      return null;
+    } catch (err) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code)
+          : "";
+      return mapEmailAuthError(code);
+    }
   }, []);
+
+  const clearRecaptcha = useCallback((containerId?: string) => {
+    try {
+      recaptchaRef.current?.clear();
+    } catch {
+      // ignore
+    }
+    recaptchaRef.current = null;
+    if (containerId && typeof document !== "undefined") {
+      const el = document.getElementById(containerId);
+      if (el) el.innerHTML = "";
+    }
+  }, []);
+
+  const startPhoneAuth = useCallback(
+    async (
+      phoneE164: string,
+      recaptchaContainerId: string,
+    ): Promise<{ confirmation: ConfirmationResult | null; error: string | null }> => {
+      if (!auth) {
+        return { confirmation: null, error: "خدمة التحقق بالهاتف غير متاحة حالياً." };
+      }
+      if (!/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
+        return { confirmation: null, error: "أدخل رقم هاتف دولي صحيح." };
+      }
+      clearRecaptcha(recaptchaContainerId);
+      try {
+        const verifier = new RecaptchaVerifier(auth, recaptchaContainerId, {
+          size: "invisible",
+          callback: () => {},
+          "expired-callback": () => {
+            clearRecaptcha(recaptchaContainerId);
+          },
+        });
+        recaptchaRef.current = verifier;
+        await verifier.render();
+        const confirmation = await signInWithPhoneNumber(auth, phoneE164, verifier);
+        return { confirmation, error: null };
+      } catch (err) {
+        clearRecaptcha(recaptchaContainerId);
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        return { confirmation: null, error: mapPhoneAuthError(code) };
+      }
+    },
+    [clearRecaptcha],
+  );
+
+  const confirmPhoneAuthCode = useCallback(
+    async (
+      confirmation: ConfirmationResult,
+      code: string,
+      displayName?: string,
+    ): Promise<string | null> => {
+      const cleanCode = toAsciiDigits(code).replace(/\D+/g, "");
+      if (cleanCode.length < 4 || cleanCode.length > 8) {
+        return "أدخل رمز التحقق المرسل برسالة SMS (6 أرقام).";
+      }
+      try {
+        const res = await confirmation.confirm(cleanCode);
+        const cleanName = displayName?.trim().slice(0, 40);
+        if (cleanName) {
+          await updateProfile(res.user, { displayName: cleanName }).catch(() => {});
+          writeProfileOverride(res.user.uid, {
+            name: cleanName,
+            nameCustom: true,
+          });
+        }
+        commitFirebaseUser(res.user, cleanName);
+        clearRecaptcha("nearfa-phone-recaptcha");
+        return null;
+      } catch (err) {
+        const errCode =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        return mapPhoneAuthError(errCode);
+      }
+    },
+    [clearRecaptcha, commitFirebaseUser],
+  );
 
   const signOut = useCallback(async () => {
     signingOutRef.current = true;
+    clearRecaptcha("nearfa-phone-recaptcha");
     try {
       cancelPendingCloudSyncAndBumpEpoch();
 
@@ -588,7 +875,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const storedQuick = readStoredAuth().user;
         const quickUid =
-          storedQuick && storedQuick.provider !== "google" && /^u_[a-zA-Z0-9_-]{8,78}$/.test(storedQuick.id)
+          storedQuick && /^u_[a-zA-Z0-9_-]{8,78}$/.test(storedQuick.id)
             ? storedQuick.id
             : localStorage.getItem(QUICK_UID_KEY);
         if (quickUid && /^u_[a-zA-Z0-9_-]{8,78}$/.test(quickUid)) {
@@ -628,7 +915,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       signingOutRef.current = false;
     }
-  }, []);
+  }, [clearRecaptcha]);
 
   const saveProfile = useCallback(
     async ({
@@ -646,7 +933,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }) => {
       const baseUser: AuthUser = user ?? {
         id: getOrCreateQuickUid(),
-        email: email?.trim() || "حساب محلي خاص",
+        email: email?.trim() || "حساب خاص",
         provider: "email",
       };
       const trimmedName = name.trim().slice(0, 40);
@@ -733,6 +1020,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         ready,
         signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        sendPasswordReset,
+        startPhoneAuth,
+        confirmPhoneAuthCode,
         signOut,
         saveProfile,
       }}

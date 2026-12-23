@@ -1130,7 +1130,7 @@ export function ProfilePage() {
           initialEmail={user.email ?? ""}
           initialAvatarSrc={profile?.avatarSrc}
           initialCoverSrc={profile?.coverSrc}
-          isGoogle={user.provider === "google"}
+          isGoogle={user.provider === "google" || user.provider === "email" || user.provider === "phone"}
           onUpgradeGoogle={async () => {
             const err = await signInWithGoogle();
             if (err) toast.error(err);

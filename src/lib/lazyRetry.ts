@@ -14,10 +14,35 @@ export function isDynamicImportError(error: unknown): boolean {
     /failed to fetch dynamically imported module/i.test(msg) ||
     /importing a module script failed/i.test(msg) ||
     /error loading dynamically imported module/i.test(msg) ||
+    /failed to load module script/i.test(msg) ||
     /loading chunk .* failed/i.test(msg) ||
     /loading css chunk .* failed/i.test(msg) ||
+    /unable to preload css/i.test(msg) ||
+    /mime type/i.test(msg) ||
+    /unexpected token ['<]/i.test(msg) ||
+    /load failed/i.test(msg) ||
     /outdated optimize dep/i.test(msg)
   );
+}
+
+export async function clearAppCachesSafely(): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch {
+    // ignore cache cleanup failures
+  }
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.update().catch(() => {})));
+    }
+  } catch {
+    // ignore SW update failures
+  }
 }
 
 export function tryAutoReloadOnModuleError(error: unknown): boolean {
@@ -31,7 +56,9 @@ export function tryAutoReloadOnModuleError(error: unknown): boolean {
       return false;
     }
     sessionStorage.setItem(RELOAD_COOLDOWN_KEY, String(now));
-    window.location.reload();
+    void clearAppCachesSafely().finally(() => {
+      window.location.reload();
+    });
     return true;
   } catch {
     return false;
@@ -62,8 +89,8 @@ export async function retryDynamicImport<T>(
   }
 
   if (options?.autoReload && tryAutoReloadOnModuleError(lastError)) {
-    // Keep Suspense pending briefly while browser reloads cleanly
-    return new Promise<T>(() => {});
+    // Wait briefly for reload, but NEVER hang Suspense forever if browser/webview blocks reload
+    await waitMs(1800);
   }
 
   throw lastError;

@@ -1,6 +1,6 @@
 import React from "react";
 import { RotateCcw, ShieldAlert } from "lucide-react";
-import { tryAutoReloadOnModuleError } from "../lib/lazyRetry";
+import { clearAppCachesSafely, tryAutoReloadOnModuleError } from "../lib/lazyRetry";
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -23,42 +23,80 @@ export class ErrorBoundary extends React.Component<
     };
   }
 
+  componentDidMount() {
+    if (typeof window !== "undefined") {
+      window.addEventListener("hashchange", this.handleRouteReset);
+      window.addEventListener("popstate", this.handleRouteReset);
+    }
+  }
+
+  componentWillUnmount() {
+    if (typeof window !== "undefined") {
+      window.removeEventListener("hashchange", this.handleRouteReset);
+      window.removeEventListener("popstate", this.handleRouteReset);
+    }
+  }
+
+  handleRouteReset = () => {
+    if (this.state.hasError) {
+      this.setState({ hasError: false, message: "" });
+    }
+  };
+
   componentDidCatch(error: Error) {
     console.error("App ErrorBoundary:", error);
     tryAutoReloadOnModuleError(error);
   }
+
+  handleHardReload = () => {
+    void clearAppCachesSafely().finally(() => {
+      window.location.reload();
+    });
+  };
 
   render() {
     if (this.state.hasError) {
       return (
         <div
           dir="rtl"
-          className="flex min-h-screen items-center justify-center bg-background px-5 text-center text-foreground"
+          className="flex min-h-[100dvh] items-center justify-center bg-[#FAF6EE] px-5 text-center text-[#3B2518] dark:bg-black dark:text-[#F5F5F7]"
         >
-          <div className="surface w-full max-w-sm rounded-3xl p-6">
-            <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-destructive/15 text-destructive">
+          <div className="surface w-full max-w-sm rounded-3xl border border-[#9E6E46]/35 bg-[#F7F1E3] p-6 shadow-sm dark:border-white/10 dark:bg-[#111214]">
+            <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#B43B3B]/15 text-[#B43B3B]">
               <ShieldAlert className="size-6" />
             </div>
             <h1 className="mt-4 text-lg font-bold">تعذّر عرض هذه الصفحة</h1>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            <p className="mt-1.5 text-xs leading-relaxed opacity-75">
               حصل خطأ تقني مؤقت. يمكنك إعادة تحميل الصفحة للمتابعة بأمان.
             </p>
             {this.state.message && (
               <pre
                 dir="ltr"
-                className="mt-3 max-h-28 overflow-auto rounded-xl bg-muted px-3 py-2 text-left text-[11px] leading-snug text-foreground/80 whitespace-pre-wrap break-words"
+                className="mt-3 max-h-28 overflow-auto rounded-xl bg-black/5 px-3 py-2 text-left text-[11px] leading-snug opacity-80 whitespace-pre-wrap break-words dark:bg-white/10"
               >
                 {this.state.message}
               </pre>
             )}
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition active:scale-[0.98]"
-            >
-              <RotateCcw className="size-4" />
-              <span>إعادة التحميل</span>
-            </button>
+            <div className="mt-5 flex gap-2">
+              <button
+                type="button"
+                onClick={this.handleHardReload}
+                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#4A3222] px-4 text-sm font-semibold text-[#FAF6EE] transition active:scale-[0.98] dark:bg-white dark:text-black"
+              >
+                <RotateCcw className="size-4" />
+                <span>إعادة التحميل</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.hash = "#/";
+                  this.setState({ hasError: false, message: "" });
+                }}
+                className="inline-flex h-11 items-center justify-center rounded-xl border border-[#9E6E46]/35 px-4 text-sm font-semibold transition active:scale-[0.98]"
+              >
+                الرئيسية
+              </button>
+            </div>
           </div>
         </div>
       );

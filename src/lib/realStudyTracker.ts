@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getTodayDateKey } from "./analytics";
 import { AUTH_CHANGE_EVENT, getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
-import { auth } from "./firebase";
+import { auth, hasFirebaseCloudAccess } from "./firebase";
 import { getSpeechPlaybackState } from "./prefs";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
@@ -242,12 +242,18 @@ function readLocalAuthSnapshot(): { user: AuthUser | null; profile: UserProfile 
   }
 
   const fb = auth.currentUser;
-  if (fb && fb.uid && fb.emailVerified) {
+  if (fb && fb.uid && hasFirebaseCloudAccess(fb)) {
+    const providerIds = new Set((fb.providerData ?? []).map((p) => p?.providerId).filter(Boolean));
+    const provider = providerIds.has("phone")
+      ? "phone"
+      : providerIds.has("password")
+        ? "email"
+        : "google";
     return {
       user: {
         id: fb.uid,
-        email: fb.email || "",
-        provider: "google",
+        email: fb.email || fb.phoneNumber || "",
+        provider,
       },
       profile: {
         name: fb.displayName || "متعلّم nearfa",
@@ -704,7 +710,7 @@ export function getRealStudyTrackerState(): RealStudyTrackerState {
   const { user } = readLocalAuthSnapshot();
   const stats = getActorTodayStats(user);
   const fbVerified = Boolean(
-    user && auth.currentUser && auth.currentUser.uid === user.id && auth.currentUser.emailVerified,
+    user && auth.currentUser && auth.currentUser.uid === user.id && hasFirebaseCloudAccess(auth.currentUser),
   );
   const effectiveUid = getEffectiveCloudUserId(user);
   const quickSynced = VALID_QUICK_ID_PATTERN.test(effectiveUid);
@@ -1023,7 +1029,7 @@ export function startRealStudyTracking(): () => void {
 
     const effectiveUid = getEffectiveCloudUserId(user);
     const fbVerified = Boolean(
-      user && auth.currentUser && auth.currentUser.uid === user.id && auth.currentUser.emailVerified,
+      user && auth.currentUser && auth.currentUser.uid === user.id && hasFirebaseCloudAccess(auth.currentUser),
     );
     const quickSynced = VALID_QUICK_ID_PATTERN.test(effectiveUid);
     const actorStats = getActorTodayStats(user);

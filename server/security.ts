@@ -399,8 +399,13 @@ export async function resolveVerifiedCaller(req: Request): Promise<VerifiedCalle
   }
 
   const verified = await verifyFirebaseIdToken(token);
-  if (!verified || (!verified.emailVerified && verified.signInProvider !== "password")) {
-    return { ok: false, status: 401, error: "جلسة Google غير صالحة أو غير موثّقة." };
+  if (
+    !verified ||
+    (!verified.emailVerified &&
+      verified.signInProvider !== "password" &&
+      verified.signInProvider !== "phone")
+  ) {
+    return { ok: false, status: 401, error: "جلسة الدخول غير صالحة أو غير موثّقة." };
   }
   return {
     ok: true,

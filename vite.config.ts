@@ -117,6 +117,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [
             new RegExp(`^${escapedBase}(?:api|models|draco|images|src/assets|assets/(?:aistudio|greetings|splash))/`),
             /^\/api\//,
+            /\.[a-z0-9]{1,8}(?:\?.*)?$/i,
           ],
           runtimeCaching: [
             {
@@ -133,14 +134,15 @@ export default defineConfig(() => {
             },
             {
               urlPattern: new RegExp(`^https?://[^/]+${escapedBase}assets/.*\\.(?:js|css)(?:\\?.*)?$`, 'i'),
-              handler: 'CacheFirst',
+              handler: 'NetworkFirst',
               options: {
-                cacheName: 'app-chunks-cache',
+                cacheName: 'app-chunks-cache-v2',
+                networkTimeoutSeconds: 5,
                 expiration: {
                   maxEntries: 60,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
-                cacheableResponse: {statuses: [0, 200]},
+                cacheableResponse: {statuses: [200]},
               },
             },
             {

@@ -29,6 +29,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  hasFirebaseCloudAccess,
   isFirestoreOfflineOrUnavailable,
   OperationType,
 } from "./firebase";
@@ -361,7 +362,7 @@ export function cancelPendingCloudSyncAndBumpEpoch(): void {
 
 export async function flushCloudProgressBeforeSignOut(timeoutMs = 1500): Promise<void> {
   const fb = auth.currentUser;
-  if (!fb || !fb.uid || !fb.emailVerified) return;
+  if (!fb || !fb.uid || !hasFirebaseCloudAccess(fb)) return;
   const fbUid = fb.uid;
   const meta = readSyncMeta();
   const snap = collectLocalProgressSnapshot();
@@ -774,7 +775,7 @@ function getEffectiveSyncIdentity(): {
   }
 
   const fb = auth.currentUser;
-  const isGoogleCloud = Boolean(fb && fb.uid && fb.emailVerified);
+  const isGoogleCloud = Boolean(fb && fb.uid && hasFirebaseCloudAccess(fb));
   const ownerKey = isGoogleCloud && fb ? fb.uid : localUser?.id || getOrCreateQuickUid();
   const accountEmail =
     isGoogleCloud && fb
@@ -3490,7 +3491,7 @@ export async function generateProgressSyncCode(): Promise<{
       ? normalizeSyncCodeClient(existingMetaCode)
       : generateLocalSyncCode());
 
-  const fsCodeSaved = auth.currentUser?.emailVerified
+  const fsCodeSaved = hasFirebaseCloudAccess(auth.currentUser)
     ? await saveSyncCodeToFirestore(candidateCode, snapshot)
     : false;
   if (!saved.ok && !fsCodeSaved) {
@@ -3521,10 +3522,10 @@ export async function restoreFromPreviousFirebaseDb(oldDatabaseId: string): Prom
     };
   }
   const fbUser = auth.currentUser;
-  if (!fbUser || !fbUser.uid || !fbUser.emailVerified) {
+  if (!fbUser || !fbUser.uid || !hasFirebaseCloudAccess(fbUser)) {
     return {
       ok: false,
-      message: "سجّل الدخول بحساب Google أولاً ثم أعد محاولة السحب من قاعدة البيانات السابقة.",
+      message: "سجّل الدخول أولاً ثم أعد محاولة السحب من قاعدة البيانات السابقة.",
     };
   }
 
@@ -3598,7 +3599,7 @@ export async function restoreProgressByCode(codeOrKey: string): Promise<{
   let foundSnapshot: Record<string, unknown> | null = null;
   let foundCode: string | undefined;
 
-  if (auth.currentUser?.emailVerified && VALID_SYNC_CODE_RE.test(normalizedCode)) {
+  if (hasFirebaseCloudAccess(auth.currentUser) && VALID_SYNC_CODE_RE.test(normalizedCode)) {
     try {
       const codeSnap = await getDoc(doc(db, "sync_codes", normalizedCode));
       if (codeSnap.exists()) {
@@ -3608,7 +3609,7 @@ export async function restoreProgressByCode(codeOrKey: string): Promise<{
     } catch {
       // fall through to server vault
     }
-  } else if (auth.currentUser?.emailVerified && VALID_QUICK_ID_RE.test(trimmed)) {
+  } else if (hasFirebaseCloudAccess(auth.currentUser) && VALID_QUICK_ID_RE.test(trimmed)) {
     try {
       const qSnap = await getDoc(doc(db, "quick_sync", trimmed));
       if (qSnap.exists()) {

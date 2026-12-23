@@ -12,7 +12,7 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { getOrCreateQuickUid, useAuth, type AuthUser } from "./auth";
-import { auth, db } from "./firebase";
+import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 import { getAdminIdToken } from "./moderationAdmin";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
@@ -77,10 +77,10 @@ export function resolveSubscriptionAccountId(user: AuthUser | null): {
   const fbUser = auth.currentUser;
   if (
     user &&
-    user.provider === "google" &&
+    (user.provider === "google" || user.provider === "email" || user.provider === "phone") &&
     fbUser &&
     fbUser.uid === user.id &&
-    fbUser.emailVerified
+    hasFirebaseCloudAccess(fbUser)
   ) {
     return { userId: fbUser.uid, isGoogle: true };
   }

@@ -12,7 +12,7 @@ import {
 import type { AuthUser, UserProfile } from "./auth";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 import { detectBrowserCountryCode, getCountryInfo } from "./countryRegions";
-import { auth, db } from "./firebase";
+import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 
 function readActiveLearningLang(): string {
   try {
@@ -330,7 +330,7 @@ async function syncPresenceToFirestoreIfVerified(params: {
   force?: boolean;
 }): Promise<void> {
   const fb = auth.currentUser;
-  if (!fb || fb.uid !== params.user.id || !fb.emailVerified) return;
+  if (!fb || fb.uid !== params.user.id || !hasFirebaseCloudAccess(fb)) return;
 
   const now = Date.now();
   const cleanPath = (params.currentPath || "/").slice(0, 80) || "/";

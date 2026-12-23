@@ -16,7 +16,7 @@ import type { AuthUser } from "./auth";
 import {
   type CommunityStorySummary,
   isDeveloperAdmin,
-  PRIMARY_ADMIN_EMAIL,
+  isPrimaryAdminEmail,
 } from "./communityStories";
 import {
   auth,
@@ -73,7 +73,7 @@ export async function checkIsModeratorAdmin(user: AuthUser | null): Promise<bool
 
   const fbUser = auth.currentUser;
   if (!fbUser || fbUser.uid !== user.id || !fbUser.emailVerified) return false;
-  if (fbUser.email?.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL) return true;
+  if (isPrimaryAdminEmail(fbUser.email)) return true;
   try {
     const snap = await getDoc(doc(db, "admins", fbUser.uid));
     return snap.exists();
@@ -294,7 +294,7 @@ export async function listExtraModeratorsAdmin(): Promise<ExtraAdminEntry[]> {
   if (
     !fbUser ||
     !fbUser.emailVerified ||
-    fbUser.email?.trim().toLowerCase() !== PRIMARY_ADMIN_EMAIL
+    !isPrimaryAdminEmail(fbUser.email)
   ) {
     return [];
   }
@@ -327,7 +327,7 @@ export async function addExtraModeratorAdmin(params: {
   if (
     !fbUser ||
     !fbUser.emailVerified ||
-    fbUser.email?.trim().toLowerCase() !== PRIMARY_ADMIN_EMAIL
+    !isPrimaryAdminEmail(fbUser.email)
   ) {
     throw new Error("فقط المطوّر الأساسي يملك صلاحية إضافة مشرفين.");
   }
@@ -352,7 +352,7 @@ export async function removeExtraModeratorAdmin(userId: string): Promise<void> {
   if (
     !fbUser ||
     !fbUser.emailVerified ||
-    fbUser.email?.trim().toLowerCase() !== PRIMARY_ADMIN_EMAIL
+    !isPrimaryAdminEmail(fbUser.email)
   ) {
     throw new Error("فقط المطوّر الأساسي يملك صلاحية إزالة المشرفين.");
   }

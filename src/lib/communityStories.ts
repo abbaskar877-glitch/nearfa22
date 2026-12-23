@@ -19,6 +19,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  hasFirebaseCloudAccess,
   isFirestoreOfflineOrUnavailable,
   OperationType,
 } from "./firebase";
@@ -228,11 +229,21 @@ export function countStoryWords(text: string): number {
 }
 
 export const PRIMARY_ADMIN_EMAIL = "ak44801991@gmail.com";
+export const SECONDARY_ADMIN_EMAIL = "ab4141ai@gmail.com";
+export const PRIMARY_ADMIN_EMAILS = new Set<string>([
+  PRIMARY_ADMIN_EMAIL,
+  SECONDARY_ADMIN_EMAIL,
+]);
 export const STORY_REPORTS_MODERATOR_EMAIL = "roorozozo966@gmail.com";
+
+export function isPrimaryAdminEmail(email?: string | null): boolean {
+  const norm = (email || "").trim().toLowerCase();
+  return Boolean(norm && PRIMARY_ADMIN_EMAILS.has(norm));
+}
 
 export function isVerifiedFirestoreSession(user: AuthUser | null): boolean {
   const fb = auth.currentUser;
-  return Boolean(user && fb && fb.uid === user.id && fb.emailVerified === true);
+  return Boolean(user && fb && fb.uid === user.id && hasFirebaseCloudAccess(fb));
 }
 
 export function isDeveloperAdmin(user: AuthUser | null): boolean {
@@ -242,7 +253,7 @@ export function isDeveloperAdmin(user: AuthUser | null): boolean {
       fb &&
       fb.uid === user.id &&
       fb.emailVerified === true &&
-      fb.email?.trim().toLowerCase() === PRIMARY_ADMIN_EMAIL,
+      isPrimaryAdminEmail(fb.email),
   );
 }
 
@@ -831,7 +842,7 @@ export async function listCommunityStories(viewerId?: string): Promise<Community
         byId.set(mapped.storyId, mapped);
       });
 
-      if (viewerId && auth.currentUser?.uid === viewerId && auth.currentUser?.emailVerified) {
+      if (viewerId && auth.currentUser?.uid === viewerId && hasFirebaseCloudAccess(auth.currentUser)) {
         const mineSnap = await getDocs(query(colRef, where("authorId", "==", viewerId), limit(60)));
         mineSnap.forEach((docSnap) => {
           const mapped = mapFirestoreSummary(
@@ -935,7 +946,7 @@ async function fetchFirestoreStoryDetailFromCollection(
   let likedByViewer = false;
   if (viewerId && viewerId !== "guest" && storage === "firestore") {
     const canReadLike = Boolean(
-      auth.currentUser?.uid === viewerId && auth.currentUser?.emailVerified,
+      auth.currentUser?.uid === viewerId && hasFirebaseCloudAccess(auth.currentUser),
     );
     if (canReadLike) {
       try {

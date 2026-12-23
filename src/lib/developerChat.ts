@@ -16,7 +16,7 @@ import {
 import { getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
 import { checkAuthorBanStatus } from "./communityStories";
 import { detectBrowserCountryCode, normalizeCountryCode } from "./countryRegions";
-import { auth, db } from "./firebase";
+import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 import { checkIsModeratorAdmin, getAdminIdToken } from "./moderationAdmin";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
@@ -205,10 +205,10 @@ export function resolveSupportThreadIdentity(user: AuthUser | null): SupportIden
   const fbUser = auth.currentUser;
   if (
     user &&
-    user.provider === "google" &&
+    (user.provider === "google" || user.provider === "email" || user.provider === "phone") &&
     fbUser &&
     fbUser.uid === user.id &&
-    fbUser.emailVerified === true
+    hasFirebaseCloudAccess(fbUser)
   ) {
     return {
       threadId: fbUser.uid,
@@ -322,7 +322,7 @@ export async function getMySupportUnreadStatus(user: AuthUser | null): Promise<b
   if (
     identity.accountType !== "google" ||
     auth.currentUser?.uid !== identity.threadId ||
-    !auth.currentUser?.emailVerified
+    !hasFirebaseCloudAccess(auth.currentUser)
   ) {
     return false;
   }
@@ -444,7 +444,7 @@ export function subscribeMySupportThread(
     if (
       identity.accountType !== "google" ||
       auth.currentUser?.uid !== threadId ||
-      !auth.currentUser?.emailVerified
+      !hasFirebaseCloudAccess(auth.currentUser)
     ) {
       return;
     }
@@ -603,7 +603,7 @@ export async function sendUserSupportMessage(params: {
     if (
       identity.accountType !== "google" ||
       auth.currentUser?.uid !== identity.threadId ||
-      !auth.currentUser?.emailVerified
+      !hasFirebaseCloudAccess(auth.currentUser)
     ) {
       return false;
     }

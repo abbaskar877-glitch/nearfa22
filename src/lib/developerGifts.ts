@@ -13,7 +13,8 @@ import {
   where,
 } from "firebase/firestore";
 import type { AuthUser } from "./auth";
-import { auth, db } from "./firebase";
+import { isPrimaryAdminEmail } from "./communityStories";
+import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 
 export type GiftProPlan = "none" | "monthly" | "yearly" | "lifetime";
 
@@ -46,7 +47,6 @@ export interface GiftSearchCandidate {
   lastSeenAt: number;
 }
 
-const DEV_EMAIL = "ak44801991@gmail.com";
 const GIFTS_COL = "developer_gifts";
 const ALLOWED_PRO_PLANS = new Set<GiftProPlan>(["none", "monthly", "yearly", "lifetime"]);
 const MAX_GIFT_XP = 50_000;
@@ -62,7 +62,7 @@ function toEpochMs(val: unknown): number {
 
 function getVerifiedDevUser() {
   const fb = auth.currentUser;
-  if (!fb || !fb.emailVerified || (fb.email || "").trim().toLowerCase() !== DEV_EMAIL) {
+  if (!fb || !fb.emailVerified || !isPrimaryAdminEmail(fb.email)) {
     return null;
   }
   return fb;
@@ -285,10 +285,10 @@ export async function fetchPendingDeveloperGifts(
   _profileName?: string,
 ): Promise<DeveloperGiftRecord[]> {
   const fb = auth.currentUser;
-  if (!user || !fb || !fb.emailVerified || user.id !== fb.uid) return [];
+  if (!user || !fb || !hasFirebaseCloudAccess(fb) || user.id !== fb.uid) return [];
 
   const found = new Map<string, DeveloperGiftRecord>();
-  const emailLower = (fb.email || "").trim().toLowerCase();
+  const emailLower = fb.emailVerified ? (fb.email || "").trim().toLowerCase() : "";
 
   const tasks: Array<Promise<void>> = [
     getDocs(
@@ -336,8 +336,8 @@ export async function claimDeveloperGift(
   profileName?: string,
 ): Promise<{ gift: DeveloperGiftRecord; subscriptionGranted: boolean }> {
   const fb = auth.currentUser;
-  if (!user || !fb || !fb.emailVerified || user.id !== fb.uid) {
-    throw new Error("يرجى تسجيل الدخول بحساب موثّق لاستلام الهدية.");
+  if (!user || !fb || !hasFirebaseCloudAccess(fb) || user.id !== fb.uid) {
+    throw new Error("يرجى تسجيل الدخول بحسابك لاستلام الهدية.");
   }
   const cleanId = giftId.trim();
   if (!/^[a-zA-Z0-9_-]{4,100}$/.test(cleanId)) {
@@ -355,7 +355,7 @@ export async function claimDeveloperGift(
       throw new Error("تم استلام هذه الهدية مسبقاً.");
     }
 
-    const emailLower = (fb.email || "").trim().toLowerCase();
+    const emailLower = fb.emailVerified ? (fb.email || "").trim().toLowerCase() : "";
     const matchesTarget =
       (gift.targetUserId && gift.targetUserId === fb.uid) ||
       (gift.targetEmail && emailLower && gift.targetEmail.toLowerCase() === emailLower);

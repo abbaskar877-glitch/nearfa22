@@ -12,7 +12,7 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
-import { auth, db } from "./firebase";
+import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 import { getAdminIdToken } from "./moderationAdmin";
 import type { StoryLibraryMeta, StorySourceKind } from "./storyLibrary";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
@@ -194,7 +194,7 @@ export async function submitStoryReport(input: {
   }
 
   let fsSaved = false;
-  if (auth.currentUser?.emailVerified) {
+  if (hasFirebaseCloudAccess(auth.currentUser)) {
     try {
       const ref = doc(db, REPORTS_COLLECTION, reportId);
       await setDoc(ref, {

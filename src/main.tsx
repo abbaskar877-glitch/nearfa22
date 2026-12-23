@@ -236,6 +236,30 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 }
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (ev) => {
+    ev.preventDefault();
+    try {
+      const now = Date.now();
+      const key = 'nearfa-chunk-reload-ts';
+      const last = Number(sessionStorage.getItem(key) || '0');
+      if (!Number.isFinite(last) || now - last >= 15_000) {
+        sessionStorage.setItem(key, String(now));
+        if (typeof window.caches !== 'undefined') {
+          void window.caches
+            .keys()
+            .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k))))
+            .finally(() => window.location.reload());
+          return;
+        }
+        window.location.reload();
+      }
+    } catch {
+      // ignore storage/reload errors
+    }
+  });
+}
+
 const rootEl = document.getElementById('root');
 if (rootEl) {
   try {

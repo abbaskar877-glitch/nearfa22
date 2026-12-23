@@ -8,6 +8,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FeatureLockGate } from "./components/FeatureLockGate";
 import { GiftClaimModal } from "./components/GiftClaimModal";
 import { IntroSplash } from "./components/IntroSplash";
+import { MandatoryAuthScreen } from "./components/MandatoryAuthScreen";
 import { UiTranslator } from "./components/UiTranslator";
 import { recordStudyActivity } from "./lib/achievements";
 import { getTodayDateKey, recordUserVisit, startUsageTimeTracking } from "./lib/analytics";
@@ -35,9 +36,6 @@ import { applyIphonePreview, useIphonePreview, useTheme } from "./lib/themes";
 import { HomePage } from "./pages/HomePage";
 
 // Heavy overlays & companion are strictly lazy-loaded so first paint is ultra-fast!
-const LazyMandatoryAuthScreen = lazyWithRetry(() =>
-  import("./components/MandatoryAuthScreen").then((m) => ({ default: m.MandatoryAuthScreen })),
-);
 const LazyFirstTimeOnboarding = lazyWithRetry(() =>
   import("./components/FirstTimeOnboarding").then((m) => ({ default: m.FirstTimeOnboarding })),
 );
@@ -380,9 +378,10 @@ function AppShell() {
     return (
       <div
         dir="rtl"
-        className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-[#FAF6EE] text-[#3B2518]"
+        className="flex min-h-[100dvh] w-full flex-col items-center justify-center gap-3 bg-background text-foreground"
       >
-        <div className="size-9 animate-spin rounded-full border-2 border-[#9E6E46]/30 border-t-[#4A3222]" />
+        <div className="size-10 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
+        <p className="text-xs font-bold text-muted-foreground">جارٍ تجهيز التطبيق...</p>
       </div>
     );
   }
@@ -391,9 +390,7 @@ function AppShell() {
     return (
       <>
         <UiTranslator />
-        <Suspense fallback={<RouteLoadingBar />}>
-          <LazyMandatoryAuthScreen />
-        </Suspense>
+        <MandatoryAuthScreen />
         <Toaster
           position="top-center"
           toastOptions={{
@@ -499,14 +496,13 @@ function AppShell() {
         </button>
       )}
       <div
-        key={pathname}
         className={
           [
             hasBottomNav(pathname)
               ? prefs.deviceMode === "tablet"
-                ? "page-enter pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
-                : "page-enter pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
-              : "page-enter",
+                ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
+                : "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+              : "",
             isDevIphonePreview
               ? "pt-11 md:mx-auto md:my-5 md:min-h-[calc(100dvh-2.5rem)] md:max-w-[430px] md:overflow-x-clip md:rounded-[50px] md:border-[8px] md:border-[#2C2C2E] md:shadow-[0_30px_80px_-20px_rgba(0,0,0,0.65)] md:ring-1 md:ring-white/15"
               : "",
