@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CheckCheck,
   ImagePlus,
@@ -152,7 +153,17 @@ export function DevModChatSheet({
       ? "قناة سرية معزولة تماماً بينك وبين roorozozo966@gmail.com"
       : "قناة سرية مباشرة بينك وبين مطوّر التطبيق فقط";
 
-  return (
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -362,6 +373,7 @@ export function DevModChatSheet({
           />
         </div>
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

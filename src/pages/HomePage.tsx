@@ -78,7 +78,12 @@ import { useAppUserStats } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
 import { useLevelProgress } from "../lib/levelSystem";
-import { getRequiredLevelForPath } from "../lib/levelUnlocks";
+import {
+  getFeatureRuleForPath,
+  getRequiredLevelForPath,
+  isRuleUnlockedWithOverrides,
+  useUserFeatureOverrides,
+} from "../lib/levelUnlocks";
 import { useStageKeys } from "../lib/stageKeys";
 import {
   DEFAULT_MEDICAL_SPECIALTIES,
@@ -162,8 +167,12 @@ export function HomePage() {
   const isDev = isDeveloperAdmin(user);
   const { visible: showNirPass } = useNirPassVisibility(user);
   const { level: accountLevel } = useLevelProgress();
-  const isLockedPath = (to: string) =>
-    !isDev && getRequiredLevelForPath(to) > accountLevel;
+  const featureOverrides = useUserFeatureOverrides();
+  const isLockedPath = (to: string) => {
+    if (isDev) return false;
+    const rule = getFeatureRuleForPath(to);
+    return !isRuleUnlockedWithOverrides(rule?.id ?? null, accountLevel, rule?.requiredLevel ?? 1, featureOverrides);
+  };
   const stageKeys = useStageKeys(prefs.active);
   const langInfo = getLangInfo(prefs.active);
   const uiLangInfo = getUiLangInfo(prefs.uiLang);

@@ -6,10 +6,13 @@ import {
   limit,
   orderBy,
   query,
+  serverTimestamp,
+  setDoc,
   Timestamp,
 } from "firebase/firestore";
 import { getTodayDateKey } from "./analytics";
-import { db } from "./firebase";
+import { auth, db } from "./firebase";
+import { sanitizeUserOverrides } from "./levelUnlocks";
 import { getAdminIdToken } from "./moderationAdmin";
 import type { StudyBreakdown } from "./realStudyTracker";
 import type { UserSubscription } from "./subscriptions";
@@ -21,8 +24,15 @@ export interface AdminUserDirectoryItem {
   accountType: "google" | "quick";
   activeLang: string;
   xp: number;
+  level: number;
   completedStages: number;
   streakDays: number;
+  dailyCheckInStreak: number;
+  dailyCheckInLastDate: string | null;
+  dailyCheckInTotal: number;
+  overrideLevel: number | null;
+  unlockAllFeatures: boolean;
+  unlockedFeatures: string[];
   todayStudySeconds: number;
   isPro: boolean;
   plan: string;
@@ -49,9 +59,16 @@ export interface AdminInspectedUser {
   learningLangs: string[];
   dailyGoal: number;
   xp: number;
+  level: number;
   completedStages: number;
   totalStars: number;
   streakDays: number;
+  dailyCheckInStreak: number;
+  dailyCheckInLastDate: string | null;
+  dailyCheckInTotal: number;
+  overrideLevel: number | null;
+  unlockAllFeatures: boolean;
+  unlockedFeatures: string[];
   reviewCount: number;
   storiesReadCount: number;
   publishedStoriesCount: number;
@@ -175,14 +192,29 @@ function extractProgressDocSummary(data: Record<string, unknown>) {
 
   languagesDetail.sort((a, b) => b.completedStages - a.completedStages || b.activeDays - a.activeDays);
 
+  const rawCheckIn =
+    data.dailyCheckIn && typeof data.dailyCheckIn === "object"
+      ? (data.dailyCheckIn as Record<string, unknown>)
+      : {};
+  const dailyCheckInStreak = Math.max(0, Math.floor(Number(rawCheckIn.streak) || 0));
+  const dailyCheckInTotal = Math.max(0, Math.floor(Number(rawCheckIn.totalClaims) || 0));
+  const dailyCheckInLastDate =
+    typeof rawCheckIn.lastClaimDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawCheckIn.lastClaimDate)
+      ? rawCheckIn.lastClaimDate
+      : null;
+
   return {
     activeLang,
     learningLangs: Array.from(new Set(learningLangs.length > 0 ? learningLangs : [activeLang])),
     dailyGoal,
     completedStages: Math.max(calcStages, Math.floor(Number(summary.completedStages) || 0)),
     totalStars: Math.max(calcStars, Math.floor(Number(summary.totalStars) || 0)),
-    xp: Math.max(0, Math.floor(Number(summary.xp) || 0)),
-    streakDays: Math.max(0, Math.floor(Number(summary.streakDays) || 0)),
+    xp: Math.max(Math.floor(Number(data.xp) || 0), Math.floor(Number(summary.xp) || 0)),
+    level: Math.max(1, Math.min(50, Math.floor(Number(data.level) || 1))),
+    streakDays: Math.max(Math.floor(Number(data.streakDays) || 0), Math.floor(Number(summary.streakDays) || 0)),
+    dailyCheckInStreak,
+    dailyCheckInLastDate,
+    dailyCheckInTotal,
     reviewCount: Math.max(reviewItems.length, Math.floor(Number(summary.reviewCount) || 0)),
     storiesReadCount: Object.keys(storyPositions).length,
     activeDaysCount: allDays.size,
@@ -202,24 +234,98 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
     });
     if (res.ok) {
       const payload = (await res.json()) as { users?: AdminUserDirectoryItem[] };
-      if (Array.isArray(payload.users)) {
-        for (const u of payload.users) {
-          byUid.set(u.userId, u);
+        if (Array.isArray(payload.users)) {
+          for (const u of payload.users) {
+            byUid.set(u.userId, {
+              ...u,
+              level: Math.max(1, Math.floor(Number((u as Partial<AdminUserDirectoryItem>).level) || 1)),
+              dailyCheckInStreak: Math.max(0, Math.floor(Number((u as Partial<AdminUserDirectoryItem>).dailyCheckInStreak) || 0)),
+              dailyCheckInLastDate: (u as Partial<AdminUserDirectoryItem>).dailyCheckInLastDate ?? null,
+              dailyCheckInTotal: Math.max(0, Math.floor(Number((u as Partial<AdminUserDirectoryItem>).dailyCheckInTotal) || 0)),
+              overrideLevel: (u as Partial<AdminUserDirectoryItem>).overrideLevel ?? null,
+              unlockAllFeatures: Boolean((u as Partial<AdminUserDirectoryItem>).unlockAllFeatures),
+              unlockedFeatures: Array.isArray((u as Partial<AdminUserDirectoryItem>).unlockedFeatures)
+                ? ((u as Partial<AdminUserDirectoryItem>).unlockedFeatures as string[])
+                : [],
+            });
+          }
         }
-      }
     }
   } catch {
     // fallback to cloud lists below
   }
 
-  // Also merge Firestore support threads & subscriptions so users from previous remixes appear too
+  // Merge Firestore users, overrides, support threads & subscriptions
   const mergeCloudThreadAndSub = async () => {
     try {
-      const [threadsSnap, subsSnap] = await Promise.all([
-        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(80))),
-        getDocs(query(collection(db, "subscriptions"), limit(100))),
+      const [usersSnap, overridesSnap, threadsSnap, subsSnap] = await Promise.all([
+        getDocs(query(collection(db, "users"), limit(120))).catch(() => null),
+        getDocs(query(collection(db, "user_overrides"), limit(120))).catch(() => null),
+        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(80))).catch(() => null),
+        getDocs(query(collection(db, "subscriptions"), limit(100))).catch(() => null),
       ]);
-      threadsSnap.forEach((d) => {
+
+      usersSnap?.forEach((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const uid = String(data.userId ?? d.id);
+        if (!VALID_UID_RE.test(uid)) return;
+        const parsed = extractProgressDocSummary(data);
+        const nm = sanitizeName(data.displayName || data.nameCustom) || "متعلّم nearfa";
+        const avatar =
+          typeof data.avatarSrc === "string" && data.avatarSrc
+            ? data.avatarSrc
+            : undefined;
+        const prev = byUid.get(uid);
+        if (!prev) {
+          byUid.set(uid, {
+            userId: uid,
+            displayName: nm,
+            ...(avatar ? { avatarUrl: avatar } : {}),
+            accountType: QUICK_ID_RE.test(uid) ? "quick" : "google",
+            activeLang: parsed.activeLang,
+            xp: parsed.xp,
+            level: parsed.level,
+            completedStages: parsed.completedStages,
+            streakDays: parsed.streakDays,
+            dailyCheckInStreak: parsed.dailyCheckInStreak,
+            dailyCheckInLastDate: parsed.dailyCheckInLastDate,
+            dailyCheckInTotal: parsed.dailyCheckInTotal,
+            overrideLevel: null,
+            unlockAllFeatures: false,
+            unlockedFeatures: [],
+            todayStudySeconds: 0,
+            isPro: false,
+            plan: "free",
+            isBanned: false,
+            lastSeenAt: Math.max(parsed.updatedAt, Number(data.clientUpdatedAt) || 0),
+          });
+        } else {
+          if (prev.displayName === "متعلّم nearfa" && nm) prev.displayName = nm;
+          if (!prev.avatarUrl && avatar) prev.avatarUrl = avatar;
+          prev.xp = Math.max(prev.xp, parsed.xp);
+          prev.level = Math.max(prev.level, parsed.level);
+          prev.completedStages = Math.max(prev.completedStages, parsed.completedStages);
+          prev.streakDays = Math.max(prev.streakDays, parsed.streakDays);
+          prev.dailyCheckInStreak = Math.max(prev.dailyCheckInStreak, parsed.dailyCheckInStreak);
+          prev.dailyCheckInTotal = Math.max(prev.dailyCheckInTotal, parsed.dailyCheckInTotal);
+          if (!prev.dailyCheckInLastDate && parsed.dailyCheckInLastDate) {
+            prev.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
+          }
+          prev.lastSeenAt = Math.max(prev.lastSeenAt, parsed.updatedAt, Number(data.clientUpdatedAt) || 0);
+        }
+      });
+
+      overridesSnap?.forEach((d) => {
+        const clean = sanitizeUserOverrides(d.data());
+        const prev = byUid.get(d.id);
+        if (prev) {
+          prev.overrideLevel = clean.overrideLevel;
+          prev.unlockAllFeatures = clean.unlockAllFeatures;
+          prev.unlockedFeatures = clean.unlockedFeatures;
+        }
+      });
+
+      threadsSnap?.forEach((d) => {
         const data = d.data() as Record<string, unknown>;
         const uid = String(data.userId ?? d.id);
         if (!VALID_UID_RE.test(uid)) return;
@@ -236,8 +342,15 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
             accountType: data.accountType === "google" ? "google" : "quick",
             activeLang: typeof data.userLang === "string" ? data.userLang : "en",
             xp: 0,
+            level: 1,
             completedStages: 0,
             streakDays: 0,
+            dailyCheckInStreak: 0,
+            dailyCheckInLastDate: null,
+            dailyCheckInTotal: 0,
+            overrideLevel: null,
+            unlockAllFeatures: false,
+            unlockedFeatures: [],
             todayStudySeconds: 0,
             isPro: false,
             plan: "free",
@@ -250,7 +363,7 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
         }
       });
 
-      subsSnap.forEach((d) => {
+      subsSnap?.forEach((d) => {
         const data = d.data() as Record<string, unknown>;
         const uid = String(data.userId ?? d.id);
         if (!VALID_UID_RE.test(uid)) return;
@@ -271,8 +384,15 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
             accountType: QUICK_ID_RE.test(uid) ? "quick" : "google",
             activeLang: "en",
             xp: 0,
+            level: 1,
             completedStages: 0,
             streakDays: 0,
+            dailyCheckInStreak: 0,
+            dailyCheckInLastDate: null,
+            dailyCheckInTotal: 0,
+            overrideLevel: null,
+            unlockAllFeatures: false,
+            unlockedFeatures: [],
             todayStudySeconds: 0,
             isPro,
             plan: isPro ? plan : "free",
@@ -331,9 +451,16 @@ export async function inspectUserAccountAdmin(
     learningLangs: [],
     dailyGoal: 0,
     xp: 0,
+    level: 1,
     completedStages: 0,
     totalStars: 0,
     streakDays: 0,
+    dailyCheckInStreak: 0,
+    dailyCheckInLastDate: null,
+    dailyCheckInTotal: 0,
+    overrideLevel: null,
+    unlockAllFeatures: false,
+    unlockedFeatures: [],
     reviewCount: 0,
     storiesReadCount: 0,
     publishedStoriesCount: 0,
@@ -390,14 +517,17 @@ export async function inspectUserAccountAdmin(
       : doc(db, "users", cleanUid, "daily_study", todayKey);
     const subRef = doc(db, "subscriptions", cleanUid);
     const banRef = doc(db, "banned_authors", cleanUid);
+    const overrideRef = doc(db, "user_overrides", cleanUid);
 
-    const [unifiedSnap, legacyProgressSnap, studySnap, subSnap, banSnap] = await Promise.all([
-      unifiedRef ? getDoc(unifiedRef).catch(() => null) : Promise.resolve(null),
-      getDoc(legacyProgressRef).catch(() => null),
-      getDoc(studyRef).catch(() => null),
-      getDoc(subRef).catch(() => null),
-      getDoc(banRef).catch(() => null),
-    ]);
+    const [unifiedSnap, legacyProgressSnap, studySnap, subSnap, banSnap, overrideSnap] =
+      await Promise.all([
+        unifiedRef ? getDoc(unifiedRef).catch(() => null) : Promise.resolve(null),
+        getDoc(legacyProgressRef).catch(() => null),
+        getDoc(studyRef).catch(() => null),
+        getDoc(subRef).catch(() => null),
+        getDoc(banRef).catch(() => null),
+        getDoc(overrideRef).catch(() => null),
+      ]);
     const progressSnap = unifiedSnap && unifiedSnap.exists() ? unifiedSnap : legacyProgressSnap;
 
     if (progressSnap && progressSnap.exists()) {
@@ -406,9 +536,15 @@ export async function inspectUserAccountAdmin(
       base.learningLangs = Array.from(new Set([...base.learningLangs, ...parsed.learningLangs]));
       base.dailyGoal = Math.max(base.dailyGoal, parsed.dailyGoal);
       base.xp = Math.max(base.xp, parsed.xp);
+      base.level = Math.max(base.level, parsed.level);
       base.completedStages = Math.max(base.completedStages, parsed.completedStages);
       base.totalStars = Math.max(base.totalStars, parsed.totalStars);
       base.streakDays = Math.max(base.streakDays, parsed.streakDays);
+      base.dailyCheckInStreak = Math.max(base.dailyCheckInStreak, parsed.dailyCheckInStreak);
+      base.dailyCheckInTotal = Math.max(base.dailyCheckInTotal, parsed.dailyCheckInTotal);
+      if (parsed.dailyCheckInLastDate) {
+        base.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
+      }
       base.reviewCount = Math.max(base.reviewCount, parsed.reviewCount);
       base.storiesReadCount = Math.max(base.storiesReadCount, parsed.storiesReadCount);
       base.activeDaysCount = Math.max(base.activeDaysCount, parsed.activeDaysCount);
@@ -478,9 +614,46 @@ export async function inspectUserAccountAdmin(
       base.isBanned = true;
       base.banReason = String(bd.reason ?? base.banReason ?? "");
     }
+
+    if (overrideSnap && overrideSnap.exists()) {
+      const clean = sanitizeUserOverrides(overrideSnap.data());
+      base.overrideLevel = clean.overrideLevel;
+      base.unlockAllFeatures = clean.unlockAllFeatures;
+      base.unlockedFeatures = clean.unlockedFeatures;
+    }
   } catch {
     // ignore offline/quota error; server data remains intact
   }
 
   return base;
+}
+
+export async function saveUserOverrideAdmin(params: {
+  userId: string;
+  overrideLevel: number | null;
+  unlockAllFeatures: boolean;
+  unlockedFeatures: string[];
+}): Promise<void> {
+  const cleanUid = params.userId.trim();
+  if (!VALID_UID_RE.test(cleanUid)) {
+    throw new Error("معرّف المستخدم غير صالح.");
+  }
+  const currentUid = auth.currentUser?.uid;
+  if (!currentUid) {
+    throw new Error("يجب تسجيل الدخول بحساب المطوّر أولاً.");
+  }
+  const clean = sanitizeUserOverrides({
+    overrideLevel: params.overrideLevel,
+    unlockAllFeatures: params.unlockAllFeatures,
+    unlockedFeatures: params.unlockedFeatures,
+  });
+
+  await setDoc(doc(db, "user_overrides", cleanUid), {
+    userId: cleanUid,
+    overrideLevel: clean.overrideLevel,
+    unlockAllFeatures: clean.unlockAllFeatures,
+    unlockedFeatures: clean.unlockedFeatures,
+    updatedBy: currentUid,
+    updatedAt: serverTimestamp(),
+  });
 }

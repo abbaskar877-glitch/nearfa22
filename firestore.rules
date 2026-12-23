@@ -169,7 +169,7 @@ service cloud.firestore {
           'deviceMode', 'prefs', 'settings', 'pathByLang', 'pathLevelByLang',
           'levelZeroByLang', 'schoolByLang', 'specialtiesByLang', 'activeSpecialtyByLang',
           'activityDaysByLang', 'reviewItems', 'storyPositions', 'cartoonProgress',
-          'placementByLang', 'dailyRoutine', 'studyDailyByDate', 'summary',
+          'placementByLang', 'dailyRoutine', 'studyDailyByDate', 'summary', 'dailyCheckIn',
           'displayName', 'email', 'avatarSrc', 'coverSrc', 'nameCustom', 'avatarCustom',
           'emailCustom', 'theme', 'customTheme', 'uiLang', 'ttsVoice', 'pathLayout',
           'fontScale', 'homeLayout', 'wallpaperDim', 'wallpaperBlur', 'syncCode',
@@ -178,9 +178,9 @@ service cloud.firestore {
         ])
         && data.userId == userId
         && data.version is int && data.version >= 1 && data.version <= 100
-        && data.xp is int && data.xp >= 0
-        && data.level is int && data.level >= 1 && data.level <= 100
-        && data.streakDays is int && data.streakDays >= 0
+        && data.xp is int && data.xp >= 0 && data.xp <= 5000000
+        && data.level is int && data.level >= 1 && data.level <= 50
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 36500
         && data.completedLessons is list && data.completedLessons.size() <= 1500
         && (data.completedLessons.size() == 0 || (data.completedLessons[0] is string && data.completedLessons[0].size() <= 80))
         && (!('completedStages' in data) || (data.completedStages is int && data.completedStages >= 0))
@@ -206,6 +206,12 @@ service cloud.firestore {
         && (!('uiLang' in data) || (data.uiLang is string && data.uiLang.size() <= 12))
         && (!('ttsVoice' in data) || (data.ttsVoice is string && data.ttsVoice.size() <= 16))
         && (!('pathLayout' in data) || (data.pathLayout is string && data.pathLayout.size() <= 16 && data.pathLayout in ['rows', 'winding']))
+        && (!('dailyCheckIn' in data) || (
+          data.dailyCheckIn is map
+          && data.dailyCheckIn.keys().hasOnly(['streak', 'lastClaimDate', 'totalClaims'])
+          && data.dailyCheckIn.streak is int && data.dailyCheckIn.streak >= 0 && data.dailyCheckIn.streak <= 36500
+          && data.dailyCheckIn.totalClaims is int && data.dailyCheckIn.totalClaims >= 0 && data.dailyCheckIn.totalClaims <= 36500
+        ))
         && (!('syncCode' in data) || isValidSyncCode(data.syncCode))
         && (!('lastKnownDbId' in data) || (data.lastKnownDbId is string && data.lastKnownDbId.size() >= 3 && data.lastKnownDbId.size() <= 128));
     }
@@ -473,8 +479,8 @@ service cloud.firestore {
 
     // Single unified owner-only user progress + settings + profile document at users/{uid}
     match /users/{userId} {
-      allow get: if isValidId(userId) && isVerified() && request.auth.uid == userId;
-      allow list: if false;
+      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isVerified() && request.auth.uid == userId));
+      allow list: if isPrimaryAdmin();
       allow create: if isVerified()
         && isValidId(userId)
         && request.auth.uid == userId
@@ -493,7 +499,7 @@ service cloud.firestore {
           'deviceMode', 'prefs', 'settings', 'pathByLang', 'pathLevelByLang',
           'levelZeroByLang', 'schoolByLang', 'specialtiesByLang', 'activeSpecialtyByLang',
           'activityDaysByLang', 'reviewItems', 'storyPositions', 'cartoonProgress',
-          'placementByLang', 'dailyRoutine', 'studyDailyByDate', 'summary',
+          'placementByLang', 'dailyRoutine', 'studyDailyByDate', 'summary', 'dailyCheckIn',
           'displayName', 'email', 'avatarSrc', 'coverSrc', 'nameCustom', 'avatarCustom',
           'emailCustom', 'theme', 'customTheme', 'uiLang', 'ttsVoice', 'pathLayout',
           'fontScale', 'homeLayout', 'wallpaperDim', 'wallpaperBlur', 'syncCode',
@@ -926,6 +932,88 @@ service cloud.firestore {
         ])
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(userId) && (isAdmin() || (isVerified() && request.auth.uid == userId));
+    }
+
+    match /app_config/{docId} {
+      allow get: if docId == 'nir_pass';
+      allow list: if false;
+      allow create, update: if isPrimaryAdmin()
+        && docId == 'nir_pass'
+        && incoming().publishedForAll is bool
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /developer_gifts/{giftId} {
+      allow get: if isValidId(giftId) && (
+        isPrimaryAdmin()
+        || (isVerified() && (
+          resource.data.targetUserId == request.auth.uid
+          || resource.data.targetEmail == request.auth.token.email
+        ))
+      );
+      allow list: if isPrimaryAdmin()
+        || (isVerified() && (
+          resource.data.targetUserId == request.auth.uid
+          || resource.data.targetEmail == request.auth.token.email
+        ));
+      allow create: if isPrimaryAdmin()
+        && isValidId(giftId)
+        && incoming().bonusXp is int
+        && incoming().bonusXp >= 0 && incoming().bonusXp <= 50000
+        && incoming().proPlan in ['none', 'monthly', 'yearly', 'lifetime']
+        && incoming().status == 'pending'
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerified()
+        && isValidId(giftId)
+        && existing().status == 'pending'
+        && incoming().status == 'claimed'
+        && incoming().claimedByUid == request.auth.uid
+        && incoming().claimedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt', 'claimedByUid', 'claimedByName'])
+        && (existing().targetUserId == request.auth.uid || existing().targetEmail == request.auth.token.email);
+      allow delete: if isValidId(giftId) && isPrimaryAdmin();
+    }
+
+    match /dev_mod_chat/main {
+      allow get: if isPrimaryAdmin() || isReportsModerator();
+      allow list: if false;
+      allow create, update: if (isPrimaryAdmin() || isReportsModerator())
+        && incoming().keys().hasOnly(['devLastReadAt', 'modLastReadAt', 'lastMessageAt', 'lastSenderRole', 'updatedAt']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get, list: if isPrimaryAdmin() || isReportsModerator();
+        allow create: if isValidId(messageId)
+          && (
+            (isPrimaryAdmin() && incoming().senderRole == 'dev')
+            || (isReportsModerator() && incoming().senderRole == 'mod')
+          )
+          && incoming().senderEmail == request.auth.token.email
+          && incoming().text is string && incoming().text.size() <= 2000
+          && (!('imageDataUrl' in incoming()) || (incoming().imageDataUrl is string && incoming().imageDataUrl.size() <= 480000))
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /user_overrides/{userId} {
+      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isVerified() && request.auth.uid == userId));
+      allow list: if isPrimaryAdmin();
+      allow create, update: if isPrimaryAdmin()
+        && isValidId(userId)
+        && incoming().keys().hasOnly([
+          'userId', 'overrideLevel', 'unlockAllFeatures', 'unlockedFeatures', 'updatedBy', 'updatedAt'
+        ])
+        && incoming().userId == userId
+        && (incoming().overrideLevel == null || (incoming().overrideLevel is int && incoming().overrideLevel >= 1 && incoming().overrideLevel <= 50))
+        && incoming().unlockAllFeatures is bool
+        && incoming().unlockedFeatures is list && incoming().unlockedFeatures.size() <= 20
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isPrimaryAdmin();
     }
   }
 }

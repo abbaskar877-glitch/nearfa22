@@ -254,24 +254,24 @@ function RealCartoonPlayerPageInner() {
     <div className="flex flex-col items-center justify-center gap-2.5 px-5 py-8 text-center">
       {transcribeStatus === "loading" ? (
         <>
-          <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-200">
+          <div className="inline-flex items-center gap-2 rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-2 text-xs font-medium text-primary">
             <LoaderCircle className="size-4 shrink-0 animate-spin" />
             <span>جارٍ استخراج ومزامنة الحوار من الصوت الأصلي للكرتون…</span>
           </div>
-          <p className="text-[11.5px] text-slate-400">
+          <p className="text-[11.5px] text-muted-foreground">
             يمكنك تشغيل الفيديو والاستماع للصوت الحقيقي الآن — ستظهر الترجمة تلقائياً فور اكتمال المزامنة.
           </p>
         </>
       ) : (
         <>
-          <div className="inline-flex items-center gap-1.5 text-xs text-slate-300">
-            <Subtitles className="size-4 text-slate-400" />
+          <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Subtitles className="size-4 text-primary/75" />
             <span>فيديو كرتوني بالصوت الأصلي — استمع للحوار وتابع المشاهد.</span>
           </div>
           <button
             type="button"
             onClick={() => void requestTranscription(episode, true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 text-xs font-medium text-white transition hover:bg-white/15"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium text-foreground shadow-xs transition hover:bg-muted"
           >
             <RefreshCw className="size-3.5" />
             <span>استخراج ومزامنة الترجمة</span>

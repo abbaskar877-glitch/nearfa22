@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { Check, Crown, Flame, Gem, KeyRound, Lock, Sparkles, Ticket, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
@@ -113,7 +115,16 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
   const checkIn = useDailyCheckIn();
   const stageKeys = useStageKeys(prefs.active);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  if (!open || typeof document === "undefined") return null;
 
   const currentStreak = checkIn.claimedToday ? checkIn.effectiveStreak : checkIn.nextClaimDay;
 
@@ -124,7 +135,7 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
     toast.success(isAr ? `استلمت +${rewardLabel}` : `Claimed +${rewardLabel}`);
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -328,6 +339,7 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

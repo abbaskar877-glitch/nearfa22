@@ -443,9 +443,76 @@ const DARK_THEMES = new Set<string>([
 
 const DARK_STUDIO_DESIGNS = new Set<string>(["raycast", "linear", "spotify"]);
 
+export const OLED_DARK_STORAGE_KEY = "nearfa-oled-dark-v1";
+export const OLED_DARK_EVENT = "nearfa-oled-dark-change";
+
+export function isOledDarkMode(): boolean {
+  try {
+    return localStorage.getItem(OLED_DARK_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function applyOledDarkMode(enabled: boolean) {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  if (enabled) {
+    el.dataset.oledDark = "true";
+    el.dataset.colorMode = "dark";
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", "#000000");
+  } else {
+    delete el.dataset.oledDark;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", "#FAF6EE");
+  }
+}
+
+export function setOledDarkMode(enabled: boolean) {
+  try {
+    if (enabled) {
+      localStorage.setItem(OLED_DARK_STORAGE_KEY, "1");
+    } else {
+      localStorage.removeItem(OLED_DARK_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  applyOledDarkMode(enabled);
+  syncColorModeAttr();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(OLED_DARK_EVENT));
+  }
+}
+
+export function useOledDarkMode(): [boolean, (next: boolean) => void] {
+  const [enabled, setEnabled] = useState<boolean>(() => isOledDarkMode());
+  useEffect(() => {
+    const sync = () => {
+      const next = isOledDarkMode();
+      setEnabled(next);
+      applyOledDarkMode(next);
+      syncColorModeAttr();
+    };
+    sync();
+    window.addEventListener(OLED_DARK_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(OLED_DARK_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  return [enabled, setOledDarkMode];
+}
+
 export function syncColorModeAttr() {
   if (typeof document === "undefined") return;
   const el = document.documentElement;
+  if (el.dataset.oledDark === "true") {
+    el.dataset.colorMode = "dark";
+    return;
+  }
   const appDesign = el.dataset.appDesign;
   const paletteActive = el.dataset.appDesignPalette === "true";
 
@@ -470,6 +537,7 @@ export function applyTheme(theme: ThemeId, custom?: CustomThemeConfig) {
   } else {
     clearCustomVars();
   }
+  applyOledDarkMode(isOledDarkMode());
   syncColorModeAttr();
 }
 

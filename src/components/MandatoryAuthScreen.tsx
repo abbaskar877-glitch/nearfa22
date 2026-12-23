@@ -1,13 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ChevronDown,
   Eye,
   EyeOff,
   LoaderCircle,
   Lock,
   Mail,
   ShieldCheck,
-  Sparkles,
   User as UserIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -96,23 +94,18 @@ export function MandatoryAuthScreen() {
     signInWithEmailPassword,
     signUpWithEmailPassword,
     sendPasswordReset,
-    signInQuick,
   } = useAuth();
 
   const [tab, setTab] = useState<EmailTabMode>("signin");
   const [busyGoogle, setBusyGoogle] = useState(false);
   const [busyEmail, setBusyEmail] = useState(false);
   const [busyReset, setBusyReset] = useState(false);
-  const [busyQuick, setBusyQuick] = useState(false);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const [showQuickBox, setShowQuickBox] = useState(false);
-  const [quickName, setQuickName] = useState("");
 
   // Expressive moods (zero text on characters)
   const [niMood, setNiMood] = useState<NiMood>("wave");
@@ -309,7 +302,7 @@ export function MandatoryAuthScreen() {
   };
 
   const handleGoogleSignIn = async () => {
-    if (busyGoogle || busyEmail || busyQuick) return;
+    if (busyGoogle || busyEmail) return;
     setErrorMsg(null);
     setBusyGoogle(true);
     setTemporaryReaction("think", "think");
@@ -317,9 +310,6 @@ export function MandatoryAuthScreen() {
       const err = await signInWithGoogle();
       if (err) {
         setErrorMsg(err);
-        if (err.includes("الدخول السريع")) {
-          setShowQuickBox(true);
-        }
         setTemporaryReaction("sad", "comfort", 2000);
         toast.error(err);
       } else {
@@ -333,7 +323,7 @@ export function MandatoryAuthScreen() {
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busyGoogle || busyEmail || busyQuick) return;
+    if (busyGoogle || busyEmail) return;
     setErrorMsg(null);
 
     const cleanName = name.trim();
@@ -377,9 +367,6 @@ export function MandatoryAuthScreen() {
 
       if (err) {
         setErrorMsg(err);
-        if (err.includes("الدخول السريع")) {
-          setShowQuickBox(true);
-        }
         setTemporaryReaction("sad", "comfort", 2200);
         toast.error(err);
       } else {
@@ -397,7 +384,7 @@ export function MandatoryAuthScreen() {
   };
 
   const handlePasswordReset = async () => {
-    if (busyGoogle || busyEmail || busyReset || busyQuick) return;
+    if (busyGoogle || busyEmail || busyReset) return;
     setErrorMsg(null);
     const emailErr = validateRealEmailClient(email);
     if (emailErr) {
@@ -418,36 +405,7 @@ export function MandatoryAuthScreen() {
     }
   };
 
-  const handleQuickLocalEnter = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busyGoogle || busyEmail || busyReset || busyQuick) return;
-    setErrorMsg(null);
-    const cleanQuick = quickName.trim() || name.trim();
-    if (cleanQuick.length < 2) {
-      setErrorMsg("اكتب اسمك (حرفين على الأقل) للدخول السريع.");
-      setTemporaryReaction("think", "look", 1600);
-      return;
-    }
-    setBusyQuick(true);
-    setTemporaryReaction("happy", "happy");
-    try {
-      const err = await signInQuick({
-        name: cleanQuick,
-        provider: "email",
-      });
-      if (err) {
-        setErrorMsg(err);
-        toast.error(err);
-      } else {
-        setTemporaryReaction("celebrate", "celebrate", 2400);
-        toast.success(`أهلاً ${cleanQuick}! تم دخولك وحفظ حسابك على هذا الجهاز`);
-      }
-    } finally {
-      setBusyQuick(false);
-    }
-  };
-
-  const isBusy = busyGoogle || busyEmail || busyReset || busyQuick;
+  const isBusy = busyGoogle || busyEmail || busyReset;
 
   return (
     <div
@@ -597,15 +555,6 @@ export function MandatoryAuthScreen() {
                     className="inline-flex font-bold text-[#4A3222] underline underline-offset-4 transition hover:text-[#9E6E46]"
                   >
                     إنشاء حساب جديد بهذا البريد
-                  </button>
-                )}
-                {errorMsg.includes("الدخول السريع") && (
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickBox(true)}
-                    className="inline-flex font-bold text-[#6B442A] underline underline-offset-4 transition hover:text-[#3B2518]"
-                  >
-                    فتح الدخول السريع بالاسم الآن
                   </button>
                 )}
               </div>
@@ -763,60 +712,6 @@ export function MandatoryAuthScreen() {
             )}
             <span>{busyGoogle ? "جارٍ تسجيل الدخول..." : "المتابعة بحساب Google"}</span>
           </button>
-
-          {/* Guaranteed Instant Local Entry Fallback (never traps user on static hosts or popup-blocked browsers) */}
-          <div className="mt-3 rounded-2xl border border-[#9E6E46]/30 bg-[#EFE6D5]/75">
-            <button
-              type="button"
-              onClick={() => setShowQuickBox((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 px-4 py-3 text-right text-[12.5px] font-bold text-[#4A3222] transition hover:text-[#3B2518]"
-            >
-              <span className="inline-flex items-center gap-2">
-                <Sparkles className="size-4 text-[#9E6E46]" />
-                <span>دخول سريع بالاسم فقط (يعمل دائماً بدون قيود)</span>
-              </span>
-              <ChevronDown
-                className={cn(
-                  "size-4 text-[#755B4A] transition-transform duration-200",
-                  showQuickBox && "rotate-180",
-                )}
-              />
-            </button>
-
-            {showQuickBox && (
-              <form
-                onSubmit={handleQuickLocalEnter}
-                className="space-y-2.5 border-t border-[#9E6E46]/25 px-4 pb-4 pt-3"
-              >
-                <p className="text-[11.5px] leading-relaxed text-[#755B4A]">
-                  يفتح التطبيق فوراً ويحفظ تقدّمك على هذا الجهاز مع إمكانية ربط Google أو البريد لاحقاً من الإعدادات.
-                </p>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    type="text"
-                    value={quickName}
-                    maxLength={40}
-                    onFocus={() => setTemporaryReaction("happy", "look")}
-                    onBlur={releaseReaction}
-                    onChange={(e) => setQuickName(e.target.value)}
-                    placeholder="اكتب اسمك للدخول (مثال: عباس)"
-                    className="h-11 flex-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-3.5 text-sm text-[#3B2518] outline-none transition placeholder:text-[#755B4A]/65 focus:border-[#4A3222]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isBusy}
-                    className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#7A4E2D] px-4 text-xs font-extrabold text-[#FAF6EE] transition hover:bg-[#4A3222] disabled:opacity-60"
-                  >
-                    {busyQuick ? (
-                      <LoaderCircle className="size-4 animate-spin" />
-                    ) : (
-                      <span>ادخل الآن</span>
-                    )}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
 
           {/* Subtle Trust Footer */}
           <div className="mt-5 flex items-center justify-center gap-2 border-t border-[#9E6E46]/25 pt-4 text-[11.5px] text-[#755B4A]">

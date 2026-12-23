@@ -412,6 +412,8 @@ export function IllustratedStoryReaderPage() {
   const [cardFlipped, setCardFlipped] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [quizRewarded, setQuizRewarded] = useState(false);
+  const [activeReadSec, setActiveReadSec] = useState(0);
+  const [visitedScenes, setVisitedScenes] = useState<Set<number>>(() => new Set([0]));
 
   const sceneRefs = useRef<Array<HTMLElement | null>>([]);
 
@@ -451,7 +453,60 @@ export function IllustratedStoryReaderPage() {
     setCardFlipped(false);
     setQuizAnswers({});
     setQuizRewarded(false);
+    setActiveReadSec(0);
+    setVisitedScenes(new Set([0]));
   }, [id, stop]);
+
+  useEffect(() => {
+    if (!story) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setActiveReadSec((prev) => Math.min(3600, prev + 1));
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [story, id]);
+
+  useEffect(() => {
+    setVisitedScenes((prev) => {
+      if (prev.has(pageIdx)) return prev;
+      const next = new Set(prev);
+      next.add(pageIdx);
+      return next;
+    });
+  }, [pageIdx]);
+
+  useEffect(() => {
+    if (!story || layoutMode !== "scroll" || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const newlySeen: number[] = [];
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const idx = sceneRefs.current.indexOf(entry.target as HTMLElement);
+          if (idx >= 0) newlySeen.push(idx);
+        }
+        if (newlySeen.length > 0) {
+          setVisitedScenes((prev) => {
+            let changed = false;
+            const next = new Set(prev);
+            for (const i of newlySeen) {
+              if (!next.has(i)) {
+                next.add(i);
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
+      },
+      { threshold: 0.25 },
+    );
+    for (const el of sceneRefs.current) {
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [story, layoutMode, story?.scenes.length]);
 
   const nextStoryId = useMemo(() => getNextStoryId(id), [id]);
 
@@ -505,6 +560,19 @@ export function IllustratedStoryReaderPage() {
 
   const handleCompleteStory = () => {
     if (!story) return;
+    if (!isDone) {
+      const requiredScenes = totalScenes >= 3 ? totalScenes - 1 : totalScenes;
+      const minReadSec = Math.min(45, Math.max(12, totalScenes * 3));
+      if (visitedScenes.size < requiredScenes) {
+        toast.info(`تصفّح مشاهد القصة أولاً (${visitedScenes.size}/${totalScenes}) قبل تأكيد القراءة.`);
+        return;
+      }
+      if (activeReadSec < minReadSec) {
+        const rem = Math.max(1, minReadSec - activeReadSec);
+        toast.info(`أكمل قراءة القصة أولاً (متبقي تقريباً ${rem} ثانية) لحساب نقاط XP.`);
+        return;
+      }
+    }
     markIllustratedStoryDone(prefs.active, story.id);
     const batch = story.scenes
       .filter((s) => s.text.trim() && s.arabic.trim())
@@ -524,6 +592,9 @@ export function IllustratedStoryReaderPage() {
     markDailyRoutineStep("immersion", prefs.active);
     recordGoalActivity(prefs.active, { stories: 1, xp: 25 }, `illustrated:${story.id}`);
     emitNiEvent("stage_complete", "القصة المصوّرة");
+    if (!isDone) {
+      toast.success("أحسنت! تم توثيق قراءة القصة وحساب نقاط XP.");
+    }
   };
 
   const renderInteractiveSentence = (text: string, sceneIdx: number) => {

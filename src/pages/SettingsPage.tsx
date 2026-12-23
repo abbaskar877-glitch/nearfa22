@@ -21,6 +21,7 @@ import {
   LogOut,
   MapPin,
   MessageCircle,
+  Moon,
   Palette,
   Radio,
   RefreshCw,
@@ -119,7 +120,7 @@ import {
   useSubscription,
   type UserSubscription,
 } from "../lib/subscriptions";
-import { getThemeDisplayName, useTheme } from "../lib/themes";
+import { getThemeDisplayName, useOledDarkMode, useTheme } from "../lib/themes";
 import { getUiLangInfo, searchUiLanguages, UI_LANGUAGES } from "../lib/uiLanguages";
 import { isUiPackReadySync, loadUiLanguagePack } from "../lib/uiPackLoader";
 import { cn } from "../lib/utils";
@@ -159,6 +160,7 @@ export function SettingsPage() {
   );
   const [whatsNewStoryStep, setWhatsNewStoryStep] = useState<number | null>(null);
   const [theme] = useTheme();
+  const [oledDark, setOledDark] = useOledDarkMode();
   const { customization } = useCustomization();
   const [langSearch, setLangSearch] = useState("");
   const [uiLangSearch, setUiLangSearch] = useState("");
@@ -513,6 +515,35 @@ export function SettingsPage() {
 
       {/* Group 2: Display & Audio */}
       <SettingsGroup title="المظهر والصوت">
+        <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <IconBox>
+              <Moon className={oledDark ? "text-primary" : undefined} />
+            </IconBox>
+            <div className="min-w-0">
+              <span className="block truncate text-[13px] font-medium">الوضع الليلي الأسود (OLED)</span>
+              <span className="block truncate text-[10.5px] text-muted-foreground">
+                {oledDark ? "مفعّل · أسود نقي مريح للعين" : "فاتح دافئ (كريمي وبني)"}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={oledDark}
+            aria-label="تبديل الوضع الليلي الأسود OLED"
+            onClick={() => setOledDark(!oledDark)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+              oledDark ? "bg-primary" : "bg-muted-foreground/25"
+            }`}
+          >
+            <span
+              className={`inline-block size-5 transform rounded-full bg-background shadow transition-transform ${
+                oledDark ? "-translate-x-5" : "-translate-x-0.5"
+              }`}
+            />
+          </button>
+        </div>
         {isSupportAdmin && (
           <SettingsRow
             icon={<Palette className="text-primary" />}

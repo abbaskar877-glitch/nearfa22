@@ -652,9 +652,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const contentType = res.headers.get("content-type") || "";
         if (res.status === 404 || res.status === 405 || !contentType.includes("application/json")) {
           if (firebaseCode === "auth/unauthorized-domain") {
-            return "هذا النطاق غير مضاف في Firebase وخادم الحسابات غير متصل هنا. استخدم «الدخول السريع بالاسم» بالأسفل للدخول فوراً.";
+            return "هذا النطاق غير مضاف في Authorized Domains داخل Firebase Console. أضفه أو استخدم «المتابعة بحساب Google».";
           }
-          return "ميزة التسجيل بالبريد عبر Firebase غير مفعّلة بعد على هذا الرابط الثابت. يمكنك استخدام «الدخول السريع بالاسم» بالأسفل للدخول فوراً.";
+          return "يرجى تفعيل Email/Password في Firebase Authentication أو استخدام «المتابعة بحساب Google».";
         }
         const data = (await res.json().catch(() => ({}))) as {
           uid?: string;
@@ -697,7 +697,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emitAuthChanged();
         return null;
       } catch {
-        return "تعذّر الاتصال بخادم الحسابات. يمكنك استخدام «الدخول السريع بالاسم» بالأسفل للدخول فوراً.";
+        return "تعذّر الاتصال بخدمة الحسابات. تحقق من الإنترنت أو استخدم «المتابعة بحساب Google».";
       }
     },
     [],
@@ -773,9 +773,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             firebaseFailureCode === "auth/invalid-credential" ||
             firebaseFailureCode === "auth/wrong-password"
           ) {
-            return "كلمة المرور غير صحيحة أو أن هذا الحساب مسجّل عبر Google. جرّب «المتابعة بحساب Google» أو «الدخول السريع بالاسم» بالأسفل.";
+            return "البريد أو كلمة المرور غير صحيحة، أو أن الحساب مرتبط بـ Google. جرّب «المتابعة بحساب Google».";
           }
-          return "خادم الدخول بالبريد غير متصل على هذا النطاق الثابت. يمكنك «المتابعة بحساب Google» أو استخدام «الدخول السريع بالاسم» بالأسفل للدخول فوراً.";
+          if (firebaseFailureCode === "auth/unauthorized-domain") {
+            return "هذا النطاق غير مضاف في Authorized Domains داخل Firebase Console. أضفه للدخول بالبريد أو Google.";
+          }
+          return "يرجى تفعيل Email/Password في Firebase Authentication أو استخدام «المتابعة بحساب Google».";
         }
         const data = (await res.json().catch(() => ({}))) as {
           uid?: string;
@@ -801,7 +804,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return "كلمة المرور غير صحيحة أو أن هذا البريد مرتبط بحساب Google. جرّب «المتابعة بحساب Google» بالأسفل أو «إنشاء حساب جديد».";
           }
           if (data.code === "EMAIL_NOT_FOUND") {
-            return "لم يتم العثور على حساب بكلمة مرور لهذا البريد على هذا الخادم. انتقل إلى «إنشاء حساب جديد» لتسجيله، أو استخدم «المتابعة بحساب Google» / «الدخول السريع».";
+            return "لم يتم العثور على حساب بكلمة مرور لهذا البريد. انتقل إلى «إنشاء حساب جديد» أو استخدم «المتابعة بحساب Google».";
           }
           return (
             data.error ||
@@ -841,7 +844,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emitAuthChanged();
         return null;
       } catch {
-        return "تعذّر الاتصال بخادم الحسابات. يمكنك استخدام «الدخول السريع بالاسم» بالأسفل للدخول فوراً.";
+        return "تعذّر الاتصال بخدمة الحسابات. تحقق من الإنترنت أو استخدم «المتابعة بحساب Google».";
       }
     },
     [],
@@ -864,7 +867,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return "تم إرسال عدة طلبات مؤخراً، انتظر قليلاً ثم حاول مجدداً.";
       }
       if (code === "auth/operation-not-allowed" || code === "auth/unauthorized-domain") {
-        return "استعادة كلمة المرور عبر Firebase غير متاحة على هذا النطاق حالياً. استخدم «المتابعة بحساب Google» أو «الدخول السريع بالاسم».";
+        return "استعادة كلمة المرور غير مفعّلة على هذا النطاق في Firebase. تحقق من Authorized Domains أو استخدم «المتابعة بحساب Google».";
       }
       return "تعذّر إرسال رابط الاستعادة الآن. إذا كان حسابك عبر Google استخدم زر «المتابعة بحساب Google».";
     }

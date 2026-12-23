@@ -4,7 +4,11 @@ import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import { useCustomization } from "../lib/customization";
 import { useLevelProgress } from "../lib/levelSystem";
-import { getRequiredLevelForPath } from "../lib/levelUnlocks";
+import {
+  getFeatureRuleForPath,
+  isRuleUnlockedWithOverrides,
+  useUserFeatureOverrides,
+} from "../lib/levelUnlocks";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 import { NavIcon3D } from "./Icon3D";
@@ -92,9 +96,14 @@ export function BottomNav() {
   const { user } = useAuth();
   const isDev = isDeveloperAdmin(user);
   const { level } = useLevelProgress();
+  const featureOverrides = useUserFeatureOverrides();
   if (!hasBottomNav(pathname)) return null;
 
-  const isNavLocked = (to: string) => !isDev && getRequiredLevelForPath(to) > level;
+  const isNavLocked = (to: string) => {
+    if (isDev) return false;
+    const rule = getFeatureRuleForPath(to);
+    return !isRuleUnlockedWithOverrides(rule?.id ?? null, level, rule?.requiredLevel ?? 1, featureOverrides);
+  };
   const designId = customization.homeLayout.designId;
 
   // 0. WARM CREAM & ESPRESSO FLAGSHIP DOCK

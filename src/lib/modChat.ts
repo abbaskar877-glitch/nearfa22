@@ -1,4 +1,16 @@
-import { getAdminIdToken } from "./moderationAdmin";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+} from "firebase/firestore";
+import { auth, db } from "./firebase";
 
 export type ModChatRole = "dev" | "mod";
 
@@ -19,49 +31,133 @@ export interface ModChatSnapshot {
   myRole: ModChatRole;
 }
 
-async function getAuthHeader(): Promise<Record<string, string>> {
-  const token = await getAdminIdToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
+const DEV_EMAIL = "ak44801991@gmail.com";
+const MOD_EMAIL = "roorozozo966@gmail.com";
+const CHAT_META_DOC = () => doc(db, "dev_mod_chat", "main");
+const CHAT_MESSAGES_COL = () => collection(db, "dev_mod_chat", "main", "messages");
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_IMAGE_DATA_URL_LEN = 480_000;
+const MAX_TEXT_LEN = 2000;
+
+function toEpochMs(val: unknown): number {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (val instanceof Timestamp) return val.toMillis();
+  if (val && typeof val === "object" && "toMillis" in val && typeof (val as { toMillis?: unknown }).toMillis === "function") {
+    return Number((val as { toMillis: () => number }).toMillis()) || 0;
+  }
+  return 0;
+}
+
+function resolveVerifiedChatIdentity(): { role: ModChatRole; email: string } | null {
+  const fb = auth.currentUser;
+  if (!fb || !fb.emailVerified) return null;
+  const email = (fb.email || "").trim().toLowerCase();
+  if (email === DEV_EMAIL) return { role: "dev", email };
+  if (email === MOD_EMAIL) return { role: "mod", email };
+  return null;
+}
+
+function makeMessageId(): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+      : Math.random().toString(36).slice(2, 14);
+  return `m_${Date.now()}_${rand}`;
 }
 
 export async function fetchModChatUnreadCount(): Promise<number> {
-  const headers = await getAuthHeader();
-  if (!headers.Authorization) return 0;
+  const identity = resolveVerifiedChatIdentity();
+  if (!identity) return 0;
   try {
-    const res = await fetch("/api/mod-chat/unread", { headers, cache: "no-store" });
-    if (!res.ok) return 0;
-    const data = (await res.json()) as { unreadCount?: number };
-    return Math.max(0, Number(data.unreadCount) || 0);
+    const metaSnap = await getDoc(CHAT_META_DOC());
+    if (!metaSnap.exists()) return 0;
+    const data = metaSnap.data() as Record<string, unknown>;
+    const lastMessageAt = toEpochMs(data.lastMessageAt);
+    const lastSenderRole = data.lastSenderRole === "mod" ? "mod" : data.lastSenderRole === "dev" ? "dev" : null;
+    if (!lastSenderRole || lastSenderRole === identity.role || lastMessageAt <= 0) return 0;
+    const myLastReadAt =
+      identity.role === "dev" ? toEpochMs(data.devLastReadAt) : toEpochMs(data.modLastReadAt);
+    return lastMessageAt > myLastReadAt ? 1 : 0;
   } catch {
     return 0;
   }
 }
 
 export async function fetchModChatMessages(): Promise<ModChatSnapshot> {
-  const headers = await getAuthHeader();
-  if (!headers.Authorization) throw new Error("يرجى تسجيل الدخول بحسابك أولاً.");
-  const res = await fetch("/api/mod-chat/messages", { headers, cache: "no-store" });
-  const data = (await res.json().catch(() => ({}))) as Partial<ModChatSnapshot> & {
-    error?: string;
-  };
-  if (!res.ok) {
-    throw new Error(data.error || "تعذّر تحميل المحادثة الخاصة.");
+  const identity = resolveVerifiedChatIdentity();
+  if (!identity) {
+    throw new Error("المحادثة الخاصة متاحة فقط للمطوّر ومشرف البلاغات بحساب موثّق.");
   }
-  return {
-    messages: Array.isArray(data.messages) ? data.messages : [],
-    unreadCount: Math.max(0, Number(data.unreadCount) || 0),
-    otherLastReadAt: typeof data.otherLastReadAt === "number" ? data.otherLastReadAt : 0,
-    myRole: data.myRole === "mod" ? "mod" : "dev",
-  };
+
+  try {
+    const [metaSnap, msgsSnap] = await Promise.all([
+      getDoc(CHAT_META_DOC()),
+      getDocs(query(CHAT_MESSAGES_COL(), orderBy("createdAt", "asc"), limit(120))),
+    ]);
+
+    const metaData = metaSnap.exists() ? (metaSnap.data() as Record<string, unknown>) : {};
+    const myLastReadAt =
+      identity.role === "dev" ? toEpochMs(metaData.devLastReadAt) : toEpochMs(metaData.modLastReadAt);
+    const otherLastReadAt =
+      identity.role === "dev" ? toEpochMs(metaData.modLastReadAt) : toEpochMs(metaData.devLastReadAt);
+
+    const messages: ModChatMessage[] = [];
+    let unreadCount = 0;
+
+    for (const snap of msgsSnap.docs) {
+      const d = snap.data() as Record<string, unknown>;
+      const senderRole: ModChatRole = d.senderRole === "mod" ? "mod" : "dev";
+      const createdAt = toEpochMs(d.createdAt) || Date.now();
+      const rawImg = typeof d.imageDataUrl === "string" ? d.imageDataUrl : "";
+      const safeImg =
+        rawImg.length > 0 && rawImg.length <= MAX_IMAGE_DATA_URL_LEN && SAFE_IMAGE_DATA_URL_RE.test(rawImg)
+          ? rawImg
+          : undefined;
+      const msg: ModChatMessage = {
+        id: snap.id,
+        senderRole,
+        senderEmail: typeof d.senderEmail === "string" ? d.senderEmail.slice(0, 120) : "",
+        senderName: typeof d.senderName === "string" ? d.senderName.slice(0, 60) : "",
+        text: typeof d.text === "string" ? d.text.slice(0, MAX_TEXT_LEN) : "",
+        ...(safeImg ? { imageDataUrl: safeImg } : {}),
+        createdAt,
+      };
+      messages.push(msg);
+      if (senderRole !== identity.role && createdAt > myLastReadAt) {
+        unreadCount += 1;
+      }
+    }
+
+    return {
+      messages,
+      unreadCount,
+      otherLastReadAt,
+      myRole: identity.role,
+    };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || "";
+    if (code === "permission-denied") {
+      throw new Error("قواعد Firestore الحالية تمنع المحادثة الخاصة. حدّث قواعد الأمان في Firebase Console.");
+    }
+    throw new Error("تعذّر تحميل المحادثة الخاصة حالياً.");
+  }
 }
 
 export async function markModChatAsRead(): Promise<void> {
-  const headers = await getAuthHeader();
-  if (!headers.Authorization) return;
-  await fetch("/api/mod-chat/read", {
-    method: "POST",
-    headers,
-  }).catch(() => {});
+  const identity = resolveVerifiedChatIdentity();
+  if (!identity) return;
+  try {
+    await setDoc(
+      CHAT_META_DOC(),
+      {
+        [identity.role === "dev" ? "devLastReadAt" : "modLastReadAt"]: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+  } catch {
+    // non-fatal
+  }
 }
 
 export async function compressModChatImage(file: File): Promise<string> {
@@ -101,30 +197,65 @@ export async function sendModChatMessage(input: {
   text: string;
   imageFile?: File | null;
 }): Promise<ModChatMessage> {
-  const headers = await getAuthHeader();
-  if (!headers.Authorization) throw new Error("يرجى تسجيل الدخول بحسابك أولاً.");
+  const identity = resolveVerifiedChatIdentity();
+  if (!identity) {
+    throw new Error("يرجى تسجيل الدخول بحساب المطوّر أو المشرف الموثّق.");
+  }
+
+  const cleanText = String(input.text || "").trim().slice(0, MAX_TEXT_LEN);
   let imageDataUrl: string | undefined;
   if (input.imageFile) {
-    imageDataUrl = await compressModChatImage(input.imageFile);
+    const compressed = await compressModChatImage(input.imageFile);
+    if (compressed.length > MAX_IMAGE_DATA_URL_LEN || !SAFE_IMAGE_DATA_URL_RE.test(compressed)) {
+      throw new Error("صيغة أو حجم الصورة غير مدعوم.");
+    }
+    imageDataUrl = compressed;
   }
-  const res = await fetch("/api/mod-chat/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
-    body: JSON.stringify({
-      senderName: input.senderName || "",
-      text: input.text,
+
+  if (!cleanText && !imageDataUrl) {
+    throw new Error("اكتب رسالة أو اختر صورة قبل الإرسال.");
+  }
+
+  const messageId = makeMessageId();
+  const cleanName = String(input.senderName || (identity.role === "dev" ? "المطوّر" : "مشرف البلاغات"))
+    .trim()
+    .slice(0, 60);
+
+  try {
+    await setDoc(doc(CHAT_MESSAGES_COL(), messageId), {
+      senderRole: identity.role,
+      senderEmail: identity.email,
+      senderName: cleanName,
+      text: cleanText,
       ...(imageDataUrl ? { imageDataUrl } : {}),
-    }),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    message?: ModChatMessage;
-    error?: string;
-  };
-  if (!res.ok || !data.message) {
-    throw new Error(data.error || "تعذّر إرسال الرسالة.");
+      createdAt: serverTimestamp(),
+    });
+
+    await setDoc(
+      CHAT_META_DOC(),
+      {
+        lastMessageAt: serverTimestamp(),
+        lastSenderRole: identity.role,
+        [identity.role === "dev" ? "devLastReadAt" : "modLastReadAt"]: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    return {
+      id: messageId,
+      senderRole: identity.role,
+      senderEmail: identity.email,
+      senderName: cleanName,
+      text: cleanText,
+      ...(imageDataUrl ? { imageDataUrl } : {}),
+      createdAt: Date.now(),
+    };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || "";
+    if (code === "permission-denied") {
+      throw new Error("قواعد Firestore الحالية تمنع الإرسال. حدّث قواعد الأمان في Firebase Console.");
+    }
+    throw new Error("تعذّر إرسال الرسالة حالياً.");
   }
-  return data.message;
 }

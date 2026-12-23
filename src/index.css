@@ -2995,4 +2995,141 @@ a.surface:active,
 html, body {
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
+
+/* ============================================================================
+   PURE BLACK OLED DARK MODE (accessible to all users via data-oled-dark="true")
+   Overrides studio designs & themes with true #000000 canvas and warm gold ink.
+   ============================================================================ */
+:root[data-oled-dark="true"],
+:root[data-oled-dark="true"][data-app-design],
+:root[data-oled-dark="true"][data-app-design][data-app-design-palette="true"],
+:root[data-oled-dark="true"][data-theme] {
+  color-scheme: dark;
+  --color-background: #000000;
+  --color-foreground: #F6F2EA;
+  --background: #000000;
+  --foreground: #F6F2EA;
+  --card: #0A0A0C;
+  --card-foreground: #F6F2EA;
+  --popover: #111114;
+  --popover-foreground: #F6F2EA;
+  --primary: #D4A574;
+  --primary-foreground: #0A0705;
+  --secondary: #17171B;
+  --secondary-foreground: #F6F2EA;
+  --muted: #141418;
+  --muted-foreground: #A6A096;
+  --accent: #1C1915;
+  --accent-foreground: #F6F2EA;
+  --destructive: #F87171;
+  --destructive-foreground: #0B0505;
+  --success: #4ADE80;
+  --success-foreground: #041108;
+  --warning: #FBBF24;
+  --warning-foreground: #140D02;
+  --border: rgba(255, 255, 255, 0.11);
+  --input: rgba(255, 255, 255, 0.14);
+  --ring: #D4A574;
+
+  --s-bg: #0A0A0C;
+  --s-card: #0A0A0C;
+  --s-fg: #F6F2EA;
+  --s-muted: #141418;
+  --s-muted-fg: #A6A096;
+  --s-secondary: #1A1A1E;
+  --s-border: rgba(255, 255, 255, 0.11);
+  --s-primary: #D4A574;
+  --s-primary-fg: #0A0705;
+  --s-success: #4ADE80;
+
+  --h-bg: #0A0A0C;
+  --h-fg: #F6F2EA;
+  --h-muted: #141418;
+  --h-muted-fg: #A6A096;
+  --h-border: rgba(255, 255, 255, 0.12);
+  --h-primary: #D4A574;
+  --h-primary-fg: #0A0705;
+  --h-bar: #D4A574;
+  --h-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.85);
+
+  --n-bg: rgba(5, 5, 7, 0.94);
+  --n-fg: #F6F2EA;
+  --n-muted-fg: #9C968C;
+  --n-primary: #D4A574;
+  --n-primary-fg: #0A0705;
+  --n-border: rgba(255, 255, 255, 0.10);
+
+  --reading-bg: #000000;
+  --reading-fg: #F6F2EA;
+  --reading-ring: #D4A574;
+}
+
+:root[data-oled-dark="true"] body {
+  background-color: #000000 !important;
+  background-image: none !important;
+  color: #F6F2EA;
+}
+
+:root[data-oled-dark="true"] .surface {
+  background-color: #0A0A0C;
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: none;
+}
+
+/* Override light hardcoded warm cream utility classes cleanly in OLED dark mode */
+:root[data-oled-dark="true"] .bg-\[\#FAF6EE\],
+:root[data-oled-dark="true"] .bg-\[\#faf6ee\],
+:root[data-oled-dark="true"] .bg-\[\#FAF5EA\],
+:root[data-oled-dark="true"] .bg-\[\#FBF8F2\] {
+  background-color: #000000 !important;
+}
+
+:root[data-oled-dark="true"] .bg-\[\#FFFFFF\],
+:root[data-oled-dark="true"] .bg-\[\#FFFDF9\],
+:root[data-oled-dark="true"] .bg-\[\#FFFDFA\],
+:root[data-oled-dark="true"] .bg-\[\#F7F0E4\],
+:root[data-oled-dark="true"] .bg-\[\#F5EDE0\],
+:root[data-oled-dark="true"] .bg-\[\#F3EAE0\] {
+  background-color: #0C0C0F !important;
+}
+
+:root[data-oled-dark="true"] .bg-\[\#EFE6D8\],
+:root[data-oled-dark="true"] .bg-\[\#EDE2D0\],
+:root[data-oled-dark="true"] .bg-\[\#EAE0CE\] {
+  background-color: #151519 !important;
+}
+
+:root[data-oled-dark="true"] .text-\[\#2A1A10\],
+:root[data-oled-dark="true"] .text-\[\#2E1C12\],
+:root[data-oled-dark="true"] .text-\[\#3B2518\],
+:root[data-oled-dark="true"] .text-\[\#4A3222\],
+:root[data-oled-dark="true"] .text-\[\#3A291D\],
+:root[data-oled-dark="true"] .text-\[\#1D1C2B\] {
+  color: #F6F2EA !important;
+}
+
+:root[data-oled-dark="true"] .text-\[\#6E5442\],
+:root[data-oled-dark="true"] .text-\[\#7A5F4D\],
+:root[data-oled-dark="true"] .text-\[\#8A6D57\],
+:root[data-oled-dark="true"] .text-\[\#8E7461\],
+:root[data-oled-dark="true"] .text-\[\#6D594B\] {
+  color: #B0A89C !important;
+}
+
+:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/15,
+:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/20,
+:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/25,
+:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/30,
+:root[data-oled-dark="true"] .border-\[\#E3D5C1\],
+:root[data-oled-dark="true"] .border-\[\#DFD0BB\] {
+  border-color: rgba(255, 255, 255, 0.11) !important;
+}
+
+:root[data-oled-dark="true"] ::-webkit-scrollbar-thumb {
+  background-color: rgba(212, 165, 116, 0.28);
+}
+

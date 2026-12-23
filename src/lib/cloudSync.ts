@@ -2820,17 +2820,43 @@ function buildUnifiedUserDocPayload(
     wallpaperBlur: profileFields.wallpaperBlur,
   });
 
+  let dailyCheckIn: { streak: number; lastClaimDate: string | null; totalClaims: number } = {
+    streak: 0,
+    lastClaimDate: null,
+    totalClaims: 0,
+  };
+  try {
+    const rawCheckIn = localStorage.getItem("nearfa-daily-checkin-v1");
+    if (rawCheckIn) {
+      const parsed = JSON.parse(rawCheckIn) as {
+        streak?: unknown;
+        lastClaimDate?: unknown;
+        totalClaims?: unknown;
+      };
+      const streak = Math.max(0, Math.min(36_500, Math.floor(Number(parsed.streak) || 0)));
+      const totalClaims = Math.max(0, Math.min(36_500, Math.floor(Number(parsed.totalClaims) || 0)));
+      const lastClaimDate =
+        typeof parsed.lastClaimDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastClaimDate)
+          ? parsed.lastClaimDate
+          : null;
+      dailyCheckIn = { streak, lastClaimDate, totalClaims };
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   const docData: Record<string, unknown> = {
     ...profileFields,
     ...cleanSnap,
     userId: fbUid,
     version: SYNC_VERSION,
-    xp: Math.max(0, Math.floor(totalAccountXp)),
-    level: Math.max(1, Math.min(100, Math.floor(levelInfo.level))),
-    streakDays: Math.max(0, Math.floor(cleanSnap.summary.streakDays)),
+    xp: Math.max(0, Math.min(5_000_000, Math.floor(totalAccountXp))),
+    level: Math.max(1, Math.min(50, Math.floor(levelInfo.level))),
+    streakDays: Math.max(0, Math.min(36_500, Math.floor(cleanSnap.summary.streakDays))),
     completedLessons,
-    completedStages: Math.max(0, Math.floor(cleanSnap.summary.completedStages)),
-    totalStars: Math.max(0, Math.floor(cleanSnap.summary.totalStars)),
+    completedStages: Math.max(0, Math.min(5000, Math.floor(cleanSnap.summary.completedStages))),
+    totalStars: Math.max(0, Math.min(15_000, Math.floor(cleanSnap.summary.totalStars))),
+    dailyCheckIn,
     settings,
     studyDailyByDate,
     clientUpdatedAt,

@@ -16,6 +16,7 @@ import { PROGRESS_RESTORED_EVENT, startAutoCloudSync } from "./lib/cloudSync";
 import { syncNirPassPublicVisibility } from "./lib/communityStories";
 import { useCustomization } from "./lib/customization";
 import { lazyWithRetry } from "./lib/lazyRetry";
+import { syncMyUserOverrides } from "./lib/levelUnlocks";
 import { useLivePresenceTracker } from "./lib/locationPresence";
 import { usePrefs } from "./lib/prefs";
 import {
@@ -81,9 +82,109 @@ function RouteLoadingBar() {
   );
 }
 
+const SCROLL_POS_SESSION_KEY = "nearfa-route-scroll-v1";
+const routeScrollMemory = new Map<string, number>();
+
+const HUB_LIST_ROUTES = new Set<string>([
+  "/",
+  "/learn",
+  "/words",
+  "/sentences",
+  "/stories",
+  "/listening",
+  "/podcasts",
+  "/cartoons",
+  "/movies",
+  "/speaking-videos",
+  "/specialties",
+  "/medical",
+  "/school",
+  "/places",
+  "/settings",
+  "/profile",
+  "/review",
+  "/oxford-path",
+  "/grammar",
+  "/sign-language",
+  "/guide",
+]);
+
+function saveRouteScroll(path: string, y: number) {
+  const cleanY = Math.max(0, Math.round(y));
+  routeScrollMemory.set(path, cleanY);
+  try {
+    const obj: Record<string, number> = {};
+    routeScrollMemory.forEach((val, key) => {
+      obj[key] = val;
+    });
+    sessionStorage.setItem(SCROLL_POS_SESSION_KEY, JSON.stringify(obj));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readRouteScroll(path: string): number {
+  const mem = routeScrollMemory.get(path);
+  if (typeof mem === "number") return mem;
+  try {
+    const raw = sessionStorage.getItem(SCROLL_POS_SESSION_KEY);
+    if (!raw) return 0;
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const val = Number(obj?.[path]);
+    if (Number.isFinite(val) && val > 0) {
+      routeScrollMemory.set(path, val);
+      return val;
+    }
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
 function ScrollToTop() {
   const { pathname } = useLocation();
+  const prevPathRef = useRef<string | null>(null);
+
   useEffect(() => {
+    const onScroll = () => {
+      saveRouteScroll(pathname, window.scrollY);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      saveRouteScroll(pathname, window.scrollY);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [pathname]);
+
+  useEffect(() => {
+    const prev = prevPathRef.current;
+    prevPathRef.current = pathname;
+
+    const isReturningToHub = HUB_LIST_ROUTES.has(pathname) && prev !== null && prev !== pathname;
+    const savedY = isReturningToHub ? readRouteScroll(pathname) : 0;
+
+    if (savedY > 0) {
+      window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
+      let tries = 0;
+      const retryRestore = () => {
+        tries += 1;
+        if (Math.abs(window.scrollY - savedY) > 12) {
+          window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
+        }
+        if (tries < 6) {
+          retryTimer = window.setTimeout(retryRestore, 60);
+        }
+      };
+      let retryTimer = window.setTimeout(retryRestore, 35);
+      const tStudy = window.setTimeout(() => {
+        void flushRealStudyTime(2).catch(() => {});
+      }, 300);
+      return () => {
+        window.clearTimeout(retryTimer);
+        window.clearTimeout(tStudy);
+      };
+    }
+
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     const t = window.setTimeout(() => {
       void flushRealStudyTime(2).catch(() => {});
@@ -143,6 +244,12 @@ function AppShell() {
       setCompGift(gift);
     }
   }, []);
+
+  useEffect(() => {
+    if (user?.id) {
+      void syncMyUserOverrides(user.id);
+    }
+  }, [user?.id]);
 
   useEffect(() => {
     prewarmCoreRoutes();

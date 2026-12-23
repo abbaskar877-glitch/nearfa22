@@ -118,7 +118,7 @@ function getOrCreateDeviceQuickSecret(): string {
     localStorage.setItem(QUICK_SECRET_STORAGE, secret);
     return secret;
   } catch {
-    return "ephemeral_device_secret_fallback_00000000";
+    return "";
   }
 }
 

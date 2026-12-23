@@ -27,7 +27,7 @@ import {
   RealCartoonEpisodeSummary,
   saveMusicIsolationPref,
 } from "../lib/cartoons";
-import { fetchNeuralTtsBlobUrl, speak } from "../lib/prefs";
+import { fetchNeuralTtsBlobUrl, getCurrentUiLang, speak } from "../lib/prefs";
 import { createVocalIsolatorGraph, VocalIsolatorGraph } from "../lib/vocalIsolator";
 import { cn } from "../lib/utils";
 import { CartoonTheaterSvg, CartoonThumbnailSvg } from "./CartoonSceneArt";
@@ -258,6 +258,78 @@ interface DialogueStackProps {
   emptyDialogueNode?: ReactNode;
 }
 
+const AUTO_TRANS_CACHE_KEY = "nearfa-cartoon-autotrans-v1";
+const autoTransMemoryCache = new Map<string, string>();
+let autoTransCacheLoaded = false;
+
+function loadAutoTransCache() {
+  if (autoTransCacheLoaded) return;
+  autoTransCacheLoaded = true;
+  try {
+    const raw = localStorage.getItem(AUTO_TRANS_CACHE_KEY);
+    if (!raw) return;
+    const obj = JSON.parse(raw) as Record<string, string>;
+    if (obj && typeof obj === "object") {
+      for (const [k, v] of Object.entries(obj)) {
+        if (typeof v === "string" && v.trim()) {
+          autoTransMemoryCache.set(k, v);
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function saveAutoTransCache() {
+  try {
+    const entries = Array.from(autoTransMemoryCache.entries()).slice(-300);
+    localStorage.setItem(AUTO_TRANS_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function needsAutoTranslation(sourceText: string, existingTrans: string | undefined, targetLang: string): boolean {
+  const src = sourceText.trim();
+  if (!src) return false;
+  const ex = (existingTrans ?? "").trim();
+  if (!ex) return true;
+  if (ex.toLowerCase() === src.toLowerCase()) return true;
+  if (targetLang.startsWith("ar") && !/[\u0600-\u06FF]/.test(ex) && /[a-zA-Z]{2,}/.test(ex)) {
+    return true;
+  }
+  return false;
+}
+
+async function fetchAutoTranslation(text: string, targetLang: string): Promise<string | null> {
+  const clean = text.trim();
+  if (!clean) return null;
+  const tl = (targetLang || "ar").split("-")[0] || "ar";
+  const cacheKey = `${tl}::${clean}`;
+  loadAutoTransCache();
+  const hit = autoTransMemoryCache.get(cacheKey);
+  if (hit) return hit;
+
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = (await res.json()) as unknown;
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+    const translated = (data[0] as unknown[])
+      .map((part) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : ""))
+      .join("")
+      .trim();
+    if (!translated) return null;
+    autoTransMemoryCache.set(cacheKey, translated);
+    saveAutoTransCache();
+    return translated;
+  } catch {
+    return null;
+  }
+}
+
 function InterlinearDialogueStack({
   lines,
   lang,
@@ -273,8 +345,54 @@ function InterlinearDialogueStack({
   emptyDialogueNode,
 }: DialogueStackProps) {
   const isRtlTarget = isTargetRtl(lang);
+  const uiLang = (getCurrentUiLang() || "ar").split("-")[0] || "ar";
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [autoTranslations, setAutoTranslations] = useState<Record<string, string>>({});
+  const inFlightKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!showTranslation || lines.length === 0) return;
+    loadAutoTransCache();
+    let cancelled = false;
+    const startIdx = Math.max(0, activeLineIndex - 1);
+    const endIdx = Math.min(lines.length, startIdx + 12);
+    const candidates: Array<{ key: string; src: string }> = [];
+    for (let i = startIdx; i < endIdx; i += 1) {
+      const l = lines[i];
+      const src = (l.en ?? "").trim();
+      if (!needsAutoTranslation(src, l.ar, uiLang)) continue;
+      const cacheKey = `${uiLang}::${src}`;
+      const cached = autoTransMemoryCache.get(cacheKey);
+      if (cached) {
+        if (!autoTranslations[cacheKey]) {
+          setAutoTranslations((prev) => (prev[cacheKey] ? prev : { ...prev, [cacheKey]: cached }));
+        }
+        continue;
+      }
+      if (!inFlightKeysRef.current.has(cacheKey)) {
+        candidates.push({ key: cacheKey, src });
+      }
+    }
+    if (candidates.length === 0) return;
+    candidates.forEach((c) => inFlightKeysRef.current.add(c.key));
+    void (async () => {
+      const updates: Record<string, string> = {};
+      await Promise.all(
+        candidates.slice(0, 6).map(async (c) => {
+          const t = await fetchAutoTranslation(c.src, uiLang);
+          inFlightKeysRef.current.delete(c.key);
+          if (t) updates[c.key] = t;
+        }),
+      );
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setAutoTranslations((prev) => ({ ...prev, ...updates }));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLineIndex, autoTranslations, lines, showTranslation, uiLang]);
 
   useEffect(() => {
     if (scrollContainerRef.current) {
@@ -304,7 +422,7 @@ function InterlinearDialogueStack({
       return <>{emptyDialogueNode}</>;
     }
     return (
-      <div className="px-5 py-10 text-center text-sm text-slate-300">
+      <div className="px-5 py-10 text-center text-sm text-muted-foreground">
         فيديو كرتوني بالصوت الأصلي — استمع للحوار وتابع الأحداث.
       </div>
     );
@@ -318,6 +436,11 @@ function InterlinearDialogueStack({
       {lines.map((line, lineIdx) => {
         const isCurrentLine = lineIdx === activeLineIndex;
         const tokens = getLineTokens(line, lang);
+        const srcText = (line.en ?? "").trim();
+        const cacheKey = `${uiLang}::${srcText}`;
+        const resolvedTranslation = !needsAutoTranslation(srcText, line.ar, uiLang)
+          ? (line.ar ?? "").trim()
+          : (autoTranslations[cacheKey] || autoTransMemoryCache.get(cacheKey) || (line.ar ?? "").trim());
 
         return (
           <div
@@ -335,10 +458,10 @@ function InterlinearDialogueStack({
               }
             }}
             className={cn(
-              "group relative cursor-pointer rounded-2xl px-3.5 py-2.5 transition-colors duration-200 sm:px-4 sm:py-3",
+              "group relative cursor-pointer rounded-2xl border px-3.5 py-2.5 transition-colors duration-200 sm:px-4 sm:py-3",
               isCurrentLine
-                ? "bg-white/[0.08]"
-                : "hover:bg-white/[0.04]",
+                ? "border-primary/25 bg-card shadow-xs"
+                : "border-transparent hover:bg-muted/60",
             )}
           >
             {/* Word-by-word interlinear row */}
@@ -374,16 +497,16 @@ function InterlinearDialogueStack({
                     className={cn(
                       "inline-flex min-h-[44px] flex-col items-center justify-start rounded-lg px-1.5 py-0.5 text-center transition-colors duration-150 active:scale-95",
                       isHighlighted
-                        ? "border-[1.5px] border-[#86efac] bg-[#86efac]/10"
+                        ? "border-[1.5px] border-primary bg-primary/12"
                         : token.isPhrase
-                          ? "border border-white/10 bg-black/35 px-2 hover:bg-black/45"
-                          : "border-[1.5px] border-transparent hover:bg-white/[0.06]",
+                          ? "border border-border bg-muted/70 px-2 hover:bg-muted"
+                          : "border-[1.5px] border-transparent hover:bg-muted/70",
                     )}
                   >
                     <span
                       className={cn(
                         "text-[18px] font-bold leading-snug tracking-tight sm:text-[20px]",
-                        isCurrentLine ? "text-white" : "text-white/95",
+                        isCurrentLine ? "text-foreground" : "text-foreground/88",
                       )}
                     >
                       {token.text}
@@ -394,7 +517,7 @@ function InterlinearDialogueStack({
                         dir="auto"
                         className={cn(
                           "mt-0.5 text-[11.5px] font-normal leading-tight sm:text-[12px]",
-                          isHighlighted ? "text-emerald-200" : "text-slate-300/85",
+                          isHighlighted ? "text-primary font-medium" : "text-muted-foreground",
                         )}
                       >
                         {token.gloss}
@@ -410,7 +533,7 @@ function InterlinearDialogueStack({
               <p
                 dir="auto"
                 className={cn(
-                  "mt-1.5 text-[11.5px] font-medium leading-relaxed text-emerald-300/85",
+                  "mt-1.5 text-[11.5px] font-medium leading-relaxed text-primary",
                   isRtlTarget ? "text-right" : "text-left",
                 )}
               >
@@ -419,15 +542,15 @@ function InterlinearDialogueStack({
             )}
 
             {/* Full Natural Sentence Translation */}
-            {showTranslation && line.ar && (
+            {showTranslation && resolvedTranslation && (
               <p
                 dir="auto"
                 className={cn(
-                  "mt-1.5 text-[13.5px] font-normal leading-relaxed sm:text-[14px]",
-                  isCurrentLine ? "text-slate-200" : "text-slate-300/85",
+                  "mt-1.5 text-[13.5px] font-medium leading-relaxed sm:text-[14px]",
+                  isCurrentLine ? "text-foreground/85" : "text-muted-foreground",
                 )}
               >
-                {line.ar}
+                {resolvedTranslation}
               </p>
             )}
           </div>
@@ -519,39 +642,39 @@ function CinemaControlBar({
   return (
     <div
       ref={barRef}
-      className="relative z-20 border-b border-white/10 bg-[#131422]/95 px-2.5 py-2 backdrop-blur-md sm:px-4"
+      className="relative z-20 border-b border-border bg-card/95 px-2.5 py-2 backdrop-blur-md sm:px-4"
     >
       {/* Tapped word phonetic preview strip */}
       {selectedWordInfo && (
-        <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-white">
+        <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] text-foreground">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span className="font-bold text-white">{selectedWordInfo.token.text}</span>
+            <span className="font-bold text-foreground">{selectedWordInfo.token.text}</span>
             {selectedWordInfo.token.pron && (
-              <span dir="auto" className="text-[10.5px] text-emerald-300">
+              <span dir="auto" className="text-[10.5px] text-primary">
                 [{selectedWordInfo.token.pron}]
               </span>
             )}
             {selectedWordInfo.token.gloss && (
-              <span dir="auto" className="text-[10.5px] text-slate-200">
+              <span dir="auto" className="text-[10.5px] text-muted-foreground">
                 · {selectedWordInfo.token.gloss}
               </span>
             )}
           </div>
-          <Volume2 className="size-3 shrink-0 text-emerald-300" />
+          <Volume2 className="size-3 shrink-0 text-primary" />
         </div>
       )}
 
       {/* Compact Scrubber Row + Time directly below video */}
       <div className="flex items-center gap-2.5" dir="ltr">
         <div className="relative flex h-4 flex-1 items-center">
-          <div className="h-1 w-full overflow-hidden rounded-full bg-white/15">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-[#86efac] transition-[width] duration-75"
+              className="h-full rounded-full bg-primary transition-[width] duration-75"
               style={{ width: `${progressPct}%` }}
             />
           </div>
           <span
-            className="pointer-events-none absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#86efac] shadow-[0_0_8px_rgba(134,239,172,0.75)]"
+            className="pointer-events-none absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow-sm ring-2 ring-background"
             style={{ left: `${progressPct}%` }}
           />
           <input
@@ -565,7 +688,7 @@ function CinemaControlBar({
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           />
         </div>
-        <span className="font-display shrink-0 text-[10.5px] font-medium tabular-nums text-slate-300 sm:text-[11px]">
+        <span className="font-display shrink-0 text-[10.5px] font-medium tabular-nums text-muted-foreground sm:text-[11px]">
           {formatDurationClock(relTime)} / {formatDurationClock(durationSec)}
         </span>
       </div>
@@ -584,10 +707,10 @@ function CinemaControlBar({
                   ? "إعادة تشغيل"
                   : "تشغيل"
             }
-            className="grid size-8 shrink-0 place-items-center rounded-full bg-white/12 text-white transition hover:bg-white/20 active:scale-95"
+            className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground shadow-xs transition hover:bg-primary/90 active:scale-95"
           >
             {isBuffering ? (
-              <LoaderCircle className="size-3.5 animate-spin text-emerald-300" />
+              <LoaderCircle className="size-3.5 animate-spin" />
             ) : isPlaying ? (
               <Pause className="size-3.5 fill-current" />
             ) : isFinished ? (
@@ -602,7 +725,7 @@ function CinemaControlBar({
             type="button"
             onClick={onCycleSpeed}
             aria-label="سرعة التشغيل"
-            className="font-display inline-flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full bg-white/8 px-2.5 text-[11px] font-semibold tabular-nums text-white transition hover:bg-white/15 active:scale-95"
+            className="font-display inline-flex h-8 min-w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background px-2.5 text-[11px] font-semibold tabular-nums text-foreground transition hover:bg-muted active:scale-95"
           >
             {speed}×
           </button>
@@ -614,10 +737,10 @@ function CinemaControlBar({
             aria-pressed={loopMode === "scene"}
             aria-label="تكرار الفيديو"
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold transition active:scale-95",
+              "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition active:scale-95",
               loopMode === "scene"
-                ? "bg-emerald-400/20 text-emerald-300 ring-1 ring-emerald-400/45"
-                : "bg-white/8 text-white/90 hover:bg-white/15",
+                ? "border-primary/45 bg-primary/12 text-primary"
+                : "border-border bg-background text-foreground/85 hover:bg-muted",
             )}
           >
             <Repeat className="size-3" />
@@ -629,7 +752,7 @@ function CinemaControlBar({
             type="button"
             onClick={onSkipNext}
             aria-label="الجملة التالية"
-            className="grid size-8 shrink-0 place-items-center rounded-full bg-white/8 text-white transition hover:bg-white/15 active:scale-95"
+            className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-background text-foreground transition hover:bg-muted active:scale-95"
           >
             <ChevronsRight className="size-3.5" />
           </button>
@@ -643,10 +766,10 @@ function CinemaControlBar({
             aria-pressed={showPronunciation}
             aria-label="إظهار أو إخفاء طريقة النطق"
             className={cn(
-              "grid size-8 shrink-0 place-items-center rounded-full transition active:scale-95",
+              "grid size-8 shrink-0 place-items-center rounded-full border transition active:scale-95",
               showPronunciation
-                ? "bg-emerald-400/20 text-emerald-300 ring-1 ring-emerald-400/45"
-                : "bg-white/8 text-white/85 hover:bg-white/15",
+                ? "border-primary/45 bg-primary/12 text-primary"
+                : "border-border bg-background text-foreground/85 hover:bg-muted",
             )}
           >
             <Info className="size-3.5" />
@@ -659,10 +782,10 @@ function CinemaControlBar({
             aria-expanded={settingsOpen}
             aria-label="إعدادات العرض والصوت"
             className={cn(
-              "grid size-8 shrink-0 place-items-center rounded-full transition active:scale-95",
+              "grid size-8 shrink-0 place-items-center rounded-full border transition active:scale-95",
               settingsOpen
-                ? "bg-white/22 text-white ring-1 ring-white/35"
-                : "bg-white/8 text-white/85 hover:bg-white/15",
+                ? "border-primary/45 bg-primary/12 text-primary"
+                : "border-border bg-background text-foreground/85 hover:bg-muted",
             )}
           >
             <Settings className="size-3.5" />
@@ -674,14 +797,14 @@ function CinemaControlBar({
       {settingsOpen && (
         <div
           dir="rtl"
-          className="absolute inset-x-2 top-full z-30 mt-1.5 grid grid-cols-1 gap-1.5 rounded-2xl border border-white/15 bg-[#171928]/98 p-2.5 text-xs text-white shadow-2xl backdrop-blur-xl sm:inset-x-4 sm:grid-cols-2"
+          className="absolute inset-x-2 top-full z-30 mt-1.5 grid grid-cols-1 gap-1.5 rounded-2xl border border-border bg-popover p-2.5 text-xs text-popover-foreground shadow-xl sm:inset-x-4 sm:grid-cols-2"
         >
           <button
             type="button"
             onClick={onToggleWordGlosses}
             className={cn(
               "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-1.5 text-right transition",
-              showWordGlosses ? "bg-emerald-500/15 text-emerald-200" : "bg-white/5 text-slate-300",
+              showWordGlosses ? "bg-primary/14 text-primary" : "bg-muted/70 text-muted-foreground",
             )}
           >
             <span>معنى كل كلمة تحتها</span>
@@ -693,7 +816,7 @@ function CinemaControlBar({
             onClick={onToggleTranslation}
             className={cn(
               "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-1.5 text-right transition",
-              showTranslation ? "bg-emerald-500/15 text-emerald-200" : "bg-white/5 text-slate-300",
+              showTranslation ? "bg-primary/14 text-primary" : "bg-muted/70 text-muted-foreground",
             )}
           >
             <span>ترجمة الجملة الكاملة</span>
@@ -705,7 +828,7 @@ function CinemaControlBar({
             onClick={onTogglePronunciation}
             className={cn(
               "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-1.5 text-right transition",
-              showPronunciation ? "bg-emerald-500/15 text-emerald-200" : "bg-white/5 text-slate-300",
+              showPronunciation ? "bg-primary/14 text-primary" : "bg-muted/70 text-muted-foreground",
             )}
           >
             <span>كتابة النطق الصوتي</span>
@@ -717,7 +840,7 @@ function CinemaControlBar({
             onClick={onToggleAudio}
             className={cn(
               "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-1.5 text-right transition",
-              audioEnabled ? "bg-white/10 text-white" : "bg-rose-500/15 text-rose-200",
+              audioEnabled ? "bg-muted/70 text-foreground" : "bg-destructive/12 text-destructive",
             )}
           >
             <span className="inline-flex items-center gap-1.5">
@@ -733,7 +856,7 @@ function CinemaControlBar({
               onClick={onToggleTtsVoice}
               className={cn(
                 "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-1.5 text-right transition",
-                ttsVoiceMode ? "bg-emerald-500/15 text-emerald-200" : "bg-white/5 text-slate-300",
+                ttsVoiceMode ? "bg-primary/14 text-primary" : "bg-muted/70 text-muted-foreground",
               )}
             >
               <span>نطق واضح باللغة المختارة</span>
@@ -746,7 +869,7 @@ function CinemaControlBar({
             onClick={onToggleAutoAdvance}
             className={cn(
               "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-1.5 text-right transition",
-              autoAdvance ? "bg-emerald-500/15 text-emerald-200" : "bg-white/5 text-slate-300",
+              autoAdvance ? "bg-primary/14 text-primary" : "bg-muted/70 text-muted-foreground",
             )}
           >
             <span>المقطع التالي تلقائياً</span>
@@ -759,12 +882,12 @@ function CinemaControlBar({
               onClick={onToggleMusicIsolation}
               className={cn(
                 "flex min-h-[40px] items-center justify-between rounded-xl px-3 py-1.5 text-right transition sm:col-span-2",
-                musicIsolation ? "bg-emerald-500/15 text-emerald-200" : "bg-white/5 text-slate-300",
+                musicIsolation ? "bg-primary/14 text-primary" : "bg-muted/70 text-muted-foreground",
               )}
             >
               <span className="inline-flex items-center gap-1.5">
                 <AudioLines className="size-3.5" />
-                عزل الموسيقى والتركيز على الحوار
+                عزل الموسيقى الفائق والتركيز على الحوار
               </span>
               <span className="font-semibold">{musicIsolation ? "مفعّل" : "متوقف"}</span>
             </button>
@@ -1174,7 +1297,7 @@ function AnimatedCartoonVideoPlayer({
   const activeAction: CartoonAction = activeLine?.action ?? "talk";
 
   return (
-    <div className="overflow-hidden bg-[#10111c] text-white sm:rounded-2xl sm:border sm:border-white/10 sm:shadow-2xl">
+    <div className="overflow-hidden border border-border bg-card text-foreground sm:rounded-2xl sm:shadow-lg">
       {/* Top: Pure 16:9 Cartoon Stage */}
       <div
         onClick={togglePlay}
@@ -1248,7 +1371,7 @@ function AnimatedCartoonVideoPlayer({
       />
 
       {/* Below Controls: Interactive Stacked Interlinear Dialogue (scrolls completed lines UP) */}
-      <div className="bg-[radial-gradient(ellipse_at_bottom,rgba(45,35,60,0.42),rgba(16,17,28,0.98)_70%)]">
+      <div className="bg-background">
         <InterlinearDialogueStack
           lines={lines}
           lang={lang}
@@ -2134,7 +2257,7 @@ function VideoCartoonPlayerImpl({
   const activeAction: CartoonAction = activeLine?.action ?? "talk";
 
   return (
-    <div className="overflow-hidden bg-[#10111c] text-white sm:rounded-2xl sm:border sm:border-white/10 sm:shadow-2xl">
+    <div className="overflow-hidden border border-border bg-card text-foreground sm:rounded-2xl sm:shadow-lg">
       {/* Top: Pure 16:9 Cartoon Video Stage */}
       <div className="relative aspect-video w-full overflow-hidden bg-black">
         {videoFailedFallback ? (
@@ -2346,7 +2469,7 @@ function VideoCartoonPlayerImpl({
       />
 
       {/* Below Controls: Interactive Stacked Interlinear Dialogue (scrolls completed lines UP) */}
-      <div className="bg-[radial-gradient(ellipse_at_bottom,rgba(45,35,60,0.42),rgba(16,17,28,0.98)_70%)]">
+      <div className="bg-background">
         <InterlinearDialogueStack
           lines={lines}
           lang={lang}

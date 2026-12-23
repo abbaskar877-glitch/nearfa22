@@ -59,6 +59,12 @@
           document.documentElement.dir = rtlLangs.indexOf(uiLang.split("-")[0]) > -1 ? "rtl" : "ltr";
           document.documentElement.dataset.uiLang = uiLang;
         }
+        if (localStorage.getItem("nearfa-oled-dark-v1") === "1") {
+          document.documentElement.dataset.oledDark = "true";
+          document.documentElement.dataset.colorMode = "dark";
+          var tcMeta = document.querySelector('meta[name="theme-color"]');
+          if (tcMeta) tcMeta.setAttribute("content", "#000000");
+        }
       } catch (e) {}
     </script>
   </head>

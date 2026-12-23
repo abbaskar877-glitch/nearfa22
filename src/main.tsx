@@ -184,6 +184,58 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   }
 }
 
+// Disable pinch-zoom, double-tap zoom, and browser ctrl/cmd zoom for native app feel
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const preventEvent = (ev: Event) => {
+    if (ev.cancelable) ev.preventDefault();
+  };
+  document.addEventListener('gesturestart', preventEvent, { passive: false });
+  document.addEventListener('gesturechange', preventEvent, { passive: false });
+  document.addEventListener('gestureend', preventEvent, { passive: false });
+  document.addEventListener(
+    'touchmove',
+    (ev: TouchEvent) => {
+      if (ev.touches.length > 1 && ev.cancelable) {
+        ev.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+  let lastTouchEndAt = 0;
+  document.addEventListener(
+    'touchend',
+    (ev: TouchEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, [contenteditable="true"]')) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastTouchEndAt <= 300 && ev.cancelable) {
+        ev.preventDefault();
+      }
+      lastTouchEndAt = now;
+    },
+    { passive: false },
+  );
+  window.addEventListener(
+    'wheel',
+    (ev: WheelEvent) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.cancelable) {
+        ev.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+  window.addEventListener('keydown', (ev: KeyboardEvent) => {
+    if (
+      (ev.ctrlKey || ev.metaKey) &&
+      (ev.key === '+' || ev.key === '-' || ev.key === '=' || ev.key === '0')
+    ) {
+      ev.preventDefault();
+    }
+  });
+}
+
 const rootEl = document.getElementById('root');
 if (rootEl) {
   try {

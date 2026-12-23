@@ -1654,12 +1654,16 @@ export async function resolveStaticApiFallback(
         ...ep,
         parts: (ep.parts ?? []).map((p) => ({
           ...p,
-          lines: (p.lines ?? []).map((l) => ({
-            ...l,
-            pron: localizeClientPhonetic(String(l.pron ?? ''), String(l.en ?? ''), lang, {
-              uiLang: uiBase,
-            }),
-          })),
+          lines: (p.lines ?? []).map((l) => {
+            const rawAr = String(l.ar ?? l.arabic ?? l.translation ?? '').trim();
+            return {
+              ...l,
+              ar: rawAr,
+              pron: localizeClientPhonetic(String(l.pron ?? ''), String(l.en ?? ''), lang, {
+                uiLang: uiBase,
+              }),
+            };
+          }),
         })),
         prevId: idx > 0 ? data.episodes[idx - 1].id ?? null : null,
         nextId: idx + 1 < data.episodes.length ? data.episodes[idx + 1].id ?? null : null,

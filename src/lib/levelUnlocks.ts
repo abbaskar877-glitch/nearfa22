@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "./firebase";
 import { totalXpForLevel, useLevelProgress } from "./levelSystem";
 
 export interface FeatureUnlockRule {
@@ -11,6 +13,149 @@ export interface FeatureUnlockRule {
 
 export const DEV_UNLOCK_BYPASS_EVENT = "nearfa-dev-unlock-bypass-change";
 const DEV_UNLOCK_BYPASS_KEY = "nearfa-dev-unlock-bypass-v1";
+export const USER_OVERRIDES_STORAGE_KEY = "nearfa-user-overrides-v1";
+export const USER_OVERRIDES_EVENT = "nearfa-user-overrides-change";
+const USER_OVERRIDES_SYNC_SESSION_KEY = "nearfa-user-overrides-synced-uid";
+
+export interface UserFeatureOverrides {
+  userId?: string;
+  overrideLevel: number | null;
+  unlockAllFeatures: boolean;
+  unlockedFeatures: string[];
+  updatedAt?: number;
+}
+
+const VALID_RULE_IDS = new Set([
+  "stories",
+  "listening-review",
+  "podcasts-grammar",
+  "videos-cinema",
+  "practical-tools",
+  "ai-tracks",
+  "mastery-specialties",
+]);
+
+export function sanitizeUserOverrides(raw: unknown): UserFeatureOverrides {
+  if (!raw || typeof raw !== "object") {
+    return { overrideLevel: null, unlockAllFeatures: false, unlockedFeatures: [] };
+  }
+  const obj = raw as Record<string, unknown>;
+  const rawLevel = Number(obj.overrideLevel);
+  const overrideLevel =
+    obj.overrideLevel !== null &&
+    obj.overrideLevel !== undefined &&
+    Number.isFinite(rawLevel) &&
+    rawLevel >= 1 &&
+    rawLevel <= 50
+      ? Math.floor(rawLevel)
+      : null;
+  const unlockAllFeatures = Boolean(obj.unlockAllFeatures);
+  const unlockedFeatures = Array.isArray(obj.unlockedFeatures)
+    ? Array.from(
+        new Set(
+          obj.unlockedFeatures.filter(
+            (id): id is string => typeof id === "string" && VALID_RULE_IDS.has(id),
+          ),
+        ),
+      )
+    : [];
+  return {
+    ...(typeof obj.userId === "string" ? { userId: obj.userId } : {}),
+    overrideLevel,
+    unlockAllFeatures,
+    unlockedFeatures,
+    ...(typeof obj.updatedAt === "number" ? { updatedAt: obj.updatedAt } : {}),
+  };
+}
+
+export function readCachedUserOverrides(): UserFeatureOverrides {
+  if (typeof window === "undefined") {
+    return { overrideLevel: null, unlockAllFeatures: false, unlockedFeatures: [] };
+  }
+  try {
+    const raw = localStorage.getItem(USER_OVERRIDES_STORAGE_KEY);
+    if (!raw) return { overrideLevel: null, unlockAllFeatures: false, unlockedFeatures: [] };
+    return sanitizeUserOverrides(JSON.parse(raw));
+  } catch {
+    return { overrideLevel: null, unlockAllFeatures: false, unlockedFeatures: [] };
+  }
+}
+
+export function writeCachedUserOverrides(overrides: UserFeatureOverrides): void {
+  if (typeof window === "undefined") return;
+  try {
+    const clean = sanitizeUserOverrides(overrides);
+    localStorage.setItem(USER_OVERRIDES_STORAGE_KEY, JSON.stringify(clean));
+    window.dispatchEvent(new Event(USER_OVERRIDES_EVENT));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function syncMyUserOverrides(uid: string | null | undefined): Promise<void> {
+  if (!uid || typeof window === "undefined") return;
+  try {
+    if (sessionStorage.getItem(USER_OVERRIDES_SYNC_SESSION_KEY) === uid) {
+      return;
+    }
+    sessionStorage.setItem(USER_OVERRIDES_SYNC_SESSION_KEY, uid);
+  } catch {
+    // continue
+  }
+  try {
+    const snap = await getDoc(doc(db, "user_overrides", uid));
+    if (snap.exists()) {
+      const data = snap.data() as Record<string, unknown>;
+      writeCachedUserOverrides({
+        userId: uid,
+        overrideLevel: typeof data.overrideLevel === "number" ? data.overrideLevel : null,
+        unlockAllFeatures: Boolean(data.unlockAllFeatures),
+        unlockedFeatures: Array.isArray(data.unlockedFeatures)
+          ? (data.unlockedFeatures as string[])
+          : [],
+        updatedAt: Date.now(),
+      });
+    } else {
+      writeCachedUserOverrides({
+        userId: uid,
+        overrideLevel: null,
+        unlockAllFeatures: false,
+        unlockedFeatures: [],
+        updatedAt: Date.now(),
+      });
+    }
+  } catch {
+    // offline or rules pending; keep cached value
+  }
+}
+
+export function useUserFeatureOverrides(): UserFeatureOverrides {
+  const [overrides, setOverrides] = useState<UserFeatureOverrides>(() => readCachedUserOverrides());
+  useEffect(() => {
+    const sync = () => setOverrides(readCachedUserOverrides());
+    window.addEventListener(USER_OVERRIDES_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(USER_OVERRIDES_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  return overrides;
+}
+
+export function isRuleUnlockedWithOverrides(
+  ruleId: string | null,
+  level: number,
+  requiredLevel: number,
+  overrides: UserFeatureOverrides,
+): boolean {
+  if (!ruleId) return true;
+  if (overrides.unlockAllFeatures) return true;
+  if (overrides.unlockedFeatures.includes(ruleId)) return true;
+  const effectiveLevel =
+    overrides.overrideLevel !== null ? Math.max(level, overrides.overrideLevel) : level;
+  return effectiveLevel >= requiredLevel;
+}
 
 /**
  * Progressive feature-unlocking schedule from Level 1 to Level 8.
@@ -186,9 +331,15 @@ export function useDevUnlockBypass(): [boolean, (next: boolean) => void] {
 
 export function useRouteUnlockStatus(pathname: string) {
   const levelProgress = useLevelProgress();
+  const overrides = useUserFeatureOverrides();
   const rule = getFeatureRuleForPath(pathname);
   const requiredLevel = rule?.requiredLevel ?? 1;
-  const isUnlocked = levelProgress.level >= requiredLevel;
+  const isUnlocked = isRuleUnlockedWithOverrides(
+    rule?.id ?? null,
+    levelProgress.level,
+    requiredLevel,
+    overrides,
+  );
   const requiredXp = getXpNeededForLevel(requiredLevel);
   const xpRemaining = Math.max(0, requiredXp - levelProgress.totalXp);
 
@@ -200,5 +351,6 @@ export function useRouteUnlockStatus(pathname: string) {
     requiredXp,
     xpRemaining,
     isUnlocked,
+    overrides,
   };
 }

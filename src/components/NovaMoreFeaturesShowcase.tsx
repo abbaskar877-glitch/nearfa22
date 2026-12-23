@@ -24,7 +24,12 @@ import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
 import { useLevelProgress } from "../lib/levelSystem";
-import { getRequiredLevelForPath } from "../lib/levelUnlocks";
+import {
+  getFeatureRuleForPath,
+  getRequiredLevelForPath,
+  isRuleUnlockedWithOverrides,
+  useUserFeatureOverrides,
+} from "../lib/levelUnlocks";
 import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
@@ -196,10 +201,15 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
   const { user } = useAuth();
   const isDev = isDeveloperAdmin(user);
   const { level } = useLevelProgress();
+  const featureOverrides = useUserFeatureOverrides();
   const [prefs] = usePrefs();
   const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
   const { visible: showNirPass } = useNirPassVisibility(user);
-  const isLockedPath = (to: string) => !isDev && getRequiredLevelForPath(to) > level;
+  const isLockedPath = (to: string) => {
+    if (isDev) return false;
+    const rule = getFeatureRuleForPath(to);
+    return !isRuleUnlockedWithOverrides(rule?.id ?? null, level, rule?.requiredLevel ?? 1, featureOverrides);
+  };
   const TimelineChevron = isAr ? ChevronLeft : ChevronRight;
   const hoverPrefetch = (to: string) => ({
     onMouseEnter: () => prefetchRoute(to),

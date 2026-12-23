@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { AiVoicePickerSheet, getVoiceTriggerLabel } from "../components/AiVoicePicker";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { StoryActionBar } from "../components/StoryActionBar";
@@ -571,6 +572,9 @@ export function StoryReaderPage() {
   } | null>(null);
 
   const [voiceSheetOpen, setVoiceSheetOpen] = useState(false);
+  const [activeReadSec, setActiveReadSec] = useState(0);
+  const [reachedBottom, setReachedBottom] = useState(false);
+  const endMarkerRef = useRef<HTMLDivElement | null>(null);
 
   const speech = useSpeechPlayback();
   const { playing, playingGroup, lastPlayedIdx, cursor, error, playGroup, toggle, replay, stop } =
@@ -588,6 +592,8 @@ export function StoryReaderPage() {
     setLineTransOpen({});
     setLinePronOpen({});
     setSelectedWord(null);
+    setActiveReadSec(0);
+    setReachedBottom(false);
     const loadBookmark = () => {
       try {
         const val = localStorage.getItem(storageKey);
@@ -600,6 +606,54 @@ export function StoryReaderPage() {
     window.addEventListener("lugha-sync", loadBookmark);
     return () => window.removeEventListener("lugha-sync", loadBookmark);
   }, [storageKey, stop]);
+
+  useEffect(() => {
+    if (!story) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setActiveReadSec((prev) => Math.min(3600, prev + 1));
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [story, storageKey]);
+
+  useEffect(() => {
+    if (!story || reachedBottom) return;
+    const checkScrollBottom = () => {
+      if (storyLines.length <= 2) {
+        setReachedBottom(true);
+        return;
+      }
+      const docEl = document.documentElement;
+      if (docEl.scrollHeight <= window.innerHeight + 120) {
+        setReachedBottom(true);
+        return;
+      }
+      if (window.scrollY + window.innerHeight >= docEl.scrollHeight - 260) {
+        setReachedBottom(true);
+      }
+    };
+    checkScrollBottom();
+    window.addEventListener("scroll", checkScrollBottom, { passive: true });
+    window.addEventListener("resize", checkScrollBottom, { passive: true });
+
+    let observer: IntersectionObserver | null = null;
+    if (endMarkerRef.current && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) setReachedBottom(true);
+        },
+        { threshold: 0.1 },
+      );
+      observer.observe(endMarkerRef.current);
+    }
+
+    return () => {
+      window.removeEventListener("scroll", checkScrollBottom);
+      window.removeEventListener("resize", checkScrollBottom);
+      observer?.disconnect();
+    };
+  }, [story, storyLines.length, reachedBottom, viewMode]);
 
   useEffect(() => {
     if (!selectedWord) return;
@@ -1109,10 +1163,20 @@ export function StoryReaderPage() {
             </article>
           )}
 
-          <div className="my-6 flex flex-wrap items-center justify-center gap-2.5">
+          <div ref={endMarkerRef} className="my-6 flex flex-wrap items-center justify-center gap-2.5">
             <Button
               type="button"
               onClick={() => {
+                const minReadSec = Math.min(75, Math.max(15, Math.round(storyLines.length * 1.5)));
+                if (!reachedBottom) {
+                  toast.info("تصفّح القصة حتى نهايتها أولاً قبل تأكيد القراءة.");
+                  return;
+                }
+                if (activeReadSec < minReadSec) {
+                  const rem = Math.max(1, minReadSec - activeReadSec);
+                  toast.info(`أكمل قراءة القصة أولاً (متبقي تقريباً ${rem} ثانية) لحساب نقاط XP.`);
+                  return;
+                }
                 try {
                   localStorage.setItem(storageKey, String(Math.max(0, storyLines.length - 1)));
                   setBookmark(Math.max(0, storyLines.length - 1));
@@ -1139,6 +1203,7 @@ export function StoryReaderPage() {
                 recordGoalActivity(prefs.active, { stories: 1, xp: 30 }, `story:${id}`);
                 window.dispatchEvent(new Event("lugha-sync"));
                 emitNiEvent("stage_complete", "القصة");
+                toast.success("أحسنت! تم توثيق قراءة القصة وحساب نقاط XP.");
               }}
               className="h-11 gap-2 rounded-2xl px-6 text-sm font-bold"
             >
@@ -1164,14 +1229,18 @@ export function StoryReaderPage() {
                   {story.arabic.translator}
                 </p>
                 <p>CC BY 4.0 · النطق العربي تحويل محلي تقريبي، وليس مراجعة لغوية.</p>
-                <a
-                  href={story.version.source}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline"
-                >
-                  مصدر النص
-                </a>
+                {/^https?:\/\//i.test(story.version.source) ? (
+                  <a
+                    href={story.version.source}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="underline"
+                  >
+                    مصدر النص
+                  </a>
+                ) : (
+                  <span>مصدر النص</span>
+                )}
                 <span> · </span>
                 <a
                   href={story.arabic.source}

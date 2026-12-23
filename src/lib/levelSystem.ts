@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 
 const PATH_STORE_KEY = "lugha-path";
 const BONUS_XP_KEY = "nearfa-bonus-xp-v1";
-const GOALS_PROGRESS_KEY = "nearfa-goals-progress-v1";
 export const LEVEL_XP_EVENT = "nearfa-xp-level-change";
 
 export const MAX_ACCOUNT_LEVEL = 50;
@@ -287,38 +286,9 @@ function readBonusXpLedger(): BonusXpLedger {
       };
     }
 
-    // One-time seamless migration from historical daily goals XP (excluding path XP)
-    const goalsRaw = localStorage.getItem(GOALS_PROGRESS_KEY);
-    let historicalExtraXp = 0;
-    if (goalsRaw) {
-      const parsedGoals = JSON.parse(goalsRaw) as Record<
-        string,
-        {
-          stories?: number;
-          podcasts?: number;
-          words?: number;
-          sentences?: number;
-          extraCounts?: Record<string, number>;
-        }
-      >;
-      if (parsedGoals && typeof parsedGoals === "object") {
-        for (const rec of Object.values(parsedGoals)) {
-          if (!rec) continue;
-          historicalExtraXp += (Number(rec.stories) || 0) * 45;
-          historicalExtraXp += (Number(rec.podcasts) || 0) * 65;
-          historicalExtraXp += (Number(rec.words) || 0) * 15;
-          historicalExtraXp += (Number(rec.sentences) || 0) * 15;
-          if (rec.extraCounts && typeof rec.extraCounts === "object") {
-            for (const count of Object.values(rec.extraCounts)) {
-              historicalExtraXp += Math.max(0, Number(count) || 0) * 55;
-            }
-          }
-        }
-      }
-    }
-
+    // Start fresh with zero unverified bonus XP (prevents inflated levels from old unverified counts)
     const seeded: BonusXpLedger = {
-      totalBonusXp: Math.max(0, Math.floor(historicalExtraXp)),
+      totalBonusXp: 0,
       dailyGoalBonuses: [],
       updatedAt: Date.now(),
     };
@@ -344,12 +314,12 @@ function writeBonusXpLedger(ledger: BonusXpLedger) {
  * into the persistent account XP ledger and notifies listeners live.
  */
 export function addAccountBonusXp(amount: number) {
-  const clean = Math.floor(Number(amount) || 0);
+  const clean = Math.min(5000, Math.floor(Number(amount) || 0));
   if (clean <= 0 || typeof window === "undefined") return;
   const ledger = readBonusXpLedger();
   writeBonusXpLedger({
     ...ledger,
-    totalBonusXp: ledger.totalBonusXp + clean,
+    totalBonusXp: Math.max(0, ledger.totalBonusXp + clean),
     updatedAt: Date.now(),
   });
 }
@@ -393,22 +363,70 @@ export function readTotalAccountXp(): number {
   return pathXpTotal + bonus;
 }
 
+function readEffectiveOverrideLevel(): number | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem("nearfa-user-overrides-v1");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { overrideLevel?: unknown };
+    const lv = Number(parsed?.overrideLevel);
+    if (
+      parsed?.overrideLevel !== null &&
+      parsed?.overrideLevel !== undefined &&
+      Number.isFinite(lv) &&
+      lv >= 1 &&
+      lv <= MAX_ACCOUNT_LEVEL
+    ) {
+      return Math.floor(lv);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildEffectiveLevelSnapshot(): LevelProgressSnapshot {
+  const base = computeLevelProgress(readTotalAccountXp());
+  const overrideLv = readEffectiveOverrideLevel();
+  if (overrideLv !== null && overrideLv > base.level) {
+    const overrideFloor = totalXpForLevel(overrideLv);
+    const isMax = overrideLv >= MAX_ACCOUNT_LEVEL;
+    const step = isMax ? 0 : xpRequiredForLevelStep(overrideLv);
+    return {
+      ...base,
+      level: overrideLv,
+      isMaxLevel: isMax,
+      isBeastTier: overrideLv >= BEAST_TIER_LEVEL,
+      rank: getRankTierForLevel(overrideLv),
+      currentLevelFloorXp: overrideFloor,
+      nextLevelThresholdXp: overrideFloor + step,
+      stepXpRequired: step,
+      xpIntoCurrentLevel: 0,
+      xpToNextLevel: step,
+      progressPct: 0,
+    };
+  }
+  return base;
+}
+
 export function useLevelProgress(): LevelProgressSnapshot {
   const [snapshot, setSnapshot] = useState<LevelProgressSnapshot>(() =>
-    computeLevelProgress(readTotalAccountXp()),
+    buildEffectiveLevelSnapshot(),
   );
 
   useEffect(() => {
     const sync = () => {
-      setSnapshot(computeLevelProgress(readTotalAccountXp()));
+      setSnapshot(buildEffectiveLevelSnapshot());
     };
     sync();
     window.addEventListener(LEVEL_XP_EVENT, sync);
+    window.addEventListener("nearfa-user-overrides-change", sync);
     window.addEventListener("lugha-sync", sync);
     window.addEventListener("nearfa-goals-change", sync);
     window.addEventListener("storage", sync);
     return () => {
       window.removeEventListener(LEVEL_XP_EVENT, sync);
+      window.removeEventListener("nearfa-user-overrides-change", sync);
       window.removeEventListener("lugha-sync", sync);
       window.removeEventListener("nearfa-goals-change", sync);
       window.removeEventListener("storage", sync);

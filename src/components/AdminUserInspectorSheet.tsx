@@ -25,12 +25,14 @@ import { toast } from "sonner";
 import {
   fetchAdminUsersDirectory,
   inspectUserAccountAdmin,
+  saveUserOverrideAdmin,
   type AdminInspectedUser,
   type AdminUserDirectoryItem,
 } from "../lib/adminUserInspector";
 import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import { sendDeveloperGiftAdmin, type GiftProPlan } from "../lib/developerGifts";
+import { FEATURE_UNLOCK_RULES } from "../lib/levelUnlocks";
 import { banAuthorAndCleanupAdmin, unbanAuthorAdmin } from "../lib/moderationAdmin";
 import { getLangInfo } from "../lib/prefs";
 import {
@@ -86,13 +88,16 @@ export function AdminUserInspectorSheet({
   const { user } = useAuth();
   const isPrimaryDev = isDeveloperAdmin(user);
 
-  const [actionPanel, setActionPanel] = useState<"pro" | "ban" | "gift" | null>(null);
+  const [actionPanel, setActionPanel] = useState<"pro" | "ban" | "gift" | "access" | null>(null);
   const [proPlan, setProPlan] = useState<"monthly" | "yearly" | "lifetime">("monthly");
   const [banReason, setBanReason] = useState("مخالفة معايير التطبيق أو إساءة الاستخدام.");
   const [giftXp, setGiftXp] = useState("250");
   const [giftProPlan, setGiftProPlan] = useState<GiftProPlan>("none");
   const [giftTitle, setGiftTitle] = useState("هدية خاصة من المطوّر");
   const [giftMessage, setGiftMessage] = useState("");
+  const [overrideLevelInput, setOverrideLevelInput] = useState("");
+  const [unlockAllInput, setUnlockAllInput] = useState(false);
+  const [unlockedFeaturesInput, setUnlockedFeaturesInput] = useState<string[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
 
   const loadDirectory = useCallback(async () => {
@@ -117,6 +122,9 @@ export function AdminUserInspectorSheet({
       try {
         const data = await inspectUserAccountAdmin(uid, hint);
         setInspected(data);
+        setOverrideLevelInput(data.overrideLevel ? String(data.overrideLevel) : "");
+        setUnlockAllInput(Boolean(data.unlockAllFeatures));
+        setUnlockedFeaturesInput(Array.isArray(data.unlockedFeatures) ? data.unlockedFeatures : []);
       } catch (err) {
         setInspectError(
           err instanceof Error ? err.message : "تعذّر تحميل إحصائيات هذا الحساب حالياً",
@@ -251,6 +259,59 @@ export function AdminUserInspectorSheet({
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذّر إرسال الهدية حالياً.");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSaveOverrides = async () => {
+    if (!inspected || actionBusy || !isPrimaryDev) return;
+    const trimmed = overrideLevelInput.trim();
+    let parsedLevel: number | null = null;
+    if (trimmed !== "") {
+      const n = Math.floor(Number(trimmed));
+      if (!Number.isFinite(n) || n < 1 || n > 50) {
+        toast.error("أدخل مستوى صحيح بين 1 و 50، أو اتركه فارغاً للمستوى الحقيقي.");
+        return;
+      }
+      parsedLevel = n;
+    }
+    setActionBusy(true);
+    try {
+      await saveUserOverrideAdmin({
+        userId: inspected.userId,
+        overrideLevel: parsedLevel,
+        unlockAllFeatures: unlockAllInput,
+        unlockedFeatures: unlockedFeaturesInput,
+      });
+      toast.success(`تم تحديث مستوى ومميزات «${inspected.displayName}» بنجاح`);
+      setActionPanel(null);
+      await loadInspectedUser(inspected.userId, selectedHint);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر حفظ الصلاحيات حالياً.");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleResetOverrides = async () => {
+    if (!inspected || actionBusy || !isPrimaryDev) return;
+    setActionBusy(true);
+    try {
+      await saveUserOverrideAdmin({
+        userId: inspected.userId,
+        overrideLevel: null,
+        unlockAllFeatures: false,
+        unlockedFeatures: [],
+      });
+      setOverrideLevelInput("");
+      setUnlockAllInput(false);
+      setUnlockedFeaturesInput([]);
+      toast.success("تمت إعادة صلاحيات ومستوى الحساب للوضع الطبيعي");
+      setActionPanel(null);
+      await loadInspectedUser(inspected.userId, selectedHint);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر إعادة الضبط.");
     } finally {
       setActionBusy(false);
     }
@@ -441,10 +502,30 @@ export function AdminUserInspectorSheet({
                               </div>
                               <span className="shrink-0 text-xs">{langInfo.flag}</span>
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                              <span className="font-semibold text-foreground">
+                                Lv {u.overrideLevel ? Math.max(u.level, u.overrideLevel) : u.level}
+                              </span>
+                              <span>·</span>
                               <span>{u.xp.toLocaleString("en-US")} XP</span>
                               <span>·</span>
                               <span>{u.completedStages} مرحلة</span>
+                              {u.dailyCheckInStreak > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-medium text-amber-600 dark:text-amber-400">
+                                    دخول يومي: {u.dailyCheckInStreak}
+                                  </span>
+                                </>
+                              )}
+                              {u.unlockAllFeatures && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                    مفتوح الكل
+                                  </span>
+                                </>
+                              )}
                               {u.todayStudySeconds > 0 && (
                                 <>
                                   <span>·</span>
@@ -555,8 +636,13 @@ export function AdminUserInspectorSheet({
                 </div>
               ) : inspected ? (
                 <div className="space-y-3.5">
-                  {/* Top 4 KPI Cards */}
+                  {/* Top KPI Cards */}
                   <div className="grid grid-cols-2 gap-2">
+                    <StatTile
+                      icon={<ShieldCheck className="size-4 text-primary" />}
+                      label="المستوى الحالي"
+                      value={`Lv ${inspected.overrideLevel ? Math.max(inspected.level, inspected.overrideLevel) : inspected.level}${inspected.overrideLevel ? ` (معدّل)` : ""}`}
+                    />
                     <StatTile
                       icon={<Sparkles className="size-4 text-amber-500" />}
                       label="نقاط الخبرة"
@@ -569,14 +655,23 @@ export function AdminUserInspectorSheet({
                     />
                     <StatTile
                       icon={<Flame className="size-4 text-orange-500" />}
-                      label="سلسلة الأيام"
-                      value={`${inspected.streakDays} يوم`}
+                      label="ستريك التسجيل اليومي"
+                      value={`${inspected.dailyCheckInStreak} يوم`}
                     />
-                    <StatTile
-                      icon={<Clock className="size-4 text-emerald-500" />}
-                      label="دراسة اليوم"
-                      value={formatLeaderboardHours(inspected.todayStudySeconds)}
-                    />
+                  </div>
+
+                  {/* Daily Check-In Summary */}
+                  <div className="rounded-2xl border border-border/60 bg-muted/25 p-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-foreground">التسجيل اليومي للمستخدم</span>
+                      <span className="text-[11px] font-semibold text-primary tabular-nums">
+                        {inspected.dailyCheckInTotal} تسجيل إجمالي
+                      </span>
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+                      <span>الستريك الحالي: <b className="text-foreground tabular-nums">{inspected.dailyCheckInStreak}</b></span>
+                      <span>آخر تسجيل: <b className="text-foreground tabular-nums">{inspected.dailyCheckInLastDate ?? "لم يسجّل بعد"}</b></span>
+                    </div>
                   </div>
 
                   {/* Secondary Metrics Grid */}
@@ -746,17 +841,30 @@ export function AdminUserInspectorSheet({
                         {inspected.isBanned ? "فك الحظر" : "حظر الحساب"}
                       </Button>
                       {isPrimaryDev && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={actionPanel === "gift" ? "default" : "outline"}
-                          disabled={actionBusy}
-                          onClick={() => setActionPanel(actionPanel === "gift" ? null : "gift")}
-                          className="h-8 rounded-xl text-[11px] text-primary"
-                        >
-                          <Gift className="ml-1 size-3.5 text-amber-500" />
-                          إرسال هدية
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={actionPanel === "access" ? "default" : "outline"}
+                            disabled={actionBusy}
+                            onClick={() => setActionPanel(actionPanel === "access" ? null : "access")}
+                            className="h-8 rounded-xl text-[11px] text-primary"
+                          >
+                            <ShieldCheck className="ml-1 size-3.5 text-primary" />
+                            المستوى والمميزات
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={actionPanel === "gift" ? "default" : "outline"}
+                            disabled={actionBusy}
+                            onClick={() => setActionPanel(actionPanel === "gift" ? null : "gift")}
+                            className="h-8 rounded-xl text-[11px] text-primary"
+                          >
+                            <Gift className="ml-1 size-3.5 text-amber-500" />
+                            إرسال هدية
+                          </Button>
+                        </>
                       )}
                     </div>
 
@@ -908,6 +1016,104 @@ export function AdminUserInspectorSheet({
                           >
                             {actionBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : "إرسال الهدية"}
                           </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {actionPanel === "access" && isPrimaryDev && (
+                      <div className="mt-2.5 space-y-2.5 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                        <div className="space-y-1">
+                          <label className="block text-[11px] font-bold text-foreground">
+                            رفع / تعيين المستوى (1 إلى 50)
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={50}
+                            value={overrideLevelInput}
+                            onChange={(e) => setOverrideLevelInput(e.target.value)}
+                            placeholder={`المستوى الحقيقي الحالي: ${inspected.level}`}
+                            className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs tabular-nums outline-none focus:border-primary"
+                          />
+                        </div>
+
+                        <label className="flex cursor-pointer items-center justify-between rounded-xl border border-border bg-background px-3 py-2 text-xs">
+                          <span className="font-bold text-foreground">فتح جميع المميزات (حتى لو لفل 1)</span>
+                          <input
+                            type="checkbox"
+                            checked={unlockAllInput}
+                            onChange={(e) => setUnlockAllInput(e.target.checked)}
+                            className="size-4 accent-primary"
+                          />
+                        </label>
+
+                        {!unlockAllInput && (
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold text-muted-foreground">
+                              أو اختر مميزات محددة لفتحها لهذا الحساب:
+                            </p>
+                            <div className="grid grid-cols-1 gap-1">
+                              {FEATURE_UNLOCK_RULES.map((rule) => {
+                                const checked = unlockedFeaturesInput.includes(rule.id);
+                                return (
+                                  <label
+                                    key={rule.id}
+                                    className="flex cursor-pointer items-center justify-between rounded-lg border border-border/60 bg-background px-2.5 py-1.5 text-[11px]"
+                                  >
+                                    <span className="truncate font-medium text-foreground">
+                                      {rule.titleAr}{" "}
+                                      <span className="text-muted-foreground">(Lv {rule.requiredLevel})</span>
+                                    </span>
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) => {
+                                        setUnlockedFeaturesInput((prev) =>
+                                          e.target.checked
+                                            ? Array.from(new Set([...prev, rule.id]))
+                                            : prev.filter((id) => id !== rule.id),
+                                        );
+                                      }}
+                                      className="size-3.5 accent-primary"
+                                    />
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={actionBusy}
+                            onClick={handleResetOverrides}
+                            className="h-7.5 rounded-lg text-[11px] text-muted-foreground hover:text-destructive"
+                          >
+                            إعادة للوضع الطبيعي
+                          </Button>
+                          <div className="flex gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setActionPanel(null)}
+                              className="h-7.5 rounded-lg text-[11px]"
+                            >
+                              إلغاء
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={actionBusy}
+                              onClick={handleSaveOverrides}
+                              className="h-7.5 rounded-lg bg-primary text-[11px] text-primary-foreground"
+                            >
+                              {actionBusy ? <LoaderCircle className="size-3.5 animate-spin" /> : "حفظ التغييرات"}
+                            </Button>
+                          </div>
                         </div>
                       </div>
                     )}

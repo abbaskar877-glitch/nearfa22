@@ -9,6 +9,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   Timestamp,
   where,
   writeBatch,
@@ -305,19 +306,15 @@ export async function syncNirPassPublicVisibility(force = false): Promise<boolea
 
   inFlightNirPassSync = (async () => {
     try {
-      const res = await fetch("/api/app-config/nir-pass", {
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { publishedForAll?: boolean };
-        const next = data?.publishedForAll === true;
+      const snap = await getDoc(doc(db, "app_config", "nir_pass"));
+      if (snap.exists()) {
+        const next = (snap.data() as { publishedForAll?: unknown })?.publishedForAll === true;
         lastNirPassSyncMs = Date.now();
         writeNirPassPublicCache(next);
         return next;
       }
     } catch {
-      // keep cached value on offline error
+      // keep cached value when offline or rules not yet updated
     }
     return isNirPassPublishedForAllCached();
   })().finally(() => {
@@ -331,24 +328,31 @@ export async function setNirPassPublishedForAllAdmin(
   user: AuthUser | null,
   published: boolean,
 ): Promise<boolean> {
-  const headers = await getVerifiedCallerAuthHeaders(user);
-  const res = await fetch("/api/admin/app-config/nir-pass", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
-    body: JSON.stringify({ publishedForAll: published }),
-  });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(err?.error || "تعذّر تحديث حالة نشر النير باس.");
+  const fb = auth.currentUser;
+  if (!isDeveloperAdmin(user) || !fb) {
+    throw new Error("هذه الصلاحية مخصّصة لحساب المطوّر فقط.");
   }
-  const data = (await res.json()) as { publishedForAll?: boolean };
-  const next = data?.publishedForAll === true;
-  lastNirPassSyncMs = Date.now();
-  writeNirPassPublicCache(next);
-  return next;
+  const next = Boolean(published);
+  try {
+    await setDoc(
+      doc(db, "app_config", "nir_pass"),
+      {
+        publishedForAll: next,
+        updatedAt: serverTimestamp(),
+        updatedBy: fb.uid,
+      },
+      { merge: true },
+    );
+    lastNirPassSyncMs = Date.now();
+    writeNirPassPublicCache(next);
+    return next;
+  } catch (err) {
+    const code = (err as { code?: string })?.code || "";
+    if (code === "permission-denied") {
+      throw new Error("قواعد Firestore الحالية تمنع التعديل. حدّث قواعد الأمان في Firebase Console.");
+    }
+    throw new Error("تعذّر تحديث حالة نشر النير باس.");
+  }
 }
 
 async function resolveExtraModeratorAdmin(user: AuthUser | null): Promise<boolean> {
