@@ -71,7 +71,7 @@ export const storiesQuery = (lang: string, level = -1, search = "") =>
       });
       return fetchJson<StorySummary[]>(`/api/stories?${qs.toString()}`);
     },
-    staleTime: Infinity,
+    staleTime: 600_000,
   });
 
 export const storyQuery = (lang: string, id: string) =>

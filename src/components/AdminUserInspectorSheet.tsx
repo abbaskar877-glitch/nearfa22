@@ -848,9 +848,17 @@ export function AdminUserInspectorSheet({
                             variant={actionPanel === "access" ? "default" : "outline"}
                             disabled={actionBusy}
                             onClick={() => setActionPanel(actionPanel === "access" ? null : "access")}
-                            className="h-8 rounded-xl text-[11px] text-primary"
+                            className={cn(
+                              "h-8 rounded-xl text-[11px]",
+                              actionPanel === "access" ? "text-primary-foreground" : "text-primary",
+                            )}
                           >
-                            <ShieldCheck className="ml-1 size-3.5 text-primary" />
+                            <ShieldCheck
+                              className={cn(
+                                "ml-1 size-3.5",
+                                actionPanel === "access" ? "text-primary-foreground" : "text-primary",
+                              )}
+                            />
                             المستوى والمميزات
                           </Button>
                           <Button
@@ -859,9 +867,17 @@ export function AdminUserInspectorSheet({
                             variant={actionPanel === "gift" ? "default" : "outline"}
                             disabled={actionBusy}
                             onClick={() => setActionPanel(actionPanel === "gift" ? null : "gift")}
-                            className="h-8 rounded-xl text-[11px] text-primary"
+                            className={cn(
+                              "h-8 rounded-xl text-[11px]",
+                              actionPanel === "gift" ? "text-primary-foreground" : "text-primary",
+                            )}
                           >
-                            <Gift className="ml-1 size-3.5 text-amber-500" />
+                            <Gift
+                              className={cn(
+                                "ml-1 size-3.5",
+                                actionPanel === "gift" ? "text-primary-foreground" : "text-amber-500",
+                              )}
+                            />
                             إرسال هدية
                           </Button>
                         </>

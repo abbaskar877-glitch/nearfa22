@@ -776,8 +776,16 @@ export function pickBestMaleSpeechVoice(
     const vLocale = v.lang.replace("_", "-").toLowerCase();
     const name = v.name.toLowerCase();
     let score = 0;
-    if (name.includes("natural") || name.includes("online") || name.includes("neural")) {
-      score += 30;
+    if (
+      name.includes("natural") ||
+      name.includes("neural") ||
+      name.includes("enhanced") ||
+      name.includes("premium") ||
+      name.includes("online")
+    ) {
+      score += 45;
+    } else if (name.includes("google") || name.includes("microsoft") || name.includes("samantha") || name.includes("daniel")) {
+      score += 22;
     }
     if (wantsBritish) {
       if (vLocale === "en-gb") score += 65;
@@ -1117,7 +1125,7 @@ export async function fetchNeuralTtsBlobUrl(
   const slowBucket =
     rate <= 0.68 ? "vslow" : rate <= 0.8 ? "slow" : rate >= 1.12 ? "fast" : "norm";
   const voiceId = resolveRequestedVoiceId(voice);
-  const key = `v5|${langKey}|${slowBucket}|${voiceId}|${style}|${clean}`;
+  const key = `v7|${langKey}|${slowBucket}|${voiceId}|${style}|${clean}`;
 
   const cached = ttsBlobCache.get(key);
   if (cached) return cached;
@@ -1131,28 +1139,37 @@ export async function fetchNeuralTtsBlobUrl(
       lang: langKey,
       rate: String(rate),
       voice: voiceId,
-      v: "5",
+      v: "7",
     });
     if (style === "podcast") qs.set("style", "podcast");
-    const res = await fetch(`/api/tts?${qs.toString()}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const blob = await res.blob();
-    if (!blob.size) throw new Error("Empty audio");
-    const url = URL.createObjectURL(blob);
-    if (ttsBlobCache.size >= 150) {
-      const oldest = ttsBlobCache.keys().next().value;
-      if (oldest) {
-        const oldUrl = ttsBlobCache.get(oldest);
-        ttsBlobCache.delete(oldest);
-        ttsAudioBufferCache.delete(oldest);
-        if (oldUrl) {
-          ttsAudioBufferCache.delete(oldUrl);
-          URL.revokeObjectURL(oldUrl);
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? window.setTimeout(() => controller.abort(), 6500) : null;
+    try {
+      const res = await fetch(`/api/tts?${qs.toString()}`, {
+        signal: controller?.signal,
+        cache: "force-cache",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      if (!blob.size) throw new Error("Empty audio");
+      const url = URL.createObjectURL(blob);
+      if (ttsBlobCache.size >= 180) {
+        const oldest = ttsBlobCache.keys().next().value;
+        if (oldest) {
+          const oldUrl = ttsBlobCache.get(oldest);
+          ttsBlobCache.delete(oldest);
+          ttsAudioBufferCache.delete(oldest);
+          if (oldUrl) {
+            ttsAudioBufferCache.delete(oldUrl);
+            URL.revokeObjectURL(oldUrl);
+          }
         }
       }
+      ttsBlobCache.set(key, url);
+      return url;
+    } finally {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
     }
-    ttsBlobCache.set(key, url);
-    return url;
   })();
 
   ttsPendingFetch.set(key, job);
@@ -1275,7 +1292,7 @@ function speakWithBrowserFallback(
   };
 
   // Brief delay after cancel() prevents Android Chromium/Brave from clipping the first syllable
-  window.setTimeout(dispatchUtterance, 85);
+  window.setTimeout(dispatchUtterance, 40);
 }
 
 function computeCleanPlaybackRate(rate: number): number {

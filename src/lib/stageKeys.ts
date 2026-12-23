@@ -6,19 +6,19 @@ export const FREE_KEYS_CAP = 9;
 export const INITIAL_KEYS = 9;
 export const INITIAL_GOLDEN_KEYS = 2;
 export const STAGE_UNLOCK_COST = 3;
-export const AD_REWARD_KEYS = 2;
-export const MAX_DAILY_REWARDED_ADS = 10;
+export const MAX_UNPLAYED_UNLOCKED_STAGES = 2;
 export const FREE_KEY_INTERVAL_MS = 15 * 60 * 1000;
 
 export const COMPENSATION_NORMAL_KEYS = 60;
-export const COMPENSATION_GOLDEN_KEYS = 5;
-export const COMPENSATION_CLAIM_KEY = "nearfa-comp-gift-20261222-v1";
-// 3-day window covering Dec 22 through Dec 25, 2026 (through end of day PT)
-export const COMPENSATION_START_MS = Date.UTC(2026, 11, 22, 0, 0, 0);
-export const COMPENSATION_END_MS = Date.UTC(2026, 11, 26, 7, 59, 59);
+export const COMPENSATION_GOLDEN_KEYS = 0;
+export const COMPENSATION_CLAIM_KEY = "nearfa-update-gift-60keys-20261223-v2";
+// 3-day window covering Dec 23 through Dec 26, 2026
+export const COMPENSATION_START_MS = Date.UTC(2026, 11, 23, 0, 0, 0);
+export const COMPENSATION_END_MS = Date.UTC(2026, 11, 26, 23, 59, 59);
 
 export const STAGE_KEYS_STORAGE_KEY = "nearfa-stage-keys-v2";
 const LEGACY_STAGE_KEYS_STORAGE_KEY = "nearfa-stage-keys-v1";
+const PATH_PROGRESS_STORAGE_KEY = "lugha-path";
 export const STAGE_KEYS_EVENT = "nearfa-stage-keys-change";
 
 export interface DailyTop300ClaimRecord {
@@ -35,8 +35,6 @@ export interface StageKeysStoreState {
   lastFreeKeyAt: number;
   unlockedByLang: Record<string, number[]>;
   dailyTop300Claims: Record<string, DailyTop300ClaimRecord>;
-  adWatchDate?: string;
-  adWatchCount?: number;
 }
 
 export interface RankRewardResult {
@@ -75,23 +73,6 @@ function clampGems(val: unknown, fallback = 0): number {
   const n = Math.floor(Number(val));
   if (!Number.isFinite(n)) return fallback;
   return Math.min(9999, Math.max(0, n));
-}
-
-function sanitizeAdWatchCount(rawDate: unknown, rawCount: unknown, todayKey: string): {
-  adWatchDate: string;
-  adWatchCount: number;
-} {
-  if (rawDate !== todayKey) {
-    return { adWatchDate: todayKey, adWatchCount: 0 };
-  }
-  const n = Math.floor(Number(rawCount));
-  if (!Number.isFinite(n) || n < 0) {
-    return { adWatchDate: todayKey, adWatchCount: 0 };
-  }
-  return {
-    adWatchDate: todayKey,
-    adWatchCount: Math.min(MAX_DAILY_REWARDED_ADS, n),
-  };
 }
 
 function sanitizeUnlockedByLang(raw: unknown): Record<string, number[]> {
@@ -137,13 +118,11 @@ function sanitizeDailyClaims(raw: unknown): Record<string, DailyTop300ClaimRecor
 
 /**
  * Reads the persisted state from localStorage and applies any elapsed 15-minute
- * free key accrual up to FREE_KEYS_CAP (9). Ads & Top 300 rewards can push keys up to MAX_KEYS (15).
+ * free key accrual up to FREE_KEYS_CAP (9). Rewards & gifts can push keys higher.
  */
 export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
   let state: StageKeysStoreState;
   let needsWrite = false;
-
-  const todayKey = getLocalAdDateKey(now);
 
   try {
     const raw = localStorage.getItem(STAGE_KEYS_STORAGE_KEY);
@@ -159,11 +138,6 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
       }
 
       if (migratedFromLegacy) {
-        const adStats = sanitizeAdWatchCount(
-          migratedFromLegacy.adWatchDate,
-          migratedFromLegacy.adWatchCount,
-          todayKey,
-        );
         const legacyKeys = clampKeys(migratedFromLegacy.keys, INITIAL_KEYS);
         state = {
           keys: Math.min(INITIAL_KEYS, legacyKeys),
@@ -172,8 +146,6 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
           lastFreeKeyAt: now,
           unlockedByLang: sanitizeUnlockedByLang(migratedFromLegacy.unlockedByLang),
           dailyTop300Claims: {},
-          adWatchDate: adStats.adWatchDate,
-          adWatchCount: adStats.adWatchCount,
         };
       } else {
         state = {
@@ -183,18 +155,12 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
           lastFreeKeyAt: now,
           unlockedByLang: {},
           dailyTop300Claims: {},
-          adWatchDate: todayKey,
-          adWatchCount: 0,
         };
       }
       needsWrite = true;
     } else {
       const parsed = JSON.parse(raw) as Partial<StageKeysStoreState>;
       const rawLast = Number(parsed.lastFreeKeyAt);
-      const adStats = sanitizeAdWatchCount(parsed.adWatchDate, parsed.adWatchCount, todayKey);
-      if (parsed.adWatchDate !== adStats.adWatchDate || parsed.adWatchCount !== adStats.adWatchCount) {
-        needsWrite = true;
-      }
       state = {
         keys: clampKeys(parsed.keys, INITIAL_KEYS),
         goldenKeys: clampGoldenKeys(parsed.goldenKeys, INITIAL_GOLDEN_KEYS),
@@ -206,8 +172,6 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
             : now,
         unlockedByLang: sanitizeUnlockedByLang(parsed.unlockedByLang),
         dailyTop300Claims: sanitizeDailyClaims(parsed.dailyTop300Claims),
-        adWatchDate: adStats.adWatchDate,
-        adWatchCount: adStats.adWatchCount,
       };
     }
   } catch {
@@ -218,8 +182,6 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
       lastFreeKeyAt: now,
       unlockedByLang: {},
       dailyTop300Claims: {},
-      adWatchDate: todayKey,
-      adWatchCount: 0,
     };
     needsWrite = true;
   }
@@ -373,63 +335,49 @@ export function addVouchers(amount: number, now = Date.now()): {
   return { state: nextState, added };
 }
 
-export function getDailyAdStats(state: StageKeysStoreState, now = Date.now()): {
-  adsWatchedToday: number;
-  adsRemainingToday: number;
-  isDailyAdLimitReached: boolean;
-} {
-  const todayKey = getLocalAdDateKey(now);
-  const count =
-    state.adWatchDate === todayKey && typeof state.adWatchCount === "number"
-      ? Math.min(MAX_DAILY_REWARDED_ADS, Math.max(0, Math.floor(state.adWatchCount)))
-      : 0;
-  const remaining = Math.max(0, MAX_DAILY_REWARDED_ADS - count);
-  return {
-    adsWatchedToday: count,
-    adsRemainingToday: remaining,
-    isDailyAdLimitReached: remaining <= 0,
-  };
+function readPathProgressForLang(lang: string): {
+  next: number;
+  stars?: Record<string, number>;
+  done?: Record<string, boolean>;
+} | null {
+  try {
+    const raw = localStorage.getItem(PATH_PROGRESS_STORAGE_KEY);
+    if (!raw) return null;
+    const all = JSON.parse(raw) as Record<
+      string,
+      { next?: unknown; stars?: Record<string, number>; done?: Record<string, boolean> }
+    >;
+    const entry = all?.[lang];
+    if (!entry || typeof entry !== "object") return null;
+    return {
+      next: typeof entry.next === "number" && Number.isFinite(entry.next) ? entry.next : 0,
+      stars: entry.stars && typeof entry.stars === "object" ? entry.stars : undefined,
+      done: entry.done && typeof entry.done === "object" ? entry.done : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
-export function grantRewardedAdKeys(now = Date.now()): {
-  state: StageKeysStoreState;
-  added: number;
-  limitReached: boolean;
-  adsWatchedToday: number;
-  adsRemainingToday: number;
-} {
-  const todayKey = getLocalAdDateKey(now);
-  const current = readAndSyncStageKeys(now);
-  const { adsWatchedToday } = getDailyAdStats(current, now);
+function isNodeCompletedInPath(node: number, lang: string): boolean {
+  const progress = readPathProgressForLang(lang);
+  if (!progress) return false;
+  return (
+    node < progress.next ||
+    Boolean(progress.done?.[String(node)]) ||
+    Boolean(progress.stars?.[String(node)])
+  );
+}
 
-  if (adsWatchedToday >= MAX_DAILY_REWARDED_ADS) {
-    return {
-      state: current,
-      added: 0,
-      limitReached: true,
-      adsWatchedToday: MAX_DAILY_REWARDED_ADS,
-      adsRemainingToday: 0,
-    };
-  }
-
-  const nextKeys = Math.max(current.keys, Math.min(MAX_KEYS, current.keys + AD_REWARD_KEYS));
-  const added = nextKeys - current.keys;
-  const nextCount = adsWatchedToday + 1;
-  const nextState: StageKeysStoreState = {
-    ...current,
-    keys: nextKeys,
-    lastFreeKeyAt: nextKeys >= FREE_KEYS_CAP ? now : current.lastFreeKeyAt,
-    adWatchDate: todayKey,
-    adWatchCount: nextCount,
-  };
-  saveStageKeys(nextState);
-  return {
-    state: nextState,
-    added,
-    limitReached: false,
-    adsWatchedToday: nextCount,
-    adsRemainingToday: Math.max(0, MAX_DAILY_REWARDED_ADS - nextCount),
-  };
+/**
+ * Returns unlocked stage nodes that have not yet been played/completed in the path.
+ */
+export function getUnplayedUnlockedNodes(
+  state: StageKeysStoreState,
+  lang: string,
+): number[] {
+  const unlockedList = state.unlockedByLang[lang] ?? [];
+  return unlockedList.filter((n) => n !== 0 && !isNodeCompletedInPath(n, lang));
 }
 
 export function isNodeKeyUnlocked(
@@ -448,7 +396,13 @@ export function unlockStageWithKeys(
   now = Date.now(),
 ): {
   ok: boolean;
-  reason?: "invalid_node" | "already_unlocked" | "insufficient_keys" | "insufficient_golden_keys";
+  reason?:
+    | "invalid_node"
+    | "already_unlocked"
+    | "too_many_unplayed"
+    | "insufficient_keys"
+    | "insufficient_golden_keys";
+  unplayedNodes?: number[];
   state: StageKeysStoreState;
 } {
   if (!Number.isInteger(node) || node < 0 || node >= 936) {
@@ -459,6 +413,16 @@ export function unlockStageWithKeys(
   const langList = current.unlockedByLang[lang] ?? [];
   if (node === 0 || langList.includes(node)) {
     return { ok: true, reason: "already_unlocked", state: current };
+  }
+
+  const unplayedNodes = getUnplayedUnlockedNodes(current, lang);
+  if (unplayedNodes.length >= MAX_UNPLAYED_UNLOCKED_STAGES) {
+    return {
+      ok: false,
+      reason: "too_many_unplayed",
+      unplayedNodes,
+      state: current,
+    };
   }
 
   if (method === "golden") {
@@ -582,8 +546,8 @@ export interface CompensationGiftResult {
 }
 
 /**
- * Grants the one-time 3-day compensation gift (+60 normal keys, +5 golden keys)
- * to anyone entering the app between Dec 22 and Dec 25, 2026.
+ * Grants the one-time 3-day update gift (+60 normal keys)
+ * to anyone entering the app between Dec 23 and Dec 26, 2026.
  */
 export function grantCompensationGiftIfEligible(now = Date.now()): CompensationGiftResult {
   if (typeof window === "undefined") {
@@ -661,7 +625,8 @@ export function useStageKeys(lang = "en") {
   const msUntilNextFreeKey = getMsUntilNextFreeKey(state, now);
   const countdownText = formatCountdownMmSs(msUntilNextFreeKey);
   const unlockedNodes = state.unlockedByLang[lang] ?? [];
-  const adStats = getDailyAdStats(state, now);
+  const unplayedUnlockedNodes = getUnplayedUnlockedNodes(state, lang);
+  const unplayedUnlockedCount = unplayedUnlockedNodes.length;
 
   const unlockWithKeys = useCallback(
     (node: number, method: "normal" | "golden" = "normal") => {
@@ -672,12 +637,6 @@ export function useStageKeys(lang = "en") {
     [lang],
   );
 
-  const rewardFromAd = useCallback(() => {
-    const res = grantRewardedAdKeys();
-    setState(res.state);
-    return res;
-  }, []);
-
   return {
     keys: state.keys,
     goldenKeys: state.goldenKeys,
@@ -686,18 +645,16 @@ export function useStageKeys(lang = "en") {
     maxKeys: MAX_KEYS,
     freeKeysCap: FREE_KEYS_CAP,
     unlockCost: STAGE_UNLOCK_COST,
-    adRewardKeys: AD_REWARD_KEYS,
-    maxDailyAds: MAX_DAILY_REWARDED_ADS,
-    adsWatchedToday: adStats.adsWatchedToday,
-    adsRemainingToday: adStats.adsRemainingToday,
-    isDailyAdLimitReached: adStats.isDailyAdLimitReached,
+    maxUnplayedStages: MAX_UNPLAYED_UNLOCKED_STAGES,
+    unplayedUnlockedNodes,
+    unplayedUnlockedCount,
+    isUnplayedLimitReached: unplayedUnlockedCount >= MAX_UNPLAYED_UNLOCKED_STAGES,
     isFreeCapReached: state.keys >= FREE_KEYS_CAP,
     isFull: state.keys >= MAX_KEYS,
     msUntilNextFreeKey,
     countdownText,
     unlockedNodes,
     unlockWithKeys,
-    rewardFromAd,
     refresh,
   };
 }

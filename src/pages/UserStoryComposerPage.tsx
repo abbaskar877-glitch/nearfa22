@@ -502,32 +502,6 @@ export function UserStoryComposerPage() {
             <UserCheck className="size-4" />
             <span>تسجيل الدخول عبر Google</span>
           </Button>
-
-          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            <span>أو حساب سريع باسمك</span>
-            <span className="h-px flex-1 bg-border" />
-          </div>
-
-          <form onSubmit={handleQuickLogin} className="space-y-3">
-            <input
-              type="text"
-              required
-              maxLength={40}
-              placeholder="اكتب اسمك المستعار أو الحقيقي"
-              value={quickName}
-              onChange={(e) => setQuickName(e.target.value)}
-              className="h-12 w-full rounded-2xl border border-border bg-background px-4 text-sm outline-none focus:border-primary"
-            />
-            <Button
-              type="submit"
-              variant="secondary"
-              disabled={authBusy || !quickName.trim()}
-              className="h-11 w-full rounded-2xl text-sm font-bold"
-            >
-              متابعة والبدء بالكتابة
-            </Button>
-          </form>
         </section>
       </main>
     );

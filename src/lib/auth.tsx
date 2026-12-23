@@ -1,10 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
+  browserLocalPersistence,
   createUserWithEmailAndPassword,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -31,6 +33,55 @@ import {
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+
+export const REDIRECT_ERROR_SESSION_KEY = "nearfa-google-redirect-error-v1";
+const REDIRECT_TRIED_SESSION_KEY = "nearfa-google-redirect-tried-v1";
+
+export function detectInAppBrowser(): { isInApp: boolean; name: string } {
+  if (typeof navigator === "undefined") return { isInApp: false, name: "" };
+  const ua = navigator.userAgent || "";
+  if (/Telegram/i.test(ua)) return { isInApp: true, name: "تلغرام" };
+  if (/Instagram/i.test(ua)) return { isInApp: true, name: "إنستغرام" };
+  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return { isInApp: true, name: "فيسبوك" };
+  if (/TikTok|BytedanceWebview|musical_ly/i.test(ua)) return { isInApp: true, name: "تيك توك" };
+  if (/Snapchat/i.test(ua)) return { isInApp: true, name: "سناب شات" };
+  if (/Twitter|X-App/i.test(ua)) return { isInApp: true, name: "إكس" };
+  if (/Line\//i.test(ua)) return { isInApp: true, name: "لاين" };
+  if (/; wv\)/i.test(ua)) return { isInApp: true, name: "المتصفح الداخلي" };
+  return { isInApp: false, name: "" };
+}
+
+function isMobileBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || "");
+}
+
+function mapGoogleAuthError(code: string): string {
+  const host = typeof window !== "undefined" ? window.location.hostname : "";
+  const inApp = detectInAppBrowser();
+  if (code === "auth/unauthorized-domain") {
+    return `النطاق (${host}) غير مضاف بعد في Authorized domains داخل Firebase Authentication. أضفه من لوحة Firebase ثم أعد المحاولة.`;
+  }
+  if (inApp.isInApp) {
+    return `Google تمنع تسجيل الدخول داخل متصفح ${inApp.name}. اضغط «نسخ الرابط» بالأسفل وافتح التطبيق في Safari أو Chrome لتسجيل الدخول مباشرة.`;
+  }
+  if (code === "auth/popup-blocked") {
+    return "المتصفح حظر نافذة Google المنبثقة. اسمح بالنوافذ المنبثقة أو افتح الرابط في Safari / Chrome.";
+  }
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return "تم إغلاق نافذة تسجيل الدخول عبر Google قبل إتمام العملية. اضغط «المتابعة بحساب Google» للمحاولة مجدداً.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "تعذّر الاتصال بخدمة Google. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.";
+  }
+  if (code === "auth/operation-not-allowed") {
+    return "تسجيل الدخول بحساب Google غير مفعّل في إعدادات Firebase Authentication.";
+  }
+  if (code === "auth/web-storage-unsupported") {
+    return "المتصفح يمنع حفظ الجلسة. افتح التطبيق في Safari أو Chrome العادي (ليس التصفح الخاص).";
+  }
+  return "تعذّر إتمام تسجيل الدخول بحساب Google. جرّب فتح التطبيق في Safari أو Chrome ثم أعد المحاولة.";
+}
 
 export interface AuthUser {
   id: string;
@@ -372,9 +423,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
+      void setPersistence(auth, browserLocalPersistence).catch(() => {});
+    } catch {
+      // ignore persistence errors
+    }
+
+    try {
       void getRedirectResult(auth)
         .then((res) => {
+          try {
+            sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+          } catch {
+            // ignore
+          }
           if (res?.user && !signingOutRef.current) {
+            try {
+              sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
+            } catch {
+              // ignore
+            }
             const { nextUser, nextProfile } = mergeFirebaseUser(res.user);
             setUser(nextUser);
             setProfile(nextProfile);
@@ -382,7 +449,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             emitAuthChanged();
           }
         })
-        .catch(() => {});
+        .catch((err) => {
+          try {
+            sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+          } catch {
+            // ignore
+          }
+          const code =
+            typeof err === "object" && err !== null && "code" in err
+              ? String((err as { code?: unknown }).code)
+              : "";
+          if (code && code !== "auth/no-auth-event") {
+            try {
+              sessionStorage.setItem(REDIRECT_ERROR_SESSION_KEY, mapGoogleAuthError(code));
+            } catch {
+              // ignore
+            }
+          }
+        });
     } catch {
       // ignore unavailable redirect result
     }
@@ -446,8 +530,61 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signInWithGoogle = useCallback(async (): Promise<string | null> => {
+    if (!auth) {
+      return "خدمة تسجيل الدخول بحساب Google غير متاحة حالياً.";
+    }
     try {
+      sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+
+    const inApp = detectInAppBrowser();
+    if (inApp.isInApp) {
+      return mapGoogleAuthError("in-app-browser");
+    }
+
+    const isTopWindow = typeof window !== "undefined" && window.self === window.top;
+    const mobile = isMobileBrowser();
+    const redirectTried = (() => {
+      try {
+        return sessionStorage.getItem(REDIRECT_TRIED_SESSION_KEY) === "1";
+      } catch {
+        return false;
+      }
+    })();
+
+    const tryRedirect = async (): Promise<string | null> => {
+      try {
+        sessionStorage.setItem(REDIRECT_TRIED_SESSION_KEY, "1");
+      } catch {
+        // ignore
+      }
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return null;
+      } catch (redirErr) {
+        try {
+          sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+        } catch {
+          // ignore
+        }
+        const redirCode =
+          typeof redirErr === "object" && redirErr !== null && "code" in redirErr
+            ? String((redirErr as { code?: unknown }).code)
+            : "";
+        return mapGoogleAuthError(redirCode);
+      }
+    };
+
+    try {
+      await setPersistence(auth, browserLocalPersistence).catch(() => {});
       const result = await signInWithPopup(auth, googleProvider);
+      try {
+        sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+      } catch {
+        // ignore
+      }
       const { nextUser, nextProfile } = mergeFirebaseUser(result.user);
       setUser(nextUser);
       setProfile(nextProfile);
@@ -459,119 +596,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         typeof err === "object" && err !== null && "code" in err
           ? String((err as { code?: unknown }).code)
           : "";
-      const isTopWindow = typeof window !== "undefined" && window.self === window.top;
       if (
         isTopWindow &&
-        (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment")
+        !redirectTried &&
+        (code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment" ||
+          code === "auth/cancelled-popup-request" ||
+          (mobile && code === "auth/popup-closed-by-user"))
       ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return null;
-        } catch {
-          // fall through to user guidance
-        }
+        return await tryRedirect();
       }
-      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-        return "تم إغلاق نافذة تسجيل الدخول عبر Google. يمكنك المحاولة مجدداً أو الدخول بالبريد وكلمة المرور أو الدخول السريع.";
-      }
-      if (code === "auth/popup-blocked") {
-        return "المتصفح حظر نافذة Google المنبثقة — افتح في Chrome/Safari أو سجّل بالبريد وكلمة المرور أو الدخول السريع بالأسفل.";
-      }
-      if (code === "auth/unauthorized-domain") {
-        const host = typeof window !== "undefined" ? window.location.hostname : "";
-        return `النطاق (${host}) غير مضاف في Authorized domains داخل Firebase Authentication. أضفه من لوحة Firebase، أو استخدم الدخول بالبريد أو الدخول السريع بالأسفل.`;
-      }
-      return "تعذّر تسجيل الدخول عبر Google في هذا المتصفح. يمكنك التسجيل بالبريد وكلمة المرور أو الدخول السريع بالأسفل.";
+      return mapGoogleAuthError(code);
     }
   }, []);
 
   const signInQuick = useCallback(
-    async ({
-      name,
-      email,
-      pin,
-      provider = "email",
-    }: {
+    async (_input: {
       name: string;
       email?: string;
       pin?: string;
       provider?: "google" | "email";
     }): Promise<string | null> => {
-      const cleanName = name.trim().slice(0, 40);
-      if (!cleanName) {
-        return "اكتب اسمك أولاً لإنشاء أو فتح الحساب";
-      }
-      const rawEmail = email?.trim() ?? "";
-      const cleanPin = (pin ?? "").trim();
-      if (rawEmail && rawEmail.includes("@") && cleanPin && cleanPin.length < 4) {
-        return "الرمز السري لازم يكون ٤ أرقام أو حروف على الأقل";
-      }
-      const cleanEmail = rawEmail || "حساب محلي خاص";
-      const existing = readStoredAuth();
-
-      // If a Google Firebase session is active, cleanly sign out of Firebase first
-      // so the quick account never inherits or mixes with the previous Google UID.
-      if (auth.currentUser) {
-        signingOutRef.current = true;
-        try {
-          cancelPendingCloudSyncAndBumpEpoch();
-          await Promise.race([
-            fbSignOut(auth),
-            new Promise<void>((resolve) => setTimeout(resolve, 2000)),
-          ]).catch(() => {});
-        } finally {
-          signingOutRef.current = false;
-        }
-      }
-
-      let uid: string;
-      let pinProof: string | undefined;
-      if (rawEmail.includes("@") && cleanPin.length >= 4) {
-        uid = await derivePinAccountUid(rawEmail, cleanPin);
-        pinProof = await derivePinSessionProof(rawEmail, cleanPin);
-        try {
-          const prevQuick = localStorage.getItem(QUICK_UID_KEY);
-          if (prevQuick && prevQuick !== uid && /^u_[a-zA-Z0-9_-]{8,78}$/.test(prevQuick)) {
-            localStorage.setItem(PREV_QUICK_UID_KEY, prevQuick);
-          }
-          localStorage.setItem(QUICK_UID_KEY, uid);
-        } catch {
-          // ignore
-        }
-      } else {
-        uid =
-          existing.user?.id &&
-          existing.user.provider !== "google" &&
-          /^u_[a-zA-Z0-9_-]{8,78}$/.test(existing.user.id)
-            ? existing.user.id
-            : getOrCreateQuickUid();
-      }
-
-      if (uid.startsWith("u_")) {
-        await ensureQuickSessionToken({ uid, pinProof }).catch(() => null);
-      }
-
-      const override = readProfileOverride(uid);
-      const nextUser: AuthUser = {
-        id: uid,
-        email: cleanEmail,
-        provider,
-      };
-      const nextProfile: UserProfile = {
-        name: cleanName,
-        avatarSrc: override?.avatarSrc ?? existing.profile?.avatarSrc,
-        coverSrc:
-          override?.coverSrc === null
-            ? undefined
-            : (override?.coverSrc ?? existing.profile?.coverSrc),
-        avatarCustom: override?.avatarCustom ?? existing.profile?.avatarCustom,
-        nameCustom: true,
-      };
-      writeStoredAuth(nextUser, nextProfile);
-      setUser(nextUser);
-      setProfile(nextProfile);
-      emitAuthChanged();
-      return null;
+      return "تسجيل الدخول متاح عبر حساب Google فقط.";
     },
     [],
   );

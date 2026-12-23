@@ -636,8 +636,8 @@ async function synthesizeWithEdge(
   pitch = "+0Hz",
 ): Promise<TtsAudioResult> {
   const tts = new MsEdgeTTS({
-    connectionTimeoutMs: 9000,
-    synthesisTimeoutMs: 14000,
+    connectionTimeoutMs: 4500,
+    synthesisTimeoutMs: 8000,
   });
   try {
     await tts.setMetadata(
@@ -861,7 +861,7 @@ export async function synthesizeMaleSpeech(opts: {
         : speedTier === "fast"
           ? "+8%"
           : "+0%";
-  const cacheKey = `v6|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
+  const cacheKey = `v7|${langCode}|${voiceId}|${speedTier}|${isShortWordItem ? "w" : "s"}|${podcastMode ? "pod" : "def"}|${cleanText}`;
 
   const cached = audioCache.get(cacheKey);
   if (cached) {
@@ -891,21 +891,7 @@ export async function synthesizeMaleSpeech(opts: {
       ttsInputText = `${ttsInputText}${terminalStop}`;
     }
 
-    // 1. Primary: Gemini 3.8 Flash Lite TTS studio natural WAV (with 120ms/150ms silence padding)
-    const geminiResult = await synthesizeWithGemini(
-      ttsInputText,
-      speedTier,
-      isShortWordItem,
-      langCode,
-      voiceId,
-      podcastMode,
-    );
-    if (geminiResult) {
-      setCachedAudio(cacheKey, geminiResult);
-      return geminiResult;
-    }
-
-    // 2. Fallback: High-clarity +0Hz Edge Neural voice in the target language only (no cross-lang English corruption)
+    // 1. Primary: Ultra-fast, crystal-clear 24kHz 96kbps Edge Neural MP3 (low bandwidth, instant start, zero 429 stalls)
     try {
       const result = await synthesizeWithEdge(
         ttsInputText,
@@ -924,34 +910,63 @@ export async function synthesizeMaleSpeech(opts: {
             : voiceId === "f1"
               ? langVoices.f2
               : langVoices.f1;
-      const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
       const englishCandidates =
         langCode === "en" || langCode === "en-gb"
-          ? ["en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural", "en-US-ChristopherNeural", "en-GB-OliverNeural"]
+          ? ["en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural", "en-GB-OliverNeural"]
           : [];
-      const candidates = Array.from(
+      const fastFallback = Array.from(
         new Set(
           [
             sameGenderFallback.voice !== primarySpec.voice ? sameGenderFallback.voice : null,
             ...englishCandidates,
-            oppositeDefault.voice !== primarySpec.voice ? oppositeDefault.voice : null,
           ].filter((v): v is string => Boolean(v)),
         ),
-      );
+      )[0];
 
-      for (const fallbackVoice of candidates) {
+      if (fastFallback) {
         try {
           const backup = await synthesizeWithEdge(
             ttsInputText,
-            fallbackVoice,
+            fastFallback,
             ratePercent,
             "+0Hz",
           );
           setCachedAudio(cacheKey, backup);
           return backup;
         } catch {
-          // try next target-language voice fallback
+          // continue to Gemini fallback below
         }
+      }
+    }
+
+    // 2. Fallback: Gemini studio TTS if Edge Neural is unavailable for this language/request
+    const geminiResult = await synthesizeWithGemini(
+      ttsInputText,
+      speedTier,
+      isShortWordItem,
+      langCode,
+      voiceId,
+      podcastMode,
+    );
+    if (geminiResult) {
+      setCachedAudio(cacheKey, geminiResult);
+      return geminiResult;
+    }
+
+    // 3. Final opposite-gender Edge Neural voice fallback in target language
+    const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
+    if (oppositeDefault.voice !== primarySpec.voice) {
+      try {
+        const lastEdge = await synthesizeWithEdge(
+          ttsInputText,
+          oppositeDefault.voice,
+          ratePercent,
+          "+0Hz",
+        );
+        setCachedAudio(cacheKey, lastEdge);
+        return lastEdge;
+      } catch {
+        // fall through
       }
     }
 

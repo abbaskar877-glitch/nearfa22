@@ -235,12 +235,23 @@ export function prewarmCoreRoutes(): void {
     return;
   }
 
-  // Only prewarm the 2 most-used lightweight entry routes; all others load on interaction
-  const targets: PrefetchRouteKey[] = ["/learn", "/specialties"];
+  // Prewarm primary tabs quickly so opening any main section feels instant
+  const targets: PrefetchRouteKey[] = [
+    "/learn",
+    "/stories",
+    "/words",
+    "/sentences",
+    "/settings",
+    "/profile",
+    "/review",
+    "/listening",
+    "/podcasts",
+    "/specialties",
+  ];
 
   const run = () => {
     targets.forEach((key, idx) => {
-      window.setTimeout(() => prefetchRoute(key), idx * 900);
+      window.setTimeout(() => prefetchRoute(key), idx * 250);
     });
   };
 
@@ -251,8 +262,8 @@ export function prewarmCoreRoutes(): void {
   ).requestIdleCallback;
 
   if (typeof ric === "function") {
-    ric(run, { timeout: 3500 });
+    ric(run, { timeout: 900 });
   } else {
-    globalThis.setTimeout(run, 2800);
+    globalThis.setTimeout(run, 600);
   }
 }

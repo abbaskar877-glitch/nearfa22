@@ -506,6 +506,61 @@ export function useOledDarkMode(): [boolean, (next: boolean) => void] {
   return [enabled, setOledDarkMode];
 }
 
+export const IPHONE_PREVIEW_STORAGE_KEY = "nearfa-dev-iphone-preview-v1";
+export const IPHONE_PREVIEW_EVENT = "nearfa-dev-iphone-preview-change";
+
+export function isIphonePreviewEnabled(): boolean {
+  try {
+    return localStorage.getItem(IPHONE_PREVIEW_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function applyIphonePreview(enabled: boolean) {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  if (enabled) {
+    el.dataset.iphonePreview = "true";
+  } else {
+    delete el.dataset.iphonePreview;
+  }
+}
+
+export function setIphonePreviewEnabled(enabled: boolean) {
+  try {
+    if (enabled) {
+      localStorage.setItem(IPHONE_PREVIEW_STORAGE_KEY, "1");
+    } else {
+      localStorage.removeItem(IPHONE_PREVIEW_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  applyIphonePreview(enabled);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(IPHONE_PREVIEW_EVENT));
+  }
+}
+
+export function useIphonePreview(): [boolean, (next: boolean) => void] {
+  const [enabled, setEnabled] = useState<boolean>(() => isIphonePreviewEnabled());
+  useEffect(() => {
+    const sync = () => {
+      const next = isIphonePreviewEnabled();
+      setEnabled(next);
+    };
+    sync();
+    window.addEventListener(IPHONE_PREVIEW_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(IPHONE_PREVIEW_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  return [enabled, setIphonePreviewEnabled];
+}
+
 export function syncColorModeAttr() {
   if (typeof document === "undefined") return;
   const el = document.documentElement;

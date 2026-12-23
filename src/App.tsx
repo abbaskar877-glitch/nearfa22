@@ -13,7 +13,7 @@ import { recordStudyActivity } from "./lib/achievements";
 import { getTodayDateKey, recordUserVisit, startUsageTimeTracking } from "./lib/analytics";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { PROGRESS_RESTORED_EVENT, startAutoCloudSync } from "./lib/cloudSync";
-import { syncNirPassPublicVisibility } from "./lib/communityStories";
+import { isDeveloperAdmin, syncNirPassPublicVisibility } from "./lib/communityStories";
 import { useCustomization } from "./lib/customization";
 import { lazyWithRetry } from "./lib/lazyRetry";
 import { syncMyUserOverrides } from "./lib/levelUnlocks";
@@ -31,7 +31,7 @@ import {
   syncTop300RankRewards,
   type CompensationGiftResult,
 } from "./lib/stageKeys";
-import { useTheme } from "./lib/themes";
+import { applyIphonePreview, useIphonePreview, useTheme } from "./lib/themes";
 import { HomePage } from "./pages/HomePage";
 
 // Heavy overlays & companion are strictly lazy-loaded so first paint is ultra-fast!
@@ -74,9 +74,28 @@ const queryClient = new QueryClient({
 
 function RouteLoadingBar() {
   return (
-    <div className="min-h-[100dvh] w-full bg-[#FAF6EE]">
-      <div className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-[#9E6E46]/20">
-        <div className="h-full w-1/3 animate-pulse bg-[#4A3222]" />
+    <div className="min-h-[100dvh] w-full bg-background px-4 pt-5 pb-24">
+      <div className="fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden bg-primary/15">
+        <div className="h-full w-2/5 animate-pulse bg-primary" />
+      </div>
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="size-10 animate-pulse rounded-full bg-muted" />
+            <div className="h-5 w-28 animate-pulse rounded-lg bg-muted" />
+          </div>
+          <div className="h-9 w-20 animate-pulse rounded-xl bg-muted" />
+        </div>
+        <div className="h-28 w-full animate-pulse rounded-2xl border border-border/50 bg-card" />
+        <div className="grid grid-cols-2 gap-3">
+          <div className="h-24 animate-pulse rounded-2xl border border-border/50 bg-card" />
+          <div className="h-24 animate-pulse rounded-2xl border border-border/50 bg-card" />
+        </div>
+        <div className="space-y-2.5 pt-1">
+          <div className="h-16 w-full animate-pulse rounded-2xl border border-border/50 bg-card" />
+          <div className="h-16 w-full animate-pulse rounded-2xl border border-border/50 bg-card" />
+          <div className="h-16 w-full animate-pulse rounded-2xl border border-border/50 bg-card" />
+        </div>
       </div>
     </div>
   );
@@ -230,8 +249,14 @@ function AppShell() {
   const [prefs] = usePrefs();
   const { customization } = useCustomization();
   useTheme();
+  const [iphonePreview, setIphonePreview] = useIphonePreview();
+  const isDevIphonePreview = isDeveloperAdmin(user) && iphonePreview;
   useLivePresenceTracker(user, profile, pathname);
   const prevUiLangRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    applyIphonePreview(isDevIphonePreview);
+  }, [isDevIphonePreview]);
 
   const onboardingDone = user ? onboardingVersion >= 0 && hasCompletedOnboardingFast(user.id) : true;
   const [mountCompanion, setMountCompanion] = useState(false);
@@ -439,14 +464,55 @@ function AppShell() {
         <LazyLocationPermissionPrompt user={user} />
       </Suspense>
       <ScrollToTop />
+      {isDevIphonePreview && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 top-0 z-[105] mx-auto flex h-11 max-w-[430px] items-center justify-between px-6 text-[11px] font-bold text-foreground/90 md:top-7"
+        >
+          <span className="font-display tabular-nums tracking-tight" dir="ltr">
+            9:41
+          </span>
+          <div className="h-[26px] w-[104px] rounded-full bg-black shadow-md ring-1 ring-white/10" />
+          <div className="flex items-center gap-1.5" dir="ltr">
+            <span className="inline-flex items-end gap-[1.5px]">
+              <span className="h-1.5 w-[2px] rounded-full bg-current" />
+              <span className="h-2 w-[2px] rounded-full bg-current" />
+              <span className="h-2.5 w-[2px] rounded-full bg-current" />
+              <span className="h-3 w-[2px] rounded-full bg-current" />
+            </span>
+            <span className="inline-block h-2.5 w-5 rounded-[3px] border border-current p-[1px]">
+              <span className="block h-full w-4/5 rounded-[1.5px] bg-current" />
+            </span>
+          </div>
+        </div>
+      )}
+      {isDevIphonePreview && (
+        <button
+          type="button"
+          onClick={() => {
+            setIphonePreview(false);
+            toast.success("تم إنهاء معاينة الآيفون");
+          }}
+          className="fixed left-3 top-12 z-[110] rounded-full border border-border bg-card/90 px-2.5 py-1 text-[10px] font-bold text-foreground shadow-sm backdrop-blur-md transition active:scale-95 md:left-4 md:top-4"
+        >
+          إنهاء معاينة الآيفون
+        </button>
+      )}
       <div
         key={pathname}
         className={
-          hasBottomNav(pathname)
-            ? prefs.deviceMode === "tablet"
-              ? "page-enter pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
-              : "page-enter pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
-            : "page-enter"
+          [
+            hasBottomNav(pathname)
+              ? prefs.deviceMode === "tablet"
+                ? "page-enter pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
+                : "page-enter pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+              : "page-enter",
+            isDevIphonePreview
+              ? "pt-11 md:mx-auto md:my-5 md:min-h-[calc(100dvh-2.5rem)] md:max-w-[430px] md:overflow-x-clip md:rounded-[50px] md:border-[8px] md:border-[#2C2C2E] md:shadow-[0_30px_80px_-20px_rgba(0,0,0,0.65)] md:ring-1 md:ring-white/15"
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
         }
       >
         <Suspense fallback={<RouteLoadingBar />}>
@@ -535,6 +601,14 @@ function AppShell() {
           <LazyNiCompanion />
         </Suspense>
       )}
+      {isDevIphonePreview && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[105] flex justify-center"
+        >
+          <div className="h-[5px] w-32 rounded-full bg-foreground/35" />
+        </div>
+      )}
       {compGift && !showSplash && (
         <div
           role="dialog"
@@ -544,29 +618,35 @@ function AppShell() {
         >
           <div className="w-full max-w-sm rounded-[28px] border border-[#C99B63]/55 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)] animate-pop">
             <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-[#6B462B] to-[#362014] text-[#F1CFA0] shadow-md">
-              <Crown className="size-7" />
+              <KeyRound className="size-7" />
             </div>
             <h2 id="comp-gift-title" className="font-display text-xl font-extrabold">
-              هدية تعويض خاصة لك!
+              هدية التحديث الجديد!
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-[#755B4A]">
-              نعتذر عن أي خلل واجهته في التحديث السابق. تقديراً لصبرك أضفنا إلى رصيدك الآن:
+              مبروك! لأنك دخلت خلال أول ٣ أيام من هذا التحديث، أضفنا إلى رصيدك الآن:
             </p>
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
-              <div className="rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] p-3">
-                <KeyRound className="mx-auto size-6 text-[#9E6E46]" />
-                <p className="font-display mt-1.5 text-2xl font-extrabold tabular-nums text-[#3B2518]">
+            <div
+              className={
+                compGift.goldenAdded > 0 ? "mt-4 grid grid-cols-2 gap-2.5" : "mt-4 grid grid-cols-1"
+              }
+            >
+              <div className="rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] p-4">
+                <KeyRound className="mx-auto size-7 text-[#9E6E46]" />
+                <p className="font-display mt-1.5 text-3xl font-extrabold tabular-nums text-[#3B2518]">
                   +{compGift.normalAdded}
                 </p>
-                <p className="text-[11px] font-bold text-[#755B4A]">مفتاح عادي</p>
+                <p className="text-xs font-bold text-[#755B4A]">مفتاح عادي</p>
               </div>
-              <div className="rounded-2xl border border-[#C99B63]/50 bg-[#F6E9CE] p-3">
-                <Crown className="mx-auto size-6 text-[#B67A28]" />
-                <p className="font-display mt-1.5 text-2xl font-extrabold tabular-nums text-[#3B2518]">
-                  +{compGift.goldenAdded}
-                </p>
-                <p className="text-[11px] font-bold text-[#755B4A]">مفاتيح ذهبية</p>
-              </div>
+              {compGift.goldenAdded > 0 && (
+                <div className="rounded-2xl border border-[#C99B63]/50 bg-[#F6E9CE] p-4">
+                  <Crown className="mx-auto size-7 text-[#B67A28]" />
+                  <p className="font-display mt-1.5 text-3xl font-extrabold tabular-nums text-[#3B2518]">
+                    +{compGift.goldenAdded}
+                  </p>
+                  <p className="text-xs font-bold text-[#755B4A]">مفاتيح ذهبية</p>
+                </div>
+              )}
             </div>
             <button
               type="button"

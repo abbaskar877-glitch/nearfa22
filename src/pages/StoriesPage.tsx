@@ -377,7 +377,15 @@ export function StoriesPage() {
 
   useEffect(() => {
     setVisibleCount(STORIES_BATCH_SIZE);
-  }, [activeTab, pathTrack, level, deferredSearch, communityScope, communityLangFilter, prefs.active]);
+  }, [activeTab, pathTrack, level, deferredSearch, communityScope, communityLangFilter, prefs.active, prefs.uiLang]);
+
+  useEffect(() => {
+    void queryClient.invalidateQueries({ queryKey: ["stories"] });
+    void queryClient.invalidateQueries({ queryKey: ["illustrated-stories"] });
+    void queryClient.invalidateQueries({ queryKey: ["path-stories"] });
+    void queryClient.invalidateQueries({ queryKey: ["oxford-stories"] });
+    void queryClient.invalidateQueries({ queryKey: ["community-stories"] });
+  }, [prefs.active, prefs.uiLang, queryClient]);
 
   useEffect(() => {
     if (visibleCount >= activeTotalCount) return;
@@ -700,6 +708,7 @@ export function StoriesPage() {
         </div>
       )}
 
+      <div key={`${prefs.active}:${prefs.uiLang}:${activeTab}:${pathTrack}`}>
       {activeTab === "path" ? (
         pathTrack === "oxford" ? (
           oxfordStoriesRes.isPending ? (
@@ -1333,6 +1342,7 @@ export function StoriesPage() {
           )}
         </div>
       )}
+      </div>
 
       {visibleCount < activeTotalCount && (
         <div ref={loadMoreSentinelRef} className="mt-5 flex flex-col items-center gap-2">

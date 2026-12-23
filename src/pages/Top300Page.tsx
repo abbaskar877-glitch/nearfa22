@@ -556,42 +556,7 @@ export function Top300Page() {
                   )}
                   <span>دخول وربط عبر Google</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    pulseLearningActivity();
-                    setShowQuickForm((v) => !v);
-                  }}
-                  className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-secondary px-4 text-xs font-semibold text-foreground transition active:scale-[0.98]"
-                >
-                  <Link2 className="size-3.5 text-primary" />
-                  <span>{showQuickForm ? "إخفاء التسجيل السريع" : "حساب سريع بالاسم"}</span>
-                </button>
               </div>
-
-              {showQuickForm && (
-                <form
-                  onSubmit={(e) => void handleQuickRegister(e)}
-                  className="flex gap-2 border-t border-border/60 pt-2.5"
-                >
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={quickName}
-                    onChange={(e) => setQuickName(e.target.value)}
-                    placeholder="اكتب اسمك للظهور في القائمة..."
-                    className="h-11 flex-1 rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
-                  />
-                  <Button
-                    type="submit"
-                    disabled={authBusy}
-                    className="h-11 rounded-xl px-4 text-xs font-semibold"
-                  >
-                    حفظ وتفعيل
-                  </Button>
-                </form>
-              )}
             </div>
           )}
         </div>
@@ -636,7 +601,7 @@ export function Top300Page() {
             </div>
           </div>
           <p className="mt-2 text-[10.5px] leading-relaxed text-[#755B4A]">
-            تُوزّع الجوائز الساعة 12 ليلاً عند إغلاق اليوم لأصحاب المراكز النهائية فقط (إذا سبقك شخص قبل 12 ليلاً تسقط عنك جائزة ذلك المركز). الحد المجاني {FREE_KEYS_CAP} مفاتيح وتصل بالإعلانات إلى {MAX_KEYS}.
+            تُوزّع الجوائز الساعة 12 ليلاً عند إغلاق اليوم لأصحاب المراكز النهائية فقط (إذا سبقك شخص قبل 12 ليلاً تسقط عنك جائزة ذلك المركز). الحد المجاني {FREE_KEYS_CAP} مفاتيح (والجوائز تصل حتى {MAX_KEYS}).
           </p>
         </div>
           </div>

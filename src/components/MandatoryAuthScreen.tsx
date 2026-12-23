@@ -1,21 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
-import {
-  Eye,
-  EyeOff,
-  LoaderCircle,
-  Lock,
-  Mail,
-  ShieldCheck,
-  User as UserIcon,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, ExternalLink, LoaderCircle, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { NiRobot } from "./NiRobot";
-import { useAuth } from "../lib/auth";
-import { syncCloudProgressNow } from "../lib/cloudSync";
+import {
+  detectInAppBrowser,
+  REDIRECT_ERROR_SESSION_KEY,
+  useAuth,
+} from "../lib/auth";
 import type { NiMood } from "../lib/niCompanion";
-import { cn } from "../lib/utils";
-
-type EmailTabMode = "signin" | "signup";
 
 interface TopRoamerState {
   x: number;
@@ -27,46 +19,6 @@ interface TopRoamerState {
   pauseUntil: number;
   stuntUntil: number;
   stuntKind: "none" | "spin" | "hop" | "dance";
-}
-
-const EMAIL_FORMAT_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}$/i;
-const BLOCKED_FAKE_DOMAINS = new Set([
-  "example.com",
-  "example.org",
-  "example.net",
-  "test.com",
-  "test.org",
-  "fake.com",
-  "invalid.com",
-  "localhost",
-  "mailinator.com",
-  "tempmail.com",
-  "yopmail.com",
-  "123.com",
-  "abc.com",
-  "aaa.com",
-  "asdf.com",
-]);
-
-function validateRealEmailClient(raw: string): string | null {
-  const email = raw.trim().toLowerCase();
-  if (!email || !EMAIL_FORMAT_RE.test(email)) {
-    return "يرجى إدخال بريد إلكتروني حقيقي وصحيح (مثل name@gmail.com).";
-  }
-  const [localPart, domain = ""] = email.split("@");
-  if (!localPart || localPart.length < 2) {
-    return "يرجى إدخال بريد إلكتروني صحيح.";
-  }
-  if (
-    BLOCKED_FAKE_DOMAINS.has(domain) ||
-    domain.endsWith(".test") ||
-    domain.endsWith(".invalid") ||
-    domain.endsWith(".local") ||
-    domain.includes("..")
-  ) {
-    return "لا يُسمح ببريد إلكتروني وهمي، يرجى استخدام بريدك الحقيقي.";
-  }
-  return null;
 }
 
 function pickTopStageX(stageW: number, side: "left" | "right" | "any"): number {
@@ -83,31 +35,28 @@ function pickTopStageX(stageW: number, side: "left" | "right" | "any"): number {
   return pad + Math.random() * usable;
 }
 
-/**
- * Mandatory Sign-In & Sign-Up experience in Warm Cream & Espresso Brown.
- * - Ni & Na stay strictly inside the upper stage above the card (never descending over inputs/buttons).
- * - Email + Password (Firebase / server scrypt), Google Sign-In, plus Quick Local Entry so the user is never locked out.
- */
 export function MandatoryAuthScreen() {
-  const {
-    signInWithGoogle,
-    signInWithEmailPassword,
-    signUpWithEmailPassword,
-    sendPasswordReset,
-  } = useAuth();
-
-  const [tab, setTab] = useState<EmailTabMode>("signin");
+  const { signInWithGoogle } = useAuth();
   const [busyGoogle, setBusyGoogle] = useState(false);
-  const [busyEmail, setBusyEmail] = useState(false);
-  const [busyReset, setBusyReset] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedHost, setCopiedHost] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(REDIRECT_ERROR_SESSION_KEY);
+      if (saved) {
+        sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
 
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const inAppInfo = detectInAppBrowser();
+  const currentHost = typeof window !== "undefined" ? window.location.hostname : "";
+  const isUnauthorizedDomainError = Boolean(errorMsg && errorMsg.includes("Authorized domains"));
 
-  // Expressive moods (zero text on characters)
   const [niMood, setNiMood] = useState<NiMood>("wave");
   const [naMood, setNaMood] = useState<NiMood>("dance");
   const moodOverrideRef = useRef<boolean>(false);
@@ -115,13 +64,9 @@ export function MandatoryAuthScreen() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const niWrapRef = useRef<HTMLDivElement | null>(null);
   const naWrapRef = useRef<HTMLDivElement | null>(null);
-  const pointerRef = useRef<{ x: number; active: boolean }>({
-    x: 0,
-    active: false,
-  });
+  const pointerRef = useRef<{ x: number; active: boolean }>({ x: 0, active: false });
   const stuntTriggerRef = useRef<((who: "ni" | "na") => void) | null>(null);
 
-  // Bounded top-stage horizontal physics: Ni & Na NEVER descend below the top header stage
   useEffect(() => {
     let rafId = 0;
     const initialW = stageRef.current?.clientWidth || 380;
@@ -237,16 +182,13 @@ export function MandatoryAuthScreen() {
           r.pauseUntil = now + 1500 + Math.random() * 1400;
         }
         let nextX = pickTopStageX(stageW, who === "ni" ? "left" : "right");
-        // Keep comfortable horizontal spacing between Ni and Na
         if (Math.abs(nextX - otherX) < 76) {
           nextX = who === "ni" ? Math.max(48, otherX - 88) : Math.min(stageW - 48, otherX + 88);
         }
         r.targetX = nextX;
       }
 
-      // Strictly clamp horizontally inside top stage; vertically locked near y=16..20 (never descends!)
       r.x = Math.max(44, Math.min(Math.max(120, stageW) - 44, r.x));
-
       const hopOffset =
         now < r.stuntUntil && r.stuntKind === "hop"
           ? -Math.abs(Math.sin(t * 10 + phaseOffset)) * 14
@@ -301,8 +243,25 @@ export function MandatoryAuthScreen() {
     moodOverrideRef.current = false;
   };
 
+  const handleCopyText = async (value: string, kind: "url" | "host") => {
+    try {
+      await navigator.clipboard.writeText(value);
+      if (kind === "url") {
+        setCopiedUrl(true);
+        toast.success("تم نسخ الرابط — الصقه في Safari أو Chrome لتسجيل الدخول");
+        window.setTimeout(() => setCopiedUrl(false), 2500);
+      } else {
+        setCopiedHost(true);
+        toast.success("تم نسخ النطاق لإضافته في Firebase Console");
+        window.setTimeout(() => setCopiedHost(false), 2500);
+      }
+    } catch {
+      toast.error("انسخ الرابط يدوياً من شريط العنوان بالأعلى");
+    }
+  };
+
   const handleGoogleSignIn = async () => {
-    if (busyGoogle || busyEmail) return;
+    if (busyGoogle) return;
     setErrorMsg(null);
     setBusyGoogle(true);
     setTemporaryReaction("think", "think");
@@ -320,92 +279,6 @@ export function MandatoryAuthScreen() {
       setBusyGoogle(false);
     }
   };
-
-  const handleEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busyGoogle || busyEmail) return;
-    setErrorMsg(null);
-
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanPassword = password;
-
-    const emailErr = validateRealEmailClient(cleanEmail);
-    if (emailErr) {
-      setErrorMsg(emailErr);
-      setTemporaryReaction("think", "look", 1800);
-      return;
-    }
-
-    if (tab === "signup" && cleanName.length < 2) {
-      setErrorMsg("يرجى إدخال اسمك الكامل (حرفين على الأقل).");
-      setTemporaryReaction("think", "look", 1800);
-      return;
-    }
-
-    if (cleanPassword.length < 6) {
-      setErrorMsg("يجب أن تتكون كلمة المرور من 6 أحرف أو أرقام على الأقل.");
-      setTemporaryReaction("think", "shy", 1800);
-      return;
-    }
-
-    setBusyEmail(true);
-    setTemporaryReaction("think", "think");
-
-    try {
-      const err =
-        tab === "signup"
-          ? await signUpWithEmailPassword({
-              name: cleanName,
-              email: cleanEmail,
-              password: cleanPassword,
-            })
-          : await signInWithEmailPassword({
-              email: cleanEmail,
-              password: cleanPassword,
-            });
-
-      if (err) {
-        setErrorMsg(err);
-        setTemporaryReaction("sad", "comfort", 2200);
-        toast.error(err);
-      } else {
-        await syncCloudProgressNow("email-password").catch(() => {});
-        setTemporaryReaction("celebrate", "celebrate", 2500);
-        toast.success(
-          tab === "signup"
-            ? "تم إنشاء حسابك وتفعيله بنجاح! مرحباً بك في nearfa"
-            : "مرحباً بعودتك! تم تسجيل الدخول ومزامنة تقدمك",
-        );
-      }
-    } finally {
-      setBusyEmail(false);
-    }
-  };
-
-  const handlePasswordReset = async () => {
-    if (busyGoogle || busyEmail || busyReset) return;
-    setErrorMsg(null);
-    const emailErr = validateRealEmailClient(email);
-    if (emailErr) {
-      setErrorMsg(emailErr);
-      return;
-    }
-    setBusyReset(true);
-    try {
-      const err = await sendPasswordReset(email);
-      if (err) {
-        setErrorMsg(err);
-        toast.error(err);
-      } else {
-        toast.success("تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك إن كان مسجّلاً عبر Firebase.");
-      }
-    } finally {
-      setBusyReset(false);
-    }
-  };
-
-  const isBusy = busyGoogle || busyEmail || busyReset;
 
   return (
     <div
@@ -431,9 +304,7 @@ export function MandatoryAuthScreen() {
         />
       </div>
 
-      {/* Main Column Container: Top Stage (Ni & Na) strictly above the Auth Card */}
-      <div className="relative z-10 w-full max-w-[440px]">
-        {/* Brand Header */}
+      <div className="relative z-10 w-full max-w-[420px]">
         <header className="mb-1 text-center">
           <div className="inline-flex items-center gap-2.5">
             <span className="font-display text-2xl font-extrabold tracking-tight text-[#3B2518]">
@@ -446,7 +317,7 @@ export function MandatoryAuthScreen() {
           </div>
         </header>
 
-        {/* Dedicated Upper Stage for Ni & Na — Strictly stays at top, never descends over inputs */}
+        {/* Dedicated Upper Stage for Ni & Na */}
         <div
           ref={stageRef}
           aria-hidden="true"
@@ -471,252 +342,112 @@ export function MandatoryAuthScreen() {
           </div>
         </div>
 
-        {/* Auth Card in Warm Cream & Brown */}
+        {/* Clean Google-Only Auth Card */}
         <section className="rounded-[28px] border border-[#9E6E46]/40 bg-[#F7F1E3] p-6 shadow-[0_24px_60px_-28px_rgba(59,37,24,0.32)]">
-          <div className="mb-5 text-right">
+          <div className="mb-5 text-center">
             <h1 className="font-display text-[22px] font-extrabold leading-snug tracking-tight text-[#3B2518]">
-              {tab === "signin" ? "سجّل دخولك إلى حسابك" : "أنشئ حسابك الحقيقي"}
+              سجّل دخولك بحساب Google
             </h1>
             <p className="mt-1.5 text-[13px] leading-relaxed text-[#755B4A]">
-              {tab === "signin"
-                ? "أدخل بريدك الإلكتروني وكلمة المرور المحفوظة لاستعادة مستواك وتقدّمك فوراً."
-                : "سجّل ببريدك الإلكتروني الحقيقي وكلمة مرور خاصة بك لحفظ تقدّمك ومستواك بأمان."}
+              سجّل بحسابك الحقيقي لحفظ مستواك ونقاطك ومزامنتها تلقائياً على جميع أجهزتك.
             </p>
           </div>
 
-          {/* Sign In / Sign Up Mode Switcher */}
-          <div
-            role="tablist"
-            aria-label="تسجيل الدخول أو إنشاء حساب"
-            className="mb-5 grid grid-cols-2 gap-1 rounded-2xl border border-[#9E6E46]/30 bg-[#EFE6D5] p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "signin"}
-              onClick={() => {
-                setTab("signin");
-                setErrorMsg(null);
-              }}
-              className={cn(
-                "h-10 rounded-xl text-[13px] font-bold transition-all",
-                tab === "signin"
-                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-sm"
-                  : "text-[#755B4A] hover:text-[#3B2518]",
-              )}
-            >
-              تسجيل الدخول
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "signup"}
-              onClick={() => {
-                setTab("signup");
-                setErrorMsg(null);
-              }}
-              className={cn(
-                "h-10 rounded-xl text-[13px] font-bold transition-all",
-                tab === "signup"
-                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-sm"
-                  : "text-[#755B4A] hover:text-[#3B2518]",
-              )}
-            >
-              إنشاء حساب جديد
-            </button>
-          </div>
-
-          {errorMsg && (
-            <div
-              role="alert"
-              className="mb-4 rounded-2xl border border-[#A63A3A]/35 bg-[#FDF2EF] px-3.5 py-2.5 text-xs font-medium leading-relaxed text-[#7B2323]"
-            >
-              <p>{errorMsg}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-3">
-                {tab === "signup" && errorMsg.includes("مسجّل مسبقاً") && (
+          {inAppInfo.isInApp && (
+            <div className="mb-4 rounded-2xl border border-[#9E6E46]/45 bg-[#EFE6D5] p-3.5 text-xs leading-relaxed text-[#3B2518]">
+              <div className="flex items-start gap-2">
+                <ExternalLink className="mt-0.5 size-4 shrink-0 text-[#8C5E3A]" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold">افتح التطبيق في Safari أو Chrome</p>
+                  <p className="mt-1 text-[#6E523F]">
+                    شركة Google تمنع تسجيل الدخول داخل متصفح {inAppInfo.name}. انسخ الرابط وافتحه في المتصفح الأساسي لهاتفك وسيعمل فوراً.
+                  </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setTab("signin");
-                      setErrorMsg(null);
-                    }}
-                    className="inline-flex font-bold text-[#4A3222] underline underline-offset-4 transition hover:text-[#9E6E46]"
+                    onClick={() => void handleCopyText(window.location.href, "url")}
+                    className="mt-2.5 inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#4A3222] px-3.5 text-[11.5px] font-bold text-[#FAF6EE] transition active:scale-95"
                   >
-                    الانتقال إلى تسجيل الدخول
+                    {copiedUrl ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                    <span>{copiedUrl ? "تم نسخ الرابط" : "نسخ الرابط للفتح في Safari / Chrome"}</span>
                   </button>
-                )}
-                {tab === "signin" && errorMsg.includes("إنشاء حساب جديد") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab("signup");
-                      setErrorMsg(null);
-                    }}
-                    className="inline-flex font-bold text-[#4A3222] underline underline-offset-4 transition hover:text-[#9E6E46]"
-                  >
-                    إنشاء حساب جديد بهذا البريد
-                  </button>
-                )}
+                </div>
               </div>
             </div>
           )}
 
-          {/* Email + Password Form */}
-          <form onSubmit={handleEmailSubmit} className="space-y-3.5" noValidate>
-            {tab === "signup" && (
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-[#3B2518]">
-                  الاسم الكامل
-                </label>
-                <div className="relative">
-                  <UserIcon className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[#9E6E46]" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    maxLength={40}
-                    autoComplete="name"
-                    onFocus={() => setTemporaryReaction("happy", "look")}
-                    onBlur={releaseReaction}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="اكتب اسمك الحقيقي"
-                    className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pl-3.5 pr-10 text-sm text-[#3B2518] outline-none transition placeholder:text-[#755B4A]/65 focus:border-[#4A3222] focus:ring-2 focus:ring-[#9E6E46]/25"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[#3B2518]">
-                البريد الإلكتروني
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[#9E6E46]" />
-                <input
-                  type="email"
-                  dir="ltr"
-                  required
-                  value={email}
-                  maxLength={96}
-                  autoComplete="email"
-                  onFocus={() => setTemporaryReaction("look", "happy")}
-                  onBlur={releaseReaction}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@gmail.com"
-                  className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pl-3.5 pr-10 text-left text-sm text-[#3B2518] outline-none transition placeholder:text-[#755B4A]/65 focus:border-[#4A3222] focus:ring-2 focus:ring-[#9E6E46]/25"
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <label className="block text-xs font-semibold text-[#3B2518]">
-                  كلمة المرور {tab === "signup" ? "(٦ أحرف على الأقل)" : ""}
-                </label>
-                {tab === "signin" && (
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mb-4 rounded-2xl border border-[#A63A3A]/35 bg-[#FDF2EF] px-3.5 py-3 text-xs font-medium leading-relaxed text-[#7B2323]"
+            >
+              <p>{errorMsg}</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {isUnauthorizedDomainError && currentHost && (
                   <button
                     type="button"
-                    disabled={isBusy}
-                    onClick={handlePasswordReset}
-                    className="text-[11px] font-semibold text-[#8C5E3A] transition hover:text-[#3B2518] disabled:opacity-50"
+                    onClick={() => void handleCopyText(currentHost, "host")}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#7B2323] px-3 text-[11px] font-bold text-white transition active:scale-95"
                   >
-                    {busyReset ? "جارٍ الإرسال..." : "نسيت كلمة المرور؟"}
+                    {copiedHost ? <Check className="size-3" /> : <Copy className="size-3" />}
+                    <span>{copiedHost ? "تم النسخ" : `نسخ ${currentHost}`}</span>
                   </button>
                 )}
-              </div>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-[#9E6E46]" />
-                <input
-                  type={showPassword ? "text" : "password"}
-                  dir="ltr"
-                  required
-                  minLength={6}
-                  maxLength={72}
-                  autoComplete={tab === "signup" ? "new-password" : "current-password"}
-                  value={password}
-                  onFocus={() => setTemporaryReaction("shy", "shy")}
-                  onBlur={releaseReaction}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="h-12 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pl-11 pr-10 text-left text-sm text-[#3B2518] outline-none transition placeholder:text-[#755B4A]/65 focus:border-[#4A3222] focus:ring-2 focus:ring-[#9E6E46]/25"
-                />
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                  className="absolute left-3 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-[#755B4A] transition hover:text-[#3B2518]"
+                  onClick={() => void handleCopyText(window.location.href, "url")}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#7B2323]/30 bg-white/80 px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95"
                 >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  {copiedUrl ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  <span>{copiedUrl ? "تم النسخ" : "نسخ الرابط لفتحه في Safari / Chrome"}</span>
                 </button>
               </div>
             </div>
-
-            <button
-              type="submit"
-              disabled={isBusy}
-              className="mt-1 flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-5 text-[15px] font-extrabold text-[#FAF6EE] shadow-[0_12px_28px_-12px_rgba(59,37,24,0.5)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-65"
-            >
-              {busyEmail ? (
-                <>
-                  <LoaderCircle className="size-5 animate-spin" />
-                  <span>{tab === "signup" ? "جارٍ إنشاء الحساب..." : "جارٍ تسجيل الدخول..."}</span>
-                </>
-              ) : (
-                <span>{tab === "signup" ? "إنشاء الحساب والمتابعة" : "تسجيل الدخول"}</span>
-              )}
-            </button>
-          </form>
-
-          {/* Divider + Google Sign-In */}
-          <div className="my-4 flex items-center gap-3">
-            <span className="h-px flex-1 bg-[#9E6E46]/30" />
-            <span className="text-[11px] font-medium text-[#755B4A]">أو الدخول السريع</span>
-            <span className="h-px flex-1 bg-[#9E6E46]/30" />
-          </div>
+          )}
 
           <button
             type="button"
-            disabled={isBusy}
+            disabled={busyGoogle}
             onClick={handleGoogleSignIn}
             onMouseEnter={() => setTemporaryReaction("happy", "happy")}
             onMouseLeave={releaseReaction}
-            className="flex h-[50px] w-full items-center justify-center gap-3 rounded-2xl border border-[#9E6E46]/45 bg-[#FAF6EE] px-5 text-[14.5px] font-bold text-[#3B2518] shadow-[0_8px_20px_-12px_rgba(59,37,24,0.22)] transition hover:bg-[#EFE6D5] active:scale-[0.985] disabled:opacity-70"
+            className="flex h-[54px] w-full items-center justify-center gap-3 rounded-2xl bg-[#4A3222] px-5 text-[15px] font-extrabold text-[#FAF6EE] shadow-[0_14px_30px_-14px_rgba(59,37,24,0.55)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-70"
           >
             {busyGoogle ? (
-              <LoaderCircle className="size-5 animate-spin text-[#4A3222]" />
+              <LoaderCircle className="size-5 animate-spin text-[#FAF6EE]" />
             ) : (
-              <svg
-                aria-hidden="true"
-                width="19"
-                height="19"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  fill="#4285F4"
-                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                />
-              </svg>
+              <span className="grid size-7 place-items-center rounded-full bg-white shadow-xs">
+                <svg
+                  aria-hidden="true"
+                  width="17"
+                  height="17"
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                  />
+                </svg>
+              </span>
             )}
             <span>{busyGoogle ? "جارٍ تسجيل الدخول..." : "المتابعة بحساب Google"}</span>
           </button>
 
-          {/* Subtle Trust Footer */}
           <div className="mt-5 flex items-center justify-center gap-2 border-t border-[#9E6E46]/25 pt-4 text-[11.5px] text-[#755B4A]">
             <ShieldCheck className="size-4 shrink-0 text-[#9E6E46]" />
-            <span>حساب موثّق بكلمة مرور مشفّرة ومزامن عبر أجهزتك</span>
+            <span>دخول آمن وموثّق عبر Google فقط</span>
           </div>
         </section>
       </div>

@@ -1,10 +1,9 @@
 import React from "react";
-import { Clapperboard, Clock, Crown, KeyRound, Lock } from "lucide-react";
+import { AlertTriangle, Clock, Crown, KeyRound, Lock } from "lucide-react";
 import {
-  AD_REWARD_KEYS,
   FREE_KEYS_CAP,
-  MAX_DAILY_REWARDED_ADS,
   MAX_KEYS,
+  MAX_UNPLAYED_UNLOCKED_STAGES,
   STAGE_UNLOCK_COST,
 } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
@@ -17,10 +16,8 @@ interface KeysHeaderStripProps {
   isFreeCapReached?: boolean;
   freeKeysCap?: number;
   countdownText: string;
-  adsWatchedToday?: number;
-  maxDailyAds?: number;
-  isDailyAdLimitReached?: boolean;
-  onWatchAd: () => void;
+  unplayedCount?: number;
+  maxUnplayed?: number;
   className?: string;
 }
 
@@ -30,27 +27,26 @@ export function KeysHeaderStrip({
   isFreeCapReached,
   freeKeysCap = FREE_KEYS_CAP,
   countdownText,
-  adsWatchedToday = 0,
-  maxDailyAds = MAX_DAILY_REWARDED_ADS,
-  isDailyAdLimitReached = false,
-  onWatchAd,
+  unplayedCount = 0,
+  maxUnplayed = MAX_UNPLAYED_UNLOCKED_STAGES,
   className,
 }: KeysHeaderStripProps) {
   const freeStopped = isFreeCapReached ?? keys >= freeKeysCap;
   const displayCap = keys > MAX_KEYS ? keys : keys > freeKeysCap ? MAX_KEYS : freeKeysCap;
+  const limitReached = unplayedCount >= maxUnplayed;
 
   return (
     <div
       className={cn(
-        "mt-2 rounded-2xl border border-border/80 bg-card/90 px-2.5 py-1.5 text-xs",
+        "mt-2 rounded-2xl border border-border/80 bg-card/90 px-3 py-2 text-xs",
         className,
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5 sm:gap-3.5">
           <div
             className="flex items-center gap-1.5 font-bold text-foreground"
-            title={`المفاتيح العادية (${keys} · الحد المجاني ${freeKeysCap} والحد الأقصى بالإعلانات ${MAX_KEYS})`}
+            title={`المفاتيح العادية (${keys} · الحد المجاني ${freeKeysCap})`}
           >
             <KeyRound className="size-3.5 shrink-0 text-primary" />
             <span className="font-display tabular-nums">
@@ -60,7 +56,7 @@ export function KeysHeaderStrip({
 
           <div
             className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground"
-            title={`مفتاح مجاني كل 15 دقيقة حتى ${freeKeysCap} مفاتيح (وتصل بالإعلانات إلى ${MAX_KEYS})`}
+            title={`مفتاح مجاني كل 15 دقيقة حتى ${freeKeysCap} مفاتيح`}
           >
             <Clock className="size-3 shrink-0" />
             <span className="font-display tabular-nums">
@@ -81,32 +77,23 @@ export function KeysHeaderStrip({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onWatchAd}
-          title={
-            isDailyAdLimitReached
-              ? `انتهى حد الإعلانات اليوم (${adsWatchedToday}/${maxDailyAds})`
-              : `شاهد إعلان (+${AD_REWARD_KEYS} مفتاح) · ${adsWatchedToday}/${maxDailyAds} اليوم`
-          }
-          className={cn(
-            "inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold transition active:scale-95 whitespace-nowrap",
-            isDailyAdLimitReached
-              ? "bg-muted text-muted-foreground hover:bg-muted/80"
-              : "bg-primary/12 text-primary hover:bg-primary/20",
-          )}
-        >
-          <Clapperboard className="size-3.5 shrink-0" />
-          <span>
-            {isDailyAdLimitReached
-              ? `حد اليوم (${maxDailyAds}/${maxDailyAds})`
-              : `شاهد إعلان +${AD_REWARD_KEYS}`}
-          </span>
-        </button>
+        {unplayedCount > 0 && (
+          <div
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 rounded-xl px-2 py-0.5 text-[10.5px] font-bold whitespace-nowrap",
+              limitReached
+                ? "bg-destructive/12 text-destructive"
+                : "bg-muted text-muted-foreground",
+            )}
+            title={`المراحل المفتوحة التي لم تُلعب بعد (${unplayedCount}/${maxUnplayed})`}
+          >
+            {limitReached && <AlertTriangle className="size-3 shrink-0" />}
+            <span>
+              غير مُنجزة {unplayedCount}/{maxUnplayed}
+            </span>
+          </div>
+        )}
       </div>
-      <p className="mt-1 text-end text-[10px] leading-tight text-muted-foreground">
-        لا تدخل رقم هاتفك بأي صفحة إعلان
-      </p>
     </div>
   );
 }
@@ -118,31 +105,27 @@ interface UnlockStagePanelProps {
   isFreeCapReached?: boolean;
   freeKeysCap?: number;
   countdownText: string;
-  adsWatchedToday?: number;
-  maxDailyAds?: number;
-  isDailyAdLimitReached?: boolean;
+  unplayedCount?: number;
+  maxUnplayed?: number;
   onUnlockNormal: () => void;
   onUnlockGolden: () => void;
-  onWatchAd: () => void;
 }
 
 export function UnlockStagePanel({
   keys,
   goldenKeys,
-  isFull,
   isFreeCapReached,
   freeKeysCap = FREE_KEYS_CAP,
   countdownText,
-  adsWatchedToday = 0,
-  maxDailyAds = MAX_DAILY_REWARDED_ADS,
-  isDailyAdLimitReached = false,
+  unplayedCount = 0,
+  maxUnplayed = MAX_UNPLAYED_UNLOCKED_STAGES,
   onUnlockNormal,
   onUnlockGolden,
-  onWatchAd,
 }: UnlockStagePanelProps) {
   const hasEnoughKeys = keys >= STAGE_UNLOCK_COST;
   const freeStopped = isFreeCapReached ?? keys >= freeKeysCap;
   const displayCap = keys > MAX_KEYS ? keys : keys > freeKeysCap ? MAX_KEYS : freeKeysCap;
+  const unplayedLimitReached = unplayedCount >= maxUnplayed;
 
   return (
     <div className="mt-5 space-y-3">
@@ -156,7 +139,23 @@ export function UnlockStagePanel({
         </span>
       </div>
 
-      {!hasEnoughKeys && (
+      {unplayedLimitReached && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-destructive/35 bg-destructive/10 px-4 py-3 text-right"
+        >
+          <p className="flex items-center gap-1.5 text-xs font-bold text-destructive">
+            <AlertTriangle className="size-4 shrink-0" />
+            <span>عندك مرحلتين مفتوحتين وما كملتهن!</span>
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-foreground/85">
+            كمّل وحدة منهن على الأقل حتى تقدر تفتح مرحلة ثالثة (المسموح {maxUnplayed} مراحل
+            مفتوحة غير مُنجزة فقط).
+          </p>
+        </div>
+      )}
+
+      {!unplayedLimitReached && !hasEnoughKeys && (
         <div
           role="alert"
           className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-right"
@@ -165,27 +164,14 @@ export function UnlockStagePanel({
             ما عندك مفاتيح كافية لفتح هذه المرحلة
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-foreground/85">
-            تحتاج إلى{" "}
-            <b className="font-display">{STAGE_UNLOCK_COST}</b> مفاتيح، ورصيدك الحالي{" "}
-            <b className="font-display">{keys}</b> فقط. شاهد إعلاناً لتحصل على{" "}
-            <b className="font-display">+{AD_REWARD_KEYS}</b> مفتاح أو انتظر المفتاح المجاني خلال{" "}
+            تحتاج إلى <b className="font-display">{STAGE_UNLOCK_COST}</b> مفاتيح، ورصيدك الحالي{" "}
+            <b className="font-display">{keys}</b> فقط. انتظر المفتاح المجاني كل 15 دقيقة (القادم
+            خلال{" "}
             <b className="font-display tabular-nums" dir="ltr">
               {countdownText}
             </b>
-            .
+            ) أو افتح بمفتاح ذهبي.
           </p>
-        </div>
-      )}
-
-      {isDailyAdLimitReached && (
-        <div
-          role="status"
-          className="rounded-2xl border border-border bg-muted/60 px-4 py-2.5 text-right text-[11px] leading-relaxed text-muted-foreground"
-        >
-          <b className="text-foreground">
-            وصلت للحد الأقصى للإعلانات اليوم ({maxDailyAds}/{maxDailyAds}).
-          </b>{" "}
-          حاول غداً أو انتظر المفتاح المجاني كل 15 دقيقة (الحد {freeKeysCap}).
         </div>
       )}
 
@@ -193,6 +179,7 @@ export function UnlockStagePanel({
         {hasEnoughKeys && (
           <Button
             type="button"
+            disabled={unplayedLimitReached}
             onClick={onUnlockNormal}
             className="h-12 w-full rounded-2xl text-sm font-bold"
           >
@@ -204,6 +191,7 @@ export function UnlockStagePanel({
         {goldenKeys > 0 && (
           <Button
             type="button"
+            disabled={unplayedLimitReached}
             variant={hasEnoughKeys ? "secondary" : "default"}
             onClick={onUnlockGolden}
             className={cn(
@@ -215,26 +203,6 @@ export function UnlockStagePanel({
             افتح بمفتاح ذهبي (1 من {goldenKeys})
           </Button>
         )}
-
-        <div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onWatchAd}
-            disabled={isFull && !isDailyAdLimitReached}
-            className="h-12 w-full rounded-2xl text-sm font-bold"
-          >
-            <Clapperboard className="size-4" />
-            {isDailyAdLimitReached
-              ? `انتهى حد الإعلانات اليوم (${adsWatchedToday}/${maxDailyAds})`
-              : isFull
-                ? `رصيد المفاتيح ممتلئ (${MAX_KEYS}/${MAX_KEYS})`
-                : `شاهد إعلان واحصل على +${AD_REWARD_KEYS} مفتاح (${adsWatchedToday}/${maxDailyAds})`}
-          </Button>
-          <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
-            لا تدخل رقم هاتفك بأي صفحة إعلان
-          </p>
-        </div>
       </div>
 
       {!freeStopped ? (
@@ -246,11 +214,9 @@ export function UnlockStagePanel({
           </span>
         </p>
       ) : (
-        !isFull && (
-          <p className="text-center text-[11px] text-muted-foreground">
-            الحد المجاني {freeKeysCap} مفاتيح — تقدر تشاهد إعلانات وتوصّلها إلى {MAX_KEYS}
-          </p>
-        )
+        <p className="text-center text-[11px] text-muted-foreground">
+          مفاتيحك المجانية ممتلئة (الحد المجاني {freeKeysCap})
+        </p>
       )}
     </div>
   );

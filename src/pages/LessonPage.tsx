@@ -42,7 +42,6 @@ import {
 } from "../lib/path";
 import { getLangInfo, getLocalizedLangName, speak, stopAllSpeech, usePrefs } from "../lib/prefs";
 import { pathStageQuery } from "../lib/queries";
-import { useRewardedAdWatch } from "../lib/rewardedAds";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
 import { useStageKeys } from "../lib/stageKeys";
 import {
@@ -75,12 +74,6 @@ export function LessonPage() {
   const { progress, ready: pathReady, complete, recordPartialStar } = usePathProgress(lang);
   const stageKeys = useStageKeys(lang);
   const [retryKey, setRetryKey] = useState(0);
-
-  const handleWatchAd = useRewardedAdWatch({
-    isDailyAdLimitReached: stageKeys.isDailyAdLimitReached,
-    maxDailyAds: stageKeys.maxDailyAds,
-    rewardFromAd: stageKeys.rewardFromAd,
-  });
 
   const isValidNode = Number.isInteger(node) && node >= 0 && node < 936;
   const info = parseNode(isValidNode ? node : 0);
@@ -131,10 +124,8 @@ export function LessonPage() {
             goldenKeys={stageKeys.goldenKeys}
             isFull={stageKeys.isFull}
             countdownText={stageKeys.countdownText}
-            adsWatchedToday={stageKeys.adsWatchedToday}
-            maxDailyAds={stageKeys.maxDailyAds}
-            isDailyAdLimitReached={stageKeys.isDailyAdLimitReached}
-            onWatchAd={handleWatchAd}
+            unplayedCount={stageKeys.unplayedUnlockedCount}
+            maxUnplayed={stageKeys.maxUnplayedStages}
           />
           <div className="surface rounded-3xl p-5 text-center">
             <Lock className="mx-auto size-10 text-muted-foreground" />
@@ -147,13 +138,14 @@ export function LessonPage() {
               goldenKeys={stageKeys.goldenKeys}
               isFull={stageKeys.isFull}
               countdownText={stageKeys.countdownText}
-              adsWatchedToday={stageKeys.adsWatchedToday}
-              maxDailyAds={stageKeys.maxDailyAds}
-              isDailyAdLimitReached={stageKeys.isDailyAdLimitReached}
+              unplayedCount={stageKeys.unplayedUnlockedCount}
+              maxUnplayed={stageKeys.maxUnplayedStages}
               onUnlockNormal={() => {
                 const res = stageKeys.unlockWithKeys(node, "normal");
                 if (res.ok) {
                   toast.success("تم فتح المرحلة بنجاح!");
+                } else if (res.reason === "too_many_unplayed") {
+                  toast.error("عندك مرحلتين مفتوحتين وما كملتهن! كمّل وحدة منهن قبل فتح مرحلة ثالثة.");
                 } else {
                   toast.error("ما عندك مفاتيح كافية لفتح هذه المرحلة");
                 }
@@ -162,11 +154,12 @@ export function LessonPage() {
                 const res = stageKeys.unlockWithKeys(node, "golden");
                 if (res.ok) {
                   toast.success("تم فتح المرحلة بالمفتاح الذهبي!");
+                } else if (res.reason === "too_many_unplayed") {
+                  toast.error("عندك مرحلتين مفتوحتين وما كملتهن! كمّل وحدة منهن قبل فتح مرحلة ثالثة.");
                 } else {
                   toast.error("لا يوجد لديك مفتاح ذهبي");
                 }
               }}
-              onWatchAd={handleWatchAd}
             />
             <Button asChild variant="ghost" className="mt-4 h-11 w-full rounded-2xl">
               <Link to="/learn">رجوع للمسار</Link>

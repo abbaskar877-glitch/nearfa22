@@ -50,7 +50,6 @@ import {
   pathStoryQuery,
   type PathStorySummary,
 } from "../lib/queries";
-import { useRewardedAdWatch } from "../lib/rewardedAds";
 import { useStageKeys } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
 
@@ -113,12 +112,6 @@ export function LearnPage() {
     }
     return map;
   }, [levelStoriesQuery.data]);
-
-  const handleWatchAd = useRewardedAdWatch({
-    isDailyAdLimitReached: stageKeys.isDailyAdLimitReached,
-    maxDailyAds: stageKeys.maxDailyAds,
-    rewardFromAd: stageKeys.rewardFromAd,
-  });
 
   useEffect(() => {
     if (!prefsReady || !pathReady) return;
@@ -228,10 +221,8 @@ export function LearnPage() {
           goldenKeys={stageKeys.goldenKeys}
           isFull={stageKeys.isFull}
           countdownText={stageKeys.countdownText}
-          adsWatchedToday={stageKeys.adsWatchedToday}
-          maxDailyAds={stageKeys.maxDailyAds}
-          isDailyAdLimitReached={stageKeys.isDailyAdLimitReached}
-          onWatchAd={handleWatchAd}
+          unplayedCount={stageKeys.unplayedUnlockedCount}
+          maxUnplayed={stageKeys.maxUnplayedStages}
         />
       </div>
 
@@ -491,13 +482,14 @@ export function LearnPage() {
           goldenKeys={stageKeys.goldenKeys}
           isKeysFull={stageKeys.isFull}
           countdownText={stageKeys.countdownText}
-          adsWatchedToday={stageKeys.adsWatchedToday}
-          maxDailyAds={stageKeys.maxDailyAds}
-          isDailyAdLimitReached={stageKeys.isDailyAdLimitReached}
+          unplayedCount={stageKeys.unplayedUnlockedCount}
+          maxUnplayed={stageKeys.maxUnplayedStages}
           onUnlockNormal={() => {
             const res = stageKeys.unlockWithKeys(selectedNode.node, "normal");
             if (res.ok) {
               toast.success("تم فتح المرحلة بنجاح!");
+            } else if (res.reason === "too_many_unplayed") {
+              toast.error("عندك مرحلتين مفتوحتين وما كملتهن! كمّل وحدة منهن قبل فتح مرحلة ثالثة.");
             } else {
               toast.error("ما عندك مفاتيح كافية لفتح هذه المرحلة");
             }
@@ -506,11 +498,12 @@ export function LearnPage() {
             const res = stageKeys.unlockWithKeys(selectedNode.node, "golden");
             if (res.ok) {
               toast.success("تم فتح المرحلة بالمفتاح الذهبي!");
+            } else if (res.reason === "too_many_unplayed") {
+              toast.error("عندك مرحلتين مفتوحتين وما كملتهن! كمّل وحدة منهن قبل فتح مرحلة ثالثة.");
             } else {
               toast.error("لا يوجد لديك مفتاح ذهبي");
             }
           }}
-          onWatchAd={handleWatchAd}
           onClose={() => setSelectedNode(null)}
         />
       )}
@@ -967,12 +960,10 @@ function NodePreviewSheet({
   goldenKeys,
   isKeysFull,
   countdownText,
-  adsWatchedToday,
-  maxDailyAds,
-  isDailyAdLimitReached,
+  unplayedCount,
+  maxUnplayed,
   onUnlockNormal,
   onUnlockGolden,
-  onWatchAd,
   onClose,
 }: {
   nodeInfo: PathNode;
@@ -983,12 +974,10 @@ function NodePreviewSheet({
   goldenKeys: number;
   isKeysFull: boolean;
   countdownText: string;
-  adsWatchedToday: number;
-  maxDailyAds: number;
-  isDailyAdLimitReached: boolean;
+  unplayedCount: number;
+  maxUnplayed: number;
   onUnlockNormal: () => void;
   onUnlockGolden: () => void;
-  onWatchAd: () => void;
   onClose: () => void;
 }) {
   const stageNum = nodeInfo.kind === "stage" ? nodeInfo.stage : nodeInfo.stages[0];
@@ -1111,12 +1100,10 @@ function NodePreviewSheet({
             goldenKeys={goldenKeys}
             isFull={isKeysFull}
             countdownText={countdownText}
-            adsWatchedToday={adsWatchedToday}
-            maxDailyAds={maxDailyAds}
-            isDailyAdLimitReached={isDailyAdLimitReached}
+            unplayedCount={unplayedCount}
+            maxUnplayed={maxUnplayed}
             onUnlockNormal={onUnlockNormal}
             onUnlockGolden={onUnlockGolden}
-            onWatchAd={onWatchAd}
           />
         ) : (
           <div className="mt-5 space-y-2">

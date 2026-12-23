@@ -1015,5 +1015,71 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(userId) && isPrimaryAdmin();
     }
+
+    match /broadcasts/{broadcastId} {
+      allow get, list: if isPrimaryAdmin()
+        || (
+          existing().active == true
+          && (
+            existing().targetMode == 'all'
+            || (isVerified() && (
+              request.auth.uid in existing().targetUserIds
+              || request.auth.token.email in existing().targetEmails
+            ))
+          )
+        );
+      allow create: if isPrimaryAdmin()
+        && isValidId(broadcastId)
+        && incoming().keys().hasOnly([
+          'id', 'title', 'body', 'targetMode', 'targetUserIds', 'targetEmails',
+          'pollQuestion', 'pollOptions', 'active', 'createdByUid', 'createdByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().id == broadcastId
+        && incoming().title is string && incoming().title.size() <= 200
+        && incoming().body is string && incoming().body.size() <= 2000
+        && (incoming().title.size() > 0 || incoming().body.size() > 0)
+        && incoming().targetMode in ['all', 'users']
+        && incoming().targetUserIds is list && incoming().targetUserIds.size() <= 50
+        && incoming().targetEmails is list && incoming().targetEmails.size() <= 50
+        && incoming().pollQuestion is string && incoming().pollQuestion.size() <= 240
+        && incoming().pollOptions is list && incoming().pollOptions.size() <= 8
+        && incoming().active is bool
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isPrimaryAdmin()
+        && isValidId(broadcastId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt'])
+        && incoming().active is bool
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(broadcastId) && isPrimaryAdmin();
+
+      match /votes/{userId} {
+        allow get: if isValidId(broadcastId) && isValidId(userId) && (isPrimaryAdmin() || (isSignedIn() && request.auth.uid == userId));
+        allow list: if isValidId(broadcastId) && isPrimaryAdmin();
+        allow create, update: if isValidId(broadcastId)
+          && isValidId(userId)
+          && isSignedIn()
+          && request.auth.uid == userId
+          && incoming().keys().hasOnly(['optionId', 'updatedAt'])
+          && incoming().optionId is string && incoming().optionId.size() >= 1 && incoming().optionId.size() <= 40
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(broadcastId) && isValidId(userId) && isPrimaryAdmin();
+      }
+
+      match /dismissals/{userId} {
+        allow get: if isValidId(broadcastId) && isValidId(userId) && (isPrimaryAdmin() || (isSignedIn() && request.auth.uid == userId));
+        allow list: if isValidId(broadcastId) && isPrimaryAdmin();
+        allow create, update: if isValidId(broadcastId)
+          && isValidId(userId)
+          && isSignedIn()
+          && request.auth.uid == userId
+          && incoming().keys().hasOnly(['dismissedAt'])
+          && incoming().dismissedAt == request.time;
+        allow delete: if isValidId(broadcastId) && isValidId(userId) && isPrimaryAdmin();
+      }
+    }
   }
 }

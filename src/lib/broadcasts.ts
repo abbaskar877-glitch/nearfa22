@@ -1,5 +1,21 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from "firebase/firestore";
 import type { AuthUser } from "./auth";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
+import { auth, db } from "./firebase";
 import { getAdminIdToken } from "./moderationAdmin";
 
 export type BroadcastTargetMode = "all" | "users";
@@ -38,7 +54,37 @@ export interface AdminBroadcastItem {
 }
 
 const GUEST_DISMISSED_KEY = "nearfa-dismissed-broadcasts-v1";
+const MY_VOTES_KEY = "nearfa-broadcast-votes-v1";
 export const BROADCASTS_UPDATED_EVENT = "nearfa-broadcasts-updated";
+const BROADCASTS_COL = () => collection(db, "broadcasts");
+const PRIMARY_ADMIN_EMAIL = "ak44801991@gmail.com";
+
+function toEpochMs(val: unknown): number {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (val instanceof Timestamp) return val.toMillis();
+  if (
+    val &&
+    typeof val === "object" &&
+    "toMillis" in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === "function"
+  ) {
+    return Number((val as { toMillis: () => number }).toMillis()) || 0;
+  }
+  return Date.now();
+}
+
+function makeBroadcastId(): string {
+  return `bc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function requirePrimaryAdminFirebase(): { uid: string; email: string } {
+  const fb = auth.currentUser;
+  const email = (fb?.email || "").trim().toLowerCase();
+  if (!fb || !fb.emailVerified || email !== PRIMARY_ADMIN_EMAIL) {
+    throw new Error("صلاحية المطوّر غير مفعّلة. سجّل الدخول بحساب المطوّر عبر Google.");
+  }
+  return { uid: fb.uid, email };
+}
 
 function readGuestDismissed(): string[] {
   try {
@@ -63,6 +109,66 @@ function addGuestDismissed(id: string): void {
   }
 }
 
+function readLocalVoteMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(MY_VOTES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    return parsed as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalVote(broadcastId: string, optionId: string): void {
+  try {
+    const map = readLocalVoteMap();
+    map[broadcastId] = optionId;
+    localStorage.setItem(MY_VOTES_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function mapBroadcastDocToPublic(
+  id: string,
+  data: Record<string, unknown>,
+  myVote: string | null,
+): PublicBroadcastItem {
+  const rawOpts = Array.isArray(data.pollOptions) ? data.pollOptions : [];
+  const pollOptions: PublicBroadcastPollOption[] = rawOpts
+    .map((opt, idx) => {
+      if (!opt || typeof opt !== "object") return null;
+      const rec = opt as Record<string, unknown>;
+      const optId = typeof rec.id === "string" && rec.id ? rec.id : `opt_${idx + 1}`;
+      const label = typeof rec.label === "string" ? rec.label.trim() : "";
+      if (!label) return null;
+      return { id: optId, label, votes: myVote === optId ? 1 : 0 };
+    })
+    .filter((x): x is PublicBroadcastPollOption => Boolean(x));
+
+  return {
+    id,
+    title: typeof data.title === "string" ? data.title : "",
+    body: typeof data.body === "string" ? data.body : "",
+    pollQuestion: typeof data.pollQuestion === "string" && data.pollQuestion.trim() ? data.pollQuestion.trim() : undefined,
+    pollOptions,
+    totalVotes: myVote ? 1 : 0,
+    myVote,
+    createdAt: toEpochMs(data.createdAt),
+  };
+}
+
+function friendlyFirestoreBroadcastError(err: unknown, fallback: string): string {
+  const code = (err as { code?: string })?.code || "";
+  if (code === "permission-denied" || /insufficient permissions/i.test(String(err))) {
+    return "قواعد الأمان تمنع تنفيذ العملية حالياً. أعد المحاولة بعد تحديث القواعد.";
+  }
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
 async function getAdminHeaders(): Promise<Record<string, string>> {
   const token = await getAdminIdToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
@@ -73,6 +179,73 @@ export async function fetchActiveBroadcasts(params: {
   uiLang: string;
   uiLangName?: string;
 }): Promise<PublicBroadcastItem[]> {
+  const dismissedLocal = new Set(readGuestDismissed());
+  const localVotes = readLocalVoteMap();
+
+  try {
+    const byId = new Map<string, Record<string, unknown>>();
+    const qAll = query(
+      BROADCASTS_COL(),
+      where("active", "==", true),
+      where("targetMode", "==", "all"),
+      limit(10),
+    );
+    const allSnap = await getDocs(qAll);
+    allSnap.forEach((d) => {
+      byId.set(d.id, d.data() as Record<string, unknown>);
+    });
+
+    const fbUser = auth.currentUser;
+    if (fbUser?.emailVerified) {
+      const qMine = query(
+        BROADCASTS_COL(),
+        where("active", "==", true),
+        where("targetUserIds", "array-contains", fbUser.uid),
+        limit(10),
+      );
+      const mineSnap = await getDocs(qMine).catch(() => null);
+      mineSnap?.forEach((d) => {
+        byId.set(d.id, d.data() as Record<string, unknown>);
+      });
+    }
+
+    const activeEntries = Array.from(byId.entries())
+      .filter(([id]) => !dismissedLocal.has(id))
+      .sort((a, b) => toEpochMs(b[1].createdAt) - toEpochMs(a[1].createdAt))
+      .slice(0, 5);
+
+    const results: PublicBroadcastItem[] = [];
+    for (const [id, data] of activeEntries) {
+      let myVote: string | null = localVotes[id] ?? null;
+      if (fbUser) {
+        try {
+          const dismissSnap = await getDoc(doc(db, "broadcasts", id, "dismissals", fbUser.uid));
+          if (dismissSnap.exists()) {
+            addGuestDismissed(id);
+            continue;
+          }
+          if (!myVote) {
+            const voteSnap = await getDoc(doc(db, "broadcasts", id, "votes", fbUser.uid));
+            if (voteSnap.exists()) {
+              const optId = (voteSnap.data() as { optionId?: unknown }).optionId;
+              if (typeof optId === "string" && optId) {
+                myVote = optId;
+                saveLocalVote(id, optId);
+              }
+            }
+          }
+        } catch {
+          // keep local state if subcollection lookup fails
+        }
+      }
+      results.push(mapBroadcastDocToPublic(id, data, myVote));
+    }
+
+    if (results.length > 0) return results;
+  } catch {
+    // Fallback to Express backend if Firestore query fails
+  }
+
   const headers = params.user ? await getVerifiedCallerAuthHeaders(params.user) : {};
   const qs = new URLSearchParams({
     lang: params.uiLang || "ar",
@@ -86,8 +259,7 @@ export async function fetchActiveBroadcasts(params: {
     if (!res.ok) return [];
     const data = (await res.json()) as { broadcasts?: PublicBroadcastItem[] };
     const list = Array.isArray(data.broadcasts) ? data.broadcasts : [];
-    const guestDismissed = new Set(readGuestDismissed());
-    return list.filter((b) => !guestDismissed.has(b.id));
+    return list.filter((b) => !dismissedLocal.has(b.id));
   } catch {
     return [];
   }
@@ -95,6 +267,12 @@ export async function fetchActiveBroadcasts(params: {
 
 export async function dismissBroadcast(user: AuthUser | null, broadcastId: string): Promise<void> {
   addGuestDismissed(broadcastId);
+  const fbUser = auth.currentUser;
+  if (fbUser) {
+    await setDoc(doc(db, "broadcasts", broadcastId, "dismissals", fbUser.uid), {
+      dismissedAt: serverTimestamp(),
+    }).catch(() => {});
+  }
   if (!user) return;
   const headers = await getVerifiedCallerAuthHeaders(user);
   if (!headers.Authorization) return;
@@ -110,8 +288,39 @@ export async function voteOnBroadcast(params: {
   optionId: string;
   uiLang: string;
 }): Promise<PublicBroadcastItem> {
-  if (!params.user) {
+  const fbUser = auth.currentUser;
+  if (!params.user && !fbUser) {
     throw new Error("سجّل الدخول للمشاركة في التصويت.");
+  }
+
+  if (fbUser) {
+    try {
+      await setDoc(doc(db, "broadcasts", params.broadcastId, "votes", fbUser.uid), {
+        optionId: params.optionId,
+        updatedAt: serverTimestamp(),
+      });
+      saveLocalVote(params.broadcastId, params.optionId);
+      const snap = await getDoc(doc(db, "broadcasts", params.broadcastId));
+      if (snap.exists()) {
+        return mapBroadcastDocToPublic(
+          snap.id,
+          snap.data() as Record<string, unknown>,
+          params.optionId,
+        );
+      }
+    } catch (err) {
+      // Try backend fallback below if Firestore rules aren't updated yet
+      if (
+        !(err as { code?: string })?.code ||
+        (err as { code?: string }).code !== "permission-denied"
+      ) {
+        // continue to fallback
+      }
+    }
+  }
+
+  if (!params.user) {
+    throw new Error("تعذّر تسجيل التصويت حالياً.");
   }
   const headers = await getVerifiedCallerAuthHeaders(params.user);
   if (!headers.Authorization) {
@@ -135,19 +344,86 @@ export async function voteOnBroadcast(params: {
   if (!res.ok || !data.broadcast) {
     throw new Error(data.error || "تعذّر تسجيل التصويت حالياً.");
   }
+  saveLocalVote(params.broadcastId, params.optionId);
   return data.broadcast;
 }
 
 export async function listBroadcastsAdminClient(): Promise<AdminBroadcastItem[]> {
-  const headers = await getAdminHeaders();
-  if (!headers.Authorization) throw new Error("صلاحية المطوّر غير مفعّلة.");
-  const res = await fetch("/api/admin/broadcasts", { headers, cache: "no-store" });
-  const data = (await res.json().catch(() => ({}))) as {
-    broadcasts?: AdminBroadcastItem[];
-    error?: string;
-  };
-  if (!res.ok) throw new Error(data.error || "تعذّر تحميل الإشعارات.");
-  return Array.isArray(data.broadcasts) ? data.broadcasts : [];
+  requirePrimaryAdminFirebase();
+  try {
+    const q = query(BROADCASTS_COL(), orderBy("createdAt", "desc"), limit(50));
+    const snap = await getDocs(q);
+    const items: AdminBroadcastItem[] = [];
+    for (const d of snap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const rawOpts = Array.isArray(data.pollOptions) ? data.pollOptions : [];
+      const pollOptions = rawOpts
+        .map((opt, idx) => {
+          if (!opt || typeof opt !== "object") return null;
+          const rec = opt as Record<string, unknown>;
+          const id = typeof rec.id === "string" && rec.id ? rec.id : `opt_${idx + 1}`;
+          const label = typeof rec.label === "string" ? rec.label.trim() : "";
+          return label ? { id, label } : null;
+        })
+        .filter((x): x is { id: string; label: string } => Boolean(x));
+
+      const voteCounts: Record<string, number> = {};
+      let totalVotes = 0;
+      let dismissCount = 0;
+
+      if (pollOptions.length > 0) {
+        const votesSnap = await getDocs(query(collection(db, "broadcasts", d.id, "votes"), limit(200))).catch(() => null);
+        votesSnap?.forEach((vDoc) => {
+          const optId = (vDoc.data() as { optionId?: unknown }).optionId;
+          if (typeof optId === "string" && optId) {
+            voteCounts[optId] = (voteCounts[optId] || 0) + 1;
+            totalVotes += 1;
+          }
+        });
+      }
+      const dismissSnap = await getDocs(query(collection(db, "broadcasts", d.id, "dismissals"), limit(200))).catch(() => null);
+      if (dismissSnap) dismissCount = dismissSnap.size;
+
+      items.push({
+        id: d.id,
+        title: typeof data.title === "string" ? data.title : "",
+        body: typeof data.body === "string" ? data.body : "",
+        targetMode: data.targetMode === "users" ? "users" : "all",
+        targetUserIds: Array.isArray(data.targetUserIds)
+          ? data.targetUserIds.filter((x): x is string => typeof x === "string")
+          : [],
+        targetEmails: Array.isArray(data.targetEmails)
+          ? data.targetEmails.filter((x): x is string => typeof x === "string")
+          : [],
+        pollQuestion:
+          typeof data.pollQuestion === "string" && data.pollQuestion.trim()
+            ? data.pollQuestion.trim()
+            : undefined,
+        pollOptions,
+        voteCounts,
+        totalVotes,
+        dismissCount,
+        active: Boolean(data.active),
+        createdAt: toEpochMs(data.createdAt),
+      });
+    }
+    return items;
+  } catch (err) {
+    const headers = await getAdminHeaders();
+    if (headers.Authorization) {
+      try {
+        const res = await fetch("/api/admin/broadcasts", { headers, cache: "no-store" });
+        const data = (await res.json().catch(() => ({}))) as {
+          broadcasts?: AdminBroadcastItem[];
+          error?: string;
+        };
+        if (res.ok && Array.isArray(data.broadcasts)) return data.broadcasts;
+      } catch {
+        // fall through to Firestore error
+      }
+    }
+    throw new Error(friendlyFirestoreBroadcastError(err, "تعذّر تحميل الإشعارات."));
+  }
 }
 
 export async function createBroadcastAdminClient(payload: {
@@ -159,60 +435,139 @@ export async function createBroadcastAdminClient(payload: {
   pollQuestion?: string;
   pollOptions?: string[];
 }): Promise<AdminBroadcastItem> {
-  const headers = await getAdminHeaders();
-  if (!headers.Authorization) throw new Error("صلاحية المطوّر غير مفعّلة.");
-  const res = await fetch("/api/admin/broadcasts", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
-    body: JSON.stringify(payload),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    broadcast?: AdminBroadcastItem;
-    error?: string;
-  };
-  if (!res.ok || !data.broadcast) {
-    throw new Error(data.error || "تعذّر إرسال الإشعار.");
+  const admin = requirePrimaryAdminFirebase();
+  const title = payload.title.trim().slice(0, 200);
+  const body = payload.body.trim().slice(0, 2000);
+  if (!title && !body) {
+    throw new Error("اكتب عنواناً أو نصاً للإشعار أولاً.");
   }
-  window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
-  return data.broadcast;
+
+  const id = makeBroadcastId();
+  const targetMode: BroadcastTargetMode = payload.targetMode === "users" ? "users" : "all";
+  const targetUserIds =
+    targetMode === "users"
+      ? Array.from(new Set((payload.targetUserIds ?? []).map((x) => x.trim()).filter(Boolean))).slice(0, 50)
+      : [];
+  const targetEmails =
+    targetMode === "users"
+      ? Array.from(new Set((payload.targetEmails ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean))).slice(0, 50)
+      : [];
+  const pollQuestion = (payload.pollQuestion ?? "").trim().slice(0, 240);
+  const pollOptions = (payload.pollOptions ?? [])
+    .map((label) => label.trim().slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 8)
+    .map((label, idx) => ({ id: `opt_${idx + 1}`, label }));
+
+  try {
+    await setDoc(doc(db, "broadcasts", id), {
+      id,
+      title,
+      body,
+      targetMode,
+      targetUserIds,
+      targetEmails,
+      pollQuestion,
+      pollOptions,
+      active: true,
+      createdByUid: admin.uid,
+      createdByEmail: admin.email,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
+    return {
+      id,
+      title,
+      body,
+      targetMode,
+      targetUserIds,
+      targetEmails,
+      pollQuestion: pollQuestion || undefined,
+      pollOptions,
+      voteCounts: {},
+      totalVotes: 0,
+      dismissCount: 0,
+      active: true,
+      createdAt: Date.now(),
+    };
+  } catch (err) {
+    // Fallback to Express endpoint if available
+    const headers = await getAdminHeaders();
+    if (headers.Authorization) {
+      try {
+        const res = await fetch("/api/admin/broadcasts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...headers },
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          broadcast?: AdminBroadcastItem;
+          error?: string;
+        };
+        if (res.ok && data.broadcast) {
+          window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
+          return data.broadcast;
+        }
+      } catch {
+        // fall through to Firestore error
+      }
+    }
+    throw new Error(friendlyFirestoreBroadcastError(err, "تعذّر إرسال الإشعار."));
+  }
 }
 
 export async function toggleBroadcastActiveAdminClient(
   id: string,
   active: boolean,
 ): Promise<AdminBroadcastItem> {
-  const headers = await getAdminHeaders();
-  if (!headers.Authorization) throw new Error("صلاحية المطوّر غير مفعّلة.");
-  const res = await fetch(`/api/admin/broadcasts/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
-    body: JSON.stringify({ active }),
-  });
-  const data = (await res.json().catch(() => ({}))) as {
-    broadcast?: AdminBroadcastItem;
-    error?: string;
-  };
-  if (!res.ok || !data.broadcast) throw new Error(data.error || "تعذّر تحديث حالة الإشعار.");
-  window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
-  return data.broadcast;
+  requirePrimaryAdminFirebase();
+  try {
+    const ref = doc(db, "broadcasts", id);
+    await updateDoc(ref, {
+      active,
+      updatedAt: serverTimestamp(),
+    });
+    const snap = await getDoc(ref);
+    const data = (snap.data() || {}) as Record<string, unknown>;
+    const rawOpts = Array.isArray(data.pollOptions) ? data.pollOptions : [];
+    const pollOptions = rawOpts
+      .map((opt, idx) => {
+        if (!opt || typeof opt !== "object") return null;
+        const rec = opt as Record<string, unknown>;
+        const optId = typeof rec.id === "string" && rec.id ? rec.id : `opt_${idx + 1}`;
+        const label = typeof rec.label === "string" ? rec.label.trim() : "";
+        return label ? { id: optId, label } : null;
+      })
+      .filter((x): x is { id: string; label: string } => Boolean(x));
+
+    window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
+    return {
+      id,
+      title: typeof data.title === "string" ? data.title : "",
+      body: typeof data.body === "string" ? data.body : "",
+      targetMode: data.targetMode === "users" ? "users" : "all",
+      targetUserIds: Array.isArray(data.targetUserIds) ? (data.targetUserIds as string[]) : [],
+      targetEmails: Array.isArray(data.targetEmails) ? (data.targetEmails as string[]) : [],
+      pollQuestion: typeof data.pollQuestion === "string" && data.pollQuestion.trim() ? data.pollQuestion.trim() : undefined,
+      pollOptions,
+      voteCounts: {},
+      totalVotes: 0,
+      dismissCount: 0,
+      active,
+      createdAt: toEpochMs(data.createdAt),
+    };
+  } catch (err) {
+    throw new Error(friendlyFirestoreBroadcastError(err, "تعذّر تحديث حالة الإشعار."));
+  }
 }
 
 export async function deleteBroadcastAdminClient(id: string): Promise<void> {
-  const headers = await getAdminHeaders();
-  if (!headers.Authorization) throw new Error("صلاحية المطوّر غير مفعّلة.");
-  const res = await fetch(`/api/admin/broadcasts/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    headers,
-  });
-  if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(data.error || "تعذّر حذف الإشعار.");
+  requirePrimaryAdminFirebase();
+  try {
+    await deleteDoc(doc(db, "broadcasts", id));
+    window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
+  } catch (err) {
+    throw new Error(friendlyFirestoreBroadcastError(err, "تعذّر حذف الإشعار."));
   }
-  window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
 }

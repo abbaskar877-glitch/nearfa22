@@ -495,50 +495,9 @@ export function ProfilePage() {
                   {authBusy ? <LoaderCircle className="size-4 animate-spin" /> : <GoogleMark />}
                   <span>دخول عبر Google</span>
                 </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setQuickSetupOpen((v) => !v)}
-                  className="h-10 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap"
-                >
-                  <UserPlus className="size-3.5" />
-                  <span>إنشاء ملف</span>
-                </Button>
               </div>
             )}
           </div>
-
-          {!user && quickSetupOpen && (
-            <form
-              onSubmit={(e) => void handleQuickSetup(e)}
-              className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-border bg-muted/40 p-3 sm:grid-cols-12"
-            >
-              <input
-                type="text"
-                maxLength={40}
-                value={quickName}
-                onChange={(e) => setQuickName(e.target.value)}
-                placeholder="اسمك (مثال: نور أحمد)"
-                className="h-10 rounded-xl border border-input bg-card px-3 text-xs outline-none focus:border-primary sm:col-span-5"
-              />
-              <input
-                type="email"
-                dir="ltr"
-                maxLength={80}
-                value={quickEmail}
-                onChange={(e) => setQuickEmail(e.target.value)}
-                placeholder="البريد الإلكتروني (اختياري)"
-                className="h-10 rounded-xl border border-input bg-card px-3 text-xs outline-none focus:border-primary sm:col-span-4"
-              />
-              <Button
-                type="submit"
-                disabled={authBusy}
-                className="h-10 rounded-xl text-xs font-bold sm:col-span-3"
-              >
-                {authBusy ? <LoaderCircle className="size-4 animate-spin" /> : "حفظ وتفعيل"}
-              </Button>
-            </form>
-          )}
         </div>
       </section>
 

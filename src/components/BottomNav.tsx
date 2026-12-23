@@ -122,6 +122,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -169,6 +170,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -215,6 +217,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -259,6 +262,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -297,6 +301,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -335,6 +340,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -377,6 +383,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -419,6 +426,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -460,6 +468,7 @@ export function BottomNav() {
                   to={to}
                   onMouseEnter={() => prefetchRoute(to)}
                   onTouchStart={() => prefetchRoute(to)}
+                  onPointerDown={() => prefetchRoute(to)}
                   onFocus={() => prefetchRoute(to)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -494,6 +503,7 @@ export function BottomNav() {
                 to={to}
                 onMouseEnter={() => prefetchRoute(to)}
                 onTouchStart={() => prefetchRoute(to)}
+                onPointerDown={() => prefetchRoute(to)}
                 onFocus={() => prefetchRoute(to)}
                 aria-current={active ? "page" : undefined}
                 className={cn(

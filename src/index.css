@@ -3080,56 +3080,157 @@ html, body {
   box-shadow: none;
 }
 
-/* Override light hardcoded warm cream utility classes cleanly in OLED dark mode */
-:root[data-oled-dark="true"] .bg-\[\#FAF6EE\],
-:root[data-oled-dark="true"] .bg-\[\#faf6ee\],
-:root[data-oled-dark="true"] .bg-\[\#FAF5EA\],
-:root[data-oled-dark="true"] .bg-\[\#FBF8F2\] {
-  background-color: #000000 !important;
+/* Override light hardcoded warm cream / slate / white utility classes cleanly in OLED dark mode */
+:root[data-oled-dark="true"] [class*="bg-[#FAF6EE]"],
+:root[data-oled-dark="true"] [class*="bg-[#faf6ee]"],
+:root[data-oled-dark="true"] [class*="bg-[#FAF5EA]"],
+:root[data-oled-dark="true"] [class*="bg-[#FAF7F2]"],
+:root[data-oled-dark="true"] [class*="bg-[#FBF8F2]"],
+:root[data-oled-dark="true"] [class*="bg-[#FCF8EF]"],
+:root[data-oled-dark="true"] [class*="bg-[#f8fafc]"] {
+  background-color: #050507 !important;
 }
 
-:root[data-oled-dark="true"] .bg-\[\#FFFFFF\],
-:root[data-oled-dark="true"] .bg-\[\#FFFDF9\],
-:root[data-oled-dark="true"] .bg-\[\#FFFDFA\],
-:root[data-oled-dark="true"] .bg-\[\#F7F0E4\],
-:root[data-oled-dark="true"] .bg-\[\#F5EDE0\],
-:root[data-oled-dark="true"] .bg-\[\#F3EAE0\] {
-  background-color: #0C0C0F !important;
+:root[data-oled-dark="true"] [class*="bg-[#FFFFFF]"],
+:root[data-oled-dark="true"] [class*="bg-[#FFFDF9]"],
+:root[data-oled-dark="true"] [class*="bg-[#FFFDFA]"],
+:root[data-oled-dark="true"] [class*="bg-[#F7F1E3]"],
+:root[data-oled-dark="true"] [class*="bg-[#F7F0E4]"],
+:root[data-oled-dark="true"] [class*="bg-[#F6E9CE]"],
+:root[data-oled-dark="true"] [class*="bg-[#F5EDE0]"],
+:root[data-oled-dark="true"] [class*="bg-[#F3EAE0]"],
+:root[data-oled-dark="true"] [class*="bg-[#f1f5f9]"],
+:root[data-oled-dark="true"] .bg-white,
+:root[data-oled-dark="true"] .bg-white\/95,
+:root[data-oled-dark="true"] .bg-white\/90,
+:root[data-oled-dark="true"] .bg-white\/85,
+:root[data-oled-dark="true"] .bg-white\/80 {
+  background-color: #0E0E12 !important;
 }
 
-:root[data-oled-dark="true"] .bg-\[\#EFE6D8\],
-:root[data-oled-dark="true"] .bg-\[\#EDE2D0\],
-:root[data-oled-dark="true"] .bg-\[\#EAE0CE\] {
-  background-color: #151519 !important;
+:root[data-oled-dark="true"] [class*="bg-[#EFE2CB]"],
+:root[data-oled-dark="true"] [class*="bg-[#EFE6D8]"],
+:root[data-oled-dark="true"] [class*="bg-[#EFE6D3]"],
+:root[data-oled-dark="true"] [class*="bg-[#EFE6D4]"],
+:root[data-oled-dark="true"] [class*="bg-[#EDE2D0]"],
+:root[data-oled-dark="true"] [class*="bg-[#EAE1D3]"],
+:root[data-oled-dark="true"] [class*="bg-[#EAE0D0]"],
+:root[data-oled-dark="true"] [class*="bg-[#EAE0CE]"],
+:root[data-oled-dark="true"] [class*="bg-[#e2e8f0]"] {
+  background-color: #17171D !important;
 }
 
-:root[data-oled-dark="true"] .text-\[\#2A1A10\],
-:root[data-oled-dark="true"] .text-\[\#2E1C12\],
-:root[data-oled-dark="true"] .text-\[\#3B2518\],
-:root[data-oled-dark="true"] .text-\[\#4A3222\],
-:root[data-oled-dark="true"] .text-\[\#3A291D\],
-:root[data-oled-dark="true"] .text-\[\#1D1C2B\] {
+/* Keep espresso CTA buttons visible & rich with cream text on pure black */
+:root[data-oled-dark="true"] [class*="bg-[#4A3222]"]:not([class*="bg-[#4A3222]/"]),
+:root[data-oled-dark="true"] [class*="bg-[#3B2518]"]:not([class*="bg-[#3B2518]/"]),
+:root[data-oled-dark="true"] [class*="bg-[#3F372F]"]:not([class*="bg-[#3F372F]/"]) {
+  background-color: #5C3D28 !important;
+  border-color: rgba(212, 165, 116, 0.35) !important;
+  color: #FAF6EE !important;
+}
+
+:root[data-oled-dark="true"] [class*="bg-[#4A3222]/"],
+:root[data-oled-dark="true"] [class*="bg-[#3B2518]/"],
+:root[data-oled-dark="true"] [class*="bg-[#434E33]/"] {
+  background-color: rgba(212, 165, 116, 0.16) !important;
+}
+
+/* High-contrast light typography for all dark brown / slate / black hardcoded text */
+:root[data-oled-dark="true"] [class*="text-[#2A1A10]"],
+:root[data-oled-dark="true"] [class*="text-[#2E1C12]"],
+:root[data-oled-dark="true"] [class*="text-[#2E2721]"],
+:root[data-oled-dark="true"] [class*="text-[#3B2518]"],
+:root[data-oled-dark="true"] [class*="text-[#4A3222]"],
+:root[data-oled-dark="true"] [class*="text-[#3A291D]"],
+:root[data-oled-dark="true"] [class*="text-[#332C26]"],
+:root[data-oled-dark="true"] [class*="text-[#23281A]"],
+:root[data-oled-dark="true"] [class*="text-[#1D1C2B]"],
+:root[data-oled-dark="true"] [class*="text-[#0f172a]"],
+:root[data-oled-dark="true"] [class*="text-[#334155]"],
+:root[data-oled-dark="true"] [class*="text-[#434E33]"],
+:root[data-oled-dark="true"] .text-black,
+:root[data-oled-dark="true"] .text-slate-900,
+:root[data-oled-dark="true"] .text-slate-800,
+:root[data-oled-dark="true"] .text-stone-900,
+:root[data-oled-dark="true"] .text-amber-950,
+:root[data-oled-dark="true"] .text-amber-900 {
   color: #F6F2EA !important;
 }
 
-:root[data-oled-dark="true"] .text-\[\#6E5442\],
-:root[data-oled-dark="true"] .text-\[\#7A5F4D\],
-:root[data-oled-dark="true"] .text-\[\#8A6D57\],
-:root[data-oled-dark="true"] .text-\[\#8E7461\],
-:root[data-oled-dark="true"] .text-\[\#6D594B\] {
-  color: #B0A89C !important;
+:root[data-oled-dark="true"] [class*="text-[#6E5442]"],
+:root[data-oled-dark="true"] [class*="text-[#755B4A]"],
+:root[data-oled-dark="true"] [class*="text-[#7A5F4D]"],
+:root[data-oled-dark="true"] [class*="text-[#72665A]"],
+:root[data-oled-dark="true"] [class*="text-[#8A6D57]"],
+:root[data-oled-dark="true"] [class*="text-[#8E7461]"],
+:root[data-oled-dark="true"] [class*="text-[#6D594B]"],
+:root[data-oled-dark="true"] [class*="text-[#4E443B]"],
+:root[data-oled-dark="true"] [class*="text-[#475569]"],
+:root[data-oled-dark="true"] [class*="text-[#64748B]"],
+:root[data-oled-dark="true"] .text-slate-700,
+:root[data-oled-dark="true"] .text-slate-600,
+:root[data-oled-dark="true"] .text-stone-700,
+:root[data-oled-dark="true"] .text-stone-600 {
+  color: #BFB5A6 !important;
 }
 
-:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/15,
-:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/20,
-:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/25,
-:root[data-oled-dark="true"] .border-\[\#9E6E46\]\/30,
-:root[data-oled-dark="true"] .border-\[\#E3D5C1\],
-:root[data-oled-dark="true"] .border-\[\#DFD0BB\] {
-  border-color: rgba(255, 255, 255, 0.11) !important;
+:root[data-oled-dark="true"] [class*="text-[#9E6E46]"],
+:root[data-oled-dark="true"] [class*="text-[#B67A28]"] {
+  color: #E2B37E !important;
+}
+
+/* Crisp warm subtle borders on OLED black */
+:root[data-oled-dark="true"] [class*="border-[#9E6E46]"],
+:root[data-oled-dark="true"] [class*="border-[#D9CEBC]"],
+:root[data-oled-dark="true"] [class*="border-[#D4B48C]"],
+:root[data-oled-dark="true"] [class*="border-[#C9A27C]"],
+:root[data-oled-dark="true"] [class*="border-[#B8A891]"],
+:root[data-oled-dark="true"] [class*="border-[#E3D5C1]"],
+:root[data-oled-dark="true"] [class*="border-[#DFD0BB]"],
+:root[data-oled-dark="true"] [class*="border-[#cbd5e1]"],
+:root[data-oled-dark="true"] [class*="border-[#e2e8f0]"],
+:root[data-oled-dark="true"] [class*="border-[#4A3222]"],
+:root[data-oled-dark="true"] [class*="border-[#3F372F]"] {
+  border-color: rgba(212, 165, 116, 0.24) !important;
+}
+
+:root[data-oled-dark="true"] [class*="border-[#C99B63]"],
+:root[data-oled-dark="true"] [class*="border-[#C9944A]"] {
+  border-color: rgba(226, 179, 126, 0.38) !important;
+}
+
+/* Soften light linear gradients into rich dark obsidian-caramel gradients */
+:root[data-oled-dark="true"] [class*="from-[#FAF6EE]"],
+:root[data-oled-dark="true"] [class*="from-[#F7F1E3]"],
+:root[data-oled-dark="true"] [class*="from-[#EFE2CB]"],
+:root[data-oled-dark="true"] [class*="from-[#FCF8EF]"],
+:root[data-oled-dark="true"] [class*="from-[#FFFDF9]"] {
+  background-image: linear-gradient(145deg, #121216 0%, #09090C 100%) !important;
+}
+
+/* Ensure bottom nav & sticky headers stay crisp over pure black */
+:root[data-oled-dark="true"] .navbar {
+  background: rgba(6, 6, 8, 0.96) !important;
+  border-top-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* Ensure SVG icons using currentColor or dark strokes remain visible */
+:root[data-oled-dark="true"] input::placeholder,
+:root[data-oled-dark="true"] textarea::placeholder {
+  color: #8C8275 !important;
 }
 
 :root[data-oled-dark="true"] ::-webkit-scrollbar-thumb {
-  background-color: rgba(212, 165, 116, 0.28);
+  background-color: rgba(212, 165, 116, 0.32);
 }
+
+/* Developer iPhone 16 Pro Preview Mode polish */
+:root[data-iphone-preview="true"] {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", var(--font-sans);
+}
+:root[data-iphone-preview="true"] .navbar {
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+
 

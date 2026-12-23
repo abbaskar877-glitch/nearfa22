@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AudioLines,
   Bell,
@@ -120,7 +121,7 @@ import {
   useSubscription,
   type UserSubscription,
 } from "../lib/subscriptions";
-import { getThemeDisplayName, useOledDarkMode, useTheme } from "../lib/themes";
+import { getThemeDisplayName, useIphonePreview, useOledDarkMode, useTheme } from "../lib/themes";
 import { getUiLangInfo, searchUiLanguages, UI_LANGUAGES } from "../lib/uiLanguages";
 import { isUiPackReadySync, loadUiLanguagePack } from "../lib/uiPackLoader";
 import { cn } from "../lib/utils";
@@ -161,11 +162,14 @@ export function SettingsPage() {
   const [whatsNewStoryStep, setWhatsNewStoryStep] = useState<number | null>(null);
   const [theme] = useTheme();
   const [oledDark, setOledDark] = useOledDarkMode();
+  const [iphonePreview, setIphonePreview] = useIphonePreview();
   const { customization } = useCustomization();
   const [langSearch, setLangSearch] = useState("");
   const [uiLangSearch, setUiLangSearch] = useState("");
+  const queryClient = useQueryClient();
   const [resolvingCustomUiLang, setResolvingCustomUiLang] = useState(false);
   const [switchingUiLang, setSwitchingUiLang] = useState<string | null>(null);
+  const [restartPrompt, setRestartPrompt] = useState<{ kind: "learning" | "ui"; label: string } | null>(null);
   const activeLangInfo = getLangInfo(prefs.active);
   const uiLangInfo = getUiLangInfo(prefs.uiLang);
   const [top300Privacy, updateTop300Privacy] = useTop300PrivacyPrefs();
@@ -544,6 +548,47 @@ export function SettingsPage() {
             />
           </button>
         </div>
+        {isPrimaryDev && (
+          <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <IconBox>
+                <Smartphone className={iphonePreview ? "text-primary" : undefined} />
+              </IconBox>
+              <div className="min-w-0">
+                <span className="block truncate text-[13px] font-medium">
+                  معاينة تجربة الآيفون (iPhone 16 Pro)
+                </span>
+                <span className="block truncate text-[10.5px] text-muted-foreground">
+                  {iphonePreview
+                    ? "مفعّلة · إطار آيفون و Dynamic Island (للمطوّر فقط)"
+                    : "جرّب شكل وتجربة التطبيق على الآيفون"}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={iphonePreview}
+              aria-label="تبديل معاينة تجربة الآيفون"
+              onClick={() => {
+                const next = !iphonePreview;
+                setIphonePreview(next);
+                toast.success(
+                  next ? "تم تفعيل معاينة تجربة الآيفون" : "تم إيقاف معاينة تجربة الآيفون",
+                );
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                iphonePreview ? "bg-primary" : "bg-muted-foreground/25"
+              }`}
+            >
+              <span
+                className={`inline-block size-5 transform rounded-full bg-background shadow transition-transform ${
+                  iphonePreview ? "-translate-x-5" : "-translate-x-0.5"
+                }`}
+              />
+            </button>
+          </div>
+        )}
         {isSupportAdmin && (
           <SettingsRow
             icon={<Palette className="text-primary" />}
@@ -828,10 +873,16 @@ export function SettingsPage() {
                         aria-pressed={isSelected}
                         onClick={() => {
                           stopAllSpeech();
+                          const changed = prefs.active !== lang.code;
                           updatePrefs({ active: lang.code });
                           recordStudyActivity(lang.code);
                           setSheet(null);
-                          toast.success(`${lang.flag} ${localizedName}`);
+                          if (changed) {
+                            queryClient.clear();
+                            setRestartPrompt({ kind: "learning", label: `${lang.flag} ${localizedName}` });
+                          } else {
+                            toast.success(`${lang.flag} ${localizedName}`);
+                          }
                         }}
                         className={cn(
                           "flex min-h-[60px] w-full items-center gap-3 rounded-xl px-3 py-3 text-start transition active:scale-[0.99]",
@@ -949,10 +1000,16 @@ export function SettingsPage() {
                         if (item.code !== "ar") void loadUiLanguagePack(item.code);
                       }}
                       onClick={async () => {
+                        const changed = (prefs.uiLang || "ar") !== item.code;
                         if (item.code === "ar" || isUiPackReadySync(item.code)) {
                           updatePrefs({ uiLang: item.code });
                           setSheet(null);
-                          toast.success(`${item.flag} ${item.native}`);
+                          if (changed) {
+                            queryClient.clear();
+                            setRestartPrompt({ kind: "ui", label: `${item.flag} ${item.native}` });
+                          } else {
+                            toast.success(`${item.flag} ${item.native}`);
+                          }
                           return;
                         }
                         setSwitchingUiLang(item.code);
@@ -962,7 +1019,12 @@ export function SettingsPage() {
                           setSwitchingUiLang(null);
                           updatePrefs({ uiLang: item.code });
                           setSheet(null);
-                          toast.success(`${item.flag} ${item.native}`);
+                          if (changed) {
+                            queryClient.clear();
+                            setRestartPrompt({ kind: "ui", label: `${item.flag} ${item.native}` });
+                          } else {
+                            toast.success(`${item.flag} ${item.native}`);
+                          }
                         }
                       }}
                       className={cn(
@@ -1025,9 +1087,15 @@ export function SettingsPage() {
                             code: string;
                             native: string;
                           };
+                          const changed = (prefs.uiLang || "ar") !== data.code;
                           updatePrefs({ uiLang: data.code });
                           setSheet(null);
-                          toast.success(`🌐 ${data.native}`);
+                          if (changed) {
+                            queryClient.clear();
+                            setRestartPrompt({ kind: "ui", label: `🌐 ${data.native}` });
+                          } else {
+                            toast.success(`🌐 ${data.native}`);
+                          }
                         } catch {
                           toast.error("تعذّر تحديد اللغة حالياً");
                         } finally {
@@ -1268,6 +1336,51 @@ export function SettingsPage() {
           <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
         </Suspense>
       )}
+      {restartPrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="إعادة تشغيل التطبيق"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={() => setRestartPrompt(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="surface w-full max-w-sm animate-rise rounded-3xl border border-border p-5 text-center shadow-2xl"
+          >
+            <div className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-primary/12 text-primary">
+              <RefreshCw className="size-6" />
+            </div>
+            <h2 className="text-base font-extrabold text-foreground">أعد تشغيل التطبيق</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              {restartPrompt.kind === "learning"
+                ? `تم تغيير لغة التعلّم إلى ${restartPrompt.label}. أعد تشغيل التطبيق لتحديث القصص والمحتوى بالكامل.`
+                : `تم تغيير لغة التطبيق إلى ${restartPrompt.label}. أعد تشغيل التطبيق لتطبيق اللغة الجديدة بالكامل.`}
+            </p>
+            <div className="mt-4 flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRestartPrompt(null)}
+                className="h-10 flex-1 rounded-xl text-xs font-bold"
+              >
+                لاحقاً
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  queryClient.clear();
+                  window.location.reload();
+                }}
+                className="h-10 flex-1 gap-1.5 rounded-xl text-xs font-bold"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>موافق</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
@@ -1275,12 +1388,8 @@ export function SettingsPage() {
 /* ---------- Classic Account Section ---------- */
 
 function AccountSection() {
-  const { user, profile, ready, signInWithGoogle, signInQuick } = useAuth();
+  const { user, profile, ready, signInWithGoogle } = useAuth();
   const [busy, setBusy] = useState(false);
-
-  const [quickName, setQuickName] = useState("");
-  const [quickEmail, setQuickEmail] = useState("");
-  const [quickPin, setQuickPin] = useState("");
 
   if (!ready) {
     return <div className="surface mt-4 h-26 animate-pulse rounded-2xl" />;
@@ -1294,7 +1403,7 @@ function AccountSection() {
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-bold">حسابك السحابي</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              سجّل بحسابك لينحفظ تقدّمك وتسترجعه تلقائياً من أي جهاز
+              سجّل بحساب Google لينحفظ تقدّمك وتسترجعه تلقائياً من أي جهاز
             </p>
           </div>
           <Link
@@ -1305,7 +1414,7 @@ function AccountSection() {
           </Link>
         </div>
 
-        <div className="mt-3.5 space-y-2.5">
+        <div className="mt-3.5">
           <GoogleButton
             busy={busy}
             label="دخول واسترجاع التقدّم عبر Google"
@@ -1317,69 +1426,6 @@ function AccountSection() {
               else toast.success("تم ربط Google وحفظ تقدّمك تلقائياً");
             }}
           />
-
-          <div className="relative flex items-center py-0.5">
-            <span className="flex-1 border-t border-border" />
-            <span className="px-2.5 text-[11px] text-muted-foreground">أو بالبريد الإلكتروني</span>
-            <span className="flex-1 border-t border-border" />
-          </div>
-
-          <input
-            type="text"
-            value={quickName}
-            maxLength={40}
-            onChange={(e) => setQuickName(e.target.value)}
-            placeholder="الاسم (مثال: علي أحمد)"
-            className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
-          />
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input
-              type="email"
-              dir="ltr"
-              value={quickEmail}
-              maxLength={80}
-              onChange={(e) => setQuickEmail(e.target.value)}
-              placeholder="example@email.com"
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
-            />
-            <input
-              type="password"
-              inputMode="numeric"
-              dir="ltr"
-              value={quickPin}
-              maxLength={24}
-              onChange={(e) => setQuickPin(e.target.value)}
-              placeholder="رمز سري (٤ أرقام لحفظ السحابة)"
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
-            />
-          </div>
-          <Button
-            disabled={busy}
-            className="h-11 w-full rounded-xl text-sm font-semibold"
-            onClick={async () => {
-              setBusy(true);
-              const err = await signInQuick({
-                name: quickName.trim() || (quickEmail.includes("@") ? quickEmail.split("@")[0] : "متعلّم nearfa"),
-                email: quickEmail.trim() || "حساب محلي خاص",
-                pin: quickPin.trim() || undefined,
-                provider: "email",
-              });
-              if (!err) {
-                await syncCloudProgressNow("pin-signin");
-              }
-              setBusy(false);
-              if (err) {
-                toast.error(err);
-              } else if (quickEmail.includes("@") && quickPin.trim().length >= 4) {
-                toast.success("تم فتح ومزامنة حسابك السحابي بنجاح");
-              } else {
-                toast.success("تم حفظ الاسم بنجاح");
-              }
-            }}
-          >
-            {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Link2 className="size-4" />}
-            <span>حفظ الحساب / استرجاع التقدّم</span>
-          </Button>
         </div>
       </section>
     );

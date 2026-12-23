@@ -46,7 +46,7 @@ export async function retryDynamicImport<T>(
   importer: () => Promise<T>,
   options?: { autoReload?: boolean },
 ): Promise<T> {
-  const delays = [350, 900];
+  const delays = [150, 450];
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= delays.length; attempt += 1) {
