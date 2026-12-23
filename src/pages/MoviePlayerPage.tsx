@@ -155,7 +155,7 @@ export function MoviePlayerPage() {
   const lang = prefs.active || "en";
 
   const { progress, setGender, markCompleted, recordLastWatched } = useMoviesState();
-  const query = useQuery(movieDetailQuery(clipId));
+  const query = useQuery(movieDetailQuery(clipId, prefs.uiLang || "ar"));
   const clip = query.data;
 
   // Subtitle display toggles (immediately visible under video)

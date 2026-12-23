@@ -3,6 +3,7 @@ import { auth } from "./firebase";
 
 const QUICK_UID_STORAGE = "nearfa-quick-uid";
 const QUICK_SECRET_STORAGE = "nearfa-quick-secret-v1";
+const QUICK_TOKENS_STORAGE = "nearfa-quick-tokens-v1";
 const OWNER_KEY_STORAGE = "nearfa-community-owner-key-v1";
 const VALID_QUICK_ID_RE = /^u_[a-zA-Z0-9_-]{8,78}$/;
 
@@ -11,10 +12,43 @@ interface CachedQuickToken {
   expiresAt: number;
 }
 
-// Held strictly in JS memory (never written to localStorage or sessionStorage)
 const quickTokenByUid = new Map<string, CachedQuickToken>();
 const pinProofByUid = new Map<string, string>();
 const inFlightQuickClaims = new Map<string, Promise<string | null>>();
+
+function loadStoredQuickToken(uid: string): CachedQuickToken | null {
+  try {
+    const raw = localStorage.getItem(QUICK_TOKENS_STORAGE);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, Partial<CachedQuickToken>>;
+    const rec = parsed?.[uid];
+    if (
+      rec &&
+      typeof rec.token === "string" &&
+      rec.token.startsWith("nf_q_") &&
+      typeof rec.expiresAt === "number" &&
+      rec.expiresAt - Date.now() > 60_000
+    ) {
+      return { token: rec.token, expiresAt: rec.expiresAt };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveStoredQuickToken(uid: string, entry: CachedQuickToken): void {
+  try {
+    const raw = localStorage.getItem(QUICK_TOKENS_STORAGE);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, CachedQuickToken>) : {};
+    const next: Record<string, CachedQuickToken> =
+      parsed && typeof parsed === "object" ? { ...parsed } : {};
+    next[uid] = entry;
+    localStorage.setItem(QUICK_TOKENS_STORAGE, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function registerPinProofInMemory(uid: string, pinProof: string): void {
   if (!VALID_QUICK_ID_RE.test(uid) || !pinProof) return;
@@ -23,13 +57,20 @@ export function registerPinProofInMemory(uid: string, pinProof: string): void {
 
 export function cacheVerifiedQuickToken(uid: string, token: string, expiresAt: number): void {
   if (!VALID_QUICK_ID_RE.test(uid) || !token) return;
-  quickTokenByUid.set(uid, { token, expiresAt });
+  const entry = { token, expiresAt };
+  quickTokenByUid.set(uid, entry);
+  saveStoredQuickToken(uid, entry);
 }
 
 export function clearQuickSessionCache(): void {
   quickTokenByUid.clear();
   pinProofByUid.clear();
   inFlightQuickClaims.clear();
+  try {
+    localStorage.removeItem(QUICK_TOKENS_STORAGE);
+  } catch {
+    // ignore
+  }
 }
 
 export async function derivePinSessionProof(email: string, pin: string): Promise<string> {
@@ -81,6 +122,10 @@ function getOrCreateDeviceQuickSecret(): string {
   }
 }
 
+export function getDeviceQuickProof(): string {
+  return getOrCreateDeviceQuickSecret();
+}
+
 function readLegacyOwnerKey(): string | undefined {
   try {
     const key = localStorage.getItem(OWNER_KEY_STORAGE);
@@ -112,8 +157,9 @@ export async function ensureQuickSessionToken(params: {
     registerPinProofInMemory(uid, params.pinProof);
   }
 
-  const cached = quickTokenByUid.get(uid);
+  const cached = quickTokenByUid.get(uid) ?? loadStoredQuickToken(uid);
   if (cached && cached.expiresAt - Date.now() > 60_000) {
+    quickTokenByUid.set(uid, cached);
     return cached.token;
   }
 
@@ -141,10 +187,11 @@ export async function ensureQuickSessionToken(params: {
       if (!res.ok) return null;
       const data = (await res.json()) as { token?: string; expiresAt?: number };
       if (typeof data.token === "string" && data.token) {
-        quickTokenByUid.set(uid, {
-          token: data.token,
-          expiresAt: Number(data.expiresAt) || Date.now() + 24 * 60 * 60 * 1000,
-        });
+        cacheVerifiedQuickToken(
+          uid,
+          data.token,
+          Number(data.expiresAt) || Date.now() + 24 * 60 * 60 * 1000,
+        );
         return data.token;
       }
     } catch {
@@ -170,7 +217,14 @@ export async function getVerifiedCallerAuthHeaders(
   }
 
   const fbUser = auth.currentUser;
-  if (fbUser && fbUser.emailVerified && (!preferredUid || fbUser.uid === preferredUid)) {
+  const fbPasswordSignedIn = Boolean(
+    fbUser?.providerData?.some((p) => p?.providerId === "password"),
+  );
+  if (
+    fbUser &&
+    (fbUser.emailVerified || fbPasswordSignedIn) &&
+    (!preferredUid || fbUser.uid === preferredUid)
+  ) {
     try {
       const idToken = await fbUser.getIdToken();
       if (idToken) {

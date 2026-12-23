@@ -5,6 +5,8 @@
  * On AI Studio / Express servers, live `/api/*` remains 100% primary.
  */
 
+import { localizeClientPhonetic } from './latinPhoneticRules';
+
 type WordTuple = [string, string, string, number];
 interface SentenceItem {
   id: number;
@@ -253,6 +255,170 @@ function buildSentenceIndex(sentences: SentenceItem[]) {
   return sentenceIndexCache;
 }
 
+interface LangManifestEntry {
+  words?: boolean;
+  translations?: boolean;
+  storyTitles?: boolean;
+  stories?: string[];
+}
+type LangManifest = Record<string, LangManifestEntry>;
+type CompactTransMap = Record<string, [string, string]>;
+type StoryTitlesMap = Record<string, string | { text?: string; title?: string }>;
+
+function normalizeStaticLang(raw: string | null): string {
+  const clean = (raw || 'en').trim().toLowerCase().replace(/_/g, '-');
+  if (!clean || clean === 'en' || clean === 'en-us' || clean === 'en-gb' || clean === 'en-uk') {
+    return 'en';
+  }
+  return clean.split('-')[0] || 'en';
+}
+
+function getActiveUiLangParam(q: URLSearchParams): string {
+  const fromQ = (q.get('uiLang') || '').trim().toLowerCase();
+  if (fromQ) return fromQ.split('-')[0] || 'ar';
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('lugha-prefs');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { uiLang?: string };
+        if (typeof parsed?.uiLang === 'string' && parsed.uiLang.trim()) {
+          return parsed.uiLang.trim().toLowerCase().split('-')[0] || 'ar';
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return 'ar';
+}
+
+async function loadLangManifest(nativeFetch: typeof window.fetch): Promise<LangManifest> {
+  try {
+    return await loadJson<LangManifest>(nativeFetch, 'langs/manifest.json');
+  } catch {
+    return {};
+  }
+}
+
+async function loadLangWords(nativeFetch: typeof window.fetch, lang: string): Promise<WordTuple[]> {
+  if (lang !== 'en') {
+    const manifest = await loadLangManifest(nativeFetch);
+    if (manifest[lang]?.words) {
+      try {
+        return await loadGzJson<WordTuple[]>(nativeFetch, `langs/${lang}/words.gzbin`);
+      } catch {
+        // fall back to English
+      }
+    }
+  }
+  return loadJson<WordTuple[]>(nativeFetch, 'words.json');
+}
+
+async function loadLangTranslations(
+  nativeFetch: typeof window.fetch,
+  lang: string,
+): Promise<CompactTransMap | null> {
+  if (lang === 'en') return null;
+  const manifest = await loadLangManifest(nativeFetch);
+  if (!manifest[lang]?.translations) return null;
+  try {
+    return await loadGzJson<CompactTransMap>(nativeFetch, `langs/${lang}/translations.gzbin`);
+  } catch {
+    return null;
+  }
+}
+
+async function loadLangStoryTitles(
+  nativeFetch: typeof window.fetch,
+  lang: string,
+): Promise<StoryTitlesMap | null> {
+  if (lang === 'en') return null;
+  const manifest = await loadLangManifest(nativeFetch);
+  if (!manifest[lang]?.storyTitles) return null;
+  try {
+    return await loadJson<StoryTitlesMap>(nativeFetch, `langs/${lang}/story-titles.json`);
+  } catch {
+    return null;
+  }
+}
+
+async function loadLangStoriesMap(
+  nativeFetch: typeof window.fetch,
+  lang: string,
+): Promise<Record<string, StoryFull> | null> {
+  if (lang === 'en') return null;
+  const manifest = await loadLangManifest(nativeFetch);
+  if (!manifest[lang]?.stories?.length) return null;
+  try {
+    return await loadGzJson<Record<string, StoryFull>>(nativeFetch, `langs/${lang}/stories.gzbin`);
+  } catch {
+    return null;
+  }
+}
+
+function readStoryTitleEntry(map: StoryTitlesMap | null, id: string, fallbackKey?: string): string {
+  if (!map) return '';
+  const hit = map[id] ?? (fallbackKey ? map[fallbackKey] : undefined);
+  if (typeof hit === 'string') return hit.trim();
+  if (hit && typeof hit === 'object') {
+    return String(hit.text ?? hit.title ?? '').trim();
+  }
+  return '';
+}
+
+function lookupDictPair(
+  text: string,
+  dict: CompactTransMap | null,
+): [string, string] | null {
+  if (!dict) return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  return dict[trimmed] ?? dict[trimmed.toLowerCase()] ?? null;
+}
+
+function translateLineWithDict(
+  text: string,
+  dict: CompactTransMap | null,
+): { text: string; pron: string } | null {
+  if (!dict) return null;
+  const exact = lookupDictPair(text, dict);
+  if (exact) return { text: exact[0], pron: exact[1] };
+
+  const tokens = text.split(/(\s+)/);
+  let matchedWords = 0;
+  let totalWords = 0;
+  const outText: string[] = [];
+  const outPron: string[] = [];
+  for (const tok of tokens) {
+    if (!tok || /^\s+$/.test(tok)) {
+      outText.push(tok);
+      outPron.push(tok);
+      continue;
+    }
+    const m = /^([^A-Za-z0-9']*)([A-Za-z0-9']+)([^A-Za-z0-9']*)$/.exec(tok);
+    if (!m) {
+      outText.push(tok);
+      outPron.push(tok);
+      continue;
+    }
+    totalWords++;
+    const [, pre, core, post] = m;
+    const hit = dict[core] ?? dict[core.toLowerCase()];
+    if (hit) {
+      matchedWords++;
+      outText.push(`${pre}${hit[0]}${post}`);
+      outPron.push(`${pre}${hit[1]}${post}`);
+    } else {
+      outText.push(tok);
+      outPron.push(tok);
+    }
+  }
+  if (totalWords > 0 && matchedWords / totalWords >= 0.45) {
+    return { text: outText.join('').trim(), pron: outPron.join('').trim() };
+  }
+  return null;
+}
+
 export async function resolveStaticApiFallback(
   nativeFetch: typeof window.fetch,
   parsed: URL,
@@ -263,16 +429,49 @@ export async function resolveStaticApiFallback(
   try {
     // ── Core Words ────────────────────────────────────────────────────────────
     if (path === '/api/words') {
-      const words = await loadJson<WordTuple[]>(nativeFetch, 'words.json');
-      return jsonResponse(words);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const words = await loadLangWords(nativeFetch, lang);
+      return jsonResponse(
+        words.map((w) => [
+          w[0],
+          localizeClientPhonetic(String(w[1] ?? ''), String(w[0] ?? ''), lang, { uiLang: uiBase }),
+          w[2],
+          w[3],
+        ]),
+      );
     }
 
     // ── Stories ───────────────────────────────────────────────────────────────
     if (path === '/api/stories') {
-      const data = await loadJson<StoriesSnapshot>(nativeFetch, 'stories.json');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTitles, targetTrans, uiTitles] = await Promise.all([
+        loadJson<StoriesSnapshot>(nativeFetch, 'stories.json'),
+        loadLangStoryTitles(nativeFetch, lang),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangStoryTitles(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
+      const localizedList = data.list.map((item) => {
+        const nextTitle =
+          lang === 'en'
+            ? item.title
+            : readStoryTitleEntry(targetTitles, item.id, item.title) ||
+              lookupDictPair(item.title, targetTrans)?.[0] ||
+              item.title;
+        const nextAlt =
+          uiBase === 'ar'
+            ? item.arabicTitle
+            : uiBase === 'en'
+              ? item.title
+              : readStoryTitleEntry(uiTitles, item.id, item.title) || item.title;
+        return { ...item, title: nextTitle, arabicTitle: nextAlt };
+      });
       const level = Number(q.get('level') ?? -1);
       const search = (q.get('search') ?? '').trim().toLowerCase();
-      const filtered = data.list.filter((item) => {
+      const filtered = localizedList.filter((item) => {
         if (level >= 0 && item.level !== level) return false;
         if (!search) return true;
         return (
@@ -286,22 +485,79 @@ export async function resolveStaticApiFallback(
     const storyMatch = path.match(/^\/api\/story\/([^/]+)$/);
     if (storyMatch) {
       const id = decodeURIComponent(storyMatch[1]);
-      const data = await loadJson<StoriesSnapshot>(nativeFetch, 'stories.json');
-      const found = data.stories.find((s) => s.id === id);
-      return found ? jsonResponse(found) : jsonResponse({ error: 'القصة غير موجودة' }, 404);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, preStories, targetTitles, targetTrans, uiTitles] = await Promise.all([
+        loadJson<StoriesSnapshot>(nativeFetch, 'stories.json'),
+        loadLangStoriesMap(nativeFetch, lang),
+        loadLangStoryTitles(nativeFetch, lang),
+        loadLangTranslations(nativeFetch, lang),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangStoryTitles(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
+      const baseFound = data.stories.find((s) => s.id === id);
+      const preFound = preStories?.[id];
+      const found = preFound ?? baseFound;
+      if (!found) return jsonResponse({ error: 'القصة غير موجودة' }, 404);
+      const enTitle = baseFound?.version.title ?? found.version.title;
+      const nextTitle =
+        lang === 'en' || preFound
+          ? found.version.title
+          : readStoryTitleEntry(targetTitles, id, enTitle) ||
+            lookupDictPair(enTitle, targetTrans)?.[0] ||
+            found.version.title;
+      const nextLines =
+        lang === 'en' || preFound
+          ? found.version.lines
+          : found.version.lines.map((line) => translateLineWithDict(line, targetTrans)?.text ?? line);
+      const nextPron = (
+        lang === 'en' || preFound
+          ? found.version.pron
+          : found.version.lines.map(
+              (line, i) => translateLineWithDict(line, targetTrans)?.pron ?? found.version.pron[i] ?? '',
+            )
+      ).map((p, i) =>
+        localizeClientPhonetic(p ?? '', nextLines[i] ?? '', lang, { uiLang: uiBase }),
+      );
+      const nextArabicTitle =
+        uiBase === 'ar'
+          ? found.arabic.title
+          : uiBase === 'en'
+            ? enTitle
+            : readStoryTitleEntry(uiTitles, id, enTitle) || enTitle;
+      return jsonResponse({
+        ...found,
+        version: {
+          ...found.version,
+          title: nextTitle,
+          lines: nextLines,
+          pron: nextPron,
+        },
+        arabic: {
+          ...found.arabic,
+          title: nextArabicTitle,
+        },
+      });
     }
 
     if (path === '/api/word-lookup') {
       const word = (q.get('word') ?? '').trim().toLowerCase();
       if (!word) return jsonResponse({ error: 'الكلمة مطلوبة' }, 400);
-      const words = await loadJson<WordTuple[]>(nativeFetch, 'words.json');
-      const clean = word.replace(/[^a-z'-]/g, '');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const words = await loadLangWords(nativeFetch, lang);
+      const clean = word.replace(/[^a-zÀ-ÿ'-]/gi, '');
       const hit =
-        words.find((w) => w[0].toLowerCase() === clean) ??
-        words.find((w) => w[0].toLowerCase() === word);
+        words.find((w) => String(w[0]).toLowerCase() === clean) ??
+        words.find((w) => String(w[0]).toLowerCase() === word);
       return jsonResponse({
         word: hit?.[0] ?? word,
-        pron: hit?.[1] ?? '',
+        pron: hit
+          ? localizeClientPhonetic(String(hit[1] ?? ''), String(hit[0] ?? word), lang, {
+              uiLang: uiBase,
+            })
+          : '',
         meaning: hit?.[2] ?? 'معنى غير متوفر حالياً',
       });
     }
@@ -339,7 +595,12 @@ export async function resolveStaticApiFallback(
 
     // ── Sentences ─────────────────────────────────────────────────────────────
     if (path === '/api/sentences') {
-      const data = await loadJson<SentencesSnapshot>(nativeFetch, 'sentences.json');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTrans] = await Promise.all([
+        loadJson<SentencesSnapshot>(nativeFetch, 'sentences.json'),
+        loadLangTranslations(nativeFetch, lang),
+      ]);
       const level = Number(q.get('level') ?? -1);
       const search = (q.get('search') ?? '').trim().toLowerCase();
       const sort = q.get('sort') || 'default';
@@ -350,19 +611,28 @@ export async function resolveStaticApiFallback(
       if (level >= 0 && level <= 5) {
         pool = pool.filter((s) => s.level === level);
       }
+      if (lang !== 'en' && targetTrans) {
+        pool = pool.map((s) => {
+          const hit = translateLineWithDict(s.text, targetTrans);
+          return hit ? { ...s, text: hit.text, pron: hit.pron } : s;
+        });
+      }
       if (search) {
         pool = pool.filter(
           (s) =>
             s.text.toLowerCase().includes(search) ||
             s.meaning.toLowerCase().includes(search) ||
-            s.pron.includes(search),
+            s.pron.toLowerCase().includes(search),
         );
       }
       if (sort === 'shortest') {
         pool = [...pool].sort((a, b) => a.text.length - b.text.length || a.id - b.id);
       }
       const total = pool.length;
-      const items = pool.slice(page * pageSize, (page + 1) * pageSize);
+      const items = pool.slice(page * pageSize, (page + 1) * pageSize).map((s) => ({
+        ...s,
+        pron: localizeClientPhonetic(s.pron, s.text, lang, { uiLang: uiBase }),
+      }));
       return jsonResponse({
         items,
         total,
@@ -374,26 +644,50 @@ export async function resolveStaticApiFallback(
     // ── Path Stage (all 780 stages) ───────────────────────────────────────────
     if (path === '/api/path-stage') {
       const stage = Number(q.get('stage') ?? 0);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       if (!Number.isInteger(stage) || stage < 0 || stage >= 780) {
         return jsonResponse({ error: 'رقم المرحلة غير صالح' }, 400);
       }
-      if (stage < 26) {
-        const starter = await loadJson<Record<string, unknown>>(
-          nativeFetch,
-          'path-stages-starter.json',
-        );
-        if (starter[String(stage)]) return jsonResponse(starter[String(stage)]);
+      if (lang === 'en' && stage < 26) {
+        const starter = await loadJson<
+          Record<
+            string,
+            {
+              words?: Array<{ key: string; target: string; pron: string; gloss: string }>;
+              sentences?: Array<{ id: number; key: string; target: string; pron: string; gloss: string }>;
+              [k: string]: unknown;
+            }
+          >
+        >(nativeFetch, 'path-stages-starter.json');
+        const hitStarter = starter[String(stage)];
+        if (hitStarter) {
+          return jsonResponse({
+            ...hitStarter,
+            words: (hitStarter.words ?? []).map((w) => ({
+              ...w,
+              pron: localizeClientPhonetic(w.pron, w.target, 'en', { uiLang: uiBase }),
+            })),
+            sentences: (hitStarter.sentences ?? []).map((s) => ({
+              ...s,
+              pron: localizeClientPhonetic(s.pron, s.target, 'en', { uiLang: uiBase }),
+            })),
+          });
+        }
       }
-      const [pathWords, sentData] = await Promise.all([
-        loadJson<WordTuple[]>(nativeFetch, 'path-words.json'),
+      const [pathWords, sentData, targetTrans] = await Promise.all([
+        lang === 'en'
+          ? loadJson<WordTuple[]>(nativeFetch, 'path-words.json')
+          : loadLangWords(nativeFetch, lang),
         loadJson<SentencesSnapshot>(nativeFetch, 'sentences.json'),
+        loadLangTranslations(nativeFetch, lang),
       ]);
       const idx = buildSentenceIndex(sentData.items);
       const start = stage * 20;
       const words = pathWords.slice(start, start + 20).map((w) => ({
         key: w[0],
         target: w[0],
-        pron: w[1],
+        pron: localizeClientPhonetic(String(w[1] ?? ''), String(w[0] ?? ''), lang, { uiLang: uiBase }),
         gloss: w[2],
       }));
       const cefrLevel = Math.min(5, Math.floor(stage / 130));
@@ -441,13 +735,18 @@ export async function resolveStaticApiFallback(
         stage,
         topic: Math.floor(stage / 10),
         words,
-        sentences: picked.map((s) => ({
-          id: s.id,
-          key: s.text,
-          target: s.text,
-          pron: s.pron,
-          gloss: s.meaning,
-        })),
+        sentences: picked.map((s) => {
+          const hit = lang !== 'en' && targetTrans ? translateLineWithDict(s.text, targetTrans) : null;
+          const tText = hit?.text ?? s.text;
+          const rawP = hit?.pron ?? s.pron;
+          return {
+            id: s.id,
+            key: tText,
+            target: tText,
+            pron: localizeClientPhonetic(rawP, tText, lang, { uiLang: uiBase }),
+            gloss: s.meaning,
+          };
+        }),
       });
     }
 
@@ -1092,18 +1391,46 @@ export async function resolveStaticApiFallback(
 
     // ── Speaking Videos & Podcasts ────────────────────────────────────────────
     if (path === '/api/speaking-videos') {
-      const data = await loadJson<{ catalog: unknown }>(nativeFetch, 'speaking-videos.json');
-      return jsonResponse(data.catalog);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const data = await loadJson<{
+        catalog: {
+          levels: unknown[];
+          videos: Array<{ lines: Array<{ text: string; pron: string; [k: string]: unknown }>; [k: string]: unknown }>;
+        };
+      }>(nativeFetch, 'speaking-videos.json');
+      return jsonResponse({
+        ...data.catalog,
+        videos: data.catalog.videos.map((v) => ({
+          ...v,
+          lines: v.lines.map((l) => ({
+            ...l,
+            pron: localizeClientPhonetic(l.pron, l.text, lang, { uiLang: uiBase }),
+          })),
+        })),
+      });
     }
     const spMatch = path.match(/^\/api\/speaking-videos\/([^/]+)$/);
     if (spMatch) {
       const id = decodeURIComponent(spMatch[1]);
-      const data = await loadJson<{ detailsById: Record<string, unknown> }>(
-        nativeFetch,
-        'speaking-videos.json',
-      );
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const data = await loadJson<{
+        detailsById: Record<
+          string,
+          { lines: Array<{ text: string; pron: string; [k: string]: unknown }>; [k: string]: unknown }
+        >;
+      }>(nativeFetch, 'speaking-videos.json');
       const found = data.detailsById[id];
-      return found ? jsonResponse(found) : jsonResponse({ error: 'الفيديو غير موجود' }, 404);
+      return found
+        ? jsonResponse({
+            ...found,
+            lines: found.lines.map((l) => ({
+              ...l,
+              pron: localizeClientPhonetic(l.pron, l.text, lang, { uiLang: uiBase }),
+            })),
+          })
+        : jsonResponse({ error: 'الفيديو غير موجود' }, 404);
     }
 
     if (path === '/api/podcasts') {
@@ -1197,14 +1524,32 @@ export async function resolveStaticApiFallback(
     const rcDetailMatch = path.match(/^\/api\/real-cartoons\/([^/]+)$/);
     if (rcDetailMatch) {
       const id = decodeURIComponent(rcDetailMatch[1]);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       const data = await loadGzJson<{
-        episodes: Array<{ id?: string; [k: string]: unknown }>;
+        episodes: Array<{
+          id?: string;
+          parts?: Array<{
+            lines?: Array<{ en?: string; pron?: string; [k: string]: unknown }>;
+            [k: string]: unknown;
+          }>;
+          [k: string]: unknown;
+        }>;
       }>(nativeFetch, 'real-cartoons.gzbin');
       const idx = data.episodes.findIndex((e) => e.id === id);
       if (idx < 0) return jsonResponse({ error: 'المقطع غير موجود' }, 404);
       const ep = data.episodes[idx];
       return jsonResponse({
         ...ep,
+        parts: (ep.parts ?? []).map((p) => ({
+          ...p,
+          lines: (p.lines ?? []).map((l) => ({
+            ...l,
+            pron: localizeClientPhonetic(String(l.pron ?? ''), String(l.en ?? ''), lang, {
+              uiLang: uiBase,
+            }),
+          })),
+        })),
         prevId: idx > 0 ? data.episodes[idx - 1].id ?? null : null,
         nextId: idx + 1 < data.episodes.length ? data.episodes[idx + 1].id ?? null : null,
       });
@@ -1245,12 +1590,35 @@ export async function resolveStaticApiFallback(
     const listenDetailMatch = path.match(/^\/api\/listening\/([^/]+)$/);
     if (listenDetailMatch) {
       const id = decodeURIComponent(listenDetailMatch[1]);
-      const data = await loadGzJson<{ detailsById: Record<string, unknown> }>(
-        nativeFetch,
-        'listening.gzbin',
-      );
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const data = await loadGzJson<{
+        detailsById: Record<
+          string,
+          {
+            parts?: Array<{
+              lines?: Array<{ en?: string; pron?: string; [k: string]: unknown }>;
+              [k: string]: unknown;
+            }>;
+            [k: string]: unknown;
+          }
+        >;
+      }>(nativeFetch, 'listening.gzbin');
       const found = data.detailsById[id];
-      return found ? jsonResponse(found) : jsonResponse({ error: 'المقطع غير موجود' }, 404);
+      return found
+        ? jsonResponse({
+            ...found,
+            parts: (found.parts ?? []).map((p) => ({
+              ...p,
+              lines: (p.lines ?? []).map((l) => ({
+                ...l,
+                pron: localizeClientPhonetic(String(l.pron ?? ''), String(l.en ?? ''), lang, {
+                  uiLang: uiBase,
+                }),
+              })),
+            })),
+          })
+        : jsonResponse({ error: 'المقطع غير موجود' }, 404);
     }
 
     // ── Graceful empty responses for backend-only read endpoints on static hosts ──

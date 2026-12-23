@@ -20,7 +20,7 @@ import {
   isFirestoreOfflineOrUnavailable,
   OperationType,
 } from "./firebase";
-import { getVerifiedCallerAuthHeaders } from "./callerAuth";
+import { clearQuickSessionCache, getVerifiedCallerAuthHeaders } from "./callerAuth";
 
 // Synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const COMMUNITY_STORY_LIMITS = {
@@ -1123,58 +1123,95 @@ export async function saveCommunityStory(params: {
 
   // 1. Save to Express Server FIRST (~20ms!) so publishing is instant and NEVER stalls on Firestore quota/offline retries
   const ownerKey = getOrCreateOwnerKey();
-  const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveAuthorId);
+  let authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveAuthorId);
   let serverSaved: CommunityStoryDetail | null = null;
-  try {
+  let serverNetworkOrTimeoutError = false;
+  let serverUnavailableStatic = false;
+  const bodyJson = JSON.stringify({
+    storyId,
+    authorId: effectiveAuthorId,
+    authorName: clean.cleanAuthorName,
+    authorAvatar: clean.cleanAvatar,
+    ownerKey,
+    ...(moderationProof ? { moderationProof } : {}),
+    deferredAiCheck,
+    title: clean.cleanTitle,
+    arabicTitle: clean.cleanArabicTitle,
+    synopsis: clean.cleanSynopsis,
+    lang: clean.cleanLang,
+    level: clean.level,
+    genre: clean.cleanGenre,
+    coverType: clean.coverType,
+    coverPreset: clean.coverPreset,
+    coverImage: clean.coverImage,
+    coverShowTitle: clean.coverShowTitle,
+    coverGlyph: clean.coverGlyph,
+    isPublished: clean.isPublished,
+    chapters: clean.cleanChapters.map((c) => ({ title: c.title, content: c.content })),
+  });
+
+  const postToServer = async (headersMap: Record<string, string>) => {
     const reqHeaders: Record<string, string> = {
       "Content-Type": "application/json",
-      ...authHeaders,
+      ...headersMap,
       "x-owner-key": ownerKey,
     };
     if (moderationProof) {
       reqHeaders["x-moderation-proof"] = moderationProof;
     }
-    const res = await fetch("/api/community-stories", {
+    return fetch("/api/community-stories", {
       method: "POST",
       headers: reqHeaders,
-      body: JSON.stringify({
-        storyId,
-        authorId: effectiveAuthorId,
-        authorName: clean.cleanAuthorName,
-        authorAvatar: clean.cleanAvatar,
-        ownerKey,
-        ...(moderationProof ? { moderationProof } : {}),
-        deferredAiCheck,
-        title: clean.cleanTitle,
-        arabicTitle: clean.cleanArabicTitle,
-        synopsis: clean.cleanSynopsis,
-        lang: clean.cleanLang,
-        level: clean.level,
-        genre: clean.cleanGenre,
-        coverType: clean.coverType,
-        coverPreset: clean.coverPreset,
-        coverImage: clean.coverImage,
-        coverShowTitle: clean.coverShowTitle,
-        coverGlyph: clean.coverGlyph,
-        isPublished: clean.isPublished,
-        chapters: clean.cleanChapters.map((c) => ({ title: c.title, content: c.content })),
-      }),
-      signal: AbortSignal.timeout(8000),
+      body: bodyJson,
+      signal: AbortSignal.timeout(20_000),
     });
-    const payload = (await res.json().catch(() => ({}))) as {
-      story?: CommunityStoryDetail;
-      error?: string;
-    };
-    if (!res.ok) {
-      if (res.status === 403 || res.status === 422 || res.status === 400) {
-        throw new Error(payload.error || "تعذر نشر القصة، راجع البيانات المدخلة.");
+  };
+
+  try {
+    let res = await postToServer(authHeaders);
+    // If a cached quick-session token became stale/revoked, clear & re-claim once automatically
+    if (res.status === 401 && !isVerifiedFirestoreSession(user)) {
+      clearQuickSessionCache();
+      authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveAuthorId);
+      if (authHeaders.Authorization) {
+        res = await postToServer(authHeaders);
       }
-    } else if (payload.story) {
-      serverSaved = { ...payload.story, storage: "server" };
+    }
+
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      // Static build (e.g. GitHub Pages) returns HTML for /api/*
+      serverUnavailableStatic = true;
+    } else {
+      const payload = (await res.json().catch(() => ({}))) as {
+        story?: CommunityStoryDetail;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (res.status === 401) {
+          throw new Error(
+            payload.error || "انتهت جلسة تسجيل الدخول، يرجى إعادة تسجيل الدخول ثم نشر القصة.",
+          );
+        }
+        throw new Error(
+          payload.error || "تعذر حفظ ونشر القصة على الخادم حالياً. حاول مجدداً.",
+        );
+      }
+      if (payload.story) {
+        serverSaved = { ...payload.story, storage: "server" };
+      }
     }
   } catch (err) {
-    if (err instanceof Error && !err.name.includes("Abort") && !err.message.includes("Failed to fetch")) {
-      throw err;
+    if (err instanceof Error) {
+      const isNetworkOrAbort =
+        err.name === "AbortError" ||
+        err.name === "TimeoutError" ||
+        err.message.includes("Failed to fetch") ||
+        err.message.includes("NetworkError");
+      if (!isNetworkOrAbort) {
+        throw err;
+      }
+      serverNetworkOrTimeoutError = true;
     }
   }
 
@@ -1208,6 +1245,12 @@ export async function saveCommunityStory(params: {
   const fsFallback = await withTimeout(mirrorToFirestore(), 5000, null);
   if (fsFallback) return fsFallback;
 
+  if (serverUnavailableStatic) {
+    throw new Error("نشر القصص على هذا الرابط الثابت يتطلب تسجيل الدخول بحساب Google.");
+  }
+  if (serverNetworkOrTimeoutError) {
+    throw new Error("استغرق الخادم وقتاً أطول من المعتاد لحفظ القصة، يرجى المحاولة مرة أخرى.");
+  }
   throw new Error("تعذر حفظ ونشر القصة حالياً. تحقق من اتصالك بالإنترنت وحاول مجدداً.");
 }
 

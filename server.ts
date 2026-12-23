@@ -815,11 +815,13 @@ async function startServer() {
     const name = typeof body.name === "string" ? body.name : "";
     const email = typeof body.email === "string" ? body.email : "";
     const password = typeof body.password === "string" ? body.password : "";
+    const deviceProof = typeof body.deviceProof === "string" ? body.deviceProof : undefined;
 
     const result = registerEmailAccount({
       name,
       email,
       password,
+      deviceProof,
       clientIp: getClientIpAddress(req),
     });
     res.setHeader("Cache-Control", "no-store");
@@ -840,10 +842,12 @@ async function startServer() {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const email = typeof body.email === "string" ? body.email : "";
     const password = typeof body.password === "string" ? body.password : "";
+    const deviceProof = typeof body.deviceProof === "string" ? body.deviceProof : undefined;
 
     const result = loginEmailAccount({
       email,
       password,
+      deviceProof,
       clientIp: getClientIpAddress(req),
     });
     res.setHeader("Cache-Control", "no-store");
@@ -5264,7 +5268,9 @@ async function startServer() {
 
     let needsBackgroundAudit = Boolean(body.deferredAiCheck);
     if (!verifyModerationProof(modInput, proofToken)) {
-      const modCheck = await moderateStoryContent(modInput);
+      const modCheck = await moderateStoryContent(modInput, {
+        deterministicOnly: Boolean(body.deferredAiCheck),
+      });
       if (!modCheck.approved) {
         const status = modCheck.category === "service_unavailable" ? 503 : 422;
         res.status(status).json({ error: modCheck.reasonAr });

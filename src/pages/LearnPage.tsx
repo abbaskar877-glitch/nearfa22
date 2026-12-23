@@ -27,6 +27,7 @@ import {
   CEFR_LEVELS,
   clearSession,
   getAllSavedSessions,
+  getDisplayNodeStars,
   getLocalizedCefrLevel,
   getNodeTitle,
   getSavedSession,
@@ -144,7 +145,7 @@ export function LearnPage() {
     nodesInView.slice(u * 6, (u + 1) * 6),
   );
   const starsInView = nodesInView.reduce(
-    (sum, n) => sum + (progress.stars[n.node] ?? 0),
+    (sum, n) => sum + getDisplayNodeStars(progress, n.node),
     0,
   );
   const currentInfo = parseNode(currentNode);
@@ -867,7 +868,7 @@ function PathNodeButton({
   const isDone = isNodeDone(nodeInfo.node, progress);
   const isCurrent = nodeInfo.node === progress.next && !isDone;
   const isLocked = !isNodeUnlocked(nodeInfo.node, progress, unlockedNodes);
-  const stars = progress.stars[nodeInfo.node] ?? 0;
+  const stars = getDisplayNodeStars(progress, nodeInfo.node);
   const next = progress.next;
   const isReview = nodeInfo.kind === "review";
   const stateClass = isDone
@@ -935,14 +936,17 @@ function PathNodeButton({
           />
         )}
       </button>
-      {isDone && (
-        <span className="absolute -bottom-6 left-1/2 flex -translate-x-1/2 gap-0.5">
+      {!isLocked && (
+        <span
+          aria-label={`${stars} من 3 نجوم`}
+          className="absolute -bottom-6 left-1/2 flex -translate-x-1/2 gap-0.5"
+        >
           {[1, 2, 3].map((idx) => (
             <Star
               key={idx}
               className={cn(
                 "size-3",
-                idx <= stars ? "fill-reward text-reward" : "text-muted-foreground/40",
+                idx <= stars ? "fill-reward text-reward" : "text-muted-foreground/35",
               )}
             />
           ))}
@@ -993,7 +997,7 @@ function NodePreviewSheet({
 
   const isLocked = !isNodeUnlocked(nodeInfo.node, progress, unlockedNodes);
   const isDone = isNodeDone(nodeInfo.node, progress);
-  const stars = progress.stars[nodeInfo.node] ?? 0;
+  const stars = getDisplayNodeStars(progress, nodeInfo.node);
   const isReview = nodeInfo.kind === "review";
   const savedSession = getSavedSession(lang, nodeInfo.node);
   const hasSavedProgress = Boolean(savedSession && savedSession.pos > 0);
@@ -1034,17 +1038,22 @@ function NodePreviewSheet({
                 ? "ملخص واختبار للمراحل الخمس · 250 سؤال"
                 : "20 كلمة جديدة · جمل جديدة · 50 سؤال"}
             </p>
-            {isDone && (
-              <span className="mt-1 flex">
+            {!isLocked && (
+              <span className="mt-1 flex items-center gap-0.5">
                 {[1, 2, 3].map((idx) => (
                   <Star
                     key={idx}
                     className={cn(
                       "size-4",
-                      idx <= stars ? "fill-reward text-reward" : "text-muted",
+                      idx <= stars ? "fill-reward text-reward" : "text-muted-foreground/35",
                     )}
                   />
                 ))}
+                {stars === 1 && !isDone && (
+                  <span className="ms-1.5 text-[10.5px] font-semibold text-muted-foreground">
+                    أكملت النصف
+                  </span>
+                )}
               </span>
             )}
           </div>

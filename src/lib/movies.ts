@@ -204,10 +204,12 @@ export const moviesListQuery = (params: {
   search?: string;
   page?: number;
   pageSize?: number;
+  uiLang?: string;
 }) =>
   queryOptions({
     queryKey: [
       "movies-list",
+      params.uiLang ?? "ar",
       params.gender,
       params.movieId ?? "all",
       params.level ?? "all",
@@ -218,6 +220,7 @@ export const moviesListQuery = (params: {
     ],
     queryFn: () => {
       const qs = new URLSearchParams({
+        uiLang: params.uiLang ?? "ar",
         gender: params.gender,
         movieId: params.movieId ?? "all",
         level: params.level ?? "all",
@@ -231,10 +234,13 @@ export const moviesListQuery = (params: {
     staleTime: 5 * 60 * 1000,
   });
 
-export const movieDetailQuery = (clipId: string) =>
+export const movieDetailQuery = (clipId: string, uiLang = "ar") =>
   queryOptions({
-    queryKey: ["movie-detail", clipId],
-    queryFn: () => fetchJson<MovieClipDetail>(`/api/movies/${encodeURIComponent(clipId)}`),
+    queryKey: ["movie-detail", clipId, uiLang],
+    queryFn: () =>
+      fetchJson<MovieClipDetail>(
+        `/api/movies/${encodeURIComponent(clipId)}?uiLang=${encodeURIComponent(uiLang)}`,
+      ),
     enabled: Boolean(clipId),
     staleTime: 10 * 60 * 1000,
   });

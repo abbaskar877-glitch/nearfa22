@@ -25,6 +25,7 @@ import {
   clearQuickSessionCache,
   derivePinSessionProof,
   ensureQuickSessionToken,
+  getDeviceQuickProof,
   getVerifiedCallerAuthHeaders,
 } from "./callerAuth";
 
@@ -641,7 +642,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch("/api/auth/email/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: cleanName, email: cleanEmail, password }),
+          body: JSON.stringify({
+            name: cleanName,
+            email: cleanEmail,
+            password,
+            deviceProof: getDeviceQuickProof(),
+          }),
         });
         const contentType = res.headers.get("content-type") || "";
         if (res.status === 404 || res.status === 405 || !contentType.includes("application/json")) {
@@ -755,7 +761,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch("/api/auth/email/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: cleanEmail, password }),
+          body: JSON.stringify({
+            email: cleanEmail,
+            password,
+            deviceProof: getDeviceQuickProof(),
+          }),
         });
         const contentType = res.headers.get("content-type") || "";
         if (res.status === 404 || res.status === 405 || !contentType.includes("application/json")) {

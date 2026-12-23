@@ -28,6 +28,7 @@ import { emitNiEvent } from "../lib/niCompanion";
 import {
   CEFR_LEVELS,
   clearSession,
+  computeStageStars,
   getNodeTitle,
   getRequiredCorrect,
   getSavedSession,
@@ -71,7 +72,7 @@ export function LessonPage() {
   const node = Number(rawNode);
   const [prefs, , prefsReady] = usePrefs();
   const lang = prefs.active;
-  const { progress, ready: pathReady, complete } = usePathProgress(lang);
+  const { progress, ready: pathReady, complete, recordPartialStar } = usePathProgress(lang);
   const stageKeys = useStageKeys(lang);
   const [retryKey, setRetryKey] = useState(0);
 
@@ -212,6 +213,7 @@ export function LessonPage() {
       lang={lang}
       data={stageData}
       complete={complete}
+      recordPartialStar={recordPartialStar}
       onRetry={() => setRetryKey((k) => k + 1)}
       sound={prefs.sound}
       haptics={prefs.haptics}
@@ -268,6 +270,7 @@ function LessonSessionView({
   lang,
   data,
   complete,
+  recordPartialStar,
   onRetry,
   sound,
   haptics,
@@ -276,6 +279,7 @@ function LessonSessionView({
   lang: string;
   data: StagePayload[];
   complete: (node: number, stars: number, xp: number, passed: boolean) => void;
+  recordPartialStar: (node: number, starValue?: number) => void;
   onRetry: () => void;
   sound: boolean;
   haptics: boolean;
@@ -325,17 +329,20 @@ function LessonSessionView({
   const allWords = data.flatMap((d) => d.words);
 
   useEffect(() => {
-    if (phase === "play") {
-      saveSession({
-        lang,
-        node: info.node,
-        queue,
-        pos,
-        ...stats,
-        missed,
-      });
+    if (phase !== "play") return;
+    saveSession({
+      lang,
+      node: info.node,
+      queue,
+      pos,
+      ...stats,
+      missed,
+    });
+    const uniqueDone = new Set(queue.slice(0, pos)).size;
+    if (questions.length > 0 && uniqueDone >= Math.ceil(questions.length * 0.5)) {
+      recordPartialStar(info.node, 1);
     }
-  }, [phase, pos, queue, stats, missed, lang, info.node]);
+  }, [phase, pos, queue, stats, missed, lang, info.node, questions.length, recordPartialStar]);
 
   useEffect(() => {
     if (phase !== "play" || pos !== Math.floor(queue.length / 2)) return;
@@ -382,8 +389,12 @@ function LessonSessionView({
   const finishLesson = () => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    const acc = stats.correct / Math.max(1, stats.correct + stats.wrong);
-    const stars = acc >= 0.9 ? 3 : acc >= 0.75 ? 2 : 1;
+    const stars = computeStageStars(
+      stats.correct,
+      stats.wrong,
+      missed.length,
+      questions.length,
+    );
     complete(info.node, stars, stats.xp + 20, passed);
     const sourceLabelAr = `${CEFR_LEVELS[info.level].code} · ${getNodeTitle(info)}`;
     const sourceUrl = `/lesson/${info.node}`;
@@ -511,7 +522,12 @@ function LessonSessionView({
     const accuracy = Math.round(
       (stats.correct / Math.max(1, stats.correct + stats.wrong)) * 100,
     );
-    const stars = accuracy >= 90 ? 3 : accuracy >= 75 ? 2 : 1;
+    const stars = computeStageStars(
+      stats.correct,
+      stats.wrong,
+      missed.length,
+      questions.length,
+    );
     const nextNode = info.node + 1 < 936 ? info.node + 1 : null;
 
     return (

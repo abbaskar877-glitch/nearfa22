@@ -24,6 +24,7 @@ import {
   type MovieClipSummary,
   type MovieGender,
 } from "../lib/movies";
+import { usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 
 const LEVEL_FILTERS = [
@@ -34,6 +35,7 @@ const LEVEL_FILTERS = [
 ];
 
 export function MoviesPage() {
+  const [prefs] = usePrefs();
   const { gender, setGender, progress } = useMoviesState();
 
   const [movieId, setMovieId] = useState("all");
@@ -51,6 +53,7 @@ export function MoviesPage() {
       search,
       page,
       pageSize: 24,
+      uiLang: prefs.uiLang || "ar",
     }),
     enabled: gender !== null,
   });

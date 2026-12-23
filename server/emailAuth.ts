@@ -151,6 +151,7 @@ export function registerEmailAccount(params: {
   name: string;
   email: string;
   password: string;
+  deviceProof?: string;
   clientIp?: string;
 }):
   | { ok: true; uid: string; email: string; name: string; token: string; expiresAt: number }
@@ -189,6 +190,7 @@ export function registerEmailAccount(params: {
   const session = claimOrVerifyQuickSession({
     uid,
     proof: sessionProof,
+    secondaryProof: params.deviceProof,
     clientIp: params.clientIp,
   });
   if (!session.ok) {
@@ -220,6 +222,7 @@ export function registerEmailAccount(params: {
 export function loginEmailAccount(params: {
   email: string;
   password: string;
+  deviceProof?: string;
   clientIp?: string;
 }):
   | { ok: true; uid: string; email: string; name: string; token: string; expiresAt: number }
@@ -273,6 +276,7 @@ export function loginEmailAccount(params: {
   const session = claimOrVerifyQuickSession({
     uid: acct.uid,
     proof: acct.sessionProof,
+    secondaryProof: params.deviceProof,
     clientIp: params.clientIp,
   });
   if (!session.ok) {

@@ -1535,11 +1535,17 @@ export function resolvePhoneticForUiLang(opts: ResolvePhoneticOptions): string {
       !IPA_CHAR_RE.test(rawClean) &&
       rawClean !== targetClean
     ) {
-      if (rawClean.includes(" — ")) {
-        const head = rawClean.split(" — ")[0]?.trim();
-        if (head && ARABIC_CHAR_RE.test(head)) return head;
+      let cleanAr = rawClean;
+      if (cleanAr.includes(" — ")) {
+        const head = cleanAr.split(" — ")[0]?.trim();
+        if (head && ARABIC_CHAR_RE.test(head)) cleanAr = head;
       }
-      return rawClean;
+      const parenEnd = /\s*\(([^()]+)\)\s*$/.exec(cleanAr);
+      if (parenEnd?.[1] && !ARABIC_CHAR_RE.test(parenEnd[1]) && /[a-zA-Z]/.test(parenEnd[1])) {
+        const without = cleanAr.slice(0, parenEnd.index).trim();
+        if (without && ARABIC_CHAR_RE.test(without)) cleanAr = without;
+      }
+      return cleanAr;
     }
 
     // 4. Learning English (US/UK) or Nigerian Pidgin when rawPron is missing or non-Arabic

@@ -1,4 +1,5 @@
 import { getCoverPalette } from "../lib/communityStories";
+import { usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import {
   resolveStoryBookDesign,
@@ -75,14 +76,34 @@ export function StoryCover({
   authorName,
   uiLang,
 }: StoryCoverProps) {
-  const isNonAr = Boolean(uiLang && uiLang.split("-")[0] !== "ar");
+  const [prefs] = usePrefs();
+  const effectiveUiLang = (uiLang || prefs.uiLang || "ar").trim().toLowerCase();
+  const uiBase = effectiveUiLang.split("-")[0] || "ar";
+  const isNonAr = uiBase !== "ar";
+  const isArabicScriptUi =
+    uiBase === "ar" || uiBase === "fa" || uiBase === "ur" || uiBase === "ps" || uiBase === "ckb";
   const design = resolveStoryBookDesign(id, title, alt);
   const basePalette = STORY_BOOK_PALETTES[design.palette];
   const customPreset = coverPreset ? getCoverPalette(coverPreset) : null;
   const levelCode = STORY_LEVEL_CODES[level] ?? "A1";
   const minutes = estimateStoryMinutes(wordCount, parts);
-  const displayTitle = isNonAr ? (title || alt).trim() : (alt || title).trim();
-  const monoLetter = coverGlyph?.trim() ? coverGlyph.trim().slice(0, 2) : isNonAr ? (title.trim()[0]?.toUpperCase() || design.mono) : design.mono;
+  const altTrim = (alt || "").trim();
+  const titleTrim = (title || "").trim();
+  const hasArabicAlt = /[\u0600-\u06FF]/.test(altTrim);
+  const displayTitle = isNonAr
+    ? !hasArabicAlt && altTrim
+      ? altTrim
+      : titleTrim || altTrim
+    : altTrim || titleTrim;
+  const firstDisplayChar = displayTitle.replace(/^[\s"'«»“”‘’()[\]]+/, "").trim()[0];
+  const monoLetter = coverGlyph?.trim()
+    ? coverGlyph.trim().slice(0, 2)
+    : isNonAr
+      ? firstDisplayChar?.toUpperCase() || design.mono
+      : design.mono;
+  const titleFont = isArabicScriptUi
+    ? '"Amiri", "Cairo", Georgia, serif'
+    : 'Georgia, "Times New Roman", serif';
   const hasPhoto = coverType === "image" && Boolean(coverImage);
 
   // Use matte linen palette for curated/default books; honor custom community photo/preset when set
@@ -217,7 +238,7 @@ export function StoryCover({
               dir="auto"
               style={{
                 color: hasPhoto ? "#FFFFFF" : basePalette.ink,
-                fontFamily: '"Amiri", "Cairo", Georgia, serif',
+                fontFamily: titleFont,
               }}
               className={cn(
                 "line-clamp-2 font-bold leading-[1.22] tracking-normal text-balance",
@@ -249,7 +270,7 @@ export function StoryCover({
               aria-hidden="true"
               style={{
                 color: basePalette.accentInk,
-                fontFamily: '"Amiri", Georgia, serif',
+                fontFamily: titleFont,
               }}
               className={cn(
                 "mb-0.5 select-none font-bold leading-none opacity-85",

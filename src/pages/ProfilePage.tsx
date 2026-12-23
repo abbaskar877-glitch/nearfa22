@@ -65,7 +65,12 @@ import {
 } from "../lib/illustratedStories";
 import { useNotebookEntries } from "../lib/notebookStore";
 import { oxfordStoriesQuery, useOxfordProgress } from "../lib/oxfordData";
-import { getCompletedStages, usePathProgress } from "../lib/path";
+import {
+  getCompletedStages,
+  getPerfectPathStagesCount,
+  getTotalPathStars,
+  usePathProgress,
+} from "../lib/path";
 import { usePlacementResult } from "../lib/placement";
 import { getLocalizedLangName, usePrefs } from "../lib/prefs";
 import {
@@ -139,6 +144,8 @@ export function ProfilePage() {
   const isDev = isDeveloperAdmin(user);
   const showNirPass = isNirPassVisible(user);
   const { progress: pathProgress } = usePathProgress(prefs.active);
+  const totalPathStars = getTotalPathStars(pathProgress);
+  const perfectPathStages = getPerfectPathStagesCount(pathProgress);
   const {
     progress: oxfordProgress,
     completedUnitCount: oxfordUnitsDone,
@@ -782,11 +789,21 @@ export function ProfilePage() {
             <div className="mt-3 divide-y divide-border text-xs">
               <Link
                 to="/learn"
-                className="flex items-center justify-between py-2.5 transition hover:text-primary"
+                className="flex items-center justify-between gap-2 py-2.5 transition hover:text-primary"
               >
                 <span className="font-semibold text-foreground">المسار العام</span>
-                <span className="font-bold text-muted-foreground tabular-nums">
-                  {completedStages.length} / 780 مرحلة
+                <span className="inline-flex items-center gap-1.5 font-bold text-muted-foreground tabular-nums">
+                  <span>{completedStages.length} / 780 مرحلة</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-0.5 text-[#B67A28]">
+                    <Star className="size-3.5 fill-current" />
+                    {totalPathStars}
+                  </span>
+                  {perfectPathStages > 0 && (
+                    <span className="text-[10.5px] font-semibold text-muted-foreground">
+                      ({perfectPathStages} مكتملة بـ3★)
+                    </span>
+                  )}
                 </span>
               </Link>
               <Link

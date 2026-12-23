@@ -67,23 +67,23 @@ async function fetchJson<T>(url: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export const speakingVideosCatalogQuery = (lang = "en") =>
+export const speakingVideosCatalogQuery = (lang = "en", uiLang = "ar") =>
   queryOptions({
-    queryKey: ["speaking-videos", lang],
+    queryKey: ["speaking-videos", lang, uiLang],
     queryFn: () =>
       fetchJson<SpeakingVideosCatalogResponse>(
-        `/api/speaking-videos?lang=${encodeURIComponent(lang)}`,
+        `/api/speaking-videos?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(uiLang)}`,
       ),
     staleTime: 300000,
     gcTime: 1800000,
   });
 
-export const speakingVideoDetailQuery = (videoId: string, lang = "en") =>
+export const speakingVideoDetailQuery = (videoId: string, lang = "en", uiLang = "ar") =>
   queryOptions({
-    queryKey: ["speaking-video", videoId, lang],
+    queryKey: ["speaking-video", videoId, lang, uiLang],
     queryFn: () =>
       fetchJson<SpeakingVideoLesson>(
-        `/api/speaking-videos/${encodeURIComponent(videoId)}?lang=${encodeURIComponent(lang)}`,
+        `/api/speaking-videos/${encodeURIComponent(videoId)}?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(uiLang)}`,
       ),
     staleTime: 300000,
     gcTime: 1800000,

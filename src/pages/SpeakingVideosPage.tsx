@@ -63,7 +63,7 @@ export function SpeakingVideosPage() {
 
   const [selectedLevelIdx, setSelectedLevelIdx] = useState<number>(0);
 
-  const catalogQuery = useQuery(speakingVideosCatalogQuery(lang));
+  const catalogQuery = useQuery(speakingVideosCatalogQuery(lang, prefs.uiLang || "ar"));
   const levels = catalogQuery.data?.levels ?? [];
   const videos = catalogQuery.data?.videos ?? [];
 

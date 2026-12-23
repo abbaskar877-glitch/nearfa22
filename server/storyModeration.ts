@@ -518,11 +518,26 @@ export async function runBackgroundModerationAudit(
   return { violated: false };
 }
 
-export async function moderateStoryContent(input: ModerationStoryInput): Promise<ModerationResult> {
+export async function moderateStoryContent(
+  input: ModerationStoryInput,
+  opts?: { deterministicOnly?: boolean },
+): Promise<ModerationResult> {
   // Layer 1: High-precision instant deterministic guard (~2ms, zero false positives)
   const det = runDeterministicStoryCheck(input);
   if (!det.approved) {
     return det;
+  }
+
+  if (opts?.deterministicOnly) {
+    const { proofToken, expiresAt } = signModerationProof(input);
+    return {
+      approved: true,
+      category: "clean",
+      reasonAr: "تم اجتياز الفحص الأولي بنجاح.",
+      proofToken,
+      expiresAt,
+      deferredAiCheck: true,
+    };
   }
 
   // Private drafts only visible to the author: approve instantaneously after Layer 1
@@ -634,6 +649,7 @@ export interface VerifiedFirebaseUser {
   uid: string;
   email: string;
   emailVerified: boolean;
+  signInProvider?: string;
 }
 
 export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseUser | null> {
@@ -651,6 +667,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
       iat?: number;
       email?: string;
       email_verified?: boolean;
+      firebase?: { sign_in_provider?: string };
     }>(parts[1]);
 
     if (header.alg !== "RS256" || !header.kid) return null;
@@ -676,6 +693,10 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
       uid: payload.sub,
       email: String(payload.email || "").trim().toLowerCase(),
       emailVerified: payload.email_verified === true,
+      signInProvider:
+        typeof payload.firebase?.sign_in_provider === "string"
+          ? payload.firebase.sign_in_provider
+          : undefined,
     };
   } catch {
     return null;

@@ -80,6 +80,21 @@ import {
   getListeningEpisodesForLang,
   getListeningSeriesMeta,
 } from './server/multilingualCartoonsService.ts';
+import { readPackedBuffer } from './server/dataPack.ts';
+import {
+  europeanTargetToArabicPhonetic,
+  europeanTargetToLatinPhonetic,
+  extractPureLatinTail,
+  isLatinPhoneticLang,
+} from './src/lib/latinPhoneticRules.ts';
+import {
+  EXTRA_FOREIGN_LANG_SET,
+  formatExtraPhonetic,
+  toArabicStoryPronLineExtra,
+  toLatinPhoneticExtra,
+  type ExtraForeignLang,
+} from './server/extraLangPhonetics.ts';
+import { russianToArabic } from './server/targetLangService.ts';
 
 type WordTuple = [string, string, string, number];
 interface SentenceRecord {
@@ -730,6 +745,175 @@ async function main() {
     track(writeGzJson('listening.gzbin', { catalog, detailsById }));
   } catch (err) {
     console.warn('[static-api] listening skipped:', err);
+  }
+
+  // 14. Multi-language snapshots from data/lang-cache.pack.* (Arabic phonetics by default for non-CJK, Latin ONLY for zh/yue/ja/ko)
+  try {
+    const ARABIC_RE = /[\u0600-\u06FF]/;
+    const NON_LATIN_RE =
+      /[\u0600-\u06FF\u3040-\u30ff\u4e00-\u9faf\uac00-\ud7a3\u0400-\u04FF\u0370-\u03FF\u0900-\u0D7F\u0E00-\u0E7F\u1000-\u109F\u10A0-\u10FF\u1200-\u137F\u1780-\u17FF]/;
+    const stripTrailingLatinTail = (raw: string): string => {
+      let s = raw.trim();
+      if (s.includes(' — ')) {
+        const head = s.split(' — ')[0]?.trim();
+        if (head && ARABIC_RE.test(head)) s = head;
+      }
+      const parenEnd = /\s*\(([^()]+)\)\s*$/.exec(s);
+      if (parenEnd?.[1] && !ARABIC_RE.test(parenEnd[1]) && /[a-zA-Z]/.test(parenEnd[1])) {
+        const without = s.slice(0, parenEnd.index).trim();
+        if (without && ARABIC_RE.test(without)) s = without;
+      }
+      return s;
+    };
+    const ensureStaticDefaultPron = (lang: string, targetText: string, rawPron: string): string => {
+      const cleanRaw = (rawPron || '').trim();
+      const cleanTarget = (targetText || '').trim();
+      if (isLatinPhoneticLang(lang)) {
+        if (cleanRaw && !ARABIC_RE.test(cleanRaw) && !NON_LATIN_RE.test(cleanRaw)) {
+          return cleanRaw;
+        }
+        const tail = extractPureLatinTail(cleanRaw);
+        if (tail && !ARABIC_RE.test(tail)) return tail;
+        const ext = toLatinPhoneticExtra(lang, cleanTarget);
+        if (ext && !ARABIC_RE.test(ext)) return ext;
+        const euro = europeanTargetToLatinPhonetic(lang, cleanTarget);
+        if (euro && !ARABIC_RE.test(euro)) return euro;
+        if (cleanRaw && !ARABIC_RE.test(cleanRaw)) return cleanRaw;
+        return cleanTarget;
+      }
+      if (lang === 'fa' || lang === 'ur' || lang === 'ps' || lang === 'ar') {
+        return cleanRaw || cleanTarget;
+      }
+      if (cleanRaw && ARABIC_RE.test(cleanRaw)) {
+        return stripTrailingLatinTail(cleanRaw);
+      }
+      if (lang === 'ru') {
+        return russianToArabic(cleanTarget) || cleanTarget;
+      }
+      if (EXTRA_FOREIGN_LANG_SET.has(lang)) {
+        const pureAr = toArabicStoryPronLineExtra(lang as ExtraForeignLang, cleanTarget);
+        if (pureAr && ARABIC_RE.test(pureAr)) return pureAr;
+        const extAr = formatExtraPhonetic(lang as ExtraForeignLang, cleanTarget, '');
+        if (extAr && ARABIC_RE.test(extAr)) return stripTrailingLatinTail(extAr);
+      }
+      const euroAr = europeanTargetToArabicPhonetic(lang, cleanTarget);
+      if (euroAr && ARABIC_RE.test(euroAr)) return euroAr;
+      return cleanRaw || cleanTarget;
+    };
+
+    const packs = fs.readdirSync(DATA_DIR).filter((n) => n.startsWith('lang-cache.pack')).sort();
+    const langFiles = new Map<string, string[]>();
+    for (const packName of packs) {
+      const full = path.join(DATA_DIR, packName);
+      const fd = fs.openSync(full, 'r');
+      const head = Buffer.alloc(8);
+      fs.readSync(fd, head, 0, 8, 0);
+      const hlen = head.readUInt32LE(4);
+      const hb = Buffer.alloc(hlen);
+      fs.readSync(fd, hb, 0, hlen, 8);
+      fs.closeSync(fd);
+      const parsed = JSON.parse(hb.toString('utf8')) as { entries?: Record<string, [number, number]> };
+      for (const k of Object.keys(parsed.entries || {})) {
+        const parts = k.split('/');
+        if (parts[0] !== 'lang-cache' || !parts[1] || parts[1].includes('.') || parts[1] === 'cartoon-glosses' || parts[1] === 'en') {
+          continue;
+        }
+        const list = langFiles.get(parts[1]) ?? [];
+        list.push(k);
+        langFiles.set(parts[1], list);
+      }
+    }
+
+    const manifest: Record<string, { words: boolean; translations: boolean; storyTitles: boolean; stories: string[] }> = {};
+    const sortedLangs = [...langFiles.keys()].sort();
+    for (const lang of sortedLangs) {
+      const keys = langFiles.get(lang) ?? [];
+      const entry = { words: false, translations: false, storyTitles: false, stories: [] as string[] };
+
+      const wordsKey = `lang-cache/${lang}/words.json.br`;
+      if (keys.includes(wordsKey)) {
+        const buf = readPackedBuffer(wordsKey);
+        if (buf) {
+          const parsedWords = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as WordTuple[];
+          if (Array.isArray(parsedWords) && parsedWords.length > 0) {
+            const normalizedWords: WordTuple[] = parsedWords.map((w) => [
+              w[0],
+              ensureStaticDefaultPron(lang, String(w[0] ?? ''), String(w[1] ?? '')),
+              w[2],
+              w[3],
+            ]);
+            track(writeGzJson(`langs/${lang}/words.gzbin`, normalizedWords));
+            entry.words = true;
+          }
+        }
+      }
+
+      const transKey = `lang-cache/${lang}/translations.json.br`;
+      if (keys.includes(transKey)) {
+        const buf = readPackedBuffer(transKey);
+        if (buf) {
+          const parsedTrans = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as Record<
+            string,
+            { text?: string; pron?: string }
+          >;
+          const compact: Record<string, [string, string]> = {};
+          for (const [k, v] of Object.entries(parsedTrans || {})) {
+            if (v && typeof v.text === 'string' && v.text.trim()) {
+              compact[k] = [v.text, ensureStaticDefaultPron(lang, v.text, typeof v.pron === 'string' ? v.pron : '')];
+            }
+          }
+          if (Object.keys(compact).length > 0) {
+            track(writeGzJson(`langs/${lang}/translations.gzbin`, compact));
+            entry.translations = true;
+          }
+        }
+      }
+
+      const titlesKey = `lang-cache/${lang}/story-titles.json.br`;
+      if (keys.includes(titlesKey)) {
+        const buf = readPackedBuffer(titlesKey);
+        if (buf) {
+          const parsedTitles = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as Record<string, unknown>;
+          if (parsedTitles && Object.keys(parsedTitles).length > 0) {
+            track(writeJson(`langs/${lang}/story-titles.json`, parsedTitles));
+            entry.storyTitles = true;
+          }
+        }
+      }
+
+      const storyKeys = keys.filter((k) => k.startsWith(`lang-cache/${lang}/stories/`) && k.endsWith('.json.br'));
+      if (storyKeys.length > 0) {
+        const storiesMap: Record<string, StoryFull> = {};
+        for (const sk of storyKeys) {
+          const buf = readPackedBuffer(sk);
+          if (!buf) continue;
+          const sf = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as StoryFull;
+          if (sf && sf.id && sf.version && Array.isArray(sf.version.lines)) {
+            storiesMap[sf.id] = {
+              ...sf,
+              version: {
+                ...sf.version,
+                pron: sf.version.lines.map((line, idx) =>
+                  ensureStaticDefaultPron(lang, line, sf.version.pron?.[idx] ?? ''),
+                ),
+              },
+            };
+            entry.stories.push(sf.id);
+          }
+        }
+        if (entry.stories.length > 0) {
+          track(writeGzJson(`langs/${lang}/stories.gzbin`, storiesMap));
+        }
+      }
+
+      if (entry.words || entry.translations || entry.storyTitles || entry.stories.length > 0) {
+        manifest[lang] = entry;
+      }
+    }
+    track(writeJson('langs/manifest.json', manifest));
+    console.log(`[static-api] Exported ${Object.keys(manifest).length} non-English language packs`);
+  } catch (err) {
+    console.warn('[static-api] multi-language snapshots skipped:', err);
   }
 
   const elapsed = ((Date.now() - t0) / 1000).toFixed(1);

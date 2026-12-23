@@ -1,6 +1,7 @@
 // Shared, zero-dependency phonetic rules.
-// Only East Asian romanized languages (zh, yue, ja, ko) keep Latin Pinyin/Jyutping/Romaji even in Arabic UI.
-// All other languages follow the user's selected UI language (Arabic script in Arabic UI, English in English UI, German in German UI, etc.).
+// In Arabic UI, ALL languages use Arabic phonetic script EXCEPT East Asian tonal/ideographic
+// languages (Chinese, Cantonese, Japanese, Korean) which keep Latin Pinyin/Jyutping/Romaji.
+// In non-Arabic UIs (French, Russian, English, German, etc.), phonetics adapt to the UI language's script.
 
 export const ROMANIZED_ASIAN_LANGS = new Set<string>(["zh", "yue", "ja", "ko"]);
 
@@ -8,6 +9,7 @@ export const LATIN_PHONETIC_LANGS = ROMANIZED_ASIAN_LANGS;
 
 const ARABIC_CHAR_RE = /[\u0600-\u06FF]/;
 const ARABIC_UI_BASES = new Set(["ar", "fa", "ur", "ckb", "ps", "sd", "ug"]);
+const CYRILLIC_UI_BASES = new Set(["ru", "uk", "bg", "sr", "kk", "be", "mn"]);
 
 export function normalizeLatinPhoneticLangCode(lang: string): string {
   const clean = (lang || "en").trim().toLowerCase().replace(/_/g, "-");
@@ -18,11 +20,7 @@ export function normalizeLatinPhoneticLangCode(lang: string): string {
 }
 
 export function isLatinPhoneticLang(lang: string): boolean {
-  const norm = normalizeLatinPhoneticLangCode(lang);
-  return (
-    ROMANIZED_ASIAN_LANGS.has(norm) ||
-    ROMANIZED_ASIAN_LANGS.has(norm.split("-")[0] || "")
-  );
+  return ROMANIZED_ASIAN_LANGS.has(normalizeLatinPhoneticLangCode(lang));
 }
 
 /**
@@ -810,6 +808,144 @@ function resolveDefaultClientUiLang(): string {
   return "ar";
 }
 
+function stripArabicParentheticalLatin(raw: string): string {
+  let s = raw.trim();
+  if (s.includes(" — ")) {
+    const head = s.split(" — ")[0]?.trim();
+    if (head && ARABIC_CHAR_RE.test(head)) s = head;
+  }
+  const parenEnd = /\s*\(([^()]+)\)\s*$/.exec(s);
+  if (parenEnd?.[1] && !ARABIC_CHAR_RE.test(parenEnd[1]) && /[a-zA-Z]/.test(parenEnd[1])) {
+    const without = s.slice(0, parenEnd.index).trim();
+    if (without && ARABIC_CHAR_RE.test(without)) s = without;
+  }
+  return s;
+}
+
+function latinSimpleToCyrillicClient(raw: string): string {
+  return (raw || "")
+    .toLowerCase()
+    .replace(/shch/g, "щ")
+    .replace(/zh/g, "ж")
+    .replace(/ch/g, "ч")
+    .replace(/sh/g, "ш")
+    .replace(/kh/g, "х")
+    .replace(/th/g, "с")
+    .replace(/dh/g, "з")
+    .replace(/ng/g, "нг")
+    .replace(/ts/g, "ц")
+    .replace(/yu/g, "ю")
+    .replace(/ya/g, "я")
+    .replace(/ye/g, "е")
+    .replace(/yo/g, "ё")
+    .replace(/ş/g, "ш")
+    .replace(/ç/g, "ч")
+    .replace(/ğ/g, "г")
+    .replace(/ə/g, "э")
+    .replace(/ö/g, "ё")
+    .replace(/ü/g, "ю")
+    .replace(/a/g, "а")
+    .replace(/b/g, "б")
+    .replace(/c/g, "дж")
+    .replace(/d/g, "д")
+    .replace(/e/g, "е")
+    .replace(/f/g, "ф")
+    .replace(/g/g, "г")
+    .replace(/h/g, "х")
+    .replace(/i/g, "и")
+    .replace(/j/g, "ж")
+    .replace(/k/g, "к")
+    .replace(/l/g, "л")
+    .replace(/m/g, "м")
+    .replace(/n/g, "н")
+    .replace(/o/g, "о")
+    .replace(/p/g, "п")
+    .replace(/q/g, "к")
+    .replace(/r/g, "р")
+    .replace(/s/g, "с")
+    .replace(/t/g, "т")
+    .replace(/u/g, "у")
+    .replace(/v/g, "в")
+    .replace(/w/g, "у")
+    .replace(/x/g, "кс")
+    .replace(/y/g, "й")
+    .replace(/z/g, "з");
+}
+
+function adaptNeutralLatinToUiClient(rawLat: string, uiBase: string): string {
+  const clean = (rawLat || "").trim();
+  if (!clean) return "";
+  if (CYRILLIC_UI_BASES.has(uiBase)) {
+    const bare = clean.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return latinSimpleToCyrillicClient(bare);
+  }
+  switch (uiBase) {
+    case "de":
+      return clean
+        .replace(/sh/gi, "sch")
+        .replace(/zh/gi, "dsch")
+        .replace(/ch/gi, "tsch")
+        .replace(/oo/gi, "u")
+        .replace(/ee/gi, "ih")
+        .replace(/eye/gi, "ei")
+        .replace(/oy/gi, "eu");
+    case "fr":
+      return clean
+        .replace(/ch/gi, "tch")
+        .replace(/sh/gi, "ch")
+        .replace(/zh/gi, "j")
+        .replace(/oo/gi, "ou")
+        .replace(/ee/gi, "i")
+        .replace(/eye/gi, "aï");
+    case "es":
+      return clean
+        .replace(/oo/gi, "u")
+        .replace(/ee/gi, "i")
+        .replace(/kh/gi, "j")
+        .replace(/zh/gi, "y")
+        .replace(/eye/gi, "ai");
+    case "it":
+      return clean
+        .replace(/oo/gi, "u")
+        .replace(/ee/gi, "i")
+        .replace(/sh/gi, "sc")
+        .replace(/zh/gi, "g")
+        .replace(/eye/gi, "ai");
+    case "pt":
+      return clean
+        .replace(/ch/gi, "tch")
+        .replace(/sh/gi, "ch")
+        .replace(/zh/gi, "j")
+        .replace(/oo/gi, "u")
+        .replace(/ee/gi, "i");
+    case "tr":
+      return clean
+        .replace(/sh/gi, "ş")
+        .replace(/ch/gi, "ç")
+        .replace(/zh/gi, "j")
+        .replace(/kh/gi, "h")
+        .replace(/oo/gi, "u")
+        .replace(/ee/gi, "i")
+        .replace(/uh/gi, "ı")
+        .replace(/oe/gi, "ö")
+        .replace(/ue/gi, "ü");
+    case "az":
+      return clean
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/sh/gi, "ş")
+        .replace(/ch/gi, "ç")
+        .replace(/zh/gi, "j")
+        .replace(/kh/gi, "x")
+        .replace(/gh/gi, "ğ")
+        .replace(/oo/gi, "u")
+        .replace(/ee/gi, "i")
+        .replace(/uh/gi, "ə");
+    default:
+      return clean;
+  }
+}
+
 export function localizeClientPhonetic(
   rawPhonetic: string,
   targetText: string,
@@ -837,11 +973,7 @@ export function localizeClientPhonetic(
   // Arabic UI & non-CJK language: prefer/produce Arabic script phonetics
   if (arabicUi && !alwaysLatin) {
     if (cleanRaw && ARABIC_CHAR_RE.test(cleanRaw)) {
-      if (cleanRaw.includes(" — ")) {
-        const head = cleanRaw.split(" — ")[0]?.trim();
-        if (head && ARABIC_CHAR_RE.test(head)) return head;
-      }
-      return cleanRaw;
+      return stripArabicParentheticalLatin(cleanRaw);
     }
     if (cleanTarget && lNorm !== "en" && lNorm !== "en-gb") {
       const arEuro = europeanTargetToArabicPhonetic(lBase, cleanTarget);
@@ -850,43 +982,53 @@ export function localizeClientPhonetic(
     return cleanRaw;
   }
 
-  // Non-Arabic UI OR CJK (zh, yue, ja, ko): produce pure Latin phonetics
-  const tail = extractPureLatinTail(cleanRaw);
-  if (tail && !ARABIC_CHAR_RE.test(tail)) {
-    return tail;
-  }
-
-  if (cleanRaw && !ARABIC_CHAR_RE.test(cleanRaw)) {
-    return cleanRaw;
-  }
+  // Non-Arabic UI OR CJK (zh, yue, ja, ko): compute phonetic spelling then adapt to UI script
+  const applyUiScript = (lat: string) => {
+    if (!lat) return "";
+    if (arabicUi) return lat; // CJK inside Arabic UI stays pure Latin
+    return adaptNeutralLatinToUiClient(lat, uiBase);
+  };
 
   if (lBase === "zh" && cleanTarget) {
     if (opts?.zhPinyin && /[\u4e00-\u9fff]/.test(cleanTarget)) {
       const py = opts.zhPinyin(cleanTarget).replace(/\s+/g, " ").trim();
-      if (py && !ARABIC_CHAR_RE.test(py)) return py;
+      if (py && !ARABIC_CHAR_RE.test(py)) return applyUiScript(py);
     }
   }
   if (lBase === "ja" && cleanTarget) {
     if (opts?.jaRomaji) {
       const rm = opts.jaRomaji(cleanTarget).replace(/\s+/g, " ").trim();
-      if (rm && !ARABIC_CHAR_RE.test(rm) && !/[\u3040-\u30ff]/.test(rm)) return rm;
+      if (rm && !ARABIC_CHAR_RE.test(rm) && !/[\u3040-\u30ff]/.test(rm)) {
+        return applyUiScript(rm);
+      }
     }
   }
   if (lBase === "ko" && cleanTarget) {
+    if (uiBase === "ko") return cleanTarget;
     const rm = hangulToRomajiClient(cleanTarget);
-    if (rm && !ARABIC_CHAR_RE.test(rm)) return rm;
+    if (rm && !ARABIC_CHAR_RE.test(rm)) return applyUiScript(rm);
   }
+
+  const tail = extractPureLatinTail(cleanRaw);
+  if (tail && !ARABIC_CHAR_RE.test(tail)) {
+    return applyUiScript(tail);
+  }
+
+  if (cleanRaw && !ARABIC_CHAR_RE.test(cleanRaw)) {
+    return applyUiScript(cleanRaw);
+  }
+
   if (lNorm === "en" || lNorm === "en-gb") {
     const enPhon = englishToReadableLatinClient(cleanTarget);
-    if (enPhon) return enPhon;
+    if (enPhon) return applyUiScript(enPhon);
   }
   if (cleanTarget) {
     const eu = europeanTargetToLatinPhonetic(lBase, cleanTarget);
-    if (eu && !ARABIC_CHAR_RE.test(eu)) return eu;
+    if (eu && !ARABIC_CHAR_RE.test(eu)) return applyUiScript(eu);
   }
 
   const stripped = stripArabicCharsClean(cleanRaw);
-  if (stripped && !ARABIC_CHAR_RE.test(stripped)) return stripped;
+  if (stripped && !ARABIC_CHAR_RE.test(stripped)) return applyUiScript(stripped);
   return cleanTarget && !ARABIC_CHAR_RE.test(cleanTarget) ? cleanTarget : "";
 }
 

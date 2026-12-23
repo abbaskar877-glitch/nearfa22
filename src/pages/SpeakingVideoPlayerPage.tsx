@@ -155,9 +155,10 @@ export function SpeakingVideoPlayerPage() {
   const localizedLangName = getLocalizedLangName(lang, prefs.uiLang);
   const isRtlTarget = lang === "fa" || lang === "ur" || lang === "ps" || lang === "ar";
 
+  const uiLang = prefs.uiLang || "ar";
   const { recordCompletion } = useSpeakingVideosProgress(lang);
-  const videoQuery = useQuery(speakingVideoDetailQuery(videoId, lang));
-  const catalogQuery = useQuery(speakingVideosCatalogQuery(lang));
+  const videoQuery = useQuery(speakingVideoDetailQuery(videoId, lang, uiLang));
+  const catalogQuery = useQuery(speakingVideosCatalogQuery(lang, uiLang));
   const lesson = videoQuery.data;
 
   // Player step

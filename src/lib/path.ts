@@ -242,9 +242,63 @@ export function getCompletedStages(
 export interface LangProgress {
   next: number;
   stars: Record<number, number>;
+  partialStars?: Record<number, number>;
   xp: number;
   done?: Record<number, boolean>;
   storyDone?: Record<number, boolean>;
+}
+
+/**
+ * Computes earned stage stars (1..3) strictly from accuracy and mistake count:
+ * - 3 stars: completed with very few mistakes (>= 92% accuracy and tiny error count)
+ * - 2 stars: completed with moderate mistakes (>= 72% accuracy)
+ * - 1 star: completed with many mistakes
+ */
+export function computeStageStars(
+  correct: number,
+  wrong: number,
+  missedCount: number,
+  totalQuestions: number,
+): number {
+  const acc = correct / Math.max(1, correct + wrong);
+  const maxFewMistakes = Math.max(1, Math.floor(Math.max(1, totalQuestions) * 0.08));
+  if (acc >= 0.92 && wrong <= maxFewMistakes && missedCount <= maxFewMistakes) {
+    return 3;
+  }
+  if (acc >= 0.72) {
+    return 2;
+  }
+  return 1;
+}
+
+export function getDisplayNodeStars(
+  progress: Pick<LangProgress, "stars" | "partialStars">,
+  node: number,
+): number {
+  const raw = Math.max(progress.stars?.[node] ?? 0, progress.partialStars?.[node] ?? 0);
+  return Math.max(0, Math.min(3, Math.floor(raw)));
+}
+
+export function getTotalPathStars(
+  progress: Pick<LangProgress, "stars" | "partialStars">,
+): number {
+  const seen = new Set<number>([
+    ...Object.keys(progress.stars ?? {}).map(Number),
+    ...Object.keys(progress.partialStars ?? {}).map(Number),
+  ]);
+  let total = 0;
+  for (const n of seen) {
+    if (Number.isFinite(n)) {
+      total += getDisplayNodeStars(progress, n);
+    }
+  }
+  return total;
+}
+
+export function getPerfectPathStagesCount(
+  progress: Pick<LangProgress, "stars">,
+): number {
+  return Object.values(progress.stars ?? {}).filter((s) => Number(s) >= 3).length;
 }
 
 export function getUnitId(level: number, unitInLevel: number): number {
@@ -316,6 +370,7 @@ export function usePathProgress(lang: string) {
             ...prev.stars,
             [node]: Math.max(prev.stars[node] ?? 0, starsEarned),
           },
+          ...(prev.partialStars ? { partialStars: prev.partialStars } : {}),
           xp: prev.xp + calibratedXp,
           done: nextDone,
           ...(prev.storyDone ? { storyDone: prev.storyDone } : {}),
@@ -381,10 +436,39 @@ export function usePathProgress(lang: string) {
     [lang],
   );
 
+  const recordPartialStar = useCallback(
+    (node: number, starValue = 1) => {
+      const clampedStar = Math.max(0, Math.min(1, Math.floor(starValue)));
+      if (clampedStar <= 0) return;
+      const currentAll = readPathStore();
+      const prev = currentAll[lang] ?? EMPTY_PROGRESS;
+      if ((prev.stars?.[node] ?? 0) >= clampedStar || (prev.partialStars?.[node] ?? 0) >= clampedStar) {
+        return;
+      }
+      const updated: LangProgress = {
+        ...prev,
+        partialStars: {
+          ...(prev.partialStars ?? {}),
+          [node]: clampedStar,
+        },
+      };
+      const merged = { ...currentAll, [lang]: updated };
+      try {
+        localStorage.setItem(PATH_KEY, JSON.stringify(merged));
+      } catch {
+        // ignore
+      }
+      setStore(merged);
+      window.dispatchEvent(new Event("lugha-sync"));
+    },
+    [lang],
+  );
+
   return {
     progress: store[lang] ?? EMPTY_PROGRESS,
     ready,
     complete,
+    recordPartialStar,
     completeUnitStory,
   };
 }

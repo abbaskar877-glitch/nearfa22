@@ -15,6 +15,7 @@ import {
   EXTRA_NON_LATIN_SCRIPT_LANGS,
   formatExtraPhonetic,
   toArabicStoryPronLineExtra,
+  toLatinPhoneticExtra,
   type ExtraForeignLang,
 } from "./extraLangPhonetics.ts";
 import {
@@ -1522,17 +1523,18 @@ export function formatPhonetic(
   }
   if (lang === "ru") {
     if (!/[\u0400-\u04FF]/.test(translatedText)) return translatedText;
-    const arApprox = russianToArabic(translatedText);
-    if (cleanRm && cleanRm !== translatedText && !/[\u0400-\u04FF]/.test(cleanRm)) {
-      if (!arApprox || arApprox === cleanRm) return cleanRm;
-      return cleanRm.length <= 45 ? `${arApprox} (${cleanRm})` : arApprox;
-    }
-    return arApprox || translatedText;
+    return russianToArabic(translatedText);
   }
   if (lang === "fr" || lang === "es" || lang === "de" || lang === "tr" || lang === "it") {
+    if (cleanRm && /[\u0600-\u06FF]/.test(cleanRm)) return cleanRm;
     return europeanTargetToArabicPhonetic(lang, translatedText) || translatedText;
   }
   if (EXTRA_FOREIGN_LANG_SET.has(lang)) {
+    if (lang === "yue") {
+      return formatExtraPhonetic("yue", translatedText, cleanRm);
+    }
+    const pureAr = toArabicStoryPronLineExtra(lang as ExtraForeignLang, translatedText);
+    if (pureAr && /[\u0600-\u06FF]/.test(pureAr)) return pureAr;
     return formatExtraPhonetic(lang as ExtraForeignLang, translatedText, cleanRm);
   }
 
@@ -2969,9 +2971,12 @@ function toArabicStoryPronLine(
   }
 
   if (lang === "ru") {
-    return russianToArabic(cleanLine) || cleanLine;
+    return russianToArabic(cleanLine);
   }
   if (lang === "fr" || lang === "es" || lang === "de" || lang === "tr" || lang === "it") {
+    if (cleanPron && /[\u0600-\u06FF]/.test(cleanPron) && !cleanPron.includes(" — ")) {
+      return cleanPron;
+    }
     return europeanTargetToArabicPhonetic(lang, cleanLine) || cleanLine;
   }
   if (EXTRA_FOREIGN_LANG_SET.has(lang)) {
