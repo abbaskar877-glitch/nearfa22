@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -223,6 +224,40 @@ function extractProgressDocSummary(data: Record<string, unknown>) {
   };
 }
 
+export async function fetchAdminTotalUsersCount(): Promise<number | null> {
+  let count: number | null = null;
+  if (db) {
+    try {
+      const snap = await Promise.race([
+        getCountFromServer(collection(db, "users")),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]);
+      if (snap) {
+        count = snap.data().count;
+      }
+    } catch {
+      // ignore if permission/network issue
+    }
+  }
+  try {
+    const token = await getAdminIdToken();
+    const res = await fetch("/api/admin/users", {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+    const ct = res.headers.get("content-type") || "";
+    if (res.ok && ct.includes("application/json")) {
+      const payload = (await res.json()) as { users?: AdminUserDirectoryItem[] };
+      if (Array.isArray(payload.users)) {
+        count = Math.max(count ?? 0, payload.users.length);
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return count;
+}
+
 export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem[]> {
   const token = await getAdminIdToken();
   const byUid = new Map<string, AdminUserDirectoryItem>();
@@ -232,7 +267,8 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     });
-    if (res.ok) {
+    const ct = res.headers.get("content-type") || "";
+    if (res.ok && ct.includes("application/json")) {
       const payload = (await res.json()) as { users?: AdminUserDirectoryItem[] };
         if (Array.isArray(payload.users)) {
           for (const u of payload.users) {
@@ -259,10 +295,10 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
   const mergeCloudThreadAndSub = async () => {
     try {
       const [usersSnap, overridesSnap, threadsSnap, subsSnap] = await Promise.all([
-        getDocs(query(collection(db, "users"), limit(120))).catch(() => null),
-        getDocs(query(collection(db, "user_overrides"), limit(120))).catch(() => null),
-        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(80))).catch(() => null),
-        getDocs(query(collection(db, "subscriptions"), limit(100))).catch(() => null),
+        getDocs(query(collection(db, "users"), limit(300))).catch(() => null),
+        getDocs(query(collection(db, "user_overrides"), limit(200))).catch(() => null),
+        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(100))).catch(() => null),
+        getDocs(query(collection(db, "subscriptions"), limit(150))).catch(() => null),
       ]);
 
       usersSnap?.forEach((d) => {

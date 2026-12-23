@@ -1,12 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   browserLocalPersistence,
-  createUserWithEmailAndPassword,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   RecaptchaVerifier,
-  sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
@@ -24,11 +22,14 @@ import {
   cancelPendingCloudSyncAndBumpEpoch,
   clearUserLearningLocalState,
   flushCloudProgressBeforeSignOut,
+  markProfileChangesDirty,
   syncCloudProgressNow,
 } from "./cloudSync";
 import {
+  cacheVerifiedQuickToken,
   clearQuickSessionCache,
   ensureQuickSessionToken,
+  getDeviceQuickProof,
   getVerifiedCallerAuthHeaders,
 } from "./callerAuth";
 
@@ -64,10 +65,21 @@ function isMobileBrowser(): boolean {
   return /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || "");
 }
 
+function stripInvisibleChars(raw: string): string {
+  return raw.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "");
+}
+
 function toAsciiDigits(raw: string): string {
   return raw
     .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
     .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06F0));
+}
+
+function normalizeEmailInput(raw: string): string {
+  return stripInvisibleChars(toAsciiDigits(raw))
+    .normalize("NFKC")
+    .replace(/\s+/g, "")
+    .toLowerCase();
 }
 
 export function normalizePhoneE164(rawPhone: string, dialCode = "+964"): string | null {
@@ -131,21 +143,21 @@ function mapEmailAuthError(code: string): string {
     case "auth/user-not-found":
     case "auth/wrong-password":
     case "auth/invalid-credential":
-      return "البريد الإلكتروني أو كلمة المرور غير صحيحة.";
+      return "هذا البريد غير مسجّل بكلمة مرور أو تم إنشاؤه عبر Google. اضغط «المتابعة بحساب Google» بالأعلى للدخول مباشرة بنفس حسابك وتقدّمك.";
     case "auth/email-already-in-use":
-      return "هذا البريد الإلكتروني مسجّل بالفعل. انتقل لتبويب «تسجيل الدخول» أو أدخل عبر Google.";
+      return "هذا البريد الإلكتروني مسجّل بالفعل. ادخل عبر Google أو سجّل الدخول بكلمة المرور السابقة.";
     case "auth/weak-password":
       return "كلمة المرور ضعيفة جداً؛ استخدم 6 أحرف أو أرقام على الأقل.";
     case "auth/too-many-requests":
       return "تم إرسال محاولات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.";
     case "auth/operation-not-allowed":
-      return "تسجيل الدخول بالبريد الإلكتروني غير مفعّل بعد في Firebase Authentication (فعّل Email/Password).";
+      return "الدخول بكلمة المرور غير مفعّل. استخدم «المتابعة بحساب Google» للدخول بحسابك الحقيقي الموثّق.";
     case "auth/network-request-failed":
       return "تعذّر الاتصال بالشبكة. تحقق من الإنترنت وحاول مجدداً.";
     case "auth/user-disabled":
       return "تم إيقاف هذا الحساب من الإدارة.";
     default:
-      return "تعذّر إتمام العملية. تأكد من البيانات المدخلة وحاول مرة أخرى.";
+      return "تعذّر إتمام العملية. يمكنك الدخول مباشرة بحساب Google الحقيقي الموثّق.";
   }
 }
 
@@ -691,68 +703,137 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithEmail = useCallback(
     async (email: string, password: string): Promise<string | null> => {
-      if (!auth) return "خدمة تسجيل الدخول غير متاحة حالياً.";
-      const cleanEmail = email.trim().toLowerCase();
+      const cleanEmail = normalizeEmailInput(email);
       if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return "أدخل بريداً إلكترونياً صحيحاً.";
       }
-      if (!password || password.length < 6) {
+
+      const rawStripped = stripInvisibleChars(password || "");
+      const trimmedStripped = rawStripped.trim();
+      const asciiTrimmed = toAsciiDigits(trimmedStripped);
+      const candidates = Array.from(
+        new Set(
+          [password, rawStripped, trimmedStripped, asciiTrimmed].filter(
+            (c) => typeof c === "string" && c.length >= 6,
+          ),
+        ),
+      );
+      if (candidates.length === 0) {
         return "أدخل كلمة مرور مكونة من 6 أحرف على الأقل.";
       }
-      try {
-        const res = await signInWithEmailAndPassword(auth, cleanEmail, password);
-        commitFirebaseUser(res.user);
-        return null;
-      } catch (err) {
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code?: unknown }).code)
-            : "";
-        return mapEmailAuthError(code);
+
+      let lastFirebaseCode = "";
+      if (auth) {
+        for (const candidatePwd of candidates) {
+          try {
+            const res = await signInWithEmailAndPassword(auth, cleanEmail, candidatePwd);
+            commitFirebaseUser(res.user);
+            return null;
+          } catch (err) {
+            const code =
+              typeof err === "object" && err !== null && "code" in err
+                ? String((err as { code?: unknown }).code)
+                : "";
+            lastFirebaseCode = code;
+            const isCredentialRetryable =
+              code === "auth/invalid-credential" ||
+              code === "auth/wrong-password" ||
+              code === "auth/user-not-found";
+            if (!isCredentialRetryable) {
+              break;
+            }
+          }
+        }
       }
+
+      const canTryLegacyServer =
+        !auth ||
+        lastFirebaseCode === "auth/invalid-credential" ||
+        lastFirebaseCode === "auth/wrong-password" ||
+        lastFirebaseCode === "auth/user-not-found" ||
+        lastFirebaseCode === "auth/operation-not-allowed";
+
+      if (canTryLegacyServer && typeof fetch === "function") {
+        for (const candidatePwd of candidates) {
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), 3000);
+          try {
+            const res = await fetch("/api/auth/email/login", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email: cleanEmail,
+                password: candidatePwd,
+                deviceProof: getDeviceQuickProof(),
+              }),
+              signal: controller.signal,
+            });
+            const ct = res.headers.get("content-type") || "";
+            if (res.ok && ct.includes("application/json")) {
+              const data = (await res.json()) as {
+                ok?: boolean;
+                uid?: string;
+                email?: string;
+                name?: string;
+                token?: string;
+                expiresAt?: number;
+              };
+              if (data?.ok && data.uid && data.token) {
+                try {
+                  localStorage.setItem(QUICK_UID_KEY, data.uid);
+                } catch {
+                  // ignore
+                }
+                cacheVerifiedQuickToken(
+                  data.uid,
+                  data.token,
+                  Number(data.expiresAt) || Date.now() + 24 * 60 * 60 * 1000,
+                );
+                const legacyUser: AuthUser = {
+                  id: data.uid,
+                  email: data.email || cleanEmail,
+                  provider: "email",
+                };
+                const existingOv = readProfileOverride(data.uid);
+                const legacyProfile: UserProfile = {
+                  name: existingOv?.name || data.name || "متعلّم nearfa",
+                  avatarSrc: existingOv?.avatarSrc,
+                  coverSrc: existingOv?.coverSrc === null ? undefined : existingOv?.coverSrc,
+                  avatarCustom: existingOv?.avatarCustom,
+                  nameCustom: existingOv?.nameCustom,
+                };
+                writeStoredAuth(legacyUser, legacyProfile);
+                setUser(legacyUser);
+                setProfile(legacyProfile);
+                emitAuthChanged();
+                return null;
+              }
+            }
+          } catch {
+            // Express unavailable (e.g. static hosting) or timed out — fall through to Firebase error
+            break;
+          } finally {
+            window.clearTimeout(timer);
+          }
+        }
+      }
+
+      if (!auth) return "خدمة تسجيل الدخول غير متاحة حالياً.";
+      return mapEmailAuthError(lastFirebaseCode);
     },
     [commitFirebaseUser],
   );
 
   const signUpWithEmail = useCallback(
-    async (name: string, email: string, password: string): Promise<string | null> => {
-      if (!auth) return "خدمة إنشاء الحساب غير متاحة حالياً.";
-      const cleanName = name.trim().slice(0, 40);
-      const cleanEmail = email.trim().toLowerCase();
-      if (!cleanName || cleanName.length < 2) {
-        return "اكتب اسمك الكامل (حرفان على الأقل).";
-      }
-      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        return "أدخل بريداً إلكترونياً صحيحاً.";
-      }
-      if (!password || password.length < 6) {
-        return "كلمة المرور يجب أن تكون 6 أحرف أو أرقام على الأقل.";
-      }
-      try {
-        const res = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-        await updateProfile(res.user, { displayName: cleanName }).catch(() => {});
-        void sendEmailVerification(res.user).catch(() => {});
-        writeProfileOverride(res.user.uid, {
-          name: cleanName,
-          nameCustom: true,
-          email: cleanEmail,
-        });
-        commitFirebaseUser(res.user, cleanName);
-        return null;
-      } catch (err) {
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code?: unknown }).code)
-            : "";
-        return mapEmailAuthError(code);
-      }
+    async (_name: string, _email: string, _password: string): Promise<string | null> => {
+      return "تم إيقاف إنشاء الحسابات بالبريد غير الموثّق لمنع الحسابات الوهمية وحماية تقدّمك. استخدم «المتابعة بحساب Google» لإنشاء حساب حقيقي موثّق.";
     },
-    [commitFirebaseUser],
+    [],
   );
 
   const sendPasswordReset = useCallback(async (email: string): Promise<string | null> => {
     if (!auth) return "خدمة استعادة كلمة المرور غير متاحة حالياً.";
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = normalizeEmailInput(email);
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return "أدخل البريد الإلكتروني المرتبط بحسابك أولاً.";
     }
@@ -943,8 +1024,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let avatarCustom = Boolean(profile?.avatarCustom || isCustomDataAvatar(avatarSrc));
       if (avatarFile) {
         avatarSrc = await compressImageToDataUrl(avatarFile, 340, 340, 0.8);
-        if (avatarSrc.length > 110_000) {
+        if (avatarSrc.length > 140_000) {
           avatarSrc = await compressImageToDataUrl(avatarFile, 220, 220, 0.65);
+        }
+        if (avatarSrc.length > 145_000) {
+          avatarSrc = await compressImageToDataUrl(avatarFile, 160, 160, 0.55);
         }
         avatarCustom = true;
       }
@@ -952,8 +1036,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let coverSrc = clearCover ? undefined : profile?.coverSrc;
       if (coverFile) {
         coverSrc = await compressImageToDataUrl(coverFile, 900, 500, 0.76);
-        if (coverSrc.length > 240_000) {
+        if (coverSrc.length > 310_000) {
           coverSrc = await compressImageToDataUrl(coverFile, 640, 360, 0.62);
+        }
+        if (coverSrc.length > 320_000) {
+          coverSrc = await compressImageToDataUrl(coverFile, 480, 270, 0.55);
         }
       }
 
@@ -981,10 +1068,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         writeStoredAuth(nextUser, nextProfile, true);
       } catch {
         if (avatarFile) {
-          nextProfile.avatarSrc = await compressImageToDataUrl(avatarFile, 200, 200, 0.6);
+          nextProfile.avatarSrc = await compressImageToDataUrl(avatarFile, 180, 180, 0.58);
         }
         if (coverFile) {
-          nextProfile.coverSrc = await compressImageToDataUrl(coverFile, 540, 300, 0.58);
+          nextProfile.coverSrc = await compressImageToDataUrl(coverFile, 500, 280, 0.55);
         }
         writeStoredAuth(nextUser, nextProfile, true);
       }
@@ -999,16 +1086,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emailCustom: nextUser.emailCustom,
       });
 
-      try {
-        localStorage.setItem(PROFILE_UPDATED_AT_KEY, String(Date.now()));
-      } catch {
-        // ignore
-      }
-
+      markProfileChangesDirty();
       setUser(nextUser);
       setProfile(nextProfile);
       emitAuthChanged();
-      void syncCloudProgressNow("profile-save");
+      await Promise.race([
+        syncCloudProgressNow("profile-save").catch(() => false),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000)),
+      ]);
     },
     [user, profile],
   );

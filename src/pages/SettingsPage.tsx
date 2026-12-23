@@ -779,6 +779,7 @@ export function SettingsPage() {
           isAdmin={isSupportAdmin}
           liveOnlineCount={liveOnlineCount}
           onOpenLiveRadar={() => setSheet("admin-live")}
+          onOpenUsersDirectory={() => setSheet("admin-users")}
         />
       )}
 
@@ -1495,13 +1496,27 @@ function AppStatsSection({
   isAdmin,
   liveOnlineCount,
   onOpenLiveRadar,
+  onOpenUsersDirectory,
 }: {
   isAdmin: boolean;
   liveOnlineCount: number | null;
   onOpenLiveRadar: () => void;
+  onOpenUsersDirectory: () => void;
 }) {
-  const { dailyUsers, totalUsers, dailyUsageSeconds, totalUsageSeconds, loading, error } =
-    useAppUserStats();
+  const {
+    dailyUsers,
+    totalUsers,
+    registeredUsersCount,
+    dailyUsageSeconds,
+    totalUsageSeconds,
+    loading,
+    error,
+  } = useAppUserStats();
+  const displayTotalUsers = Math.max(
+    totalUsers ?? 0,
+    dailyUsers ?? 0,
+    isAdmin ? registeredUsersCount ?? 0 : 0,
+  );
 
   useEffect(() => {
     void flushUsageTime(1).catch(() => {});
@@ -1544,12 +1559,30 @@ function AppStatsSection({
               </p>
             </div>
           )}
-          <div className="border-b border-border px-3 py-2.5 text-center">
-            <p className="text-[11px] text-muted-foreground">إجمالي المستخدمين</p>
-            <p className="font-display mt-0.5 text-base font-bold tabular-nums text-foreground">
-              {formatStat(totalUsers)}
-            </p>
-          </div>
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={onOpenUsersDirectory}
+              className="border-b border-border px-3 py-2.5 text-center transition hover:bg-muted/45 active:bg-muted"
+            >
+              <p className="text-[11px] text-muted-foreground">إجمالي المستخدمين</p>
+              <p className="font-display mt-0.5 text-base font-bold tabular-nums text-foreground">
+                {formatStat(displayTotalUsers)}
+              </p>
+              <p className="mt-0.5 text-[10px] font-bold text-primary tabular-nums">
+                {registeredUsersCount !== null
+                  ? `حسابات مسجّلة: ${registeredUsersCount.toLocaleString("en-US")} · تصفّح ›`
+                  : "عرض كل الحسابات ›"}
+              </p>
+            </button>
+          ) : (
+            <div className="border-b border-border px-3 py-2.5 text-center">
+              <p className="text-[11px] text-muted-foreground">إجمالي المستخدمين</p>
+              <p className="font-display mt-0.5 text-base font-bold tabular-nums text-foreground">
+                {formatStat(displayTotalUsers)}
+              </p>
+            </div>
+          )}
           <div className="border-e border-border px-3 py-2.5 text-center">
             <p className="text-[11px] text-muted-foreground">استخدام اليوم</p>
             <p className="font-display mt-0.5 text-[13px] font-bold tabular-nums text-foreground">

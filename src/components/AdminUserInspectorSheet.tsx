@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
+  fetchAdminTotalUsersCount,
   fetchAdminUsersDirectory,
   inspectUserAccountAdmin,
   saveUserOverrideAdmin,
@@ -75,6 +76,7 @@ export function AdminUserInspectorSheet({
   onClose: () => void;
 }) {
   const [directory, setDirectory] = useState<AdminUserDirectoryItem[]>([]);
+  const [totalRegisteredCount, setTotalRegisteredCount] = useState<number | null>(null);
   const [loadingDir, setLoadingDir] = useState(!initialUserId);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "pro" | "active">("all");
@@ -103,8 +105,12 @@ export function AdminUserInspectorSheet({
   const loadDirectory = useCallback(async () => {
     setLoadingDir(true);
     try {
-      const items = await fetchAdminUsersDirectory();
+      const [items, totalCount] = await Promise.all([
+        fetchAdminUsersDirectory(),
+        fetchAdminTotalUsersCount().catch(() => null),
+      ]);
       setDirectory(items);
+      setTotalRegisteredCount(Math.max(totalCount ?? 0, items.length));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذّر تحميل قائمة الحسابات");
     } finally {
@@ -356,7 +362,9 @@ export function AdminUserInspectorSheet({
                     </span>
                   </div>
                   <p className="truncate text-[11px] text-muted-foreground tabular-nums">
-                    {directory.length} حساب · عرض التقدّم والإحصائيات بدون البريد
+                    {totalRegisteredCount !== null
+                      ? `الإجمالي الكلي: ${totalRegisteredCount.toLocaleString("en-US")} · المعروض: ${directory.length.toLocaleString("en-US")}`
+                      : `${directory.length} حساب · عرض التقدّم والإحصائيات بدون البريد`}
                   </p>
                 </div>
               </div>

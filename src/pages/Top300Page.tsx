@@ -172,10 +172,15 @@ export function Top300Page() {
     setLoading(true);
     setLangFilter("all");
 
+    const loadingSafetyTimer = window.setTimeout(() => {
+      if (active) setLoading(false);
+    }, 4500);
+
     if (period === "daily") {
       settleClosedDayRewards();
       const unsubscribe = subscribeTodayTop300((res) => {
         if (!active) return;
+        window.clearTimeout(loadingSafetyTimer);
         setEntries(res.entries);
         setMyEntry(res.myEntry);
         setDateKey(res.dateKey);
@@ -183,6 +188,7 @@ export function Top300Page() {
       });
       return () => {
         active = false;
+        window.clearTimeout(loadingSafetyTimer);
         unsubscribe();
       };
     }
@@ -200,11 +206,13 @@ export function Top300Page() {
         setMyEntry(null);
       })
       .finally(() => {
+        window.clearTimeout(loadingSafetyTimer);
         if (active) setLoading(false);
       });
 
     return () => {
       active = false;
+      window.clearTimeout(loadingSafetyTimer);
     };
   }, [period, settleClosedDayRewards]);
 
@@ -624,22 +632,36 @@ export function Top300Page() {
           <span className="font-bold text-[#3B2518]">{activePeriodMeta.usageLabel}</span>
           <span className="text-[#C9A27C]">·</span>
           <span className="font-display font-bold tabular-nums text-[#4A3222]">
-            {visibleEntries.length.toLocaleString("en-US")} من 300
+            {langFilter === "all"
+              ? `${entries.length.toLocaleString("en-US")} متعلّم حقيقي (من 300)`
+              : `${visibleEntries.length.toLocaleString("en-US")} من أصل ${entries.length.toLocaleString("en-US")}`}
           </span>
-          {isDev && period === "daily" && (
+          {isDev && (
             <>
               <span className="text-[#C9A27C]">·</span>
               <span
                 className="font-display rounded-md border border-[#C9A27C]/45 bg-[#F7F1E3] px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-[#4A3222]"
-                title="إجمالي ساعات استخدام التطبيق اليوم لكل المستخدمين"
+                title="العدد الكلي للمستخدمين المسجلين في التطبيق"
               >
-                الجميع اليوم:{" "}
-                {((Math.max(0, Math.floor(appStats.dailyUsageSeconds ?? 0))) / 3600).toLocaleString(
-                  "en-US",
-                  { minimumFractionDigits: 1, maximumFractionDigits: 1 },
-                )}{" "}
-                س
+                المسجّلون:{" "}
+                {Math.max(appStats.totalUsers ?? 0, appStats.registeredUsersCount ?? 0).toLocaleString("en-US")}
               </span>
+              {period === "daily" && (
+                <>
+                  <span className="text-[#C9A27C]">·</span>
+                  <span
+                    className="font-display rounded-md border border-[#C9A27C]/45 bg-[#F7F1E3] px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-[#4A3222]"
+                    title="إجمالي ساعات استخدام التطبيق اليوم لكل المستخدمين"
+                  >
+                    الجميع اليوم:{" "}
+                    {((Math.max(0, Math.floor(appStats.dailyUsageSeconds ?? 0))) / 3600).toLocaleString(
+                      "en-US",
+                      { minimumFractionDigits: 1, maximumFractionDigits: 1 },
+                    )}{" "}
+                    س
+                  </span>
+                </>
+              )}
             </>
           )}
         </div>

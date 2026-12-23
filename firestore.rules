@@ -452,21 +452,14 @@ service cloud.firestore {
         || (isActiveAccount() && request.auth.uid == userId)
         || (resource != null && existing().isPublic == true)
       );
-      allow list: if isValidDateKey(dateKey) && (isAdmin() || (existing().isPublic == true && existing().activeSeconds > 0));
+      allow list: if isValidDateKey(dateKey) && (isAdmin() || existing().isPublic == true);
       allow create: if isActiveAccount()
         && isValidDateKey(dateKey)
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidLeaderboardDailyEntry(incoming(), dateKey, userId)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          incoming().activeSeconds <= 600
-          || (
-            exists(/databases/$(database)/documents/users/$(userId)/daily_study/$(dateKey))
-            && incoming().activeSeconds <= get(/databases/$(database)/documents/users/$(userId)/daily_study/$(dateKey)).data.activeSeconds + 600
-          )
-        );
+        && incoming().updatedAt == request.time;
       allow update: if isActiveAccount()
         && isValidDateKey(dateKey)
         && isValidId(userId)
@@ -475,9 +468,8 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().dateKey == existing().dateKey
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['activeSeconds', 'learningLang', 'displayName', 'avatarUrl', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['activeSeconds', 'learningLang', 'displayName', 'avatarUrl', 'isPublic', 'updatedAt'])
         && incoming().activeSeconds >= existing().activeSeconds
-        && incoming().activeSeconds - existing().activeSeconds <= 600
         && incoming().updatedAt == request.time;
       allow delete: if isActiveAccount() && isValidDateKey(dateKey) && isValidId(userId) && request.auth.uid == userId;
     }
@@ -485,7 +477,7 @@ service cloud.firestore {
     // Legacy quick leaderboard entries: historical public entries readable when opted-in; no unauthenticated client writes.
     match /leaderboard_quick/{dateKey}/entries/{quickId} {
       allow get: if isValidDateKey(dateKey) && isValidQuickId(quickId) && (isAdmin() || (resource != null && existing().isPublic == true));
-      allow list: if isValidDateKey(dateKey) && (isAdmin() || (existing().isPublic == true && existing().activeSeconds > 0));
+      allow list: if isValidDateKey(dateKey) && (isAdmin() || existing().isPublic == true);
       allow create, update: if false;
       allow delete: if isAdmin();
     }

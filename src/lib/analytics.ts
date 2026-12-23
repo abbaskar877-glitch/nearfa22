@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
-import { auth } from "./firebase";
+import {
+  collection,
+  doc,
+  getCountFromServer,
+  getDoc,
+  query,
+  where,
+} from "firebase/firestore";
+import { AUTH_CHANGE_EVENT } from "./auth";
+import { auth, db } from "./firebase";
+
+const ADMIN_EMAILS = new Set(["ak44801991@gmail.com", "ab4141ai@gmail.com"]);
 
 const VISITOR_ID_KEY = "nearfa-visitor-id";
 const VISITOR_REG_KEY = "nearfa-visitor-registered";
@@ -49,24 +60,26 @@ let lastStatsSnapshot: ServerStatsResponse | null =
 
 function persistStatsSnapshot(snapshot: Partial<ServerStatsResponse>): void {
   if (!snapshot || typeof snapshot.dateKey !== "string") return;
+  const nextDaily =
+    lastStatsSnapshot?.dateKey === snapshot.dateKey
+      ? Math.max(
+          snapshot.dateKey === BASELINE_DATE ? BASELINE_DAILY_USERS : 0,
+          lastStatsSnapshot.dailyUsers,
+          Math.floor(Number(snapshot.dailyUsers) || 0),
+        )
+      : Math.max(
+          snapshot.dateKey === BASELINE_DATE ? BASELINE_DAILY_USERS : 0,
+          Math.floor(Number(snapshot.dailyUsers) || 0),
+        );
   const merged: ServerStatsResponse = {
     dateKey: snapshot.dateKey,
     totalUsers: Math.max(
       BASELINE_TOTAL_USERS,
       lastStatsSnapshot?.totalUsers ?? 0,
       Math.floor(Number(snapshot.totalUsers) || 0),
+      nextDaily,
     ),
-    dailyUsers:
-      lastStatsSnapshot?.dateKey === snapshot.dateKey
-        ? Math.max(
-            snapshot.dateKey === BASELINE_DATE ? BASELINE_DAILY_USERS : 0,
-            lastStatsSnapshot.dailyUsers,
-            Math.floor(Number(snapshot.dailyUsers) || 0),
-          )
-        : Math.max(
-            snapshot.dateKey === BASELINE_DATE ? BASELINE_DAILY_USERS : 0,
-            Math.floor(Number(snapshot.dailyUsers) || 0),
-          ),
+    dailyUsers: nextDaily,
     totalUsageSeconds: Math.max(
       BASELINE_TOTAL_USAGE_SECONDS,
       lastStatsSnapshot?.totalUsageSeconds ?? 0,
@@ -135,6 +148,20 @@ export function getOrCreateVisitorId(): string {
 let inFlightVisit: Promise<void> | null = null;
 let serverVisitSentForMarker = "";
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 3500,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), timeoutMs) : 0;
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
 async function sendVisitToServer(
   visitorId: string,
   dateKey: string,
@@ -142,7 +169,7 @@ async function sendVisitToServer(
   alreadyCheckedInTodayLocally: boolean,
 ): Promise<boolean> {
   try {
-    const res = await fetch("/api/analytics/visit", {
+    const res = await fetchWithTimeout("/api/analytics/visit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -152,7 +179,8 @@ async function sendVisitToServer(
         alreadyCheckedInTodayLocally,
       }),
     });
-    if (!res.ok) return false;
+    const ct = res.headers.get("content-type") || "";
+    if (!res.ok || !ct.includes("application/json")) return false;
     const data = (await res.json()) as Partial<ServerStatsResponse>;
     emitStatsSnapshot(data);
     return true;
@@ -267,13 +295,14 @@ export async function flushUsageTime(minThresholdSec = 1): Promise<void> {
   inFlightUsageFlush = (async () => {
     let serverSaved = false;
     try {
-      const res = await fetch("/api/analytics/usage", {
+      const res = await fetchWithTimeout("/api/analytics/usage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         keepalive: true,
         body: JSON.stringify({ visitorId, dateKey, deltaSeconds: delta }),
       });
-      if (res.ok) {
+      const ct = res.headers.get("content-type") || "";
+      if (res.ok && ct.includes("application/json")) {
         serverSaved = true;
         const data = (await res.json()) as Partial<ServerStatsResponse>;
         emitStatsSnapshot(data);
@@ -370,10 +399,27 @@ export function startUsageTimeTracking(): () => void {
 export interface AppUserStats {
   dailyUsers: number | null;
   totalUsers: number | null;
+  registeredUsersCount: number | null;
   dailyUsageSeconds: number | null;
   totalUsageSeconds: number | null;
   loading: boolean;
   error: boolean;
+}
+
+let cachedAdminFsStats: {
+  at: number;
+  dateKey: string;
+  registeredUsersCount: number | null;
+  totalUsers: number;
+  dailyUsers: number;
+  totalUsageSeconds: number;
+  dailyUsageSeconds: number;
+} | null = null;
+
+function isVerifiedDeveloperUser(): boolean {
+  const fb = auth?.currentUser;
+  if (!fb || !fb.emailVerified || !fb.email) return false;
+  return ADMIN_EMAILS.has(fb.email.trim().toLowerCase());
 }
 
 export function useAppUserStats(): AppUserStats {
@@ -391,6 +437,9 @@ export function useAppUserStats(): AppUserStats {
     lastStatsSnapshot?.totalUsers
       ? Math.max(BASELINE_TOTAL_USERS, lastStatsSnapshot.totalUsers)
       : BASELINE_TOTAL_USERS,
+  );
+  const [registeredUsersCount, setRegisteredUsersCount] = useState<number | null>(() =>
+    cachedAdminFsStats?.registeredUsersCount ?? null,
   );
   const [dailyUsageSeconds, setDailyUsageSeconds] = useState<number>(() =>
     lastStatsSnapshot?.dateKey === dateKey
@@ -412,30 +461,177 @@ export function useAppUserStats(): AppUserStats {
   useEffect(() => {
     let mounted = true;
 
+    const safetyTimer = window.setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 4000);
+
     const applySnapshot = (data: Partial<ServerStatsResponse>) => {
       if (!mounted || !data) return;
       if (data.dateKey && data.dateKey !== dateKey) return;
-      if (typeof data.totalUsers === "number" && Number.isFinite(data.totalUsers) && data.totalUsers >= 0) {
-        setTotalUsers(Math.floor(data.totalUsers));
+      const incomingDaily =
+        typeof data.dailyUsers === "number" && Number.isFinite(data.dailyUsers) && data.dailyUsers >= 0
+          ? Math.floor(data.dailyUsers)
+          : 0;
+      const incomingTotal =
+        typeof data.totalUsers === "number" && Number.isFinite(data.totalUsers) && data.totalUsers >= 0
+          ? Math.floor(data.totalUsers)
+          : 0;
+      if (incomingDaily > 0) {
+        setDailyUsers((prev) => Math.max(prev, incomingDaily));
       }
-      if (typeof data.dailyUsers === "number" && Number.isFinite(data.dailyUsers) && data.dailyUsers >= 0) {
-        setDailyUsers(Math.floor(data.dailyUsers));
+      if (incomingTotal > 0 || incomingDaily > 0) {
+        setTotalUsers((prev) => Math.max(prev, incomingTotal, incomingDaily));
       }
       if (
         typeof data.totalUsageSeconds === "number" &&
         Number.isFinite(data.totalUsageSeconds) &&
         data.totalUsageSeconds >= 0
       ) {
-        setTotalUsageSeconds(Math.floor(data.totalUsageSeconds));
+        setTotalUsageSeconds((prev) => Math.max(prev, Math.floor(data.totalUsageSeconds!)));
       }
       if (
         typeof data.dailyUsageSeconds === "number" &&
         Number.isFinite(data.dailyUsageSeconds) &&
         data.dailyUsageSeconds >= 0
       ) {
-        setDailyUsageSeconds(Math.floor(data.dailyUsageSeconds));
+        setDailyUsageSeconds((prev) => Math.max(prev, Math.floor(data.dailyUsageSeconds!)));
       }
       setError((prev) => (prev ? false : prev));
+    };
+
+    const fetchFirestoreAdminAndPublicStats = async (force = false) => {
+      if (!db) return;
+
+      const isAdminNow = isVerifiedDeveloperUser();
+      if (
+        !force &&
+        isAdminNow &&
+        cachedAdminFsStats &&
+        cachedAdminFsStats.dateKey === dateKey &&
+        Date.now() - cachedAdminFsStats.at < 60_000
+      ) {
+        if (mounted && cachedAdminFsStats.registeredUsersCount !== null) {
+          setRegisteredUsersCount(cachedAdminFsStats.registeredUsersCount);
+        }
+        applySnapshot({
+          dateKey,
+          totalUsers: Math.max(
+            cachedAdminFsStats.totalUsers,
+            cachedAdminFsStats.registeredUsersCount ?? 0,
+          ),
+          dailyUsers: cachedAdminFsStats.dailyUsers,
+          totalUsageSeconds: cachedAdminFsStats.totalUsageSeconds,
+          dailyUsageSeconds: cachedAdminFsStats.dailyUsageSeconds,
+        });
+        return;
+      }
+
+      try {
+        const publicTodayCountPromise = getCountFromServer(
+          query(collection(db, "leaderboard_days", dateKey, "entries"), where("isPublic", "==", true)),
+        ).catch(() => null);
+
+        if (!isAdminNow) {
+          const lbSnap = await Promise.race([
+            publicTodayCountPromise,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+          ]);
+          const lbCount = lbSnap ? lbSnap.data().count : 0;
+          if (lbCount > 0) {
+            const snap: Partial<ServerStatsResponse> = {
+              dateKey,
+              dailyUsers: lbCount,
+            };
+            persistStatsSnapshot(snap);
+            applySnapshot(snap);
+          }
+          return;
+        }
+
+        const [
+          usersCountRes,
+          presenceCountRes,
+          lbCountRes,
+          globalAnRes,
+          dailyAnRes,
+          globalUsageRes,
+          dailyUsageRes,
+        ] = await Promise.race([
+          Promise.allSettled([
+            getCountFromServer(collection(db, "users")),
+            getCountFromServer(collection(db, "live_presence")),
+            publicTodayCountPromise,
+            getDoc(doc(db, "analytics", "global")),
+            getDoc(doc(db, "analytics_daily", dateKey)),
+            getDoc(doc(db, "analytics_usage", "global")),
+            getDoc(doc(db, "analytics_usage_daily", dateKey)),
+          ]),
+          new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 4000)),
+        ]);
+
+        const regCount =
+          usersCountRes && usersCountRes.status === "fulfilled" && usersCountRes.value
+            ? usersCountRes.value.data().count
+            : null;
+        const presenceCount =
+          presenceCountRes && presenceCountRes.status === "fulfilled" && presenceCountRes.value
+            ? presenceCountRes.value.data().count
+            : 0;
+        const lbCount =
+          lbCountRes && lbCountRes.status === "fulfilled" && lbCountRes.value
+            ? lbCountRes.value.data().count
+            : 0;
+        const globalTotalUsers =
+          globalAnRes && globalAnRes.status === "fulfilled" && globalAnRes.value?.exists()
+            ? Math.floor(Number(globalAnRes.value.data()?.totalUsers) || 0)
+            : 0;
+        const dailyAnUsers =
+          dailyAnRes && dailyAnRes.status === "fulfilled" && dailyAnRes.value?.exists()
+            ? Math.floor(Number(dailyAnRes.value.data()?.dailyUsers) || 0)
+            : 0;
+        const globalUsageSec =
+          globalUsageRes && globalUsageRes.status === "fulfilled" && globalUsageRes.value?.exists()
+            ? Math.floor(Number(globalUsageRes.value.data()?.totalUsageSeconds) || 0)
+            : 0;
+        const dailyUsageSec =
+          dailyUsageRes && dailyUsageRes.status === "fulfilled" && dailyUsageRes.value?.exists()
+            ? Math.floor(Number(dailyUsageRes.value.data()?.dailyUsageSeconds) || 0)
+            : 0;
+
+        const mergedDaily = Math.max(dailyAnUsers, lbCount, presenceCount);
+        const mergedTotal = Math.max(
+          globalTotalUsers,
+          regCount ?? 0,
+          mergedDaily,
+          lastStatsSnapshot?.totalUsers ?? 0,
+        );
+
+        cachedAdminFsStats = {
+          at: Date.now(),
+          dateKey,
+          registeredUsersCount: regCount,
+          totalUsers: mergedTotal,
+          dailyUsers: mergedDaily,
+          totalUsageSeconds: globalUsageSec,
+          dailyUsageSeconds: dailyUsageSec,
+        };
+
+        if (mounted && regCount !== null) {
+          setRegisteredUsersCount(regCount);
+        }
+
+        const mergedSnap: Partial<ServerStatsResponse> = {
+          dateKey,
+          totalUsers: mergedTotal,
+          dailyUsers: mergedDaily,
+          totalUsageSeconds: globalUsageSec,
+          dailyUsageSeconds: dailyUsageSec,
+        };
+        persistStatsSnapshot(mergedSnap);
+        applySnapshot(mergedSnap);
+      } catch {
+        // ignore transient Firestore read glitches
+      }
     };
 
     const fetchServerStats = async () => {
@@ -446,23 +642,36 @@ export function useAppUserStats(): AppUserStats {
         setDateKey(currentKey);
         return;
       }
-      try {
-        const res = await fetch(`/api/analytics/stats?date=${encodeURIComponent(dateKey)}`, {
-          cache: "no-store",
-        });
-        if (res.ok) {
-          const data = (await res.json()) as ServerStatsResponse;
-          persistStatsSnapshot(data);
-          applySnapshot(data);
-        }
-      } catch {
-        // ignore transient network glitches
-      }
+
+      await Promise.allSettled([
+        (async () => {
+          try {
+            const res = await fetchWithTimeout(
+              `/api/analytics/stats?date=${encodeURIComponent(dateKey)}`,
+              { cache: "no-store" },
+              3500,
+            );
+            const ct = res.headers.get("content-type") || "";
+            if (res.ok && ct.includes("application/json")) {
+              const data = (await res.json()) as ServerStatsResponse;
+              persistStatsSnapshot(data);
+              applySnapshot(data);
+            }
+          } catch {
+            // ignore transient network glitches
+          }
+        })(),
+        fetchFirestoreAdminAndPublicStats(false),
+      ]);
     };
 
     const onStatsEvent = (event: Event) => {
       const detail = (event as CustomEvent<Partial<ServerStatsResponse>>).detail;
       if (detail) applySnapshot(detail);
+    };
+
+    const onAuthChanged = () => {
+      void fetchFirestoreAdminAndPublicStats(true);
     };
 
     const onFocusOrVisible = () => {
@@ -472,13 +681,16 @@ export function useAppUserStats(): AppUserStats {
     };
 
     window.addEventListener(STATS_EVENT, onStatsEvent);
+    window.addEventListener(AUTH_CHANGE_EVENT, onAuthChanged);
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
 
     void (async () => {
-      await recordUserVisit();
-      await fetchServerStats();
-      if (mounted) setLoading(false);
+      await Promise.allSettled([recordUserVisit(), fetchServerStats()]);
+      if (mounted) {
+        window.clearTimeout(safetyTimer);
+        setLoading(false);
+      }
     })();
 
     const pollInterval = setInterval(() => {
@@ -489,7 +701,9 @@ export function useAppUserStats(): AppUserStats {
 
     return () => {
       mounted = false;
+      window.clearTimeout(safetyTimer);
       window.removeEventListener(STATS_EVENT, onStatsEvent);
+      window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChanged);
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       clearInterval(pollInterval);
@@ -498,7 +712,8 @@ export function useAppUserStats(): AppUserStats {
 
   return {
     dailyUsers,
-    totalUsers,
+    totalUsers: Math.max(totalUsers, dailyUsers, registeredUsersCount ?? 0),
+    registeredUsersCount,
     dailyUsageSeconds,
     totalUsageSeconds,
     loading,

@@ -1,7 +1,20 @@
 import { useEffect, useState } from "react";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  where,
+} from "firebase/firestore";
 import { getTodayDateKey } from "./analytics";
 import { AUTH_CHANGE_EVENT, getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
-import { auth, hasFirebaseCloudAccess } from "./firebase";
+import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 import { getSpeechPlaybackState } from "./prefs";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
@@ -748,6 +761,23 @@ export function useRealStudyTrackerState(): RealStudyTrackerState {
 let inFlightHydration: Promise<void> | null = null;
 let hydratedKey = "";
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = 4000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), timeoutMs) : 0;
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    if (timer) window.clearTimeout(timer);
+  }
+}
+
 export async function hydrateRegisteredUserStudyToday(force = false): Promise<void> {
   const { user } = readLocalAuthSnapshot();
   if (user) {
@@ -766,28 +796,50 @@ export async function hydrateRegisteredUserStudyToday(force = false): Promise<vo
   inFlightHydration = (async () => {
     try {
       const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveUid);
-      if (!authHeaders.Authorization) return;
-      const res = await fetch(
-        `/api/leaderboard/me?userId=${encodeURIComponent(effectiveUid)}&date=${encodeURIComponent(dateKey)}`,
-        { headers: authHeaders, cache: "no-store" },
-      );
-      if (!res.ok) return;
-      const json = (await res.json()) as {
-        entry?: {
-          activeSeconds?: number;
-          breakdown?: Partial<StudyBreakdown>;
-        } | null;
-      };
-      if (json.entry && typeof json.entry.activeSeconds === "number") {
-        setActorMinimumTotalSeconds(user, json.entry.activeSeconds, json.entry.breakdown);
+      if (authHeaders.Authorization) {
+        const res = await fetchWithTimeout(
+          `/api/leaderboard/me?userId=${encodeURIComponent(effectiveUid)}&date=${encodeURIComponent(dateKey)}`,
+          { headers: authHeaders, cache: "no-store" },
+          3500,
+        );
+        const ct = res.headers.get("content-type") || "";
+        if (res.ok && ct.includes("application/json")) {
+          const json = (await res.json()) as {
+            entry?: {
+              activeSeconds?: number;
+              breakdown?: Partial<StudyBreakdown>;
+            } | null;
+          };
+          if (json.entry && typeof json.entry.activeSeconds === "number") {
+            setActorMinimumTotalSeconds(user, json.entry.activeSeconds, json.entry.breakdown);
+          }
+        }
       }
     } catch {
-      // ignore offline server hydration (0 Firestore reads)
+      // ignore offline server hydration
     }
+
+    // Also hydrate from Firestore leaderboard entry if signed in & higher
+    const fb = auth?.currentUser;
+    if (fb && db && hasFirebaseCloudAccess(fb) && fb.uid === effectiveUid) {
+      try {
+        const snap = await Promise.race([
+          getDoc(doc(db, "leaderboard_days", dateKey, "entries", fb.uid)),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+        ]);
+        if (snap && snap.exists()) {
+          const remoteSec = Math.floor(Number(snap.data()?.activeSeconds) || 0);
+          if (remoteSec > 0) {
+            setActorMinimumTotalSeconds(user, remoteSec);
+          }
+        }
+      } catch {
+        // ignore transient Firestore read error
+      }
+    }
+
     hydratedKey = key;
 
-    // Flush accumulated local seconds to Express server (0 Firestore writes).
-    // Durable cloud backup lives inside unified users/{uid} via Local-First cloudSync.
     const afterStats = getActorTodayStats(user);
     if (afterStats.pendingSyncSeconds >= 10) {
       await flushRealStudyTime(10).catch(() => {});
@@ -872,6 +924,152 @@ async function syncOneBatch(minThresholdSec: number): Promise<boolean> {
   return true;
 }
 
+let lastFsLbSyncState: { key: string; seconds: number; at: number; metaHash: string } | null = null;
+const knownFsLbCreatedKeys = new Set<string>();
+let inFlightFsLbSync: Promise<boolean> | null = null;
+
+function toValidSafeLang(raw: string): string {
+  const clean = (raw || "").trim().toLowerCase();
+  return VALID_LANG_PATTERN.test(clean) ? clean : "en";
+}
+
+function toRuleSafeDisplayName(rawName: string | undefined, privacy: Top300PrivacyPrefs, uid: string): string {
+  const candidate = resolvePublicDisplayName(rawName, privacy, uid);
+  const stripped = candidate.replace(/@.*/g, "").trim().slice(0, MAX_DISPLAY_NAME_LEN);
+  return stripped.length >= 1 ? stripped : "متعلّم nearfa";
+}
+
+export async function syncUserLeaderboardToFirestore(opts?: {
+  force?: boolean;
+  overridePrivacy?: Top300PrivacyPrefs;
+}): Promise<boolean> {
+  if (inFlightFsLbSync && !opts?.force) return inFlightFsLbSync;
+
+  const task = (async (): Promise<boolean> => {
+    const fb = auth?.currentUser;
+    if (!fb || !db || !hasFirebaseCloudAccess(fb) || !VALID_UID_PATTERN.test(fb.uid)) {
+      return false;
+    }
+
+    const { user, profile } = readLocalAuthSnapshot();
+    const dateKey = getTodayDateKey();
+    const entryKey = `${dateKey}:${fb.uid}`;
+    const privacy = opts?.overridePrivacy ?? readTop300PrivacyPrefs();
+    const entryRef = doc(db, "leaderboard_days", dateKey, "entries", fb.uid);
+
+    if (!privacy.showInTop300) {
+      try {
+        await deleteDoc(entryRef);
+        knownFsLbCreatedKeys.delete(entryKey);
+        lastFsLbSyncState = null;
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    const stats = getActorTodayStats(user);
+    const localSec = Math.min(86400, Math.floor(stats.totalSeconds));
+    if (localSec < 1) return false;
+
+    const displayName = toRuleSafeDisplayName(profile?.name, privacy, fb.uid);
+    const learningLang = toValidSafeLang(readActiveLearningLang());
+    const avatarUrl = await prepareLeaderboardAvatar(profile?.avatarSrc, privacy.hideAvatarInTop300);
+    const safeAvatar =
+      typeof avatarUrl === "string" && avatarUrl.length > 0 && avatarUrl.length <= 16_000
+        ? avatarUrl
+        : undefined;
+    const metaHash = `${displayName}|${learningLang}|${safeAvatar?.length ?? 0}`;
+
+    if (
+      !opts?.force &&
+      lastFsLbSyncState &&
+      lastFsLbSyncState.key === entryKey &&
+      Date.now() - lastFsLbSyncState.at < 60_000 &&
+      localSec - lastFsLbSyncState.seconds < 60 &&
+      lastFsLbSyncState.metaHash === metaHash
+    ) {
+      return true;
+    }
+
+    const buildWritePayload = (includeCreatedAt: boolean, finalSec: number) => {
+      const payload: Record<string, unknown> = {
+        userId: fb.uid,
+        dateKey,
+        displayName,
+        ...(safeAvatar ? { avatarUrl: safeAvatar } : {}),
+        learningLang,
+        activeSeconds: Math.min(86400, Math.max(1, Math.floor(finalSec))),
+        isPublic: true,
+        updatedAt: serverTimestamp(),
+      };
+      if (includeCreatedAt) {
+        payload.createdAt = serverTimestamp();
+      }
+      return payload;
+    };
+
+    try {
+      let existsOnServer = knownFsLbCreatedKeys.has(entryKey);
+      let finalSeconds = localSec;
+
+      if (!existsOnServer) {
+        const probe = await Promise.race([
+          getDoc(entryRef),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+        ]);
+        if (probe && probe.exists()) {
+          existsOnServer = true;
+          knownFsLbCreatedKeys.add(entryKey);
+          const remoteSec = Math.floor(Number(probe.data()?.activeSeconds) || 0);
+          if (remoteSec > finalSeconds) {
+            finalSeconds = Math.min(86400, remoteSec);
+            setActorMinimumTotalSeconds(user, finalSeconds);
+          }
+        }
+      }
+
+      try {
+        await setDoc(entryRef, buildWritePayload(!existsOnServer, finalSeconds), { merge: true });
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        if (code === "permission-denied") {
+          const reProbe = await getDoc(entryRef).catch(() => null);
+          const existsNow = Boolean(reProbe?.exists());
+          const remoteSec = existsNow ? Math.floor(Number(reProbe?.data()?.activeSeconds) || 0) : 0;
+          finalSeconds = Math.min(86400, Math.max(localSec, remoteSec));
+          if (remoteSec > localSec) {
+            setActorMinimumTotalSeconds(user, finalSeconds);
+          }
+          await setDoc(entryRef, buildWritePayload(!existsNow, finalSeconds), { merge: true });
+          existsOnServer = true;
+        } else {
+          throw err;
+        }
+      }
+
+      knownFsLbCreatedKeys.add(entryKey);
+      lastFsLbSyncState = { key: entryKey, seconds: finalSeconds, at: Date.now(), metaHash };
+      lastSyncedAtGlobal = Date.now();
+      return true;
+    } catch {
+      return false;
+    }
+  })().finally(() => {
+    if (inFlightFsLbSync === task) {
+      inFlightFsLbSync = null;
+    }
+  });
+
+  if (!opts?.force) {
+    inFlightFsLbSync = task;
+  }
+  return task;
+}
+
 export async function flushRealStudyTime(minThresholdSec = 1): Promise<void> {
   if (inFlightStudySync) return inFlightStudySync;
 
@@ -884,6 +1082,11 @@ export async function flushRealStudyTime(minThresholdSec = 1): Promise<void> {
       const { user } = readLocalAuthSnapshot();
       const remaining = getActorTodayStats(user).pendingSyncSeconds;
       if (remaining < 1) break;
+    }
+    const { user } = readLocalAuthSnapshot();
+    const stats = getActorTodayStats(user);
+    if (stats.totalSeconds >= Math.max(1, minThresholdSec)) {
+      await syncUserLeaderboardToFirestore({ force: false }).catch(() => false);
     }
   })().finally(() => {
     inFlightStudySync = null;
@@ -911,30 +1114,40 @@ export async function syncPrivacyAndProfileNow(
     privacy.hideAvatarInTop300,
   );
 
-  try {
-    const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveUid);
-    if (authHeaders.Authorization) {
-      const res = await fetch("/api/leaderboard/privacy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({
-          userId: effectiveUid,
-          dateKey,
-          displayName,
-          avatarUrl: avatarUrl ?? "",
-          learningLang,
-          isPublic: privacy.showInTop300,
-        }),
-      });
-      if (res.ok) {
-        lastSyncedAtGlobal = Date.now();
+  const serverPromise = (async () => {
+    try {
+      const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveUid);
+      if (authHeaders.Authorization) {
+        const res = await fetchWithTimeout(
+          "/api/leaderboard/privacy",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders },
+            body: JSON.stringify({
+              userId: effectiveUid,
+              dateKey,
+              displayName,
+              avatarUrl: avatarUrl ?? "",
+              learningLang,
+              isPublic: privacy.showInTop300,
+            }),
+          },
+          3500,
+        );
+        if (res.ok) {
+          lastSyncedAtGlobal = Date.now();
+        }
       }
+    } catch {
+      // ignore transient errors
     }
-  } catch {
-    // ignore transient errors
-  }
+  })();
 
-  // Mark local state dirty so unified users/{uid} sync picks up updated privacy prefs on next batch/tab-hide
+  await Promise.allSettled([
+    serverPromise,
+    syncUserLeaderboardToFirestore({ force: true, overridePrivacy: privacy }),
+  ]);
+
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("lugha-sync"));
   }
@@ -1272,10 +1485,13 @@ async function buildRankedLeaderboard(
 
 async function fetchServerLeaderboardEntries(dateKey: string): Promise<RawMergedEntry[]> {
   try {
-    const res = await fetch(`/api/leaderboard/today?date=${encodeURIComponent(dateKey)}`, {
-      cache: "no-store",
-    });
-    if (!res.ok) return [];
+    const res = await fetchWithTimeout(
+      `/api/leaderboard/today?date=${encodeURIComponent(dateKey)}`,
+      { cache: "no-store" },
+      3500,
+    );
+    const ct = res.headers.get("content-type") || "";
+    if (!res.ok || !ct.includes("application/json")) return [];
     const payload = (await res.json()) as {
       entries?: Array<{
         userId: string;
@@ -1305,6 +1521,93 @@ async function fetchServerLeaderboardEntries(dateKey: string): Promise<RawMerged
   }
 }
 
+function docUpdatedAtMs(val: unknown): number {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (val instanceof Timestamp) return val.toMillis();
+  if (
+    val &&
+    typeof val === "object" &&
+    "toMillis" in val &&
+    typeof (val as { toMillis?: unknown }).toMillis === "function"
+  ) {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+async function fetchFirestoreLeaderboardEntries(dateKey: string): Promise<RawMergedEntry[]> {
+  if (!db) return [];
+  try {
+    const daysQ = query(
+      collection(db, "leaderboard_days", dateKey, "entries"),
+      where("isPublic", "==", true),
+      limit(300),
+    );
+    const quickQ = query(
+      collection(db, "leaderboard_quick", dateKey, "entries"),
+      where("isPublic", "==", true),
+      limit(150),
+    );
+
+    const [daysRes, quickRes] = await Promise.race([
+      Promise.allSettled([getDocs(daysQ), getDocs(quickQ)]),
+      new Promise<
+        [
+          PromiseSettledResult<null>,
+          PromiseSettledResult<null>,
+        ]
+      >((resolve) =>
+        setTimeout(
+          () =>
+            resolve([
+              { status: "fulfilled", value: null },
+              { status: "fulfilled", value: null },
+            ]),
+          4200,
+        ),
+      ),
+    ]);
+
+    const out: RawMergedEntry[] = [];
+    const appendSnap = (snap: Awaited<ReturnType<typeof getDocs>> | null | undefined) => {
+      if (!snap) return;
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() as Record<string, unknown>;
+        const userId = String(data.userId ?? docSnap.id).trim();
+        const activeSeconds = Math.min(86400, Math.floor(Number(data.activeSeconds) || 0));
+        if (!userId || userId === "guest" || activeSeconds < 1) return;
+        const displayName =
+          typeof data.displayName === "string" && data.displayName.trim()
+            ? data.displayName.trim().slice(0, MAX_DISPLAY_NAME_LEN)
+            : "متعلّم nearfa";
+        const avatarUrl =
+          typeof data.avatarUrl === "string" && data.avatarUrl.length > 0 && data.avatarUrl.length <= 16_000
+            ? data.avatarUrl
+            : undefined;
+        const learningLang =
+          typeof data.learningLang === "string" && VALID_LANG_PATTERN.test(data.learningLang)
+            ? data.learningLang
+            : "en";
+        out.push({
+          userId,
+          dateKey,
+          displayName,
+          avatarUrl,
+          learningLang,
+          activeSeconds,
+          updatedAtMs: docUpdatedAtMs(data.updatedAt),
+        });
+      });
+    };
+
+    if (daysRes.status === "fulfilled") appendSnap(daysRes.value);
+    if (quickRes.status === "fulfilled") appendSnap(quickRes.value);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export function getPreviousDateKey(dateKey = getTodayDateKey()): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   if (!y || !m || !d) {
@@ -1323,6 +1626,7 @@ type Top300FetchResult = {
 
 const top300ResultCache = new Map<string, { at: number; data: Top300FetchResult }>();
 const top300InFlight = new Map<string, Promise<Top300FetchResult>>();
+const periodResultCache = new Map<string, { at: number; data: Top300FetchResult }>();
 
 export async function fetchTop300ForDate(dateKey: string): Promise<Top300FetchResult> {
   const isToday = dateKey === getTodayDateKey();
@@ -1337,15 +1641,24 @@ export async function fetchTop300ForDate(dateKey: string): Promise<Top300FetchRe
 
   const task = (async (): Promise<Top300FetchResult> => {
     if (isToday) {
-      await hydrateRegisteredUserStudyToday(false).catch(() => {});
-      await flushRealStudyTime(10).catch(() => {});
+      await Promise.race([
+        syncUserLeaderboardToFirestore({ force: true }),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500)),
+      ]).catch(() => {});
     }
 
-    const serverEntries = await fetchServerLeaderboardEntries(dateKey);
+    const [serverRes, fsRes] = await Promise.allSettled([
+      fetchServerLeaderboardEntries(dateKey),
+      fetchFirestoreLeaderboardEntries(dateKey),
+    ]);
+
+    const serverEntries = serverRes.status === "fulfilled" ? serverRes.value : [];
+    const firestoreEntries = fsRes.status === "fulfilled" ? fsRes.value : [];
+
     const result = await buildRankedLeaderboard(
       dateKey,
       serverEntries,
-      [],
+      firestoreEntries,
       isToday,
     );
     top300ResultCache.set(dateKey, { at: Date.now(), data: result });
@@ -1368,6 +1681,16 @@ export async function fetchTodayTop300(): Promise<{
 
 export type LeaderboardPeriod = "daily" | "weekly" | "monthly";
 
+function buildRecentDateKeys(anchorDateKey: string, days: number): string[] {
+  const keys: string[] = [];
+  let cursor = anchorDateKey;
+  for (let i = 0; i < days; i += 1) {
+    keys.push(cursor);
+    cursor = getPreviousDateKey(cursor);
+  }
+  return keys;
+}
+
 export async function fetchTop300ForPeriod(
   period: LeaderboardPeriod,
 ): Promise<Top300FetchResult> {
@@ -1376,87 +1699,184 @@ export async function fetchTop300ForPeriod(
   }
   const days = period === "monthly" ? 30 : 7;
   const dateKey = getTodayDateKey();
-  try {
-    const res = await fetch(
-      `/api/leaderboard/range?days=${days}&date=${encodeURIComponent(dateKey)}`,
-      { cache: "no-store" },
-    );
-    if (!res.ok) {
-      return { dateKey, entries: [], myEntry: null };
-    }
-    const payload = (await res.json()) as {
-      entries?: Array<{
-        userId: string;
-        dateKey: string;
-        displayName: string;
-        avatarUrl?: string;
-        learningLang: string;
-        activeSeconds: number;
-        breakdown?: Partial<StudyBreakdown>;
-        updatedAtMs?: number;
-      }>;
-    };
-    const raw: RawMergedEntry[] = (payload.entries ?? [])
-      .filter((item) => item?.userId && item.userId !== "guest" && item.activeSeconds > 0)
-      .map((item) => ({
-        userId: item.userId,
-        dateKey,
-        displayName: item.displayName,
-        avatarUrl: item.avatarUrl,
-        learningLang: item.learningLang || "en",
-        activeSeconds: Math.max(0, Math.floor(item.activeSeconds)),
-        breakdown: normalizeBreakdown(item.breakdown),
-        updatedAtMs: Number.isFinite(item.updatedAtMs) ? Number(item.updatedAtMs) : 0,
-      }));
-    const { user, profile } = readLocalAuthSnapshot();
-    const privacy = readTop300PrivacyPrefs();
-    const effectiveUid = getEffectiveCloudUserId(user);
-    const mergedMap = new Map<string, RawMergedEntry>();
-    for (const item of raw) mergedMap.set(item.userId, item);
-    if (privacy.showInTop300 && VALID_UID_PATTERN.test(effectiveUid)) {
-      const localStats = getActorTodayStats(user);
-      const existing = mergedMap.get(effectiveUid);
-      if (localStats.totalSeconds > 0 && !existing) {
-        const avatar = await prepareLeaderboardAvatar(profile?.avatarSrc, privacy.hideAvatarInTop300);
-        mergedMap.set(effectiveUid, {
-          userId: effectiveUid,
+  const cacheKey = `${period}:${dateKey}`;
+  const cached = periodResultCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 2 * 60 * 1000) {
+    return cached.data;
+  }
+
+  const recentKeys = buildRecentDateKeys(dateKey, days);
+
+  // Fetch Express range and Firestore multi-day entries in parallel cleanly with timeouts
+  const serverPromise = (async (): Promise<RawMergedEntry[]> => {
+    try {
+      const res = await fetchWithTimeout(
+        `/api/leaderboard/range?days=${days}&date=${encodeURIComponent(dateKey)}`,
+        { cache: "no-store" },
+        4000,
+      );
+      const ct = res.headers.get("content-type") || "";
+      if (!res.ok || !ct.includes("application/json")) return [];
+      const payload = (await res.json()) as {
+        entries?: Array<{
+          userId: string;
+          dateKey: string;
+          displayName: string;
+          avatarUrl?: string;
+          learningLang: string;
+          activeSeconds: number;
+          breakdown?: Partial<StudyBreakdown>;
+          updatedAtMs?: number;
+        }>;
+      };
+      return (payload.entries ?? [])
+        .filter((item) => item?.userId && item.userId !== "guest" && item.activeSeconds > 0)
+        .map((item) => ({
+          userId: item.userId,
           dateKey,
-          displayName: resolvePublicDisplayName(profile?.name, privacy, effectiveUid),
-          avatarUrl: avatar,
-          learningLang: readActiveLearningLang(),
-          activeSeconds: localStats.totalSeconds,
-          breakdown: localStats.breakdown,
-          updatedAtMs: Date.now(),
-        });
+          displayName: item.displayName,
+          avatarUrl: item.avatarUrl,
+          learningLang: item.learningLang || "en",
+          activeSeconds: Math.max(0, Math.floor(item.activeSeconds)),
+          breakdown: normalizeBreakdown(item.breakdown),
+          updatedAtMs: Number.isFinite(item.updatedAtMs) ? Number(item.updatedAtMs) : 0,
+        }));
+    } catch {
+      return [];
+    }
+  })();
+
+  const firestoreMultiDayPromise = (async (): Promise<RawMergedEntry[]> => {
+    if (!db) return [];
+    const byUser = new Map<string, RawMergedEntry>();
+    const chunkSize = 10;
+    for (let i = 0; i < recentKeys.length; i += chunkSize) {
+      const slice = recentKeys.slice(i, i + chunkSize);
+      const settled = await Promise.allSettled(
+        slice.map((dk) => fetchFirestoreLeaderboardEntries(dk)),
+      );
+      for (const s of settled) {
+        if (s.status !== "fulfilled") continue;
+        for (const entry of s.value) {
+          const prev = byUser.get(entry.userId);
+          if (!prev) {
+            byUser.set(entry.userId, { ...entry, dateKey });
+          } else {
+            const useIncoming = entry.updatedAtMs >= prev.updatedAtMs;
+            byUser.set(entry.userId, {
+              userId: entry.userId,
+              dateKey,
+              displayName: useIncoming ? entry.displayName : prev.displayName,
+              avatarUrl: useIncoming ? entry.avatarUrl : prev.avatarUrl,
+              learningLang: useIncoming ? entry.learningLang : prev.learningLang,
+              activeSeconds: prev.activeSeconds + entry.activeSeconds,
+              breakdown: mergeMaxBreakdown(prev.breakdown, entry.breakdown),
+              updatedAtMs: Math.max(prev.updatedAtMs, entry.updatedAtMs),
+            });
+          }
+        }
       }
     }
-    const ranked: LeaderboardEntry[] = Array.from(mergedMap.values())
-      .filter((entry) => entry.activeSeconds > 0 && entry.userId !== "guest")
-      .sort((a, b) => b.activeSeconds - a.activeSeconds || a.displayName.localeCompare(b.displayName))
-      .slice(0, 300)
-      .map((entry, idx) => {
-        const rank = idx + 1;
-        const tier = getRankClassification(rank);
-        return {
-          userId: entry.userId,
-          dateKey: entry.dateKey,
-          displayName: entry.displayName,
-          avatarUrl: entry.avatarUrl,
-          learningLang: entry.learningLang,
-          activeSeconds: entry.activeSeconds,
-          breakdown: entry.breakdown,
-          rank,
-          tierLabel: tier.label,
-          tierKey: tier.tierKey,
-        };
+    return Array.from(byUser.values());
+  })();
+
+  const [serverRaw, fsAggregatedRaw] = await Promise.all([
+    serverPromise,
+    firestoreMultiDayPromise,
+  ]);
+
+  const mergedMap = new Map<string, RawMergedEntry>();
+  const upsertMaxSource = (item: RawMergedEntry) => {
+    const prev = mergedMap.get(item.userId);
+    if (!prev) {
+      mergedMap.set(item.userId, item);
+      return;
+    }
+    const useIncoming = item.updatedAtMs >= prev.updatedAtMs;
+    mergedMap.set(item.userId, {
+      userId: item.userId,
+      dateKey,
+      displayName: useIncoming ? item.displayName : prev.displayName,
+      avatarUrl: useIncoming ? item.avatarUrl : prev.avatarUrl,
+      learningLang: useIncoming ? item.learningLang : prev.learningLang,
+      activeSeconds: Math.max(prev.activeSeconds, item.activeSeconds),
+      breakdown: mergeMaxBreakdown(prev.breakdown, item.breakdown),
+      updatedAtMs: Math.max(prev.updatedAtMs, item.updatedAtMs),
+    });
+  };
+
+  for (const item of serverRaw) upsertMaxSource(item);
+  for (const item of fsAggregatedRaw) upsertMaxSource(item);
+
+  const { user, profile } = readLocalAuthSnapshot();
+  const privacy = readTop300PrivacyPrefs();
+  const effectiveUid = getEffectiveCloudUserId(user);
+
+  // Include current learner's local multi-day sum when opted-in
+  if (privacy.showInTop300 && VALID_UID_PATTERN.test(effectiveUid)) {
+    let localMultiDaySeconds = 0;
+    try {
+      const rawStore = localStorage.getItem(STUDY_LOCAL_KEY);
+      if (rawStore) {
+        const store = JSON.parse(rawStore) as Record<string, Record<string, { totalSeconds?: number }>>;
+        for (const dk of recentKeys) {
+          const rec = store?.[dk]?.[effectiveUid];
+          if (rec && typeof rec.totalSeconds === "number" && rec.totalSeconds > 0) {
+            localMultiDaySeconds += Math.floor(rec.totalSeconds);
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    const localToday = getActorTodayStats(user);
+    localMultiDaySeconds = Math.max(localMultiDaySeconds, localToday.totalSeconds);
+    const existing = mergedMap.get(effectiveUid);
+    const bestSeconds = Math.max(localMultiDaySeconds, existing?.activeSeconds ?? 0);
+    if (bestSeconds > 0) {
+      const avatar = await prepareLeaderboardAvatar(profile?.avatarSrc, privacy.hideAvatarInTop300);
+      mergedMap.set(effectiveUid, {
+        userId: effectiveUid,
+        dateKey,
+        displayName: resolvePublicDisplayName(profile?.name, privacy, effectiveUid),
+        avatarUrl: avatar,
+        learningLang: readActiveLearningLang(),
+        activeSeconds: bestSeconds,
+        breakdown: existing?.breakdown ?? localToday.breakdown,
+        updatedAtMs: Date.now(),
       });
-    const myEntry = VALID_UID_PATTERN.test(effectiveUid)
-      ? (ranked.find((e) => e.userId === effectiveUid) ?? null)
-      : null;
-    return { dateKey, entries: ranked, myEntry };
-  } catch {
-    return { dateKey, entries: [], myEntry: null };
+    }
+  } else if (!privacy.showInTop300 && VALID_UID_PATTERN.test(effectiveUid)) {
+    mergedMap.delete(effectiveUid);
   }
+
+  const ranked: LeaderboardEntry[] = Array.from(mergedMap.values())
+    .filter((entry) => entry.activeSeconds > 0 && entry.userId !== "guest")
+    .sort((a, b) => b.activeSeconds - a.activeSeconds || a.displayName.localeCompare(b.displayName))
+    .slice(0, 300)
+    .map((entry, idx) => {
+      const rank = idx + 1;
+      const tier = getRankClassification(rank);
+      return {
+        userId: entry.userId,
+        dateKey: entry.dateKey,
+        displayName: entry.displayName,
+        avatarUrl: entry.avatarUrl,
+        learningLang: entry.learningLang,
+        activeSeconds: entry.activeSeconds,
+        breakdown: entry.breakdown,
+        rank,
+        tierLabel: tier.label,
+        tierKey: tier.tierKey,
+      };
+    });
+
+  const myEntry = VALID_UID_PATTERN.test(effectiveUid)
+    ? (ranked.find((e) => e.userId === effectiveUid) ?? null)
+    : null;
+  const result = { dateKey, entries: ranked, myEntry };
+  periodResultCache.set(cacheKey, { at: Date.now(), data: result });
+  return result;
 }
 
 export function subscribeTodayTop300(
@@ -1486,22 +1906,35 @@ export function subscribeTodayTop300(
     }
   };
 
-  const refreshServer = async () => {
-    latestServerEntries = await fetchServerLeaderboardEntries(dateKey);
+  const refreshAll = async () => {
+    await Promise.race([
+      syncUserLeaderboardToFirestore({ force: true }),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500)),
+    ]).catch(() => {});
+
+    const [serverRes, fsRes] = await Promise.allSettled([
+      fetchServerLeaderboardEntries(dateKey),
+      fetchFirestoreLeaderboardEntries(dateKey),
+    ]);
+    if (serverRes.status === "fulfilled") latestServerEntries = serverRes.value;
+    if (fsRes.status === "fulfilled") latestFsEntries = fsRes.value;
     await emitMerged();
   };
 
+  // Emit local snapshot right away so the UI NEVER hangs on loading skeleton
+  void emitMerged();
+
+  // Fetch cloud + Express rankings immediately in parallel without blocking on hydration
+  void refreshAll();
   void hydrateRegisteredUserStudyToday(false)
-    .then(() => flushRealStudyTime(10))
-    .finally(() => {
-      if (!disposed) void refreshServer();
-    });
+    .then(() => flushRealStudyTime(1))
+    .catch(() => {});
 
   const serverPoll = setInterval(() => {
     if (document.visibilityState === "visible") {
-      void refreshServer();
+      void refreshAll();
     }
-  }, 20_000);
+  }, 25_000);
 
   const onSyncOrLocalTick = () => {
     void emitMerged();

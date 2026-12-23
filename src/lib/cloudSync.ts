@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  deleteField,
   doc,
   getDoc,
   getFirestore,
@@ -360,7 +361,7 @@ export function cancelPendingCloudSyncAndBumpEpoch(): void {
   });
 }
 
-export async function flushCloudProgressBeforeSignOut(timeoutMs = 1500): Promise<void> {
+export async function flushCloudProgressBeforeSignOut(timeoutMs = 2000): Promise<void> {
   const fb = auth.currentUser;
   if (!fb || !fb.uid || !hasFirebaseCloudAccess(fb)) return;
   const fbUid = fb.uid;
@@ -369,28 +370,26 @@ export async function flushCloudProgressBeforeSignOut(timeoutMs = 1500): Promise
   const profile = collectLocalAccountProfile(fbUid, meta.syncCode ?? null);
   ensureThrottleCacheLoaded();
   const payloadHash = computeMeaningfulSyncFingerprint(snap, profile);
-  if (
-    !meta.isDirty ||
-    (meta.lastFsPayloadHash && meta.lastFsPayloadHash === payloadHash) ||
-    (lastFsProgressCache && lastFsProgressCache.ownerKey === fbUid && lastFsProgressCache.hash === payloadHash)
-  ) {
+  const unchangedOnServer = Boolean(
+    meta.remoteExistsByUid?.[fbUid] &&
+      ((meta.lastFsPayloadHash && meta.lastFsPayloadHash === payloadHash) ||
+        (lastFsProgressCache && lastFsProgressCache.ownerKey === fbUid && lastFsProgressCache.hash === payloadHash)),
+  );
+  if (!meta.isDirty && unchangedOnServer) {
     return;
   }
 
-  const unifiedPayload = buildUnifiedUserDocPayload(fbUid, snap, profile, {
-    includeCreatedAt: !meta.remoteExistsByUid?.[fbUid],
-    clientUpdatedAt: meta.localUpdatedAt || Date.now(),
-  });
-  const userRef = doc(db, "users", fbUid);
   const writeOp = (async () => {
     try {
-      await setDoc(userRef, unifiedPayload, { merge: true });
+      await writeUnifiedUserDocToFirestore(fbUid, snap, profile, {
+        clientUpdatedAt: meta.localUpdatedAt || Date.now(),
+      });
       writeSyncMeta({
         isDirty: false,
         lastFsWriteAt: Date.now(),
         lastSyncedAt: Date.now(),
         lastFsPayloadHash: payloadHash,
-        remoteExistsByUid: { ...(meta.remoteExistsByUid ?? {}), [fbUid]: true },
+        remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
       });
     } catch {
       // Best-effort pre-signout save; never block sign-out
@@ -681,6 +680,19 @@ function computeMeaningfulSyncFingerprint(
           wallpaperBlur: profile.wallpaperBlur,
         }
       : null,
+  });
+}
+
+export function markProfileChangesDirty(): void {
+  const now = Date.now();
+  try {
+    localStorage.setItem(PROFILE_UPDATED_AT_KEY, String(now));
+  } catch {
+    // ignore
+  }
+  writeSyncMeta({
+    isDirty: true,
+    localUpdatedAt: now,
   });
 }
 
@@ -2205,6 +2217,7 @@ interface CollectedAccountProfile {
   email?: string;
   avatarSrc?: string;
   coverSrc?: string;
+  coverCleared?: boolean;
   nameCustom?: boolean;
   avatarCustom?: boolean;
   emailCustom?: boolean;
@@ -2348,6 +2361,7 @@ function collectLocalAccountProfile(fbUid: string, syncCode?: string | null): Co
     ...(email ? { email } : {}),
     ...(avatarSrc ? { avatarSrc } : {}),
     ...(coverSrc ? { coverSrc } : {}),
+    ...(override.coverSrc === null ? { coverCleared: true } : {}),
     nameCustom: Boolean(storedProfile?.nameCustom || override.nameCustom),
     avatarCustom: Boolean(storedProfile?.avatarCustom || override.avatarCustom),
     emailCustom: Boolean(storedUser?.emailCustom || override.emailCustom),
@@ -2468,10 +2482,28 @@ function applyRemoteAccountProfile(fbUid: string, remote: Record<string, unknown
       const parsedAuth = rawAuth
         ? (JSON.parse(rawAuth) as { user?: AuthUser | null; profile?: UserProfile | null })
         : {};
+      const fbProviders = auth.currentUser?.providerData ?? [];
+      const resolvedProvider: "google" | "email" | "phone" = fbProviders.some(
+        (p) => p?.providerId === "google.com",
+      )
+        ? "google"
+        : fbProviders.some((p) => p?.providerId === "password")
+          ? "email"
+          : fbProviders.some((p) => p?.providerId === "phone") || Boolean(auth.currentUser?.phoneNumber)
+            ? "phone"
+            : parsedAuth.user?.provider ?? "google";
+
+      const resolvedCoverSrc = coverSrc ?? undefined;
       const nextUser: AuthUser = {
         id: fbUid,
-        email: email || parsedAuth.user?.email || auth.currentUser?.email || `${fbUid}@google.auth`,
-        provider: "google",
+        email:
+          email ||
+          parsedAuth.user?.email ||
+          auth.currentUser?.email ||
+          auth.currentUser?.phoneNumber ||
+          `${fbUid}@nearfa.app`,
+        ...(auth.currentUser?.phoneNumber ? { phoneNumber: auth.currentUser.phoneNumber } : {}),
+        provider: resolvedProvider,
         ...(emailCustom ? { emailCustom: true } : {}),
       };
       const nextProfile: UserProfile = {
@@ -2481,7 +2513,7 @@ function applyRemoteAccountProfile(fbUid: string, remote: Record<string, unknown
           auth.currentUser?.displayName ||
           "متعلّم nearfa",
         avatarSrc: avatarSrc || parsedAuth.profile?.avatarSrc || auth.currentUser?.photoURL || undefined,
-        coverSrc,
+        coverSrc: resolvedCoverSrc,
         ...(avatarCustom ? { avatarCustom: true } : {}),
         ...(nameCustom ? { nameCustom: true } : {}),
       };
@@ -2867,21 +2899,57 @@ function buildUnifiedUserDocPayload(
 
   if (opts?.includeCreatedAt) {
     docData.createdAt = serverTimestamp();
+  } else if (profile.coverCleared && !profile.coverSrc) {
+    docData.coverSrc = deleteField();
   }
 
-  // Enforce < 840KB safety cap if avatar/cover + large history are both present
+  // Enforce < 840KB safety cap by trimming large caches FIRST so user avatar/cover stay intact
   try {
-    if (JSON.stringify(docData).length > 840_000) {
-      delete docData.coverSrc;
+    if (JSON.stringify(docData).length > 840_000 && Array.isArray(docData.reviewItems)) {
+      docData.reviewItems = (docData.reviewItems as unknown[]).slice(0, 450);
     }
     if (JSON.stringify(docData).length > 840_000 && Array.isArray(docData.reviewItems)) {
-      docData.reviewItems = (docData.reviewItems as unknown[]).slice(0, 600);
+      docData.reviewItems = (docData.reviewItems as unknown[]).slice(0, 120);
+    }
+    if (JSON.stringify(docData).length > 840_000 && docData.cartoonProgress && typeof docData.cartoonProgress === "object") {
+      docData.cartoonProgress = {};
+    }
+    if (JSON.stringify(docData).length > 840_000) {
+      delete docData.coverSrc;
     }
   } catch {
     // ignore serialization estimate failure
   }
 
   return docData;
+}
+
+async function writeCompactAccountProfileBackup(
+  fbUid: string,
+  profile: CollectedAccountProfile,
+): Promise<void> {
+  const profileRef = doc(db, "users", fbUid, "account", "profile");
+  const basePayload = buildAccountProfilePayload(fbUid, profile);
+
+  const sendProfileWrite = async (existing: boolean) => {
+    const payload: Record<string, unknown> = {
+      ...basePayload,
+      updatedAt: serverTimestamp(),
+      ...(existing
+        ? profile.coverCleared && !profile.coverSrc
+          ? { coverSrc: deleteField() }
+          : {}
+        : { createdAt: serverTimestamp() }),
+    };
+    await setDoc(profileRef, payload, { merge: true });
+  };
+
+  try {
+    const probe = await getDoc(profileRef).catch(() => null);
+    await sendProfileWrite(Boolean(probe?.exists()));
+  } catch {
+    // Best-effort secondary backup; primary unified doc already handles error reporting
+  }
 }
 
 async function writeUnifiedUserDocToFirestore(
@@ -2903,8 +2971,11 @@ async function writeUnifiedUserDocToFirestore(
     await setDoc(userRef, payload, { merge: true });
   };
 
+  const backupProfileOp = writeCompactAccountProfileBackup(fbUid, profile);
+
   try {
     await sendWrite(!knownExists);
+    await backupProfileOp;
     writeSyncMeta({
       remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
     });
@@ -2920,6 +2991,7 @@ async function writeUnifiedUserDocToFirestore(
           remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: existsNow },
         });
         await sendWrite(!existsNow);
+        await backupProfileOp;
         writeSyncMeta({
           remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
         });
@@ -3158,14 +3230,36 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
           Number(remoteData.progressUpdatedAt) || 0,
           toEpochMsSafe(remoteData.updatedAt),
         );
-        const remoteProfileTs = Number(remoteData.profileUpdatedAt) || remoteUpdatedAt;
+        let profilePayload: Record<string, unknown> = remoteData;
+        if (
+          reason !== "profile-save" &&
+          (!remoteData.avatarSrc || !remoteData.coverSrc) &&
+          isFreshSignInSession
+        ) {
+          const profBackup = await getDoc(doc(db, "users", fbUid, "account", "profile")).catch(() => null);
+          if (profBackup?.exists()) {
+            const profData = profBackup.data() as Record<string, unknown>;
+            const backupTs = Number(profData.profileUpdatedAt) || 0;
+            const unifiedProfileTs = Number(remoteData.profileUpdatedAt) || 0;
+            if (backupTs >= unifiedProfileTs || !remoteData.avatarSrc) {
+              profilePayload = {
+                ...remoteData,
+                ...(profData.avatarSrc && !remoteData.avatarSrc ? { avatarSrc: profData.avatarSrc, avatarCustom: profData.avatarCustom ?? true } : {}),
+                ...(profData.coverSrc && !remoteData.coverSrc ? { coverSrc: profData.coverSrc } : {}),
+                ...(profData.displayName && !remoteData.displayName ? { displayName: profData.displayName, nameCustom: profData.nameCustom } : {}),
+              };
+            }
+          }
+        }
+
+        const remoteProfileTs = Math.max(Number(profilePayload.profileUpdatedAt) || 0, remoteUpdatedAt);
         const localProfileTs = readLocalProfileUpdatedAt();
 
         if (
           reason !== "profile-save" &&
           (localProfileTs === 0 || remoteProfileTs > localProfileTs || (isFreshSignInSession && remoteProfileTs >= localProfileTs))
         ) {
-          applyRemoteAccountProfile(fbUid, remoteData);
+          applyRemoteAccountProfile(fbUid, profilePayload);
         }
 
         merged = mergeSnapshots(merged, remoteData, {
@@ -3305,7 +3399,8 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
 
   const dirtyAfterPull = Boolean(
     !unchangedFromLastFsWrite &&
-      (refreshedMeta.isDirty ||
+      (reason === "profile-save" ||
+        refreshedMeta.isDirty ||
         (shouldPullCloud && !remoteUnifiedExists && hasMeaningfulProgress(merged)) ||
         (shouldPullCloud && remotePayloadHash && remotePayloadHash !== mergedHash)),
   );

@@ -105,6 +105,7 @@ export interface AdminLiveUsersData {
   activeTodayCount: number;
   gpsEnabledCount: number;
   totalTrackedCount: number;
+  totalUsersCount?: number;
   countries: AdminLiveCountrySummary[];
   users: AdminLiveUserEntry[];
 }
@@ -567,23 +568,31 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
   let serverErrorMsg: string | null = null;
 
   try {
-    const headers = await getVerifiedCallerAuthHeaders(user);
-    const res = await fetch("/api/admin/live-users", {
-      headers: {
-        Accept: "application/json",
-        ...headers,
-      },
-      cache: "no-store",
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    try {
+      const headers = await getVerifiedCallerAuthHeaders(user);
+      const res = await fetch("/api/admin/live-users", {
+        headers: {
+          Accept: "application/json",
+          ...headers,
+        },
+        cache: "no-store",
+        signal: controller.signal,
+      });
 
-    if (res.ok) {
-      serverData = (await res.json()) as AdminLiveUsersData;
-    } else {
-      const errData = (await res.json().catch(() => null)) as { error?: string } | null;
-      serverErrorMsg = errData?.error || null;
-      if (res.status === 401 || res.status === 403) {
-        serverAuthDenied = true;
+      const ct = res.headers.get("content-type") || "";
+      if (res.ok && ct.includes("application/json")) {
+        serverData = (await res.json()) as AdminLiveUsersData;
+      } else if (ct.includes("application/json")) {
+        const errData = (await res.json().catch(() => null)) as { error?: string } | null;
+        serverErrorMsg = errData?.error || null;
+        if (res.status === 401 || res.status === 403) {
+          serverAuthDenied = true;
+        }
       }
+    } finally {
+      window.clearTimeout(timer);
     }
   } catch {
     // Allow Firestore live_presence fallback when server fetch fails transiently
@@ -599,74 +608,132 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
   }
 
   let firestoreSucceeded = false;
+  let firestoreUsersCount = 0;
   try {
     if (auth.currentUser?.emailVerified) {
-      const snap = await getDocs(query(collection(db, "live_presence"), limit(300)));
-      firestoreSucceeded = true;
-      snap.forEach((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const uid = typeof data.userId === "string" ? data.userId : d.id;
-        const tsObj = data.updatedAt as Timestamp | undefined;
-        const lastSeenAt =
-          typeof data.lastSeenMs === "number"
-            ? data.lastSeenMs
-            : tsObj && typeof tsObj.toMillis === "function"
-              ? tsObj.toMillis()
-              : 0;
-        const existing = merged.get(uid);
-        const fsIsOnline = lastSeenAt > 0 && now - lastSeenAt <= ONLINE_WINDOW_MS;
-        if (!existing || lastSeenAt >= existing.lastSeenAt) {
-          const code = typeof data.countryCode === "string" ? data.countryCode : "UN";
-          const info = resolveCountrySafe(code);
-          merged.set(uid, {
-            userId: uid,
-            displayName:
-              typeof data.displayName === "string" && data.displayName
-                ? data.displayName
-                : existing?.displayName || "متعلّم nearfa",
-            avatarUrl: existing?.avatarUrl,
-            email: existing?.email,
-            accountType:
-              data.accountType === "quick" || data.accountType === "google"
-                ? data.accountType
-                : existing?.accountType || "google",
-            countryCode: info.code,
-            countryNameAr:
-              typeof data.countryNameAr === "string" && data.countryNameAr
-                ? data.countryNameAr
-                : info.nameAr,
-            city: typeof data.city === "string" && data.city ? data.city : existing?.city,
-            region: typeof data.region === "string" && data.region ? data.region : existing?.region,
-            timezone: typeof data.timezone === "string" ? data.timezone : existing?.timezone,
-            locationSource:
-              data.locationSource === "gps" ||
-              data.locationSource === "network" ||
-              data.locationSource === "timezone"
-                ? data.locationSource
-                : existing?.locationSource || "timezone",
-            permissionState:
-              data.permissionState === "granted" ||
-              data.permissionState === "denied" ||
-              data.permissionState === "prompt" ||
-              data.permissionState === "unsupported"
-                ? data.permissionState
-                : existing?.permissionState || "prompt",
-            currentPath:
-              typeof data.currentPath === "string" ? data.currentPath : existing?.currentPath || "/",
-            learningLang:
-              typeof data.learningLang === "string" ? data.learningLang : existing?.learningLang || "en",
-            deviceType:
-              data.deviceType === "phone" || data.deviceType === "tablet" || data.deviceType === "desktop"
-                ? data.deviceType
-                : existing?.deviceType || "phone",
-            dateKey: typeof data.dateKey === "string" ? data.dateKey : todayKey,
-            firstSeenTodayAt: existing?.firstSeenTodayAt || lastSeenAt,
-            lastSeenAt,
-            isOnline: fsIsOnline || Boolean(existing?.isOnline && now - existing.lastSeenAt <= ONLINE_WINDOW_MS),
-            todayActiveSeconds: existing?.todayActiveSeconds ?? 0,
-          });
-        }
-      });
+      const [presenceRes, usersRes] = await Promise.allSettled([
+        getDocs(query(collection(db, "live_presence"), limit(300))),
+        getDocs(query(collection(db, "users"), limit(300))),
+      ]);
+
+      if (presenceRes.status === "fulfilled") {
+        firestoreSucceeded = true;
+        presenceRes.value.forEach((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const uid = typeof data.userId === "string" ? data.userId : d.id;
+          const tsObj = data.updatedAt as Timestamp | undefined;
+          const lastSeenAt =
+            typeof data.lastSeenMs === "number"
+              ? data.lastSeenMs
+              : tsObj && typeof tsObj.toMillis === "function"
+                ? tsObj.toMillis()
+                : 0;
+          const existing = merged.get(uid);
+          const fsIsOnline = lastSeenAt > 0 && now - lastSeenAt <= ONLINE_WINDOW_MS;
+          if (!existing || lastSeenAt >= existing.lastSeenAt) {
+            const code = typeof data.countryCode === "string" ? data.countryCode : "UN";
+            const info = resolveCountrySafe(code);
+            merged.set(uid, {
+              userId: uid,
+              displayName:
+                typeof data.displayName === "string" && data.displayName
+                  ? data.displayName
+                  : existing?.displayName || "متعلّم nearfa",
+              avatarUrl: existing?.avatarUrl,
+              email: existing?.email,
+              accountType:
+                data.accountType === "quick" || data.accountType === "google"
+                  ? data.accountType
+                  : existing?.accountType || "google",
+              countryCode: info.code,
+              countryNameAr:
+                typeof data.countryNameAr === "string" && data.countryNameAr
+                  ? data.countryNameAr
+                  : info.nameAr,
+              city: typeof data.city === "string" && data.city ? data.city : existing?.city,
+              region: typeof data.region === "string" && data.region ? data.region : existing?.region,
+              timezone: typeof data.timezone === "string" ? data.timezone : existing?.timezone,
+              locationSource:
+                data.locationSource === "gps" ||
+                data.locationSource === "network" ||
+                data.locationSource === "timezone"
+                  ? data.locationSource
+                  : existing?.locationSource || "timezone",
+              permissionState:
+                data.permissionState === "granted" ||
+                data.permissionState === "denied" ||
+                data.permissionState === "prompt" ||
+                data.permissionState === "unsupported"
+                  ? data.permissionState
+                  : existing?.permissionState || "prompt",
+              currentPath:
+                typeof data.currentPath === "string" ? data.currentPath : existing?.currentPath || "/",
+              learningLang:
+                typeof data.learningLang === "string" ? data.learningLang : existing?.learningLang || "en",
+              deviceType:
+                data.deviceType === "phone" || data.deviceType === "tablet" || data.deviceType === "desktop"
+                  ? data.deviceType
+                  : existing?.deviceType || "phone",
+              dateKey: typeof data.dateKey === "string" ? data.dateKey : todayKey,
+              firstSeenTodayAt: existing?.firstSeenTodayAt || lastSeenAt,
+              lastSeenAt,
+              isOnline: fsIsOnline || Boolean(existing?.isOnline && now - existing.lastSeenAt <= ONLINE_WINDOW_MS),
+              todayActiveSeconds: existing?.todayActiveSeconds ?? 0,
+            });
+          }
+        });
+      }
+
+      if (usersRes.status === "fulfilled") {
+        firestoreSucceeded = true;
+        firestoreUsersCount = usersRes.value.size;
+        usersRes.value.forEach((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const uid = typeof data.userId === "string" ? data.userId : d.id;
+          if (!uid || uid === "guest") return;
+          const existing = merged.get(uid);
+          const avatarSrc =
+            typeof data.avatarSrc === "string" && data.avatarSrc ? data.avatarSrc : undefined;
+          const displayName =
+            (typeof data.displayName === "string" && data.displayName.trim()) ||
+            (typeof data.nameCustom === "string" && data.nameCustom.trim()) ||
+            "متعلّم nearfa";
+          const tsObj = data.updatedAt as Timestamp | undefined;
+          const updatedMs =
+            Number(data.clientUpdatedAt) ||
+            (tsObj && typeof tsObj.toMillis === "function" ? tsObj.toMillis() : 0);
+
+          if (existing) {
+            if (!existing.avatarUrl && avatarSrc) existing.avatarUrl = avatarSrc;
+            if (existing.displayName === "متعلّم nearfa" && displayName) {
+              existing.displayName = displayName;
+            }
+            if (updatedMs > existing.lastSeenAt) {
+              existing.lastSeenAt = updatedMs;
+            }
+          } else {
+            merged.set(uid, {
+              userId: uid,
+              displayName,
+              avatarUrl: avatarSrc,
+              accountType: uid.startsWith("u_") ? "quick" : "google",
+              countryCode: "UN",
+              countryNameAr: "غير محدد",
+              locationSource: "timezone",
+              permissionState: "prompt",
+              currentPath: "/",
+              learningLang:
+                typeof data.activeLang === "string" && data.activeLang ? data.activeLang : "en",
+              deviceType: "phone",
+              dateKey: updatedMs > 0 ? new Date(updatedMs).toISOString().slice(0, 10) : "",
+              firstSeenTodayAt: updatedMs,
+              lastSeenAt: updatedMs,
+              isOnline: false,
+              todayActiveSeconds: 0,
+            });
+          }
+        });
+      }
     }
   } catch {
     // Firestore merge is supplemental unless server also failed
@@ -692,24 +759,26 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
   let gpsEnabledCount = 0;
 
   for (const u of users) {
-    const isToday = u.dateKey === todayKey || now - u.lastSeenAt <= 24 * 60 * 60 * 1000;
+    const isToday = u.dateKey === todayKey || (u.lastSeenAt > 0 && now - u.lastSeenAt <= 24 * 60 * 60 * 1000);
     if (u.isOnline) onlineNowCount++;
     if (isToday) activeTodayCount++;
     if (u.locationSource === "gps" || u.permissionState === "granted") gpsEnabledCount++;
-    const code = u.countryCode || "UN";
-    const agg = countryMap.get(code) ?? {
-      countryCode: code,
-      countryNameAr: u.countryNameAr,
-      onlineCount: 0,
-      todayCount: 0,
-      totalCount: 0,
-      gpsCount: 0,
-    };
-    agg.totalCount++;
-    if (u.isOnline) agg.onlineCount++;
-    if (isToday) agg.todayCount++;
-    if (u.locationSource === "gps" || u.permissionState === "granted") agg.gpsCount++;
-    countryMap.set(code, agg);
+    if (u.countryCode && u.countryCode !== "UN") {
+      const code = u.countryCode;
+      const agg = countryMap.get(code) ?? {
+        countryCode: code,
+        countryNameAr: u.countryNameAr,
+        onlineCount: 0,
+        todayCount: 0,
+        totalCount: 0,
+        gpsCount: 0,
+      };
+      agg.totalCount++;
+      if (u.isOnline) agg.onlineCount++;
+      if (isToday) agg.todayCount++;
+      if (u.locationSource === "gps" || u.permissionState === "granted") agg.gpsCount++;
+      countryMap.set(code, agg);
+    }
   }
 
   return {
@@ -719,6 +788,7 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
     activeTodayCount,
     gpsEnabledCount,
     totalTrackedCount: users.length,
+    totalUsersCount: Math.max(users.length, activeTodayCount, firestoreUsersCount),
     countries: Array.from(countryMap.values()).sort(
       (a, b) =>
         b.onlineCount - a.onlineCount ||

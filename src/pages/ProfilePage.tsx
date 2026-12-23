@@ -1329,17 +1329,20 @@ function ProfileEditorModal({
           className="mt-3 block text-xs font-semibold text-muted-foreground"
           htmlFor="prof-email"
         >
-          البريد الإلكتروني
+          البريد الإلكتروني للحساب
         </label>
         <input
           id="prof-email"
           type="email"
           dir="ltr"
+          readOnly
           value={emailInput}
           maxLength={80}
-          onChange={(e) => setEmailInput(e.target.value)}
-          className="mt-1.5 h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+          className="mt-1.5 h-11 w-full cursor-not-allowed rounded-xl border border-input bg-muted/60 px-3 text-sm text-muted-foreground outline-none"
         />
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          بريد تسجيل الدخول ثابت لحماية حسابك وضمان استرجاع صورك وتقدّمك دائماً.
+        </p>
 
         {!isGoogle && (
           <button
