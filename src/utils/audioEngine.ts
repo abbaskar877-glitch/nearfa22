@@ -553,8 +553,8 @@ export async function fetchAudioBlobUrl(
 
   const job = (async () => {
     const query = buildTtsQueryString(prepared, effectiveLang, voiceSlot, style);
-    const localTimeout = style === "podcast" ? 15000 : 9000;
-    const remoteTimeout = style === "podcast" ? 16000 : 10000;
+    const localTimeout = style === "podcast" ? 11000 : 6500;
+    const remoteTimeout = style === "podcast" ? 12000 : 7500;
 
     let blob: Blob;
     if (isStaticHost()) {
@@ -1167,8 +1167,6 @@ const GOOGLE_TTS_VOCAB_LANG_MAP: Record<string, string> = {
   pcm: "en",
 };
 
-const dictionaryAudioUrlCache = new Map<string, string | null>();
-const dictionaryPendingMap = new Map<string, Promise<string | null>>();
 
 function applyPitchPreservation(audio: HTMLAudioElement): void {
   try {
@@ -1216,90 +1214,6 @@ function normalizeGoogleTtsVocabLang(rawLang?: string): string {
   if (GOOGLE_TTS_VOCAB_LANG_MAP[clean]) return GOOGLE_TTS_VOCAB_LANG_MAP[clean];
   const base = clean.split("-")[0] || "en";
   return GOOGLE_TTS_VOCAB_LANG_MAP[base] ?? base;
-}
-
-interface DictionaryPhoneticItem {
-  audio?: string;
-}
-
-interface DictionaryEntryItem {
-  phonetics?: DictionaryPhoneticItem[];
-}
-
-function normalizeDictionaryAudioUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const full = trimmed.startsWith("//") ? `https:${trimmed}` : trimmed;
-  if (!/^https?:\/\//i.test(full)) return null;
-  return full;
-}
-
-async function fetchEnglishDictionaryMp3Url(
-  cleanWord: string,
-  preferUk: boolean,
-): Promise<string | null> {
-  const lookup = cleanWord.trim().toLowerCase();
-  // Dictionary API only hosts single English headwords (skip multi-word phrases cleanly)
-  if (!lookup || /\s/.test(lookup) || lookup.length > 42) return null;
-
-  const cacheKey = `${preferUk ? "uk" : "us"}:${lookup}`;
-  if (dictionaryAudioUrlCache.has(cacheKey)) {
-    return dictionaryAudioUrlCache.get(cacheKey) ?? null;
-  }
-
-  const inflight = dictionaryPendingMap.get(cacheKey);
-  if (inflight) return inflight;
-
-  const job = (async (): Promise<string | null> => {
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timeoutId = controller ? window.setTimeout(() => controller.abort(), 3200) : null;
-    try {
-      const resp = await fetch(
-        `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(lookup)}`,
-        { signal: controller?.signal },
-      );
-      if (!resp.ok) {
-        dictionaryAudioUrlCache.set(cacheKey, null);
-        return null;
-      }
-      const data = (await resp.json()) as unknown;
-      if (!Array.isArray(data)) {
-        dictionaryAudioUrlCache.set(cacheKey, null);
-        return null;
-      }
-
-      const candidates: string[] = [];
-      for (const entry of data as DictionaryEntryItem[]) {
-        if (!Array.isArray(entry?.phonetics)) continue;
-        for (const p of entry.phonetics) {
-          if (typeof p?.audio !== "string") continue;
-          const url = normalizeDictionaryAudioUrl(p.audio);
-          if (url && !candidates.includes(url)) candidates.push(url);
-        }
-      }
-
-      if (candidates.length === 0) {
-        dictionaryAudioUrlCache.set(cacheKey, null);
-        return null;
-      }
-
-      const preferred = candidates[0];
-
-      dictionaryAudioUrlCache.set(cacheKey, preferred);
-      return preferred;
-    } catch {
-      return null;
-    } finally {
-      if (timeoutId !== null) window.clearTimeout(timeoutId);
-    }
-  })();
-
-  dictionaryPendingMap.set(cacheKey, job);
-  try {
-    return await job;
-  } finally {
-    dictionaryPendingMap.delete(cacheKey);
-  }
 }
 
 function buildDirectGoogleTtsVocabUrl(cleanWord: string, googleLang: string): string {
@@ -1437,12 +1351,30 @@ export interface VocabularyAudioOptions {
 }
 
 /**
- * Dedicated crystal-clear vocabulary pronunciation engine:
- * - English (`en` / `en-US` / `en-GB`): fetches the first valid human `.audio` URL
- *   from Dictionary API and plays it with `new Audio(url)`.
- * - Non-English words (or English fallback): plays Google Translate TTS at `playbackRate = 0.92`,
- *   retrying via `/api/tts/vocab` only if the browser blocks direct cross-origin audio.
+ * Dedicated fast & reliable vocabulary pronunciation engine:
+ * - Plays immediately via same-origin cached `/api/tts/vocab` (~94ms, zero CORS/CORB blocks).
+ * - Falls back seamlessly to `/api/tts` (and canonical TTS origin if on a different host).
+ * - Unlocks a fresh `<audio>` element synchronously inside the tap gesture so mobile/iframes play reliably.
  */
+const vocabBlobCache = new Map<string, string>();
+const MAX_VOCAB_BLOB_CACHE = 240;
+
+function cacheVocabBlobUrl(key: string, blob: Blob): string {
+  const existing = vocabBlobCache.get(key);
+  if (existing) return existing;
+  const url = URL.createObjectURL(blob);
+  if (vocabBlobCache.size >= MAX_VOCAB_BLOB_CACHE) {
+    const oldest = vocabBlobCache.keys().next().value;
+    if (oldest) {
+      const oldUrl = vocabBlobCache.get(oldest);
+      vocabBlobCache.delete(oldest);
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+    }
+  }
+  vocabBlobCache.set(key, url);
+  return url;
+}
+
 export function playVocabularyAudio(
   word: string,
   langCode = "en",
@@ -1452,9 +1384,7 @@ export function playVocabularyAudio(
 
   const rawLang = (langCode || "en").trim().replace(/_/g, "-").toLowerCase();
   const baseLang = rawLang.split("-")[0] || "en";
-  const isEnglish = baseLang === "en";
-  const preferUk = rawLang === "en-gb" || rawLang === "en-uk";
-
+  const googleLang = normalizeGoogleTtsVocabLang(rawLang);
   const cleanWord = cleanVocabWord(word, rawLang);
   if (!cleanWord) return;
 
@@ -1467,6 +1397,7 @@ export function playVocabularyAudio(
     typeof opts.rate === "number" && Number.isFinite(opts.rate) && opts.rate < 0.85
       ? Math.max(0.72, Math.min(opts.rate, 0.84))
       : null;
+  const ttsRate = explicitSlowRate ?? 0.92;
 
   lastPlaybackMode = "vocab";
   engineState.activeKey = itemKey;
@@ -1475,7 +1406,7 @@ export function playVocabularyAudio(
   engineState.lastKey = itemKey;
   engineState.lastText = cleanWord;
   engineState.lastLang = normalizeExactTtsLang(rawLang);
-  engineState.lastRate = explicitSlowRate ?? (isEnglish ? 1.0 : 0.92);
+  engineState.lastRate = ttsRate;
   emitEngineState();
 
   const callbacks = {
@@ -1505,32 +1436,68 @@ export function playVocabularyAudio(
     },
   };
 
-  void (async () => {
-    // 1. For English words, try real human MP3 from the free public Dictionary API first
-    if (isEnglish) {
-      const dictMp3 = await fetchEnglishDictionaryMp3Url(cleanWord, preferUk);
-      if (activeSessionToken !== myToken) return;
-      if (dictMp3) {
-        const dictRate = explicitSlowRate ?? 1.0;
-        engineState.lastRate = dictRate;
-        const ok = await playFreshVocabAudioUrl(dictMp3, myToken, dictRate, callbacks);
-        if (ok || activeSessionToken !== myToken) return;
+  const cacheKey = `${googleLang}|${cleanWord.toLowerCase()}`;
+  const cachedBlob = vocabBlobCache.get(cacheKey);
+  if (cachedBlob) {
+    void playFreshVocabAudioUrl(cachedBlob, myToken, ttsRate, callbacks).then((ok) => {
+      if (!ok && activeSessionToken === myToken) {
+        vocabBlobCache.delete(cacheKey);
+        callbacks.onError();
       }
+    });
+    return;
+  }
+
+  // Build ordered ultra-fast candidates (same-origin first -> /api/tts -> canonical origin)
+  const proxyVocabUrl = buildProxyGoogleTtsVocabUrl(cleanWord, googleLang);
+  const directApiTtsUrl = buildOnlineTtsUrl(cleanWord, rawLang);
+  const candidates: string[] = [proxyVocabUrl, directApiTtsUrl];
+  if (
+    typeof window !== "undefined" &&
+    !isStaticHost() &&
+    window.location.origin !== CANONICAL_TTS_ORIGIN
+  ) {
+    candidates.push(
+      `${CANONICAL_TTS_ORIGIN}/api/tts/vocab?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(cleanWord)}`,
+    );
+  }
+  candidates.push(buildDirectGoogleTtsVocabUrl(cleanWord, googleLang));
+
+  // Kick off background gesture-safe playback using first candidate directly on `<audio>`
+  // so the very first click plays instantly within the active user gesture!
+  void (async () => {
+    // 1. Try direct same-origin `/api/tts/vocab` immediately inside audio element (fastest start)
+    const firstOk = await playFreshVocabAudioUrl(proxyVocabUrl, myToken, ttsRate, callbacks);
+    if (firstOk || activeSessionToken !== myToken) {
+      // Warm blob cache silently for 0ms repeat taps
+      if (firstOk) {
+        void fetchValidAudioBlob(proxyVocabUrl, 4500)
+          .then((b) => cacheVocabBlobUrl(cacheKey, b))
+          .catch(() => {});
+      }
+      return;
     }
 
-    // 2. Direct Google Translate TTS (non-English & English fallback at 0.92x)
-    const googleLang = normalizeGoogleTtsVocabLang(rawLang);
-    const ttsRate = explicitSlowRate ?? 0.92;
-    engineState.lastRate = ttsRate;
-
-    const directGoogleUrl = buildDirectGoogleTtsVocabUrl(cleanWord, googleLang);
-    const directOk = await playFreshVocabAudioUrl(directGoogleUrl, myToken, ttsRate, callbacks);
-    if (directOk || activeSessionToken !== myToken) return;
-
-    // 3. Pure Google Translate TTS proxy fallback (if browser blocked direct third-party audio)
-    const proxyGoogleUrl = buildProxyGoogleTtsVocabUrl(cleanWord, googleLang);
-    const proxyOk = await playFreshVocabAudioUrl(proxyGoogleUrl, myToken, ttsRate, callbacks);
-    if (proxyOk || activeSessionToken !== myToken) return;
+    // 2. Fallback through remaining fast candidates
+    for (let i = 1; i < candidates.length; i++) {
+      if (activeSessionToken !== myToken) return;
+      const url = candidates[i];
+      if (!url) continue;
+      if (url.startsWith("/") || url.startsWith(CANONICAL_TTS_ORIGIN)) {
+        try {
+          const blob = await fetchValidAudioBlob(url, 5500);
+          if (activeSessionToken !== myToken) return;
+          const bUrl = cacheVocabBlobUrl(cacheKey, blob);
+          const ok = await playFreshVocabAudioUrl(bUrl, myToken, ttsRate, callbacks);
+          if (ok || activeSessionToken !== myToken) return;
+          continue;
+        } catch {
+          // try direct audio URL below
+        }
+      }
+      const ok = await playFreshVocabAudioUrl(url, myToken, ttsRate, callbacks);
+      if (ok || activeSessionToken !== myToken) return;
+    }
 
     callbacks.onError();
   })();

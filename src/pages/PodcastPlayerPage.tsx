@@ -41,7 +41,12 @@ import {
 } from "../lib/prefs";
 import { podcastEpisodeQuery, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
-import { notifyAudioOffline, stopAudio, waitForAudioCanPlayThrough } from "../utils/audioEngine";
+import {
+  buildOnlineTtsUrl,
+  notifyAudioOffline,
+  stopAudio,
+  waitForAudioCanPlayThrough,
+} from "../utils/audioEngine";
 import { recordStudyActivity } from "../lib/studyActivity";
 import { cn } from "../lib/utils";
 
@@ -555,10 +560,7 @@ function PodcastPlayerPageInner() {
         setIsBuffering(false);
 
         if (!blobUrl) {
-          stopAudioEngine();
-          notifyAudioOffline();
-          setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
-          return;
+          blobUrl = buildOnlineTtsUrl(chunkText, speechLang, voiceSlot, "default");
         }
 
         if (pollTimerRef.current !== null) {

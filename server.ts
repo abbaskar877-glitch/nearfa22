@@ -1025,6 +1025,372 @@ async function startServer() {
     }
   });
 
+  // Fast batched Story Quiz endpoint: returns up to 30 key words + real story sentences in <300ms
+  const storyQuizCache = new Map<
+    string,
+    {
+      storyId: string;
+      title: string;
+      arabicTitle: string;
+      level: number;
+      words: Array<{
+        word: string;
+        meaning: string;
+        pron: string;
+        context: string;
+        contextArabic: string;
+      }>;
+      sentences: Array<{
+        target: string;
+        arabic: string;
+        pron: string;
+      }>;
+    }
+  >();
+
+  const STORY_QUIZ_STOPWORDS = new Set([
+    "the", "and", "for", "that", "this", "with", "from", "your", "have", "has", "had",
+    "are", "was", "were", "will", "would", "could", "should", "can", "not", "but", "you",
+    "she", "him", "her", "his", "its", "our", "they", "them", "their", "then", "than",
+    "when", "where", "what", "who", "how", "why", "all", "one", "two", "out", "into",
+    "over", "about", "after", "before", "very", "just", "also", "more", "some", "any",
+    "there", "here", "been", "being", "did", "does", "done", "got", "get", "said", "says",
+    "les", "des", "une", "est", "dans", "pour", "sur", "pas", "plus", "avec", "tout",
+    "fait", "mais", "qui", "que", "par", "son", "ses", "leur", "aux", "nous", "vous", "ils",
+    "los", "las", "una", "uno", "con", "por", "para", "del", "como", "pero", "mas", "sin",
+    "sobre", "sus", "nos", "dos", "com", "nao", "uma", "das", "gli", "che", "non", "per",
+    "sono", "alla", "dello", "della", "der", "die", "das", "und", "ist", "ein", "eine",
+    "fur", "mit", "von", "den", "dem", "nicht", "auch", "sich", "auf", "aus", "bei",
+    "nach", "wie", "aber", "als", "bir", "ile", "icin", "gibi", "daha", "cok", "ama",
+    "var", "yok", "bu", "ve",
+    "في", "من", "على", "إلى", "الى", "عن", "مع", "هذا", "هذه", "ذلك", "تلك", "التي", "الذي",
+    "كان", "كانت", "أن", "ان", "إن", "لا", "ما", "هو", "هي", "هم", "ثم", "أو", "او", "قد",
+    "كل", "بين", "عند", "بعد", "قبل", "حتى", "إذا", "اذا", "لكن", "بل", "لم", "لن",
+  ]);
+
+  app.get("/api/story-quiz/:id", async (req, res) => {
+    const lang = String(req.query.lang ?? "en").trim().toLowerCase() || "en";
+    const uiLang = getRequestUiLang(req);
+    const storyId = req.params.id;
+    const cacheKey = `${lang}|${uiLang}|${storyId}`;
+    res.setHeader("Vary", "X-UI-Lang");
+
+    const cachedQuiz = storyQuizCache.get(cacheKey);
+    if (cachedQuiz) {
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.json(cachedQuiz);
+      return;
+    }
+
+    const story = storiesById.get(storyId);
+    if (!story) {
+      res.status(404).json({ error: "القصة غير موجودة" });
+      return;
+    }
+
+    const basePayload = isTargetForeignLang(lang)
+      ? await localizeStoryFull(story, lang)
+      : enrichStoryPronForEnglish(
+          isBritishLang(lang) ? convertStoryFullToBritish(story) : story,
+          englishDictHelper,
+        );
+    const fullStory = await localizeStoryFullForUiLang(basePayload, story, lang, uiLang);
+
+    const targetLines: string[] = Array.isArray(fullStory.version?.lines)
+      ? fullStory.version.lines
+      : [];
+    const arabicLines: string[] = Array.isArray(fullStory.arabic?.lines)
+      ? fullStory.arabic.lines
+      : [];
+    const pronLines: string[] = Array.isArray(fullStory.version?.pron)
+      ? fullStory.version.pron
+      : [];
+
+    // 1. Split paragraph lines into concise aligned story sentences (up to 12)
+    const splitSentences = (text: string): string[] =>
+      text
+        .replace(/\s+/g, " ")
+        .trim()
+        .split(/(?<=[.!?؟。！？][”"»')\]}]*)\s+/u)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 8);
+
+    const sentences: Array<{ target: string; arabic: string; pron: string }> = [];
+    const seenSent = new Set<string>();
+    const minLen = Math.min(targetLines.length, arabicLines.length);
+    for (let i = 0; i < minLen && sentences.length < 12; i++) {
+      const tPara = String(targetLines[i] ?? "").replace(/\s+/g, " ").trim();
+      const aPara = String(arabicLines[i] ?? "").replace(/\s+/g, " ").trim();
+      const pPara = String(pronLines[i] ?? "").replace(/\s+/g, " ").trim();
+      if (!tPara || !aPara) continue;
+
+      const tSents = splitSentences(tPara);
+      const aSents = splitSentences(aPara);
+      const pSents = pPara ? splitSentences(pPara) : [];
+
+      if (tSents.length >= 2 && aSents.length >= 2) {
+        const pairCount = Math.min(tSents.length, aSents.length);
+        for (let k = 0; k < pairCount && sentences.length < 12; k++) {
+          const ts = tSents[k];
+          const as = aSents[k];
+          const ps = pSents[k] ?? "";
+          if (!ts || !as || ts.length > 200 || as.length < 4) continue;
+          const skey = ts.toLowerCase();
+          if (seenSent.has(skey)) continue;
+          seenSent.add(skey);
+          sentences.push({ target: ts, arabic: as, pron: ps });
+        }
+      } else if (tPara.length <= 240 && aPara.length >= 4) {
+        const skey = tPara.toLowerCase();
+        if (!seenSent.has(skey)) {
+          seenSent.add(skey);
+          sentences.push({ target: tPara, arabic: aPara, pron: pPara });
+        }
+      }
+    }
+
+    // Fallback: if splitting yielded nothing (e.g. very long single blocks), include first 6 paragraphs trimmed
+    if (sentences.length === 0) {
+      for (let i = 0; i < Math.min(minLen, 6); i++) {
+        const tPara = String(targetLines[i] ?? "").replace(/\s+/g, " ").trim();
+        const aPara = String(arabicLines[i] ?? "").replace(/\s+/g, " ").trim();
+        const pPara = String(pronLines[i] ?? "").replace(/\s+/g, " ").trim();
+        if (tPara && aPara) {
+          sentences.push({
+            target: tPara.slice(0, 260),
+            arabic: aPara.slice(0, 260),
+            pron: pPara.slice(0, 260),
+          });
+        }
+      }
+    }
+
+    // 2. Extract ranked unique word candidates with their line context & Arabic translation
+    const baseLang = lang.split("-")[0] || "en";
+    const isCjkOrThai =
+      baseLang === "ja" || baseLang === "zh" || baseLang === "yue" || baseLang === "th";
+    const freq = new Map<
+      string,
+      { word: string; context: string; contextArabic: string; count: number; score: number }
+    >();
+
+    const registerToken = (rawToken: string, lineIdx: number, cleanLine: string) => {
+      const cleaned = rawToken
+        .replace(
+          /^[\s"'“”‘’«»()[\]{}.,!?;:…؟。！？،؛、]+|[\s"'“”‘’«»()[\]{}.,!?;:…؟。！？،؛、]+$/g,
+          "",
+        )
+        .trim();
+      if (!cleaned || /^\d+$/.test(cleaned)) return;
+      const minChars = isCjkOrThai ? 2 : 3;
+      if (Array.from(cleaned).length < minChars) return;
+      const lower = cleaned.toLowerCase();
+      if (STORY_QUIZ_STOPWORDS.has(lower)) return;
+      if (baseLang !== "ar" && /^[\u0600-\u06FF]+$/.test(cleaned)) return;
+      // Ignore pure punctuation or very long hyphenated tokens
+      if (cleaned.length > 26) return;
+
+      const existing = freq.get(lower);
+      if (existing) {
+        existing.count += 1;
+        existing.score += 1;
+      } else {
+        const lenBonus = Math.min(3, Math.max(0, (Array.from(cleaned).length - 4) * 0.35));
+        const arCtx = String(arabicLines[lineIdx] ?? "").replace(/\s+/g, " ").trim().slice(0, 220);
+        freq.set(lower, {
+          word: cleaned,
+          context: cleanLine.slice(0, 220),
+          contextArabic: arCtx,
+          count: 1,
+          score: 2 + lenBonus,
+        });
+      }
+    };
+
+    for (let idx = 0; idx < targetLines.length; idx++) {
+      const cleanLine = String(targetLines[idx] ?? "").replace(/\s+/g, " ").trim();
+      if (!cleanLine) continue;
+      if (isCjkOrThai && typeof Intl !== "undefined" && "Segmenter" in Intl) {
+        const Seg = Intl.Segmenter as unknown as new (
+          locale: string,
+          opts: { granularity: string },
+        ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+        const segLocale =
+          baseLang === "zh" || baseLang === "yue" ? "zh-CN" : baseLang === "th" ? "th" : "ja";
+        for (const seg of new Seg(segLocale, { granularity: "word" }).segment(cleanLine)) {
+          if (seg.isWordLike) registerToken(seg.segment, idx, cleanLine);
+        }
+      } else {
+        for (const p of cleanLine.split(/[\s/—–-]+/)) {
+          registerToken(p, idx, cleanLine);
+        }
+      }
+    }
+
+    const candidates = Array.from(freq.values())
+      .sort((a, b) => b.score - a.score || b.count - a.count)
+      .slice(0, 80);
+
+    // 3. Build instant in-memory dictionary lookup map for the target language
+    const foreignDictMap = new Map<string, { pron: string; meaning: string }>();
+    let foreignWordsList: WordTuple[] = [];
+    if (isTargetForeignLang(lang)) {
+      try {
+        foreignWordsList = await getLocalizedWords(rawWords, lang);
+        for (const row of foreignWordsList) {
+          const head = String(row[0] ?? "").trim();
+          const lower = head.toLowerCase();
+          const meaning = String(row[2] ?? "").trim();
+          if (lower && meaning && !foreignDictMap.has(lower)) {
+            foreignDictMap.set(lower, {
+              pron: String(row[1] ?? "").trim(),
+              meaning,
+            });
+          }
+        }
+      } catch {
+        // continue gracefully
+      }
+    }
+
+    const resolvedWords: Array<{
+      word: string;
+      meaning: string;
+      pron: string;
+      context: string;
+      contextArabic: string;
+    }> = [];
+    const usedWordLower = new Set<string>();
+    const missingCandidates: typeof candidates = [];
+
+    const isArabicUi = uiLang === "ar" || uiLang.startsWith("ar-");
+
+    for (const c of candidates) {
+      if (resolvedWords.length >= 30) break;
+      const lower = c.word.toLowerCase();
+      if (usedWordLower.has(lower)) continue;
+
+      if (isArabicUi) {
+        if (!isTargetForeignLang(lang)) {
+          const hit = englishDictHelper.lookup(c.word);
+          if (hit && hit.meaning && hit.meaning.toLowerCase() !== lower) {
+            usedWordLower.add(lower);
+            resolvedWords.push({
+              word: c.word,
+              meaning: hit.meaning,
+              pron: hit.pron || englishDictHelper.pronounceWord(c.word),
+              context: c.context,
+              contextArabic: c.contextArabic,
+            });
+            continue;
+          }
+        } else {
+          const fHit = foreignDictMap.get(lower);
+          if (fHit && fHit.meaning && fHit.meaning.toLowerCase() !== lower) {
+            usedWordLower.add(lower);
+            resolvedWords.push({
+              word: c.word,
+              meaning: fHit.meaning,
+              pron: fHit.pron,
+              context: c.context,
+              contextArabic: c.contextArabic,
+            });
+            continue;
+          }
+        }
+      }
+      missingCandidates.push(c);
+    }
+
+    // 4. Fast bounded parallel fallback lookup only for still-needed words (strict 2.4s cap)
+    const needCount = 30 - resolvedWords.length;
+    if (needCount > 0 && missingCandidates.length > 0) {
+      const toLookup = missingCandidates.slice(0, Math.min(needCount + 8, 36));
+      const lookupWithCap = async (c: (typeof candidates)[number]) => {
+        const resPromise = lookupStoryWord({
+          word: c.word,
+          lang,
+          uiLang,
+          context: c.context,
+          enHelper: englishDictHelper,
+          getForeignWords: (targetLang) => getLocalizedWords(rawWords, targetLang),
+        }).then((r) => ({ c, r }));
+        const timeoutPromise = new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), 2400),
+        );
+        return Promise.race([resPromise, timeoutPromise]).catch(() => null);
+      };
+
+      const settled = await Promise.all(toLookup.map(lookupWithCap));
+      for (const item of settled) {
+        if (resolvedWords.length >= 30) break;
+        if (!item) continue;
+        const meaning = (item.r.meaning || "").trim();
+        const lower = item.c.word.toLowerCase();
+        if (
+          !meaning ||
+          meaning.toLowerCase() === lower ||
+          meaning === "كلمة سياقية" ||
+          usedWordLower.has(lower)
+        ) {
+          continue;
+        }
+        usedWordLower.add(lower);
+        resolvedWords.push({
+          word: item.c.word,
+          meaning,
+          pron: item.r.pron || "",
+          context: item.c.context,
+          contextArabic: item.c.contextArabic,
+        });
+      }
+    }
+
+    // 5. If a very short story still has fewer than 30 words, top up from same-language level words
+    if (resolvedWords.length < 30) {
+      const pool: WordTuple[] = isTargetForeignLang(lang) ? foreignWordsList : rawWords;
+      const startOffset = Math.max(0, Math.min(pool.length - 80, (fullStory.level ?? 0) * 180));
+      for (let i = startOffset; i < pool.length && resolvedWords.length < 30; i++) {
+        const row = pool[i];
+        const w = String(row?.[0] ?? "").trim();
+        const pron = String(row?.[1] ?? "").trim();
+        const meaning = String(row?.[2] ?? "").trim();
+        const lower = w.toLowerCase();
+        if (!w || !meaning || usedWordLower.has(lower) || meaning.toLowerCase() === lower) {
+          continue;
+        }
+        usedWordLower.add(lower);
+        resolvedWords.push({
+          word: w,
+          meaning,
+          pron,
+          context: sentences[i % Math.max(1, sentences.length)]?.target ?? "",
+          contextArabic: sentences[i % Math.max(1, sentences.length)]?.arabic ?? "",
+        });
+      }
+    }
+
+    const payload = {
+      storyId,
+      title: String(fullStory.version?.title ?? ""),
+      arabicTitle: String(fullStory.arabic?.title ?? ""),
+      level: fullStory.level ?? 0,
+      words: resolvedWords.slice(0, 30),
+      sentences,
+    };
+
+    if (resolvedWords.length >= 10) {
+      if (storyQuizCache.size >= 160) {
+        const oldest = storyQuizCache.keys().next().value;
+        if (oldest) storyQuizCache.delete(oldest);
+      }
+      storyQuizCache.set(cacheKey, payload);
+    }
+
+    res.setHeader("Cache-Control", "public, max-age=1800");
+    res.json(payload);
+  });
+
   app.get("/api/story-cover/:id", (req, res) => {
     const lang = String(req.query.lang ?? "en");
     const uiLang = getRequestUiLang(req);

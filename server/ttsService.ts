@@ -1019,43 +1019,73 @@ export async function synthesizeWithGoogleTranslateTts(
   langCode: string,
 ): Promise<TtsAudioResult | null> {
   const tl = GOOGLE_TTS_LANG_MAP[langCode] ?? "en";
-  const chunks = splitForGoogleTts(text, 170);
-  if (!chunks.length) return null;
+  const cleanKey = text.replace(/\s+/g, " ").trim().slice(0, 600);
+  if (!cleanKey) return null;
+  const gCacheKey = `gtts|${tl}|${cleanKey}`;
+  const cached = audioCache.get(gCacheKey);
+  if (cached) {
+    audioCache.delete(gCacheKey);
+    audioCache.set(gCacheKey, cached);
+    return cached;
+  }
 
-  const buffers: Buffer[] = [];
-  for (const chunk of chunks) {
-    const url = new URL("https://translate.google.com/translate_tts");
-    url.searchParams.set("ie", "UTF-8");
-    url.searchParams.set("client", "tw-ob");
-    url.searchParams.set("tl", tl);
-    url.searchParams.set("q", chunk);
-
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
+  const inflight = inFlightRequests.get(gCacheKey);
+  if (inflight) {
     try {
-      const resp = await fetch(url.toString(), {
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-          Accept: "audio/mpeg,audio/*;q=0.9,*/*;q=0.8",
-        },
-        signal: controller.signal,
-      });
-      if (!resp.ok) return null;
-      const arr = await resp.arrayBuffer();
-      if (arr.byteLength < 128) return null;
-      buffers.push(Buffer.from(arr));
+      return await inflight;
     } catch {
       return null;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
-  return {
-    buffer: Buffer.concat(buffers),
-    contentType: "audio/mpeg",
-  };
+  const chunks = splitForGoogleTts(cleanKey, 170);
+  if (!chunks.length) return null;
+
+  const job = (async (): Promise<TtsAudioResult> => {
+    const buffers: Buffer[] = [];
+    for (const chunk of chunks) {
+      const url = new URL("https://translate.google.com/translate_tts");
+      url.searchParams.set("ie", "UTF-8");
+      url.searchParams.set("client", "tw-ob");
+      url.searchParams.set("tl", tl);
+      url.searchParams.set("q", chunk);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      try {
+        const resp = await fetch(url.toString(), {
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            Accept: "audio/mpeg,audio/*;q=0.9,*/*;q=0.8",
+          },
+          signal: controller.signal,
+        });
+        if (!resp.ok) throw new Error(`GTTS HTTP ${resp.status}`);
+        const arr = await resp.arrayBuffer();
+        if (arr.byteLength < 128) throw new Error("GTTS empty audio");
+        buffers.push(Buffer.from(arr));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    const result: TtsAudioResult = {
+      buffer: Buffer.concat(buffers),
+      contentType: "audio/mpeg",
+    };
+    setCachedAudio(gCacheKey, result);
+    return result;
+  })();
+
+  inFlightRequests.set(gCacheKey, job);
+  try {
+    return await job;
+  } catch {
+    return null;
+  } finally {
+    inFlightRequests.delete(gCacheKey);
+  }
 }
 
 export async function synthesizeMaleSpeech(opts: {
@@ -1141,17 +1171,50 @@ export async function synthesizeMaleSpeech(opts: {
       ttsInputText = `${ttsInputText}${terminalStop}`;
     }
 
-    // 1. Primary: Ultra-fast, crystal-clear 24kHz 96kbps Edge Neural MP3 (low bandwidth, instant start, zero 429 stalls)
+    // Helper to prevent slow WebSocket handshakes from stalling playback
+    const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("TTS timeout")), ms);
+        promise.then(
+          (val) => {
+            clearTimeout(timer);
+            resolve(val);
+          },
+          (err) => {
+            clearTimeout(timer);
+            reject(err);
+          },
+        );
+      });
+
+    // 1. Short vocabulary words: fast Google Translate TTS first (~94ms vs 4.5s Edge cold start)
+    if (isShortWordItem) {
+      const fastWordResult = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
+      if (fastWordResult) {
+        setCachedAudio(cacheKey, fastWordResult);
+        return fastWordResult;
+      }
+    }
+
+    // 2. Neural Edge TTS (fast timeout so sentences/stories never stall waiting on Edge)
+    const edgeTimeoutMs = podcastMode ? 3800 : 2800;
     try {
-      const result = await synthesizeWithEdge(
-        ttsInputText,
-        primarySpec.voice,
-        ratePercent,
-        primarySpec.pitch,
+      const result = await withTimeout(
+        synthesizeWithEdge(ttsInputText, primarySpec.voice, ratePercent, primarySpec.pitch),
+        edgeTimeoutMs,
       );
       setCachedAudio(cacheKey, result);
       return result;
     } catch {
+      // Immediately try crisp, ultra-fast Google Translate TTS before slow secondary providers
+      if (!isShortWordItem) {
+        const googleFast = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
+        if (googleFast) {
+          setCachedAudio(cacheKey, googleFast);
+          return googleFast;
+        }
+      }
+
       const sameGenderFallback =
         voiceId === "m1"
           ? langVoices.m2
@@ -1175,11 +1238,9 @@ export async function synthesizeMaleSpeech(opts: {
 
       if (fastFallback) {
         try {
-          const backup = await synthesizeWithEdge(
-            ttsInputText,
-            fastFallback,
-            ratePercent,
-            "+0Hz",
+          const backup = await withTimeout(
+            synthesizeWithEdge(ttsInputText, fastFallback, ratePercent, "+0Hz"),
+            3500,
           );
           setCachedAudio(cacheKey, backup);
           return backup;
@@ -1189,7 +1250,14 @@ export async function synthesizeMaleSpeech(opts: {
       }
     }
 
-    // 2. Fallback: Gemini studio TTS if Edge Neural is unavailable for this language/request
+    // 3. Fallback: Google Translate TTS audio stream (if not already tried)
+    const googleResult = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
+    if (googleResult) {
+      setCachedAudio(cacheKey, googleResult);
+      return googleResult;
+    }
+
+    // 4. Fallback: Gemini studio TTS if both Edge & Google TTS are unavailable
     const geminiResult = await synthesizeWithGemini(
       ttsInputText,
       speedTier,
@@ -1203,14 +1271,7 @@ export async function synthesizeMaleSpeech(opts: {
       return geminiResult;
     }
 
-    // 3. Fallback: Google Translate TTS audio stream (crisp MP3 per exact language code)
-    const googleResult = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
-    if (googleResult) {
-      setCachedAudio(cacheKey, googleResult);
-      return googleResult;
-    }
-
-    // 4. Final opposite-gender Edge Neural voice fallback in target language
+    // 5. Final opposite-gender Edge Neural voice fallback in target language
     const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
     if (oppositeDefault.voice !== primarySpec.voice) {
       try {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { spendNormalKeys, type StageKeysStoreState } from "./stageKeys";
 
 export const STORY_PATH_KEY_COST = 4;
+export const MAX_UNCOMPLETED_STORIES = 2;
 
 const UNLOCKED_KEY = "nearfa-story-path-unlocked-v1";
 const PROGRESS_KEY = "nearfa-story-path-progress-v1";
@@ -62,6 +63,13 @@ function writeProgressMap(map: ProgressMap) {
   }
 }
 
+export function getUncompletedUnlockedStoryIds(lang: string): string[] {
+  const cleanLang = (lang || "en").trim().toLowerCase();
+  const unlocked = readUnlockedMap()[cleanLang] ?? [];
+  const progress = readProgressMap()[cleanLang] ?? {};
+  return unlocked.filter((id) => !progress[id]);
+}
+
 export function isStoryPathUnlocked(storyId: string, lang: string): boolean {
   const cleanLang = (lang || "en").trim().toLowerCase();
   const map = readUnlockedMap();
@@ -73,12 +81,23 @@ export function unlockStoryInPath(
   lang: string,
 ):
   | { ok: true; alreadyUnlocked: boolean; state?: StageKeysStoreState }
-  | { ok: false; reason: "insufficient_keys"; keys: number } {
+  | { ok: false; reason: "insufficient_keys"; keys: number }
+  | { ok: false; reason: "max_uncompleted_reached"; uncompletedCount: number } {
   const cleanLang = (lang || "en").trim().toLowerCase();
   const map = readUnlockedMap();
   const currentList = Array.isArray(map[cleanLang]) ? map[cleanLang] : [];
   if (currentList.includes(storyId)) {
     return { ok: true, alreadyUnlocked: true };
+  }
+
+  const progress = readProgressMap()[cleanLang] ?? {};
+  const uncompleted = currentList.filter((id) => !progress[id]);
+  if (uncompleted.length >= MAX_UNCOMPLETED_STORIES) {
+    return {
+      ok: false,
+      reason: "max_uncompleted_reached",
+      uncompletedCount: uncompleted.length,
+    };
   }
 
   const spend = spendNormalKeys(STORY_PATH_KEY_COST);
@@ -135,8 +154,11 @@ export function useStoryPathState(lang: string) {
     };
   }, []);
 
-  const unlockedSet = new Set<string>(readUnlockedMap()[cleanLang] ?? []);
+  const unlockedList = readUnlockedMap()[cleanLang] ?? [];
+  const unlockedSet = new Set<string>(unlockedList);
   const progressByStory: Record<string, StoryQuizRecord> = readProgressMap()[cleanLang] ?? {};
+  const uncompletedUnlockedIds = unlockedList.filter((id) => !progressByStory[id]);
+  const canUnlockMore = uncompletedUnlockedIds.length < MAX_UNCOMPLETED_STORIES;
 
   const unlock = useCallback(
     (storyId: string) => unlockStoryInPath(storyId, cleanLang),
@@ -146,7 +168,13 @@ export function useStoryPathState(lang: string) {
   // tick dependency ensures re-render on external updates
   void tick;
 
-  return { unlockedSet, progressByStory, unlock };
+  return {
+    unlockedSet,
+    progressByStory,
+    uncompletedUnlockedIds,
+    canUnlockMore,
+    unlock,
+  };
 }
 
 export function recommendWordCountForStory(totalWords: number): 10 | 20 | 30 {

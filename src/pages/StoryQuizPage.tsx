@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Keyboard,
   LoaderCircle,
+  MessageSquareText,
   PlayCircle,
   RotateCcw,
   Sparkles,
@@ -15,7 +16,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
-import { toast } from "sonner";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { Button } from "../components/ui/button";
 import {
@@ -24,32 +24,45 @@ import {
   playVocabularyAudio,
   usePrefs,
 } from "../lib/prefs";
-import { storyQuery, type WordLookupResponse } from "../lib/queries";
 import { RTL_LANGS } from "../lib/questions";
-import {
-  extractStoryKeyWordCandidates,
-  normalizeStoryQuizInput,
-  recommendWordCountForStory,
-  saveStoryPathQuizResult,
-} from "../lib/storyPath";
+import { normalizeStoryQuizInput, saveStoryPathQuizResult } from "../lib/storyPath";
 import { cn } from "../lib/utils";
+import { playAudio } from "../utils/audioEngine";
 
-interface StoryVocabCard {
+interface StoryQuizWord {
   word: string;
-  context: string;
   meaning: string;
+  pron: string;
+  context: string;
+  contextArabic: string;
+}
+
+interface StoryQuizSentence {
+  target: string;
+  arabic: string;
   pron: string;
 }
 
-type QuizKind = "target_to_ar" | "ar_to_target" | "write";
+interface StoryQuizPayload {
+  storyId: string;
+  title: string;
+  arabicTitle: string;
+  level: number;
+  words: StoryQuizWord[];
+  sentences: StoryQuizSentence[];
+}
+
+type QuizKind = "target_to_ar" | "ar_to_target" | "write" | "sentence_to_ar";
 
 interface StoryQuizQuestion {
   id: string;
   kind: QuizKind;
   prompt: string;
+  subContext?: string;
   pron?: string;
   correct: string;
   audioText: string;
+  isSentence?: boolean;
   options: string[];
 }
 
@@ -62,36 +75,38 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-async function fetchWordMeaning(
-  word: string,
+async function fetchStoryQuizData(
+  id: string,
   lang: string,
   uiLang: string,
-  context: string,
-): Promise<WordLookupResponse> {
-  const qs = new URLSearchParams({ lang, word, uiLang });
-  if (context) qs.set("context", context.slice(0, 220));
-  const res = await fetch(`/api/word-lookup?${qs.toString()}`);
-  if (!res.ok) throw new Error("lookup failed");
-  return (await res.json()) as WordLookupResponse;
+): Promise<StoryQuizPayload> {
+  const qs = new URLSearchParams({ lang, uiLang });
+  const res = await fetch(`/api/story-quiz/${encodeURIComponent(id)}?${qs.toString()}`);
+  if (!res.ok) throw new Error("تعذر جلب بيانات الاختبار");
+  return (await res.json()) as StoryQuizPayload;
 }
 
-function buildQuestionsFromVocab(cards: StoryVocabCard[]): StoryQuizQuestion[] {
-  if (cards.length === 0) return [];
-  const list = shuffle(cards);
-  return list.map((item, idx) => {
+function buildQuizQuestions(data: StoryQuizPayload): StoryQuizQuestion[] {
+  const words = data.words.slice(0, 30);
+  const wordQuestions: StoryQuizQuestion[] = shuffle(words).map((item, idx) => {
     const kind: QuizKind =
-      idx % 4 === 2 ? "write" : idx % 2 === 0 ? "target_to_ar" : "ar_to_target";
+      idx % 5 === 3 ? "write" : idx % 2 === 0 ? "target_to_ar" : "ar_to_target";
 
     if (kind === "target_to_ar") {
       const distractors = shuffle(
-        cards.filter((c) => c.word.toLowerCase() !== item.word.toLowerCase() && c.meaning !== item.meaning),
+        words.filter(
+          (c) =>
+            c.word.toLowerCase() !== item.word.toLowerCase() &&
+            c.meaning !== item.meaning,
+        ),
       )
         .slice(0, 3)
         .map((c) => c.meaning);
       return {
-        id: `${item.word}-${idx}`,
+        id: `w-${item.word}-${idx}`,
         kind,
         prompt: item.word,
+        subContext: item.context || undefined,
         pron: item.pron,
         correct: item.meaning,
         audioText: item.word,
@@ -101,14 +116,15 @@ function buildQuestionsFromVocab(cards: StoryVocabCard[]): StoryQuizQuestion[] {
 
     if (kind === "ar_to_target") {
       const distractors = shuffle(
-        cards.filter((c) => c.word.toLowerCase() !== item.word.toLowerCase()),
+        words.filter((c) => c.word.toLowerCase() !== item.word.toLowerCase()),
       )
         .slice(0, 3)
         .map((c) => c.word);
       return {
-        id: `${item.word}-${idx}`,
+        id: `w-${item.word}-${idx}`,
         kind,
         prompt: item.meaning,
+        subContext: item.contextArabic || undefined,
         correct: item.word,
         audioText: item.word,
         options: shuffle([item.word, ...distractors]),
@@ -116,15 +132,55 @@ function buildQuestionsFromVocab(cards: StoryVocabCard[]): StoryQuizQuestion[] {
     }
 
     return {
-      id: `${item.word}-${idx}`,
+      id: `w-${item.word}-${idx}`,
       kind: "write",
       prompt: item.meaning,
+      subContext: item.contextArabic || undefined,
       pron: item.pron,
       correct: item.word,
       audioText: item.word,
       options: [],
     };
   });
+
+  // Add up to 6 real story sentence comprehension questions interleaved across the quiz
+  const sentences = data.sentences.slice(0, 6);
+  const sentenceQuestions: StoryQuizQuestion[] =
+    sentences.length >= 2
+      ? shuffle(sentences).map((s, idx) => {
+          const distractors = shuffle(
+            data.sentences.filter((other) => other.arabic !== s.arabic),
+          )
+            .slice(0, 3)
+            .map((other) => other.arabic);
+          return {
+            id: `s-${idx}-${s.target.slice(0, 12)}`,
+            kind: "sentence_to_ar",
+            prompt: s.target,
+            pron: s.pron,
+            correct: s.arabic,
+            audioText: s.target,
+            isSentence: true,
+            options: shuffle([s.arabic, ...distractors]),
+          };
+        })
+      : [];
+
+  // Interleave sentence questions evenly with the 30 word questions
+  const combined: StoryQuizQuestion[] = [];
+  let sIdx = 0;
+  for (let i = 0; i < wordQuestions.length; i++) {
+    combined.push(wordQuestions[i]);
+    if ((i + 1) % 5 === 0 && sIdx < sentenceQuestions.length) {
+      combined.push(sentenceQuestions[sIdx]);
+      sIdx += 1;
+    }
+  }
+  while (sIdx < sentenceQuestions.length) {
+    combined.push(sentenceQuestions[sIdx]);
+    sIdx += 1;
+  }
+  return combined;
 }
 
 export function StoryQuizPage() {
@@ -136,20 +192,18 @@ export function StoryQuizPage() {
   const langName = getLocalizedLangName(lang, uiLang);
   const isTargetRtl = RTL_LANGS.has(lang);
 
-  const query = useQuery(storyQuery(lang, id));
-  const story = query.data;
+  const quizQuery = useQuery({
+    queryKey: ["story-quiz", id, lang, uiLang],
+    queryFn: () => fetchStoryQuizData(id, lang, uiLang),
+    enabled: Boolean(id),
+    staleTime: 1000 * 60 * 30,
+    gcTime: 1000 * 60 * 60,
+  });
 
-  const [targetWordCount, setTargetWordCount] = useState<10 | 20 | 30 | null>(null);
-  const recommendedCount = useMemo(
-    () => recommendWordCountForStory(story?.version.wordCount ?? 150),
-    [story?.version.wordCount],
-  );
-  const wordLimit = targetWordCount ?? recommendedCount;
+  const data = quizQuery.data;
 
-  const [phase, setPhase] = useState<"vocab" | "quiz" | "done">("vocab");
-  const [vocabCards, setVocabCards] = useState<StoryVocabCard[]>([]);
-  const [loadingVocab, setLoadingVocab] = useState(false);
-
+  const [studyTab, setStudyTab] = useState<"words" | "sentences">("words");
+  const [phase, setPhase] = useState<"study" | "quiz" | "done">("study");
   const [questions, setQuestions] = useState<StoryQuizQuestion[]>([]);
   const [qIdx, setQIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -157,66 +211,17 @@ export function StoryQuizPage() {
   const [answerState, setAnswerState] = useState<"idle" | "correct" | "wrong">("idle");
   const [score, setScore] = useState(0);
 
-  const candidates = useMemo(() => {
-    if (!story) return [];
-    return extractStoryKeyWordCandidates(story.version.lines ?? [], lang, wordLimit);
-  }, [story, lang, wordLimit]);
+  const wordCount = data?.words.length ?? 0;
+  const sentenceCount = data?.sentences.length ?? 0;
 
-  useEffect(() => {
-    if (!story || candidates.length === 0) return;
-    let cancelled = false;
-    setLoadingVocab(true);
-    setVocabCards([]);
-    setPhase("vocab");
-
-    (async () => {
-      const results: StoryVocabCard[] = [];
-      const batchSize = 5;
-      for (let i = 0; i < candidates.length; i += batchSize) {
-        if (cancelled) return;
-        const batch = candidates.slice(i, i + batchSize);
-        const settled = await Promise.all(
-          batch.map(async (c) => {
-            try {
-              const info = await fetchWordMeaning(c.word, lang, uiLang, c.context);
-              const meaning = (info.meaning || "").trim();
-              if (!meaning || meaning.toLowerCase() === c.word.toLowerCase()) {
-                return null;
-              }
-              return {
-                word: c.word,
-                context: c.context,
-                meaning,
-                pron: info.pron || "",
-              };
-            } catch {
-              return null;
-            }
-          }),
-        );
-        for (const item of settled) {
-          if (item) results.push(item);
-        }
-        if (!cancelled) {
-          setVocabCards([...results]);
-        }
-      }
-      if (!cancelled) {
-        setLoadingVocab(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [story, candidates, lang, uiLang]);
+  const displayTitle = useMemo(() => {
+    if (!data) return "اختبار القصة";
+    return data.arabicTitle || data.title || "اختبار القصة";
+  }, [data]);
 
   const startQuiz = () => {
-    if (vocabCards.length < 2) {
-      toast.error("انتظر لحظة حتى تجهز كلمات القصة");
-      return;
-    }
-    const built = buildQuestionsFromVocab(vocabCards);
+    if (!data || data.words.length < 2) return;
+    const built = buildQuizQuestions(data);
     setQuestions(built);
     setQIdx(0);
     setScore(0);
@@ -228,18 +233,25 @@ export function StoryQuizPage() {
 
   const currentQ = questions[qIdx];
 
+  const speakPrompt = (text: string, isSentence?: boolean, key?: string) => {
+    if (isSentence) {
+      playAudio(text, { lang, key });
+    } else {
+      playVocabularyAudio(text, lang, { key });
+    }
+  };
+
   const submitAnswer = (correct: boolean, choice?: string) => {
     if (answerState !== "idle" || !currentQ) return;
     if (choice !== undefined) setSelectedOption(choice);
     setAnswerState(correct ? "correct" : "wrong");
     if (correct) setScore((s) => s + 1);
-    playVocabularyAudio(currentQ.audioText, lang, { key: `sq-${currentQ.id}` });
+    speakPrompt(currentQ.audioText, currentQ.isSentence, `sq-${currentQ.id}`);
   };
 
   const handleNext = () => {
     if (qIdx + 1 >= questions.length) {
-      const finalScore = score;
-      saveStoryPathQuizResult(id, lang, finalScore, questions.length, vocabCards.length);
+      saveStoryPathQuizResult(id, lang, score, questions.length, wordCount);
       setPhase("done");
       return;
     }
@@ -249,7 +261,10 @@ export function StoryQuizPage() {
     setAnswerState("idle");
   };
 
-  const pct = questions.length > 0 ? Math.round(((qIdx + (answerState !== "idle" ? 1 : 0)) / questions.length) * 100) : 0;
+  const pct =
+    questions.length > 0
+      ? Math.round(((qIdx + (answerState !== "idle" ? 1 : 0)) / questions.length) * 100)
+      : 0;
   const finalStars =
     questions.length > 0
       ? score / questions.length >= 0.9
@@ -260,7 +275,7 @@ export function StoryQuizPage() {
       : 1;
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl px-4 pb-20 pt-5 sm:px-5">
+    <main className="mx-auto min-h-screen max-w-2xl px-4 pb-24 pt-5 sm:px-5">
       <header className="flex items-center justify-between gap-2.5">
         <Button asChild variant="secondary" size="icon" className="size-10 shrink-0 rounded-full">
           <Link to="/stories-path" aria-label="رجوع إلى مسار القصص">
@@ -269,146 +284,246 @@ export function StoryQuizPage() {
         </Button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-base font-extrabold leading-tight">
-            {story ? story.arabic.title || story.version.title : "اختبار القصة"}
+            {displayTitle}
           </h1>
           <p className="truncate text-[11px] text-muted-foreground">
-            {langInfo.flag} {langName} · مفردات القصة واختبار تفاعلي
+            {langInfo.flag} {langName} · 30 كلمة ثابتة وجمل القصة
           </p>
         </div>
         <Button asChild variant="outline" size="sm" className="h-9 shrink-0 gap-1 rounded-xl px-2.5 text-xs">
           <Link to={`/story/${id}?from=story-path`}>
             <BookOpen className="size-3.5" />
-            <span>القصة</span>
+            <span>اقرأ</span>
           </Link>
         </Button>
       </header>
 
-      {query.isPending ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <LoaderCircle className="size-7 animate-spin text-primary" />
-          <p className="mt-3 text-sm font-medium text-muted-foreground">جارِ تجهيز القصة وأهم كلماتها…</p>
+      {quizQuery.isPending ? (
+        <div className="flex flex-col items-center justify-center py-24 text-center">
+          <LoaderCircle className="size-8 animate-spin text-primary" />
+          <p className="mt-3 text-sm font-bold text-foreground">
+            جارِ تجهيز 30 كلمة وجمل القصة…
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">لحظات وتكون جاهزة فوراً</p>
         </div>
-      ) : query.isError || !story ? (
-        <div className="surface mt-6 rounded-2xl p-6 text-center">
-          <p className="text-sm font-bold text-destructive">تعذر تحميل القصة</p>
-          <Button asChild variant="secondary" className="mt-3 rounded-xl text-xs">
-            <Link to="/stories-path">العودة إلى مسار القصص</Link>
-          </Button>
+      ) : quizQuery.isError || !data ? (
+        <div className="surface mt-6 rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm font-bold text-destructive">تعذر تحميل أسئلة القصة حالياً</p>
+          <div className="flex justify-center gap-2">
+            <Button
+              type="button"
+              onClick={() => void quizQuery.refetch()}
+              className="rounded-xl text-xs font-bold"
+            >
+              إعادة المحاولة
+            </Button>
+            <Button asChild variant="secondary" className="rounded-xl text-xs font-bold">
+              <Link to="/stories-path">مسار القصص</Link>
+            </Button>
+          </div>
         </div>
-      ) : phase === "vocab" ? (
+      ) : phase === "study" ? (
         <div className="mt-4 space-y-4">
-          {/* Word Count Selector (10 / 20 / 30) */}
-          <section className="surface rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-extrabold text-foreground">
-                  شرح اختياري لأهم مفردات القصة
+          {/* Top Start Card */}
+          <section className="surface rounded-2xl border border-primary/25 bg-primary/[0.04] p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1">
+                <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-foreground">
+                  <Sparkles className="size-4 text-primary" />
+                  <span>شرح اختياري قبل الاختبار</span>
                 </h2>
-                <p className="text-[11px] text-muted-foreground">
-                  اختر عدد الكلمات المستخرجة من القصة ثم ابدأ الاختبار مباشرة
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  راجع {wordCount} كلمة ثابتة مع نطقها وجمل القصة المترجمة قبل البدء، أو ادخل إلى الاختبار مباشرة الآن.
                 </p>
               </div>
-              <Sparkles className="size-5 shrink-0 text-primary" />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              {([10, 20, 30] as const).map((cnt) => (
-                <button
-                  key={cnt}
-                  type="button"
-                  onClick={() => setTargetWordCount(cnt)}
-                  className={cn(
-                    "h-10 rounded-xl border text-xs font-extrabold transition",
-                    wordLimit === cnt
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-muted/60 text-foreground hover:bg-muted",
-                  )}
-                >
-                  {cnt} كلمة
-                </button>
-              ))}
-            </div>
-
-            <div className="flex gap-2 pt-1">
-              <Button
-                type="button"
-                onClick={startQuiz}
-                disabled={vocabCards.length < 2}
-                className="h-11 flex-1 gap-1.5 rounded-xl text-xs font-extrabold"
-              >
-                <PlayCircle className="size-4" />
-                <span>
-                  {vocabCards.length < 2
-                    ? "جارِ تحضير الكلمات…"
-                    : `ابدأ الاختبار (${vocabCards.length} سؤال)`}
-                </span>
-              </Button>
-            </div>
+            <Button
+              type="button"
+              onClick={startQuiz}
+              disabled={wordCount < 2}
+              className="h-12 w-full gap-2 rounded-2xl text-sm font-extrabold shadow-sm"
+            >
+              <PlayCircle className="size-4" />
+              <span>
+                ابدأ الاختبار الآن ({wordCount} كلمة{sentenceCount >= 2 ? ` + ${Math.min(6, sentenceCount)} جمل` : ""})
+              </span>
+            </Button>
           </section>
 
-          {/* Optional Vocabulary List */}
-          <section className="space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <h3 className="text-xs font-bold text-muted-foreground">
-                الكلمات المستخرجة ({vocabCards.length})
-              </h3>
-              {loadingVocab && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-primary">
-                  <LoaderCircle className="size-3 animate-spin" />
-                  جارِ جلب المعاني…
-                </span>
+          {/* Study Tabs: 30 Words vs Story Sentences */}
+          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1">
+            <button
+              type="button"
+              onClick={() => setStudyTab("words")}
+              className={cn(
+                "flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition",
+                studyTab === "words"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
               )}
-            </div>
+            >
+              <BookOpen className="size-3.5" />
+              <span>المفردات ({wordCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudyTab("sentences")}
+              className={cn(
+                "flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition",
+                studyTab === "sentences"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <MessageSquareText className="size-3.5" />
+              <span>جمل القصة ({sentenceCount})</span>
+            </button>
+          </div>
 
-            <ul className="space-y-2">
-              {vocabCards.map((card, idx) => (
+          {studyTab === "words" ? (
+            <ul className="space-y-2.5">
+              {data.words.map((card, idx) => (
                 <li
                   key={`${card.word}-${idx}`}
-                  className="surface flex items-center justify-between gap-3 rounded-2xl px-3.5 py-3"
+                  className="surface rounded-2xl border border-border/70 p-3.5 space-y-2"
                 >
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span dir={isTargetRtl ? "rtl" : "ltr"} className="text-sm font-extrabold text-foreground">
-                        {card.word}
-                      </span>
-                      {card.pron && (
-                        <span dir="auto" className="text-[11px] text-primary">
-                          {card.pron}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="grid size-5 shrink-0 place-items-center rounded-md bg-muted text-[10px] font-bold text-muted-foreground tabular-nums">
+                          {idx + 1}
                         </span>
-                      )}
+                        <span
+                          dir={isTargetRtl ? "rtl" : "ltr"}
+                          className="text-base font-extrabold text-foreground"
+                        >
+                          {card.word}
+                        </span>
+                        {card.pron && (
+                          <span dir="auto" className="text-[11px] font-semibold text-primary">
+                            {card.pron}
+                          </span>
+                        )}
+                      </div>
+                      <p dir="auto" className="ps-7 text-xs font-bold text-muted-foreground">
+                        {card.meaning}
+                      </p>
                     </div>
-                    <p dir="auto" className="text-xs font-semibold text-muted-foreground">
-                      {card.meaning}
-                    </p>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`استمع إلى ${card.word}`}
+                        onClick={() =>
+                          playVocabularyAudio(card.word, lang, { key: `sv-${card.word}` })
+                        }
+                        className="grid size-9 place-items-center rounded-full bg-secondary text-foreground transition hover:bg-primary hover:text-primary-foreground"
+                      >
+                        <Volume2 className="size-4" />
+                      </button>
+                      <MarkDifficultButton
+                        size="sm"
+                        item={{
+                          kind: "word",
+                          target: card.word,
+                          meaningAr: card.meaning,
+                          pron: card.pron,
+                          lang,
+                          sourceType: "story",
+                          sourceLabelAr: `مسار القصص: ${displayTitle}`,
+                          sourceUrl: `/story/${id}`,
+                        }}
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      aria-label={`استمع إلى ${card.word}`}
-                      onClick={() => playVocabularyAudio(card.word, lang, { key: `sv-${card.word}` })}
-                      className="grid size-8 place-items-center rounded-full bg-secondary text-foreground transition hover:bg-primary hover:text-primary-foreground"
-                    >
-                      <Volume2 className="size-4" />
-                    </button>
-                    <MarkDifficultButton
-                      size="sm"
-                      item={{
-                        kind: "word",
-                        target: card.word,
-                        meaningAr: card.meaning,
-                        pron: card.pron,
-                        lang,
-                        sourceType: "story",
-                        sourceLabelAr: `مسار القصص: ${story.arabic.title || story.version.title}`,
-                        sourceUrl: `/story/${id}`,
-                      }}
-                    />
-                  </div>
+                  {card.context && (
+                    <div className="rounded-xl bg-muted/55 px-3 py-2 text-[11px] space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p
+                          dir={isTargetRtl ? "rtl" : "ltr"}
+                          className="min-w-0 flex-1 font-semibold text-foreground/90 leading-relaxed"
+                        >
+                          {card.context}
+                        </p>
+                        <button
+                          type="button"
+                          aria-label="استمع إلى الجملة"
+                          onClick={() =>
+                            playAudio(card.context, { lang, key: `svc-${idx}` })
+                          }
+                          className="grid size-6 shrink-0 place-items-center rounded-full bg-background text-primary hover:bg-primary hover:text-primary-foreground"
+                        >
+                          <Volume2 className="size-3" />
+                        </button>
+                      </div>
+                      {card.contextArabic && (
+                        <p dir="auto" className="text-muted-foreground leading-relaxed">
+                          {card.contextArabic}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
-          </section>
+          ) : (
+            <ul className="space-y-2.5">
+              {data.sentences.length === 0 ? (
+                <li className="surface rounded-2xl p-6 text-center text-xs text-muted-foreground">
+                  لا توجد جمل متاحة حالياً لهذه القصة
+                </li>
+              ) : (
+                data.sentences.map((sent, idx) => (
+                  <li
+                    key={idx}
+                    className="surface rounded-2xl border border-border/70 p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2.5">
+                      <p
+                        dir={isTargetRtl ? "rtl" : "ltr"}
+                        className="min-w-0 flex-1 text-sm font-bold leading-relaxed text-foreground"
+                      >
+                        {sent.target}
+                      </p>
+                      <button
+                        type="button"
+                        aria-label="استمع إلى الجملة"
+                        onClick={() =>
+                          playAudio(sent.target, { lang, key: `sent-study-${idx}` })
+                        }
+                        className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-foreground transition hover:bg-primary hover:text-primary-foreground"
+                      >
+                        <Volume2 className="size-4" />
+                      </button>
+                    </div>
+                    {sent.pron && (
+                      <p dir="auto" className="text-[11px] font-medium text-primary/90">
+                        {sent.pron}
+                      </p>
+                    )}
+                    <p dir="auto" className="text-xs font-semibold text-muted-foreground leading-relaxed">
+                      {sent.arabic}
+                    </p>
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
+
+          {/* Bottom floating-style CTA after reading explanations */}
+          <div className="pt-2">
+            <Button
+              type="button"
+              onClick={startQuiz}
+              disabled={wordCount < 2}
+              className="h-12 w-full gap-2 rounded-2xl text-sm font-extrabold"
+            >
+              <PlayCircle className="size-4" />
+              <span>جاهز؟ ابدأ الاختبار الآن</span>
+            </Button>
+          </div>
         </div>
       ) : phase === "quiz" && currentQ ? (
         <div className="mt-4 space-y-4">
@@ -420,7 +535,7 @@ export function StoryQuizPage() {
               </span>
               <span className="text-primary">النقاط: {score}</span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-muted">
+            <div className="h-2.5 overflow-hidden rounded-full bg-muted">
               <div
                 className="h-full rounded-full bg-primary transition-all duration-300"
                 style={{ width: `${pct}%` }}
@@ -432,30 +547,53 @@ export function StoryQuizPage() {
             <div className="text-center space-y-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10.5px] font-bold text-primary">
                 {currentQ.kind === "write" && <Keyboard className="size-3" />}
-                {currentQ.kind === "target_to_ar"
-                  ? "ما معنى هذه الكلمة؟"
-                  : currentQ.kind === "ar_to_target"
-                    ? `اختر الكلمة الصحيحة (${langName})`
-                    : `اكتب الكلمة (${langName})`}
+                {currentQ.kind === "sentence_to_ar" && <MessageSquareText className="size-3" />}
+                {currentQ.kind === "sentence_to_ar"
+                  ? "ما معنى هذه الجملة من القصة؟"
+                  : currentQ.kind === "target_to_ar"
+                    ? "ما معنى هذه الكلمة؟"
+                    : currentQ.kind === "ar_to_target"
+                      ? `اختر الكلمة الصحيحة (${langName})`
+                      : `اكتب الكلمة (${langName})`}
               </span>
 
               <p
-                dir={currentQ.kind === "target_to_ar" ? (isTargetRtl ? "rtl" : "ltr") : "auto"}
-                className="break-words font-display text-2xl font-extrabold text-foreground"
+                dir={
+                  currentQ.kind === "target_to_ar" || currentQ.kind === "sentence_to_ar"
+                    ? isTargetRtl
+                      ? "rtl"
+                      : "ltr"
+                    : "auto"
+                }
+                className={cn(
+                  "break-words font-display font-extrabold text-foreground",
+                  currentQ.isSentence ? "text-base leading-relaxed sm:text-lg" : "text-2xl",
+                )}
               >
                 {currentQ.prompt}
               </p>
 
-              {currentQ.kind === "target_to_ar" && (
+              {currentQ.subContext && currentQ.kind === "target_to_ar" && (
+                <p
+                  dir={isTargetRtl ? "rtl" : "ltr"}
+                  className="mx-auto max-w-md rounded-xl bg-muted/60 px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground"
+                >
+                  {currentQ.subContext}
+                </p>
+              )}
+
+              {(currentQ.kind === "target_to_ar" || currentQ.kind === "sentence_to_ar") && (
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
-                  onClick={() => playVocabularyAudio(currentQ.audioText, lang, { key: `sq-p-${currentQ.id}` })}
-                  className="h-8 gap-1.5 rounded-xl px-3 text-xs"
+                  onClick={() =>
+                    speakPrompt(currentQ.audioText, currentQ.isSentence, `sq-p-${currentQ.id}`)
+                  }
+                  className="h-8 gap-1.5 rounded-xl px-3 text-xs font-bold"
                 >
                   <Volume2 className="size-3.5" />
-                  <span>استمع للنطق</span>
+                  <span>{currentQ.isSentence ? "استمع للجملة" : "استمع للنطق"}</span>
                 </Button>
               )}
             </div>
@@ -494,7 +632,12 @@ export function StoryQuizPage() {
                 )}
               </form>
             ) : (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div
+                className={cn(
+                  "grid gap-2",
+                  currentQ.isSentence ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2",
+                )}
+              >
                 {currentQ.options.map((opt) => {
                   const isCorrect = opt === currentQ.correct;
                   const isPicked = opt === selectedOption;
@@ -504,9 +647,16 @@ export function StoryQuizPage() {
                       type="button"
                       disabled={answerState !== "idle"}
                       onClick={() => submitAnswer(isCorrect, opt)}
-                      dir={currentQ.kind === "ar_to_target" ? (isTargetRtl ? "rtl" : "ltr") : "auto"}
+                      dir={
+                        currentQ.kind === "ar_to_target"
+                          ? isTargetRtl
+                            ? "rtl"
+                            : "ltr"
+                          : "auto"
+                      }
                       className={cn(
-                        "min-h-[52px] rounded-2xl border px-4 py-3 text-sm font-bold transition active:scale-[0.99]",
+                        "min-h-[52px] rounded-2xl border px-4 py-3 text-sm font-bold leading-relaxed transition active:scale-[0.99]",
+                        currentQ.isSentence ? "text-right" : "text-center",
                         answerState === "idle"
                           ? "border-border bg-background hover:border-primary/60 hover:bg-primary/5"
                           : isCorrect
@@ -532,13 +682,13 @@ export function StoryQuizPage() {
                     : "bg-destructive/15 text-destructive",
                 )}
               >
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   {answerState === "correct" ? (
                     <CheckCircle2 className="size-4 shrink-0" />
                   ) : (
                     <XCircle className="size-4 shrink-0" />
                   )}
-                  <span>
+                  <span className="truncate">
                     {answerState === "correct"
                       ? "إجابة ممتازة!"
                       : `الإجابة الصحيحة: ${currentQ.correct}`}
@@ -548,7 +698,7 @@ export function StoryQuizPage() {
                   type="button"
                   size="sm"
                   onClick={handleNext}
-                  className="h-9 gap-1 rounded-xl px-4 text-xs font-bold"
+                  className="h-9 shrink-0 gap-1 rounded-xl px-4 text-xs font-bold"
                 >
                   <span>{qIdx + 1 >= questions.length ? "النتيجة" : "التالي"}</span>
                   <ArrowLeft className="size-3.5" />
@@ -574,8 +724,8 @@ export function StoryQuizPage() {
             <h2 className="font-display text-2xl font-extrabold text-foreground">
               {score} / {questions.length}
             </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              أنهيت اختبار كلمات القصة بنجاح وحُفظت نتيجتك في مسار القصص.
+            <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+              أكملت اختبار القصة بنجاح ({wordCount} كلمة وجمل القصة)، ويمكنك الآن فتح قصة جديدة في مسار القصص!
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-2 pt-2">
@@ -591,11 +741,11 @@ export function StoryQuizPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setPhase("vocab")}
+              onClick={() => setPhase("study")}
               className="h-11 gap-1.5 rounded-xl px-4 text-xs font-bold"
             >
               <BookOpen className="size-4" />
-              <span>مراجعة المفردات</span>
+              <span>الشرح والمفردات</span>
             </Button>
             <Button asChild className="h-11 gap-1.5 rounded-xl px-4 text-xs font-bold">
               <Link to="/stories-path">

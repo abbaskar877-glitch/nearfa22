@@ -37,7 +37,11 @@ import {
 } from "../lib/prefs";
 import { storyQuery, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
-import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
+import {
+  buildOnlineTtsUrl,
+  notifyAudioOffline,
+  waitForAudioCanPlayThrough,
+} from "../utils/audioEngine";
 import { splitStoryIntoLines } from "../lib/storyLines";
 import { cn } from "../lib/utils";
 
@@ -286,10 +290,15 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
         }
 
         try {
-          const blobUrl = await fetchNeuralTtsBlobUrl(chunkText, speechLang, fetchRate, ttsVoice);
+          let audioSrc: string;
+          try {
+            audioSrc = await fetchNeuralTtsBlobUrl(chunkText, speechLang, fetchRate, ttsVoice);
+          } catch {
+            audioSrc = buildOnlineTtsUrl(chunkText, speechLang, ttsVoice);
+          }
           if (runIdRef.current !== myRun) return;
 
-          const audio = new Audio(blobUrl);
+          const audio = new Audio(audioSrc);
           const curParams = getNeuralFetchParams(rateRef.current);
           audio.playbackRate = curParams.fetchRate === fetchRate ? curParams.playbackRate : playbackRate;
           audioRef.current = audio;
