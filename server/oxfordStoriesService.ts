@@ -1066,6 +1066,23 @@ export async function getOxfordStoriesCatalog(opts: {
     : null;
 
   const items: OxfordStorySummary[] = [];
+  const metaRows: Array<{
+    levelId: string;
+    lvlIdx: number;
+    code: string;
+    gIdx: number;
+    totalGroups: number;
+    unitStart: number;
+    unitEnd: number;
+    targetWordCount: number;
+    coverPreset: string;
+    cachedStory: PersistedOxfordStory | null;
+    spotlightWords: Array<{ target: string; gloss: string; enSrc: string }>;
+    baseEnTitle: string;
+    arabicTitle: string;
+    synopsis: string;
+  }> = [];
+  const toTranslateSet = new Set<string>();
 
   for (let lvlIdx = 0; lvlIdx < levels.length; lvlIdx++) {
     if (levelFilter >= 0 && lvlIdx !== levelFilter) continue;
@@ -1083,12 +1100,26 @@ export async function getOxfordStoriesCatalog(opts: {
       const unitEnd = groupRawUnits[groupRawUnits.length - 1].unitNumber;
       const coverPreset = getGroupCoverPreset(lvlIdx, gIdx);
 
+      const rawEnglishSet = new Set<string>();
+      for (const u of groupRawUnits) {
+        for (const w of u.words) {
+          if (w.exampleEn) rawEnglishSet.add(w.exampleEn.trim().toLowerCase());
+          if (w.example2En) rawEnglishSet.add(w.example2En.trim().toLowerCase());
+        }
+      }
+
       const diskPath = getStoryDiskPath(lang, lvl.levelId, gIdx);
-      const cachedStory =
+      const rawCached =
         OX_STORY_MEM_CACHE.get(`${lang}:${lvl.levelId}:${gIdx}`) ??
         readJsonFile<PersistedOxfordStory>(diskPath);
+      const cachedStory =
+        rawCached &&
+        rawCached.schemaVersion === 2 &&
+        !isCachedOxfordStoryUntranslated(rawCached, lang, rawEnglishSet)
+          ? rawCached
+          : null;
 
-      const rawWords = groupRawUnits.flatMap((u, uOffset) => {
+      const rawEntries = groupRawUnits.flatMap((u, uOffset) => {
         const locU = passiveLocUnits?.[startIdx + uOffset];
         return u.words.map((w, wOffset) => {
           const ov = isForeign
@@ -1096,27 +1127,45 @@ export async function getOxfordStoriesCatalog(opts: {
             : null;
           const locWord = locU?.words[wOffset];
           const phraseTarget = isForeign ? phraseDiskMap?.[w.target]?.text : undefined;
+          const candidateTarget = (
+            ov?.target ||
+            locWord?.target ||
+            phraseTarget ||
+            ""
+          ).trim();
+          const hasValidLoc =
+            isForeign &&
+            candidateTarget &&
+            !isUntranslatedEnglishText(lang, w.target, candidateTarget, false);
           return {
-            target:
-              ov?.target ||
-              locWord?.target ||
-              phraseTarget ||
-              (isBritishLang(lang) ? toBritishEnglishText(w.target) : w.target),
+            enSrc: w.target,
+            target: hasValidLoc
+              ? candidateTarget
+              : isBritishLang(lang)
+                ? toBritishEnglishText(w.target)
+                : w.target,
             gloss: ov?.gloss || locWord?.meaningAr || w.meaningAr,
           };
         });
       });
 
-      const spotlightWords = pickSpotlight(rawWords, 5);
-      const w1 = spotlightWords[0] ?? rawWords[0];
-      const w2 = spotlightWords[1] ?? spotlightWords[0] ?? rawWords[1];
+      const spotlightEntries = pickSpotlight(rawEntries, 5);
+      if (isForeign) {
+        for (const sw of spotlightEntries) {
+          if (isUntranslatedEnglishText(lang, sw.enSrc, sw.target, false)) {
+            toTranslateSet.add(sw.enSrc.trim());
+          }
+        }
+      }
+
+      const w1 = spotlightEntries[0] ?? rawEntries[0];
+      const w2 = spotlightEntries[1] ?? spotlightEntries[0] ?? rawEntries[1];
       const tpl = STORY_TEMPLATES[(lvlIdx * 5 + gIdx) % STORY_TEMPLATES.length];
 
-      const title =
-        cachedStory?.title ||
-        (isBritishLang(lang)
-          ? toBritishEnglishText(tpl.titleEnFn(w1?.target || `Unit ${gIdx}`, w2?.target || "", gIdx))
-          : tpl.titleEnFn(w1?.target || `Unit ${gIdx}`, w2?.target || "", gIdx));
+      const baseEnTitle = tpl.titleEnFn(w1?.enSrc || `Unit ${gIdx}`, w2?.enSrc || "", gIdx);
+      if (isForeign && !cachedStory?.title) {
+        toTranslateSet.add(baseEnTitle);
+      }
 
       const arabicTitle =
         cachedStory?.arabicTitle ||
@@ -1126,27 +1175,102 @@ export async function getOxfordStoriesCatalog(opts: {
         cachedStory?.synopsisArabic ||
         `${LEVEL_DIFFICULTY_AR[lvlIdx] ?? LEVEL_DIFFICULTY_AR[0]} · المراحل ${unitStart}–${unitEnd}`;
 
-      items.push({
-        id: `${lvl.levelId}-g${gIdx}`,
+      metaRows.push({
         levelId: lvl.levelId,
-        level: lvlIdx,
-        cefrCode: lvl.code,
-        groupIdx: gIdx,
+        lvlIdx,
+        code: lvl.code,
+        gIdx,
         totalGroups,
-        unitNumber: gIdx,
         unitStart,
         unitEnd,
-        title,
-        arabicTitle,
-        wordCount: cachedStory?.wordCount || targetWordCount,
         targetWordCount,
-        parts: cachedStory?.lines.length || Math.max(10, Math.round(targetWordCount / 11)),
         coverPreset,
-        spotlightWords,
+        cachedStory,
+        spotlightWords: spotlightEntries,
+        baseEnTitle,
+        arabicTitle,
         synopsis,
-        isAiGenerated: cachedStory?.source === "gemini",
       });
     }
+  }
+
+  let trMap: Map<string, { text: string; pron: string }> | null = null;
+  if (isForeign && toTranslateSet.size > 0) {
+    trMap = await translateUniqueStrings(Array.from(toTranslateSet), lang, {
+      chunkSize: 35,
+      concurrency: 4,
+    });
+  }
+
+  const isBadOxfordTitle = (src: string, tgt: string): boolean => {
+    if (!tgt) return true;
+    if (isTargetForeignLang(lang) && isUntranslatedEnglishText(lang, src, tgt, true)) return true;
+    return /\b(At the Square with|Where .+ Met |A Road Through|Field Notes on|The Lantern of|Evening Over|A Voice from|The Promise of|The Bright Room of|A Close Look)\b/i.test(
+      tgt,
+    );
+  };
+
+  let retryMap: Map<string, { text: string; pron: string }> | null = null;
+  if (isForeign) {
+    const retryInputs: string[] = [];
+    for (const row of metaRows) {
+      if (row.cachedStory?.title) continue;
+      const first = trMap?.get(row.baseEnTitle)?.text?.trim() || row.baseEnTitle;
+      if (isBadOxfordTitle(row.baseEnTitle, first)) {
+        retryInputs.push(row.baseEnTitle.toLowerCase());
+      }
+    }
+    if (retryInputs.length > 0) {
+      retryMap = await translateUniqueStrings(Array.from(new Set(retryInputs)), lang, {
+        chunkSize: 12,
+        concurrency: 2,
+      });
+    }
+  }
+
+  for (const row of metaRows) {
+    const rawFirst = trMap?.get(row.baseEnTitle)?.text?.trim() || row.baseEnTitle;
+    const retryHit = retryMap?.get(row.baseEnTitle.toLowerCase())?.text?.trim();
+    const title = row.cachedStory?.title
+      ? row.cachedStory.title
+      : isForeign
+        ? (retryHit && !isBadOxfordTitle(row.baseEnTitle, retryHit)
+            ? retryHit
+            : !isBadOxfordTitle(row.baseEnTitle, rawFirst)
+              ? rawFirst
+              : retryHit || rawFirst)
+        : isBritishLang(lang)
+          ? toBritishEnglishText(row.baseEnTitle)
+          : row.baseEnTitle;
+
+    const spotlightWords = row.spotlightWords.map((sw) => {
+      if (isForeign && isUntranslatedEnglishText(lang, sw.enSrc, sw.target, false)) {
+        const hit = trMap?.get(sw.enSrc.trim())?.text?.trim();
+        if (hit) return { target: hit, gloss: sw.gloss };
+      }
+      return { target: sw.target, gloss: sw.gloss };
+    });
+
+    items.push({
+      id: `${row.levelId}-g${row.gIdx}`,
+      levelId: row.levelId,
+      level: row.lvlIdx,
+      cefrCode: row.code,
+      groupIdx: row.gIdx,
+      totalGroups: row.totalGroups,
+      unitNumber: row.gIdx,
+      unitStart: row.unitStart,
+      unitEnd: row.unitEnd,
+      title,
+      arabicTitle: row.arabicTitle,
+      wordCount: row.cachedStory?.wordCount || row.targetWordCount,
+      targetWordCount: row.targetWordCount,
+      parts: row.cachedStory?.lines.length || Math.max(10, Math.round(row.targetWordCount / 11)),
+      coverPreset: row.coverPreset,
+      spotlightWords,
+      synopsis: row.synopsis,
+      isAiGenerated: row.cachedStory?.source === "gemini",
+    });
   }
 
   // Filter first before translating UI labels if search was entered for fast UX

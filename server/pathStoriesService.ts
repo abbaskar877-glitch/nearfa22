@@ -1204,6 +1204,25 @@ export async function getPathStoriesCatalog(
   const search = (opts.search || "").trim().toLowerCase();
 
   const items: PathStorySummary[] = [];
+  const metaRows: Array<{
+    unitId: number;
+    level: number;
+    unitNumber: number;
+    stageStart: number;
+    stageEnd: number;
+    cefrCode: string;
+    targetWordCount: number;
+    coverPreset: string;
+    cachedStory: PersistedPathStory | null;
+    spotlightRaw: StageWordItem[];
+    spotlightWords: Array<{ target: string; gloss: string }>;
+    baseEnTitle: string;
+    arabicTitle: string;
+    synopsis: string;
+  }> = [];
+
+  const isForeign = isTargetForeignLang(lang);
+  const toTranslateSet = new Set<string>();
 
   for (let unitId = 0; unitId < TOTAL_PATH_UNITS; unitId++) {
     const level = Math.floor(unitId / UNITS_PER_LEVEL);
@@ -1217,49 +1236,144 @@ export async function getPathStoriesCatalog(
     const targetWordCount = PATH_STORY_WORD_TARGETS[level] ?? 100;
     const coverPreset = getUnitCoverPreset(unitId);
 
-    const diskPath = getStoryDiskPath(lang, unitId);
-    const cachedStory =
-      STORY_MEM_CACHE.get(`${lang}:${unitId}`) ?? readJsonFile<PersistedPathStory>(diskPath);
-
     const rawBundle = deps.getRawUnitBundle(unitId);
+    const rawEnglishSet = new Set<string>(
+      rawBundle.sentences.map((s) => (s.target || "").trim().toLowerCase()).filter(Boolean),
+    );
+    const diskPath = getStoryDiskPath(lang, unitId);
+    const rawCached =
+      STORY_MEM_CACHE.get(`${lang}:${unitId}`) ?? readJsonFile<PersistedPathStory>(diskPath);
+    const cachedStory =
+      rawCached &&
+      rawCached.schemaVersion === 2 &&
+      !isCachedPathStoryUntranslated(rawCached, lang, rawEnglishSet)
+        ? rawCached
+        : null;
+
     const spotlightRaw = pickSpotlightWords(deduplicateWords(rawBundle.words), 5);
     const spotlightWords = spotlightRaw.map((w) => {
       const loc = opts.getLocalizedTuple?.(w.target, lang);
+      const locTarget = loc?.target?.trim() || "";
+      const hasValidLoc =
+        isForeign && locTarget && !isUntranslatedEnglishText(lang, w.target, locTarget, false);
+      if (isForeign && !hasValidLoc) {
+        toTranslateSet.add(w.target.trim());
+      }
       return {
-        target: loc?.target || w.target,
+        target: hasValidLoc ? locTarget : w.target,
         gloss: loc?.gloss || w.gloss,
       };
     });
 
     const tpl = STORY_TEMPLATES_AR[unitId % STORY_TEMPLATES_AR.length];
-    const w1Target = spotlightWords[0]?.target || `Unit ${unitNumber}`;
-    const w2Target = spotlightWords[1]?.target || spotlightWords[0]?.target || "Words";
+    const rawW1 = spotlightRaw[0]?.target || `Unit ${unitNumber}`;
+    const rawW2 = spotlightRaw[1]?.target || spotlightRaw[0]?.target || "Words";
     const w1Ar = spotlightWords[0]?.gloss || `الوحدة ${unitNumber}`;
     const w2Ar = spotlightWords[1]?.gloss || w1Ar;
 
-    const title = cachedStory?.title || tpl.titleEnFn(w1Target, w2Target, unitNumber);
+    const baseEnTitle = tpl.titleEnFn(rawW1, rawW2, unitNumber);
+    if (isForeign && !cachedStory?.title) {
+      toTranslateSet.add(baseEnTitle);
+    }
+
     const arabicTitle = cachedStory?.arabicTitle || tpl.titleFn(w1Ar, w2Ar, unitNumber);
     const synopsis =
       cachedStory?.synopsisArabic ||
       `${LEVEL_DIFFICULTY_AR[level] ?? LEVEL_DIFFICULTY_AR[0]} · المراحل ${stageStart}–${stageEnd}`;
 
-    items.push({
-      id: `unit-${unitId}`,
+    metaRows.push({
       unitId,
       level,
-      cefrCode,
       unitNumber,
       stageStart,
       stageEnd,
-      title,
-      arabicTitle,
-      wordCount: cachedStory?.wordCount || targetWordCount,
+      cefrCode,
       targetWordCount,
-      parts: cachedStory?.lines.length || Math.max(10, Math.round(targetWordCount / 11)),
       coverPreset,
+      cachedStory,
+      spotlightRaw,
       spotlightWords,
+      baseEnTitle,
+      arabicTitle,
       synopsis,
-      isAiGenerated: cachedStory?.source === "gemini",
+    });
+  }
+
+  let trMap: Map<string, { text: string; pron: string }> | null = null;
+  if (isForeign && toTranslateSet.size > 0) {
+    trMap = await translateUniqueStrings(Array.from(toTranslateSet), lang, {
+      chunkSize: 30,
+      concurrency: 4,
+    });
+  }
+
+  const isBadPathTitle = (src: string, tgt: string): boolean => {
+    if (!tgt) return true;
+    if (isTargetForeignLang(lang) && isUntranslatedEnglishText(lang, src, tgt, true)) return true;
+    return /\b(Rain Over|Before Midnight|At the Harbor|The Missing Sketch|The Night Train|The Locked Notebook|Signal Between|Dawn Market|Postcard from the Lighthouse|Backstage With|Snowbound With|The Archive Key)\b/i.test(
+      tgt,
+    );
+  };
+
+  let retryMap: Map<string, { text: string; pron: string }> | null = null;
+  if (isForeign) {
+    const retryInputs: string[] = [];
+    for (const row of metaRows) {
+      if (row.cachedStory?.title) continue;
+      const first = trMap?.get(row.baseEnTitle)?.text?.trim() || row.baseEnTitle;
+      if (isBadPathTitle(row.baseEnTitle, first)) {
+        retryInputs.push(row.baseEnTitle.toLowerCase());
+      }
+    }
+    if (retryInputs.length > 0) {
+      retryMap = await translateUniqueStrings(Array.from(new Set(retryInputs)), lang, {
+        chunkSize: 12,
+        concurrency: 2,
+      });
+    }
+  }
+
+  for (const row of metaRows) {
+    const rawFirst = trMap?.get(row.baseEnTitle)?.text?.trim() || row.baseEnTitle;
+    const retryHit = retryMap?.get(row.baseEnTitle.toLowerCase())?.text?.trim();
+    const resolvedTitle = row.cachedStory?.title
+      ? row.cachedStory.title
+      : isForeign
+        ? (retryHit && !isBadPathTitle(row.baseEnTitle, retryHit)
+            ? retryHit
+            : !isBadPathTitle(row.baseEnTitle, rawFirst)
+              ? rawFirst
+              : retryHit || rawFirst)
+        : isBritishLang(lang)
+          ? toBritishEnglishText(row.baseEnTitle)
+          : row.baseEnTitle;
+
+    const resolvedSpotlight = row.spotlightWords.map((sw, idx) => {
+      const enSrc = row.spotlightRaw[idx]?.target?.trim() || sw.target;
+      if (isForeign && isUntranslatedEnglishText(lang, enSrc, sw.target, false)) {
+        const hit = trMap?.get(enSrc)?.text?.trim();
+        if (hit) return { ...sw, target: hit };
+      }
+      return sw;
+    });
+
+    items.push({
+      id: `unit-${row.unitId}`,
+      unitId: row.unitId,
+      level: row.level,
+      cefrCode: row.cefrCode,
+      unitNumber: row.unitNumber,
+      stageStart: row.stageStart,
+      stageEnd: row.stageEnd,
+      title: resolvedTitle,
+      arabicTitle: row.arabicTitle,
+      wordCount: row.cachedStory?.wordCount || row.targetWordCount,
+      targetWordCount: row.targetWordCount,
+      parts: row.cachedStory?.lines.length || Math.max(10, Math.round(row.targetWordCount / 11)),
+      coverPreset: row.coverPreset,
+      spotlightWords: resolvedSpotlight,
+      synopsis: row.synopsis,
+      isAiGenerated: row.cachedStory?.source === "gemini",
     });
   }
 

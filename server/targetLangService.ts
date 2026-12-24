@@ -3005,17 +3005,30 @@ async function ensureStoryTitlesMap(
     map = readJsonFile<Record<string, string>>(cachePath(lang, "story-titles.json")) ?? {};
     storyTitlesCache.set(lang, map);
   }
-  const missing = list.filter((item) => !map![item.id]);
+  const missing = list.filter(
+    (item) =>
+      !map![item.id] ||
+      isUntranslatedEnglishText(lang, item.title, map![item.id], true),
+  );
   if (missing.length > 0) {
     const translated = await translateUniqueStrings(
       missing.map((m) => m.title),
       lang,
-      { chunkSize: 35, concurrency: 4 },
+      { chunkSize: 25, concurrency: 4 },
     );
+    let dirty = false;
     for (const m of missing) {
-      map[m.id] = translated.get(m.title)?.text || m.title;
+      const candidate = translated.get(m.title)?.text?.trim() || "";
+      if (candidate && !isUntranslatedEnglishText(lang, m.title, candidate, true)) {
+        map[m.id] = candidate;
+        dirty = true;
+      } else if (!map[m.id]) {
+        map[m.id] = m.title;
+      }
     }
-    writeJsonFile(cachePath(lang, "story-titles.json"), map);
+    if (dirty) {
+      writeJsonFile(cachePath(lang, "story-titles.json"), map);
+    }
   }
   return map;
 }
