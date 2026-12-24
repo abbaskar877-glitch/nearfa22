@@ -534,9 +534,9 @@ export function SettingsPage() {
               <Moon className={oledDark ? "text-primary" : undefined} />
             </IconBox>
             <div className="min-w-0">
-              <span className="block truncate text-[13px] font-medium">الوضع الليلي الأسود (OLED)</span>
+              <span className="block truncate text-[13px] font-medium">الوضع الليلي والنهاري</span>
               <span className="block truncate text-[10.5px] text-muted-foreground">
-                {oledDark ? "مفعّل · أسود نقي مريح للعين" : "فاتح دافئ (كريمي وبني)"}
+                {oledDark ? "الوضع الليلي مفعّل" : "الوضع النهاري مفعّل"}
               </span>
             </div>
           </div>
@@ -544,7 +544,7 @@ export function SettingsPage() {
             type="button"
             role="switch"
             aria-checked={oledDark}
-            aria-label="تبديل الوضع الليلي الأسود OLED"
+            aria-label="تبديل الوضع الليلي والنهاري"
             onClick={() => setOledDark(!oledDark)}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
               oledDark ? "bg-primary" : "bg-muted-foreground/25"
@@ -598,7 +598,7 @@ export function SettingsPage() {
             </button>
           </div>
         )}
-        {isSupportAdmin && (
+        {isPrimaryDev && (
           <SettingsRow
             icon={<Palette className="text-primary" />}
             label="خزانة تخصيص نا وني"
@@ -606,7 +606,7 @@ export function SettingsPage() {
             onClick={() => setWardrobeOpen(true)}
           />
         )}
-        {isSupportAdmin && (
+        {isPrimaryDev && (
           <SettingsRow
             icon={<SlidersHorizontal />}
             label="المظهر والخط والواجهة"
@@ -1359,7 +1359,7 @@ export function SettingsPage() {
         </div>
       )}
 
-      {isSupportAdmin && sheet === "customize" && (
+      {isPrimaryDev && sheet === "customize" && (
         <Suspense fallback={null}>
           <LazyCustomizationSheet
             open={true}

@@ -174,7 +174,7 @@ function CartoonsPageInner({
               )}
             >
               <Globe2 className="size-3.5 shrink-0" />
-              <span className="hidden sm:inline">{availableLanguages.length} لغة</span>
+              <span className="whitespace-nowrap">{availableLanguages.length} لغة</span>
             </button>
           )}
 

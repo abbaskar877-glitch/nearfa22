@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeftRight, Check, Palette, SlidersHorizontal, X } from "lucide-react";
-import { THEMES, useTheme } from "../lib/themes";
+import { toast } from "sonner";
+import { getFlippedThemePair, THEMES, useTheme, type ThemeOption } from "../lib/themes";
 import { cn } from "../lib/utils";
 
 type FilterTab = "all" | "new" | "light" | "dark" | "custom";
@@ -14,6 +15,13 @@ export function ThemePickerSheet({
 }) {
   const [theme, setTheme, customColors, setCustomColors] = useTheme();
   const [tab, setTab] = useState<FilterTab>(theme === "custom" ? "custom" : "all");
+  const lastTapRef = useRef<{ id: string; at: number } | null>(null);
+
+  const flipPair = (opt?: ThemeOption) => {
+    const flipped = getFlippedThemePair(theme, customColors, opt);
+    setCustomColors(flipped);
+    toast.success(opt ? `تم قلب ألوان «${opt.name}»` : "تم قلب ألوان المظهر");
+  };
 
   if (!open) return null;
 
@@ -171,22 +179,46 @@ export function ThemePickerSheet({
             </div>
           </div>
         ) : (
-          <ul className="grid grid-cols-2 gap-3 overflow-y-auto px-5 pb-8 pt-1">
-            {filteredThemes.map((opt) => {
-              const active = theme === opt.id;
-              return (
-                <li key={opt.id}>
-                  <button
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setTheme(opt.id)}
-                    className={cn(
-                      "group w-full overflow-hidden rounded-2xl border-2 text-right transition active:scale-[0.98]",
-                      active
-                        ? "border-primary ring-2 ring-primary/25"
-                        : "border-border/60 hover:border-border",
-                    )}
-                  >
+          <div className="flex flex-1 flex-col overflow-y-auto">
+            <div className="flex items-center justify-between gap-2 px-5 pb-2 pt-0.5">
+              <p className="text-[11px] text-muted-foreground">
+                اضغط مرتين على أي لون لقلبه (فاتح ⇄ داكن)
+              </p>
+              <button
+                type="button"
+                onClick={() => flipPair()}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-muted px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-muted/80 active:scale-95"
+              >
+                <ArrowLeftRight className="size-3.5" />
+                <span>قلب اللون</span>
+              </button>
+            </div>
+            <ul className="grid grid-cols-2 gap-3 px-5 pb-8 pt-1">
+              {filteredThemes.map((opt) => {
+                const active = theme === opt.id;
+                return (
+                  <li key={opt.id}>
+                    <button
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        const now = Date.now();
+                        const prev = lastTapRef.current;
+                        if (prev && prev.id === opt.id && now - prev.at < 380) {
+                          lastTapRef.current = null;
+                          flipPair(opt);
+                          return;
+                        }
+                        lastTapRef.current = { id: opt.id, at: now };
+                        setTheme(opt.id);
+                      }}
+                      className={cn(
+                        "group w-full overflow-hidden rounded-2xl border-2 text-right transition active:scale-[0.98]",
+                        active
+                          ? "border-primary ring-2 ring-primary/25"
+                          : "border-border/60 hover:border-border",
+                      )}
+                    >
                     {/* Two-tone swatch preview matching uploaded aesthetic cards */}
                     <span className="relative block overflow-hidden">
                       <span
@@ -226,7 +258,8 @@ export function ThemePickerSheet({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+          </div>
         )}
       </div>
     </div>

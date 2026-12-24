@@ -459,18 +459,11 @@ export function WordsPage() {
             <span>{tab === "sentences" ? "تتبع الجمل" : "تدرّب على التتبع"}</span>
           </Link>
           <Link
-            to="/vision-vocab"
-            className="surface flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-foreground transition hover:bg-muted/60 whitespace-nowrap"
-          >
-            <Camera className="size-3.5 text-primary" />
-            <span>عدسة الكاميرا والصور</span>
-          </Link>
-          <Link
             to="/specialties"
             className="surface flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-foreground transition hover:bg-muted/60 whitespace-nowrap"
           >
             <Stethoscope className="size-3.5 text-primary" />
-            <span>التخصصات الطبية</span>
+            <span>التخصصات المهنية والطبية</span>
           </Link>
         </div>
       )}

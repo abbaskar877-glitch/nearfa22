@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  KeyRound,
   Languages,
   LoaderCircle,
+  Lock,
   RotateCcw,
   Sparkles,
   Square,
@@ -42,7 +44,13 @@ import {
   notifyAudioOffline,
   waitForAudioCanPlayThrough,
 } from "../utils/audioEngine";
+import { useStageKeys } from "../lib/stageKeys";
 import { splitStoryIntoLines } from "../lib/storyLines";
+import {
+  MAX_UNCOMPLETED_STORIES,
+  STORY_PATH_KEY_COST,
+  useStoryPathState,
+} from "../lib/storyPath";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -470,7 +478,20 @@ function cleanClickableWord(raw: string): string {
 export function StoryReaderPage() {
   const { id = "" } = useParams();
   const [prefs] = usePrefs();
-  const query = useQuery(storyQuery(prefs.active, id, prefs.uiLang));
+  const stageKeys = useStageKeys();
+  const {
+    unlockedSet: storyUnlockedSet,
+    progressByStory: storyProgressById,
+    uncompletedUnlockedIds,
+    canUnlockMore,
+    unlock: unlockStoryShared,
+  } = useStoryPathState(prefs.active);
+  const isStoryUnlocked =
+    storyUnlockedSet.has(id) || Boolean(storyProgressById[id]);
+  const query = useQuery({
+    ...storyQuery(prefs.active, id, prefs.uiLang),
+    enabled: Boolean(id) && isStoryUnlocked,
+  });
   const story = query.data;
 
   const storyLines = useMemo(() => (story ? splitStoryIntoLines(story) : []), [story]);
@@ -662,7 +683,50 @@ export function StoryReaderPage() {
         </Button>
       </header>
 
-      {query.isPending ? (
+      {!isStoryUnlocked ? (
+        <section className="surface mx-auto mt-10 max-w-md space-y-4 rounded-3xl p-6 text-center">
+          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#5B3A24] text-[#FAF6EE]">
+            <Lock className="size-7" />
+          </div>
+          <h1 className="text-lg font-extrabold text-foreground">هذه القصة مقفولة</h1>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            افتح القصة مقابل <strong className="text-foreground">{STORY_PATH_KEY_COST} مفاتيح</strong>{" "}
+            ليُفتح لك نصها ومسارها واختبارها الكامل (30 كلمة) تلقائياً.
+            <br />
+            رصيدك الحالي: <strong className="text-foreground">{stageKeys.keys} مفاتيح</strong>
+          </p>
+          {!canUnlockMore && (
+            <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+              لديك {uncompletedUnlockedIds.length} قصص مفتوحة لم تُكمل اختبارها (الحد الأقصى {MAX_UNCOMPLETED_STORIES}). أكمل اختبار إحداها أولاً.
+            </p>
+          )}
+          <div className="flex flex-col gap-2 pt-1">
+            <Button
+              type="button"
+              disabled={!canUnlockMore || stageKeys.keys < STORY_PATH_KEY_COST}
+              onClick={() => {
+                const res = unlockStoryShared(id);
+                if (!res.ok) {
+                  if (res.reason === "max_uncompleted_reached") {
+                    toast.error(`أكمل إحدى القصص المفتوحة أولاً (الحد الأقصى ${MAX_UNCOMPLETED_STORIES}).`);
+                  } else {
+                    toast.error(`تحتاج ${STORY_PATH_KEY_COST} مفاتيح لفتح القصة (لديك ${res.keys}).`);
+                  }
+                  return;
+                }
+                toast.success("تم فتح القصة ومسارها واختبارها الكامل!");
+              }}
+              className="h-11 w-full gap-2 rounded-xl font-bold"
+            >
+              <KeyRound className="size-4" />
+              <span>فتح القصة ومسارها ({STORY_PATH_KEY_COST} مفاتيح)</span>
+            </Button>
+            <Button asChild variant="secondary" className="h-10 w-full rounded-xl text-xs font-semibold">
+              <Link to="/story-path">الذهاب لمسار القصص</Link>
+            </Button>
+          </div>
+        </section>
+      ) : query.isPending ? (
         <p className="py-16 text-center">جارِ تحميل القصة…</p>
       ) : query.isError ? (
         <div role="alert" className="py-12">
@@ -713,6 +777,14 @@ export function StoryReaderPage() {
             />
 
             <div className="my-2 border-t border-border/45" />
+            <div className="flex items-center justify-end">
+              <Button asChild size="sm" variant="secondary" className="h-9 gap-1.5 rounded-xl text-xs font-bold">
+                <Link to={`/story-quiz/${id}`}>
+                  <Sparkles className="size-3.5 text-primary" />
+                  <span>اختبار القصة (30 كلمة)</span>
+                </Link>
+              </Button>
+            </div>
 
             <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
               <button

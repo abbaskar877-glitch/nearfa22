@@ -341,10 +341,10 @@ export function HomePage() {
         onPress: () => toast.info("المترجم الشامل سيتوفر قريباً"),
       },
       vision_vocab: {
-        to: "/vision-vocab",
-        icon: Camera,
-        title: "عدسة الكاميرا والمفردات",
-        sub: "صوّر أو حدّد أي شيء واستخرج كلماته وجمله",
+        to: "/specialties",
+        icon: GraduationCap,
+        title: "التخصصات المهنية والأكاديمية",
+        sub: "مصطلحات الطب والهندسة والتقنية والأعمال",
       },
       guide: {
         to: "/guide",
@@ -1236,14 +1236,14 @@ export function HomePage() {
               <ArrowLeft className="size-4 text-muted-foreground" />
             </Link>
             <Link
-              to="/vision-vocab"
+              to="/specialties"
               className="surface flex items-center justify-between rounded-2xl px-4 py-3.5 transition active:scale-[0.99]"
             >
               <div className="flex items-center gap-3">
-                <Camera className="size-4 text-primary shrink-0" />
+                <GraduationCap className="size-4 text-primary shrink-0" />
                 <div>
-                  <p className="text-sm font-bold">عدسة الكاميرا والصور</p>
-                  <p className="text-xs text-muted-foreground">صوّر أو ارفع صورة وحدد غرضاً لاستخراج مفرداته وجمله</p>
+                  <p className="text-sm font-bold">التخصصات المهنية والأكاديمية</p>
+                  <p className="text-xs text-muted-foreground">مصطلحات الطب والهندسة والتقنية والأعمال بدروس مركّزة</p>
                 </div>
               </div>
               <ArrowLeft className="size-4 text-muted-foreground" />
@@ -1424,7 +1424,7 @@ export function HomePage() {
     const trackLeft = [
       { num: "04", title: "القواعد", to: "/grammar", active: false, shift: "ps-5" },
       { num: "05", title: "لغة الإشارة", to: "/sign-language", active: false, shift: "ps-1" },
-      { num: "06", title: "الكاميرا", to: "/vision-vocab", active: false, shift: "ps-5" },
+      { num: "06", title: "التخصصات", to: "/specialties", active: false, shift: "ps-5" },
     ];
 
     return (
@@ -2859,14 +2859,16 @@ export function HomePage() {
                 <span aria-hidden="true">{uiLangInfo.flag}</span>
                 <span data-no-ui-translate="true">{uiLangInfo.native}</span>
               </Link>
-              <button
-                type="button"
-                onClick={() => setCustomizeOpen(true)}
-                aria-label="تخصيص الشاشة"
-                className="grid size-8 place-items-center rounded-xl border border-border bg-secondary/80 text-foreground"
-              >
-                <SlidersHorizontal className="size-3.5" />
-              </button>
+              {isDev && (
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  aria-label="تخصيص الشاشة"
+                  className="grid size-8 place-items-center rounded-xl border border-border bg-secondary/80 text-foreground"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -3015,14 +3017,16 @@ export function HomePage() {
                 <Compass className="size-3.5 text-primary" />
                 <span>دلّيني</span>
               </Link>
-              <button
-                type="button"
-                onClick={() => setCustomizeOpen(true)}
-                aria-label="تخصيص الشاشة"
-                className="grid size-8 place-items-center rounded-full bg-secondary text-foreground"
-              >
-                <SlidersHorizontal className="size-3.5" />
-              </button>
+              {isDev && (
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  aria-label="تخصيص الشاشة"
+                  className="grid size-8 place-items-center rounded-full bg-secondary text-foreground"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                </button>
+              )}
             </div>
           </div>
           <div className="mt-3 flex items-center gap-2">
@@ -3119,14 +3123,16 @@ export function HomePage() {
                 <span className="tabular-nums">{levelInfo.code} · {levelPct}%</span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setCustomizeOpen(true)}
-              aria-label="تخصيص الشاشة"
-              className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-secondary/80 text-foreground"
-            >
-              <SlidersHorizontal className="size-4" />
-            </button>
+            {isDev && (
+              <button
+                type="button"
+                onClick={() => setCustomizeOpen(true)}
+                aria-label="تخصيص الشاشة"
+                className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-secondary/80 text-foreground"
+              >
+                <SlidersHorizontal className="size-4" />
+              </button>
+            )}
           </div>
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <Link
@@ -3172,14 +3178,16 @@ export function HomePage() {
                 <Compass className="size-3.5 text-primary" />
                 <span>دلّيني</span>
               </Link>
-              <button
-                type="button"
-                onClick={() => setCustomizeOpen(true)}
-                aria-label="تخصيص الشاشة"
-                className="grid size-8 place-items-center rounded-lg border border-border bg-secondary/70 text-foreground"
-              >
-                <SlidersHorizontal className="size-3.5" />
-              </button>
+              {isDev && (
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  aria-label="تخصيص الشاشة"
+                  className="grid size-8 place-items-center rounded-lg border border-border bg-secondary/70 text-foreground"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
@@ -3239,14 +3247,16 @@ export function HomePage() {
                 <Compass className="size-3.5" />
                 <span>دلّيني</span>
               </Link>
-              <button
-                type="button"
-                onClick={() => setCustomizeOpen(true)}
-                aria-label="تخصيص الشاشة"
-                className="grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur-md ring-1 ring-white/20"
-              >
-                <SlidersHorizontal className="size-3.5" />
-              </button>
+              {isDev && (
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(true)}
+                  aria-label="تخصيص الشاشة"
+                  className="grid size-8 place-items-center rounded-full bg-black/45 text-white backdrop-blur-md ring-1 ring-white/20"
+                >
+                  <SlidersHorizontal className="size-3.5" />
+                </button>
+              )}
             </div>
             <div className="absolute inset-x-4 bottom-3.5 flex items-end justify-between gap-3">
               <Link to="/profile" className="flex min-w-0 items-center gap-3">

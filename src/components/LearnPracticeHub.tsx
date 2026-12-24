@@ -185,10 +185,10 @@ export function LearnPracticeHub({
       {
         id: "vision_vocab",
         homeItemId: "vision_vocab",
-        to: "/vision-vocab",
-        title: "عدسة الكاميرا والمفردات",
-        sub: "صوّر أي غرض واستخرج كلماته وجمله فوراً",
-        icon: Camera,
+        to: "/specialties",
+        title: "التخصصات المهنية والأكاديمية",
+        sub: "مصطلحات الطب والهندسة والتقنية والأعمال",
+        icon: Stethoscope,
       },
     ],
     read_listen: [

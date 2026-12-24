@@ -1039,6 +1039,7 @@ async function startServer() {
         pron: string;
         context: string;
         contextArabic: string;
+        examples: Array<{ target: string; arabic: string }>;
       }>;
       sentences: Array<{
         target: string;
@@ -1072,7 +1073,7 @@ async function startServer() {
     const lang = String(req.query.lang ?? "en").trim().toLowerCase() || "en";
     const uiLang = getRequestUiLang(req);
     const storyId = req.params.id;
-    const cacheKey = `${lang}|${uiLang}|${storyId}`;
+    const cacheKey = `v2|${lang}|${uiLang}|${storyId}`;
     res.setHeader("Vary", "X-UI-Lang");
 
     const cachedQuiz = storyQuizCache.get(cacheKey);
@@ -1106,19 +1107,19 @@ async function startServer() {
       ? fullStory.version.pron
       : [];
 
-    // 1. Split paragraph lines into concise aligned story sentences (up to 12)
+    // 1. Split paragraph lines into concise SINGLE sentences (never full paragraphs!)
     const splitSentences = (text: string): string[] =>
       text
         .replace(/\s+/g, " ")
         .trim()
-        .split(/(?<=[.!?؟。！？][”"»')\]}]*)\s+/u)
+        .split(/(?<=[.!?؟。！？][”"»')\]}]*)\s*|(?<=[。！？])/u)
         .map((s) => s.trim())
-        .filter((s) => s.length >= 8);
+        .filter((s) => s.length >= 6);
 
-    const sentences: Array<{ target: string; arabic: string; pron: string }> = [];
+    const allShortSentences: Array<{ target: string; arabic: string; pron: string }> = [];
     const seenSent = new Set<string>();
     const minLen = Math.min(targetLines.length, arabicLines.length);
-    for (let i = 0; i < minLen && sentences.length < 12; i++) {
+    for (let i = 0; i < minLen; i++) {
       const tPara = String(targetLines[i] ?? "").replace(/\s+/g, " ").trim();
       const aPara = String(arabicLines[i] ?? "").replace(/\s+/g, " ").trim();
       const pPara = String(pronLines[i] ?? "").replace(/\s+/g, " ").trim();
@@ -1130,42 +1131,28 @@ async function startServer() {
 
       if (tSents.length >= 2 && aSents.length >= 2) {
         const pairCount = Math.min(tSents.length, aSents.length);
-        for (let k = 0; k < pairCount && sentences.length < 12; k++) {
+        for (let k = 0; k < pairCount; k++) {
           const ts = tSents[k];
           const as = aSents[k];
           const ps = pSents[k] ?? "";
-          if (!ts || !as || ts.length > 200 || as.length < 4) continue;
+          if (!ts || !as || ts.length > 105 || as.length < 3 || as.length > 140) continue;
           const skey = ts.toLowerCase();
           if (seenSent.has(skey)) continue;
           seenSent.add(skey);
-          sentences.push({ target: ts, arabic: as, pron: ps });
+          allShortSentences.push({ target: ts, arabic: as, pron: ps });
         }
-      } else if (tPara.length <= 240 && aPara.length >= 4) {
+      } else if (tPara.length <= 105 && aPara.length >= 3 && aPara.length <= 140) {
         const skey = tPara.toLowerCase();
         if (!seenSent.has(skey)) {
           seenSent.add(skey);
-          sentences.push({ target: tPara, arabic: aPara, pron: pPara });
+          allShortSentences.push({ target: tPara, arabic: aPara, pron: pPara });
         }
       }
     }
 
-    // Fallback: if splitting yielded nothing (e.g. very long single blocks), include first 6 paragraphs trimmed
-    if (sentences.length === 0) {
-      for (let i = 0; i < Math.min(minLen, 6); i++) {
-        const tPara = String(targetLines[i] ?? "").replace(/\s+/g, " ").trim();
-        const aPara = String(arabicLines[i] ?? "").replace(/\s+/g, " ").trim();
-        const pPara = String(pronLines[i] ?? "").replace(/\s+/g, " ").trim();
-        if (tPara && aPara) {
-          sentences.push({
-            target: tPara.slice(0, 260),
-            arabic: aPara.slice(0, 260),
-            pron: pPara.slice(0, 260),
-          });
-        }
-      }
-    }
+    const sentences = allShortSentences.slice(0, 12);
 
-    // 2. Extract ranked unique word candidates with their line context & Arabic translation
+    // 2. Extract ranked unique word candidates
     const baseLang = lang.split("-")[0] || "en";
     const isCjkOrThai =
       baseLang === "ja" || baseLang === "zh" || baseLang === "yue" || baseLang === "th";
@@ -1174,7 +1161,55 @@ async function startServer() {
       { word: string; context: string; contextArabic: string; count: number; score: number }
     >();
 
-    const registerToken = (rawToken: string, lineIdx: number, cleanLine: string) => {
+    // Helper: pick up to 2 short, clear example sentences containing `word`
+    const pickShortExamples = (
+      word: string,
+      maxExamples = 2,
+    ): Array<{ target: string; arabic: string }> => {
+      const needle = word.trim().toLowerCase();
+      if (!needle) return [];
+      const out: Array<{ target: string; arabic: string }> = [];
+      const used = new Set<string>();
+
+      for (const s of allShortSentences) {
+        if (out.length >= maxExamples) break;
+        if (s.target.toLowerCase().includes(needle) && !used.has(s.target)) {
+          used.add(s.target);
+          out.push({ target: s.target, arabic: s.arabic });
+        }
+      }
+
+      // For English, fill remaining example slots with real short sentences from rawSentences
+      if (out.length < maxExamples && !isTargetForeignLang(lang)) {
+        const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(`\\b${escaped}\\b`, "i");
+        for (let i = 0; i < rawSentences.length && out.length < maxExamples; i++) {
+          const rs = rawSentences[i];
+          const t = String(rs?.text ?? "").trim();
+          const a = String(rs?.meaning ?? "").trim();
+          if (!t || !a || t.length > 82 || a.length > 105 || used.has(t)) continue;
+          if (re.test(t)) {
+            used.add(t);
+            out.push({ target: t, arabic: a });
+          }
+        }
+      }
+
+      // If still fewer than 1, try matching shorter stem inside story's short sentences
+      if (out.length === 0 && needle.length >= 4) {
+        const stem = needle.slice(0, Math.max(3, needle.length - 1));
+        for (const s of allShortSentences) {
+          if (out.length >= 1) break;
+          if (s.target.toLowerCase().includes(stem)) {
+            out.push({ target: s.target, arabic: s.arabic });
+          }
+        }
+      }
+
+      return out;
+    };
+
+    const registerToken = (rawToken: string) => {
       const cleaned = rawToken
         .replace(
           /^[\s"'“”‘’«»()[\]{}.,!?;:…؟。！？،؛、]+|[\s"'“”‘’«»()[\]{}.,!?;:…؟。！？،؛、]+$/g,
@@ -1187,7 +1222,6 @@ async function startServer() {
       const lower = cleaned.toLowerCase();
       if (STORY_QUIZ_STOPWORDS.has(lower)) return;
       if (baseLang !== "ar" && /^[\u0600-\u06FF]+$/.test(cleaned)) return;
-      // Ignore pure punctuation or very long hyphenated tokens
       if (cleaned.length > 26) return;
 
       const existing = freq.get(lower);
@@ -1196,11 +1230,11 @@ async function startServer() {
         existing.score += 1;
       } else {
         const lenBonus = Math.min(3, Math.max(0, (Array.from(cleaned).length - 4) * 0.35));
-        const arCtx = String(arabicLines[lineIdx] ?? "").replace(/\s+/g, " ").trim().slice(0, 220);
+        const ex = pickShortExamples(cleaned, 1)[0];
         freq.set(lower, {
           word: cleaned,
-          context: cleanLine.slice(0, 220),
-          contextArabic: arCtx,
+          context: ex?.target ?? "",
+          contextArabic: ex?.arabic ?? "",
           count: 1,
           score: 2 + lenBonus,
         });
@@ -1218,11 +1252,11 @@ async function startServer() {
         const segLocale =
           baseLang === "zh" || baseLang === "yue" ? "zh-CN" : baseLang === "th" ? "th" : "ja";
         for (const seg of new Seg(segLocale, { granularity: "word" }).segment(cleanLine)) {
-          if (seg.isWordLike) registerToken(seg.segment, idx, cleanLine);
+          if (seg.isWordLike) registerToken(seg.segment);
         }
       } else {
         for (const p of cleanLine.split(/[\s/—–-]+/)) {
-          registerToken(p, idx, cleanLine);
+          registerToken(p);
         }
       }
     }
@@ -1259,6 +1293,7 @@ async function startServer() {
       pron: string;
       context: string;
       contextArabic: string;
+      examples: Array<{ target: string; arabic: string }>;
     }> = [];
     const usedWordLower = new Set<string>();
     const missingCandidates: typeof candidates = [];
@@ -1275,12 +1310,14 @@ async function startServer() {
           const hit = englishDictHelper.lookup(c.word);
           if (hit && hit.meaning && hit.meaning.toLowerCase() !== lower) {
             usedWordLower.add(lower);
+            const exs = pickShortExamples(c.word, 2);
             resolvedWords.push({
               word: c.word,
               meaning: hit.meaning,
               pron: hit.pron || englishDictHelper.pronounceWord(c.word),
-              context: c.context,
-              contextArabic: c.contextArabic,
+              context: exs[0]?.target ?? "",
+              contextArabic: exs[0]?.arabic ?? "",
+              examples: exs,
             });
             continue;
           }
@@ -1288,12 +1325,14 @@ async function startServer() {
           const fHit = foreignDictMap.get(lower);
           if (fHit && fHit.meaning && fHit.meaning.toLowerCase() !== lower) {
             usedWordLower.add(lower);
+            const exs = pickShortExamples(c.word, 2);
             resolvedWords.push({
               word: c.word,
               meaning: fHit.meaning,
               pron: fHit.pron,
-              context: c.context,
-              contextArabic: c.contextArabic,
+              context: exs[0]?.target ?? "",
+              contextArabic: exs[0]?.arabic ?? "",
+              examples: exs,
             });
             continue;
           }
@@ -1336,12 +1375,14 @@ async function startServer() {
           continue;
         }
         usedWordLower.add(lower);
+        const exs = pickShortExamples(item.c.word, 2);
         resolvedWords.push({
           word: item.c.word,
           meaning,
           pron: item.r.pron || "",
-          context: item.c.context,
-          contextArabic: item.c.contextArabic,
+          context: exs[0]?.target ?? "",
+          contextArabic: exs[0]?.arabic ?? "",
+          examples: exs,
         });
       }
     }
@@ -1360,12 +1401,14 @@ async function startServer() {
           continue;
         }
         usedWordLower.add(lower);
+        const exs = pickShortExamples(w, 2);
         resolvedWords.push({
           word: w,
           meaning,
           pron,
-          context: sentences[i % Math.max(1, sentences.length)]?.target ?? "",
-          contextArabic: sentences[i % Math.max(1, sentences.length)]?.arabic ?? "",
+          context: exs[0]?.target ?? "",
+          contextArabic: exs[0]?.arabic ?? "",
+          examples: exs,
         });
       }
     }
@@ -3897,7 +3940,14 @@ async function startServer() {
   });
 
   app.get("/api/real-cartoons/:id", async (req, res) => {
-    const lang = String(req.query.lang ?? "en");
+    let lang = String(req.query.lang ?? "en");
+    const idPrefixMatch = req.params.id.match(/^([a-z]{2,3})-\d+$/i);
+    if (idPrefixMatch && idPrefixMatch[1].toLowerCase() !== "real") {
+      const candidate = idPrefixMatch[1].toLowerCase();
+      if (hasForeignCartoonsForLang(candidate)) {
+        lang = candidate;
+      }
+    }
     const uiLang = getRequestUiLang(req);
     const glossDeps = {
       enHelper: englishDictHelper,

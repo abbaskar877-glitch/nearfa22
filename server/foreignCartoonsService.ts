@@ -92,6 +92,13 @@ export function hasForeignCartoonsForLang(rawLang: string): boolean {
   return existsCompressed(filePath);
 }
 
+export function getRawForeignCartoonsDataset(rawLang: string): ForeignCartoonsDataset | null {
+  const lang = normalizeTargetLang(rawLang);
+  if (!lang || lang === "en" || lang === "en-gb") return null;
+  const loaded = loadDataset(lang);
+  return loaded.dataset.episodes.length > 0 ? loaded.dataset : null;
+}
+
 function loadDataset(rawLang: string): LoadedDataset {
   const lang = normalizeTargetLang(rawLang);
   const filePath = path.join(DATA_DIR, `${lang}.json`);

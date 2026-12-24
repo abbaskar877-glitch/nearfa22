@@ -10,9 +10,11 @@ import {
   Feather,
   Flag,
   Heart,
+  KeyRound,
   LayoutGrid,
   List,
   LoaderCircle,
+  Lock,
   PenLine,
   Plus,
   Route,
@@ -23,7 +25,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { StoryLibraryMiniIndicators } from "../components/StoryActionBar";
 import { STORY_LEVEL_CODES, StoryCover } from "../components/StoryCover";
@@ -63,7 +65,13 @@ import {
 import { isUnitStoryDone, usePathProgress } from "../lib/path";
 import { getLocalizedLangName, LANGUAGES, usePrefs } from "../lib/prefs";
 import { pathStoriesQuery, storiesQuery } from "../lib/queries";
+import { useStageKeys } from "../lib/stageKeys";
 import { useStoryLibrary } from "../lib/storyLibrary";
+import {
+  MAX_UNCOMPLETED_STORIES,
+  STORY_PATH_KEY_COST,
+  useStoryPathState,
+} from "../lib/storyPath";
 import { cn } from "../lib/utils";
 
 type StoriesViewMode = "grid3" | "list";
@@ -76,7 +84,22 @@ const STORIES_BATCH_SIZE = 24;
 export function StoriesPage() {
   const [prefs] = usePrefs();
   const { user, ready } = useAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const stageKeys = useStageKeys();
+  const {
+    unlockedSet: storyUnlockedSet,
+    progressByStory: storyProgressById,
+    uncompletedUnlockedIds,
+    canUnlockMore,
+    unlock: unlockStoryShared,
+  } = useStoryPathState(prefs.active);
+  const [unlockModalStory, setUnlockModalStory] = useState<{
+    id: string;
+    title: string;
+    arabicTitle: string;
+    to: string;
+  } | null>(null);
   const { progress: pathProgress } = usePathProgress(prefs.active);
   const { progress: oxfordProgress } = useOxfordProgress(prefs.active);
   const illustratedDoneSet = useIllustratedStoryProgress(prefs.active);
@@ -1031,36 +1054,78 @@ export function StoriesPage() {
                   : "grid grid-cols-3 gap-2.5 sm:gap-3"
               }
             >
-              {visibleAppStories.map((story) => (
-                <Link
-                  key={story.key}
-                  to={story.to}
-                  className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
-                >
-                  <StoryCover
-                    id={story.id}
-                    title={story.title}
-                    level={story.level}
-                    alt={story.arabicTitle}
-                    lang={prefs.active}
-                    uiLang={prefs.uiLang}
-                    wordCount={story.wordCount}
-                    parts={story.parts}
-                    authorName={story.authorName}
-                    variant="card"
-                    size="sm"
-                    className="w-full transition-transform duration-200 group-hover:scale-[1.015]"
-                  />
-                  {story.done && (
-                    <span
-                      aria-label="مكتملة"
-                      className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-success text-success-foreground shadow-sm"
-                    >
-                      <Check className="size-3" strokeWidth={3} />
-                    </span>
-                  )}
-                </Link>
-              ))}
+              {visibleAppStories.map((story) => {
+                const isLockable = story.to.startsWith("/story/");
+                const isCompletedInPath = Boolean(storyProgressById[story.id]);
+                const isUnlocked = !isLockable || storyUnlockedSet.has(story.id) || isCompletedInPath;
+
+                const cardInner = (
+                  <>
+                    <StoryCover
+                      id={story.id}
+                      title={story.title}
+                      level={story.level}
+                      alt={story.arabicTitle}
+                      lang={prefs.active}
+                      uiLang={prefs.uiLang}
+                      wordCount={story.wordCount}
+                      parts={story.parts}
+                      authorName={story.authorName}
+                      variant="card"
+                      size="sm"
+                      className={cn(
+                        "w-full transition-transform duration-200 group-hover:scale-[1.015]",
+                        !isUnlocked && "brightness-[0.55] saturate-[0.35]",
+                      )}
+                    />
+                    {!isUnlocked && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#4A2E1B]/72 p-2 text-center text-[#FAF6EE] backdrop-blur-[1px]">
+                        <span className="grid size-8 place-items-center rounded-full bg-[#FAF6EE]/18 ring-1 ring-[#FAF6EE]/35">
+                          <Lock className="size-4" />
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#3A2212]/90 px-2.5 py-0.5 text-[10.5px] font-bold">
+                          <KeyRound className="size-3 text-amber-300" />
+                          <span>{STORY_PATH_KEY_COST} مفاتيح</span>
+                        </span>
+                      </div>
+                    )}
+                    {(story.done || isCompletedInPath) && (
+                      <span
+                        aria-label="مكتملة"
+                        className="absolute left-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-success text-success-foreground shadow-sm"
+                      >
+                        <Check className="size-3" strokeWidth={3} />
+                      </span>
+                    )}
+                  </>
+                );
+
+                return isUnlocked ? (
+                  <Link
+                    key={story.key}
+                    to={story.to}
+                    className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
+                  >
+                    {cardInner}
+                  </Link>
+                ) : (
+                  <button
+                    key={story.key}
+                    type="button"
+                    onClick={() =>
+                      setUnlockModalStory({
+                        id: story.id,
+                        title: story.title,
+                        arabicTitle: story.arabicTitle,
+                        to: story.to,
+                      })
+                    }
+                    className="story-card-cv group relative block w-full overflow-hidden rounded-xl text-right transition hover:opacity-95 active:scale-[0.98]"
+                  >
+                    {cardInner}
+                  </button>
+                );
+              })}
             </div>
           </section>
         ) : (
@@ -1071,21 +1136,13 @@ export function StoriesPage() {
                 : "mt-5 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card"
             }
           >
-            {visibleAppStories.map((story) => (
-              <li
-                key={story.key}
-                className={
-                  isTablet
-                    ? "story-row-cv surface rounded-2xl p-3.5"
-                    : "story-row-cv px-3.5 py-3.5"
-                }
-              >
-                <Button
-                  asChild
-                  variant="ghost"
-                  className="h-auto w-full justify-start gap-3.5 whitespace-normal p-0 text-start hover:bg-transparent"
-                >
-                  <Link to={story.to}>
+            {visibleAppStories.map((story) => {
+              const isLockable = story.to.startsWith("/story/");
+              const isCompletedInPath = Boolean(storyProgressById[story.id]);
+              const isUnlocked = !isLockable || storyUnlockedSet.has(story.id) || isCompletedInPath;
+              const rowInner = (
+                <>
+                  <div className="relative shrink-0">
                     <StoryCover
                       id={story.id}
                       title={story.title}
@@ -1094,38 +1151,87 @@ export function StoriesPage() {
                       lang={prefs.active}
                       uiLang={prefs.uiLang}
                       variant="compact"
-                      className="w-16"
+                      className={cn("w-16", !isUnlocked && "brightness-[0.55] saturate-[0.35]")}
                     />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                        <span>
-                          {story.levelLabel} · {story.wordCount} كلمة
+                    {!isUnlocked && (
+                      <span className="absolute inset-0 grid place-items-center rounded-lg bg-[#4A2E1B]/65 text-[#FAF6EE]">
+                        <Lock className="size-4" />
+                      </span>
+                    )}
+                  </div>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                      <span>
+                        {story.levelLabel} · {story.wordCount} كلمة
+                      </span>
+                      {!isUnlocked ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                          · <KeyRound className="size-3" /> {STORY_PATH_KEY_COST} مفاتيح
                         </span>
-                        {story.done && (
-                          <span className="inline-flex items-center gap-0.5 font-semibold text-success">
-                            · مقروءة
-                          </span>
-                        )}
-                        <StoryLibraryMiniIndicators entry={libraryMap.get(story.libraryKey)} />
-                      </span>
-                      <span
-                        dir="auto"
-                        className="mt-1 block break-words text-base font-bold text-foreground"
-                      >
-                        {story.arabicTitle}
-                      </span>
-                      <span
-                        dir="auto"
-                        className="mt-0.5 block truncate text-xs font-normal text-muted-foreground"
-                      >
-                        {story.title} · {story.parts} مقطعاً
-                      </span>
+                      ) : (story.done || isCompletedInPath) ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-success">
+                          · مقروءة
+                        </span>
+                      ) : null}
+                      <StoryLibraryMiniIndicators entry={libraryMap.get(story.libraryKey)} />
                     </span>
+                    <span
+                      dir="auto"
+                      className="mt-1 block break-words text-base font-bold text-foreground"
+                    >
+                      {story.arabicTitle}
+                    </span>
+                    <span
+                      dir="auto"
+                      className="mt-0.5 block truncate text-xs font-normal text-muted-foreground"
+                    >
+                      {story.title} · {story.parts} مقطعاً
+                    </span>
+                  </span>
+                  {isUnlocked ? (
                     <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
-                  </Link>
-                </Button>
-              </li>
-            ))}
+                  ) : (
+                    <Lock className="size-4 shrink-0 text-muted-foreground" />
+                  )}
+                </>
+              );
+
+              return (
+                <li
+                  key={story.key}
+                  className={
+                    isTablet
+                      ? "story-row-cv surface rounded-2xl p-3.5"
+                      : "story-row-cv px-3.5 py-3.5"
+                  }
+                >
+                  {isUnlocked ? (
+                    <Button
+                      asChild
+                      variant="ghost"
+                      className="h-auto w-full justify-start gap-3.5 whitespace-normal p-0 text-start hover:bg-transparent"
+                    >
+                      <Link to={story.to}>{rowInner}</Link>
+                    </Button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUnlockModalStory({
+                          id: story.id,
+                          title: story.title,
+                          arabicTitle: story.arabicTitle,
+                          to: story.to,
+                        })
+                      }
+                      className="flex h-auto w-full items-center justify-start gap-3.5 whitespace-normal p-0 text-start transition active:scale-[0.99]"
+                    >
+                      {rowInner}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )
       ) : (
@@ -1576,6 +1682,74 @@ export function StoriesPage() {
                 </form>
               </section>
             )}
+          </div>
+        </div>
+      )}
+
+      {unlockModalStory && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={() => setUnlockModalStory(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="فتح القصة بالمفاتيح"
+            onClick={(e) => e.stopPropagation()}
+            className="surface w-full max-w-sm space-y-4 rounded-3xl p-5 text-center shadow-2xl"
+          >
+            <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#5B3A24] text-[#FAF6EE]">
+              <KeyRound className="size-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-foreground">
+                فتح «{unlockModalStory.arabicTitle || unlockModalStory.title}»
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                تُفتح القصة واختبارها الكامل في مسار القصص تلقائياً مقابل{" "}
+                <strong className="text-foreground">{STORY_PATH_KEY_COST} مفاتيح</strong>.
+                <br />
+                رصيدك الحالي: <strong className="text-foreground">{stageKeys.keys} مفاتيح</strong>
+              </p>
+              {!canUnlockMore && (
+                <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                  لديك حالياً {uncompletedUnlockedIds.length} قصص مفتوحة لم تُكمل اختبارها (الحد الأقصى {MAX_UNCOMPLETED_STORIES}). أكمل اختبار إحداها أولاً لفتح قصة جديدة.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              <Button
+                type="button"
+                disabled={!canUnlockMore || stageKeys.keys < STORY_PATH_KEY_COST}
+                onClick={() => {
+                  const res = unlockStoryShared(unlockModalStory.id);
+                  if (!res.ok) {
+                    if (res.reason === "max_uncompleted_reached") {
+                      toast.error(`أكمل إحدى القصص المفتوحة أولاً (الحد الأقصى ${MAX_UNCOMPLETED_STORIES}).`);
+                    } else {
+                      toast.error(`تحتاج ${STORY_PATH_KEY_COST} مفاتيح لفتح القصة (لديك ${res.keys}).`);
+                    }
+                    return;
+                  }
+                  const targetTo = unlockModalStory.to;
+                  toast.success("تم فتح القصة ومسارها واختبارها الكامل!");
+                  setUnlockModalStory(null);
+                  navigate(targetTo);
+                }}
+                className="h-11 w-full gap-2 rounded-xl font-bold"
+              >
+                <KeyRound className="size-4" />
+                <span>فتح القصة ومسارها ({STORY_PATH_KEY_COST} مفاتيح)</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setUnlockModalStory(null)}
+                className="h-10 w-full rounded-xl text-xs font-semibold"
+              >
+                إلغاء
+              </Button>
+            </div>
           </div>
         </div>
       )}

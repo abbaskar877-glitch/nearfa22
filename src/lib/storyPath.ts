@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { spendNormalKeys, type StageKeysStoreState } from "./stageKeys";
 
-export const STORY_PATH_KEY_COST = 4;
+export const STORY_PATH_KEY_COST = 3;
 export const MAX_UNCOMPLETED_STORIES = 2;
 
 const UNLOCKED_KEY = "nearfa-story-path-unlocked-v1";

@@ -51,15 +51,6 @@ const SPOTLIGHT_SLIDES: SpotlightSlide[] = [
     cta: "تصفّح التخصصات",
     icon: Stethoscope,
   },
-  {
-    id: "vision-vocab",
-    to: "/vision-vocab",
-    kicker: "ذكاء بصري فوري",
-    title: "عدسة الكاميرا والمفردات",
-    desc: "صوّر أي غرض أمامك واستخرج كلماته وجمله ونطقه الصحيح بثوانٍ.",
-    cta: "جرّب العدسة",
-    icon: Camera,
-  },
 ];
 
 export function FeaturedSpotlightCard({ className }: { className?: string }) {

@@ -97,13 +97,11 @@
           root.innerHTML =
             '<div dir="rtl" style="min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:' +
             (dark ? "#000000" : "#FAF6EE") + ";color:" + (dark ? "#F5F5F7" : "#3B2518") + '">' +
-            '<div style="max-width:360px;width:100%;border-radius:24px;padding:24px;text-align:center;border:1px solid rgba(158,110,70,0.35);background:' +
+            '<div style="max-width:340px;width:100%;border-radius:24px;padding:24px;text-align:center;border:1px solid rgba(158,110,70,0.28);background:' +
             (dark ? "#111214" : "#F7F1E3") + '">' +
-            '<h1 style="margin:0 0 8px;font-size:18px;font-weight:800">جارٍ تحديث التطبيق</h1>' +
-            '<p style="margin:0 0 18px;font-size:13px;line-height:1.6;opacity:0.8">حدث تأخير في تحميل ملفات الصفحة. اضغط إعادة التحميل لتشغيل أحدث نسخة فوراً.</p>' +
-            (msg ? '<p dir="ltr" style="margin:0 0 14px;font-size:11px;opacity:0.65;word-break:break-word">' + String(msg).replace(/</g, "&lt;").slice(0, 140) + "</p>" : "") +
-            '<button id="nf-boot-retry" type="button" style="width:100%;height:46px;border:none;border-radius:14px;font-size:14px;font-weight:700;cursor:pointer;background:' +
-            (dark ? "#F5F5F7" : "#4A3222") + ";color:" + (dark ? "#000000" : "#FAF6EE") + '">إعادة تحميل الصفحة</button>' +
+            '<p style="margin:0 0 14px;font-size:14px;font-weight:700;opacity:0.9">تأخر تحميل الصفحة قليلاً</p>' +
+            '<button id="nf-boot-retry" type="button" style="width:100%;height:44px;border:none;border-radius:14px;font-size:13.5px;font-weight:700;cursor:pointer;background:' +
+            (dark ? "#F5F5F7" : "#4A3222") + ";color:" + (dark ? "#000000" : "#FAF6EE") + '">إعادة المحاولة</button>' +
             "</div></div>";
           var btn = document.getElementById("nf-boot-retry");
           if (btn) {
@@ -123,24 +121,16 @@
         window.addEventListener("error", function (ev) {
           var root = document.getElementById("root");
           if (!root || root.childElementCount > 0) return;
-          bootErr = (ev && (ev.message || (ev.target && ev.target.src))) || "Boot load error";
-          clearTimeout(bootTimer);
-          bootTimer = setTimeout(function () { renderBootFallback(bootErr); }, 900);
+          var target = ev && ev.target;
+          if (target && target.tagName && target.tagName !== "SCRIPT") return;
+          bootErr = (ev && ev.message) || "";
         }, true);
-        window.addEventListener("unhandledrejection", function (ev) {
-          var root = document.getElementById("root");
-          if (!root || root.childElementCount > 0) return;
-          var r = ev && ev.reason;
-          bootErr = (r && r.message) ? r.message : String(r || "");
-          clearTimeout(bootTimer);
-          bootTimer = setTimeout(function () { renderBootFallback(bootErr); }, 900);
-        });
         bootTimer = setTimeout(function () {
           var root = document.getElementById("root");
           if (root && root.childElementCount === 0) {
             renderBootFallback(bootErr);
           }
-        }, 7000);
+        }, 16000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

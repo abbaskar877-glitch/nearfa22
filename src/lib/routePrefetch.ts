@@ -239,23 +239,17 @@ export function prewarmCoreRoutes(): void {
     return;
   }
 
-  // Prewarm primary tabs quickly so opening any main section feels instant
+  // Gently prewarm only primary tabs well after initial render so mobile boot stays snappy
   const targets: PrefetchRouteKey[] = [
     "/learn",
     "/stories",
     "/words",
-    "/sentences",
     "/settings",
-    "/profile",
-    "/review",
-    "/listening",
-    "/podcasts",
-    "/specialties",
   ];
 
   const run = () => {
     targets.forEach((key, idx) => {
-      window.setTimeout(() => prefetchRoute(key), idx * 250);
+      window.setTimeout(() => prefetchRoute(key), idx * 900);
     });
   };
 
@@ -266,8 +260,8 @@ export function prewarmCoreRoutes(): void {
   ).requestIdleCallback;
 
   if (typeof ric === "function") {
-    ric(run, { timeout: 900 });
+    window.setTimeout(() => ric(run, { timeout: 2500 }), 2800);
   } else {
-    globalThis.setTimeout(run, 600);
+    globalThis.setTimeout(run, 3500);
   }
 }

@@ -512,6 +512,22 @@ function InterlinearDialogueStack({
                       {token.text}
                     </span>
 
+                    {showPronunciation &&
+                      token.pron &&
+                      token.pron.trim() !== token.text.trim() &&
+                      token.pron.trim() !== (token.clean ?? "").trim() &&
+                      !/[\u3040-\u30FF\u4E00-\u9FFF]/.test(token.pron) && (
+                        <span
+                          dir="ltr"
+                          className={cn(
+                            "mt-0.5 text-[10px] font-semibold leading-none tracking-tight",
+                            isHighlighted ? "text-primary" : "text-primary/80",
+                          )}
+                        >
+                          {token.pron}
+                        </span>
+                      )}
+
                     {showGlossText && (
                       <span
                         dir="auto"
@@ -646,14 +662,18 @@ function CinemaControlBar({
     >
       {/* Tapped word phonetic preview strip */}
       {selectedWordInfo && (
-        <div className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] text-foreground">
+        <div
+          dir="auto"
+          className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] text-foreground"
+        >
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span className="font-bold text-foreground">{selectedWordInfo.token.text}</span>
-            {selectedWordInfo.token.pron && (
-              <span dir="auto" className="text-[10.5px] text-primary">
-                [{selectedWordInfo.token.pron}]
-              </span>
-            )}
+            <span dir="auto" className="font-bold text-foreground">{selectedWordInfo.token.text}</span>
+            {selectedWordInfo.token.pron &&
+              !/[\u3040-\u30FF\u4E00-\u9FFF]/.test(selectedWordInfo.token.pron) && (
+                <span dir="ltr" className="text-[10.5px] font-semibold text-primary">
+                  [{selectedWordInfo.token.pron}]
+                </span>
+              )}
             {selectedWordInfo.token.gloss && (
               <span dir="auto" className="text-[10.5px] text-muted-foreground">
                 · {selectedWordInfo.token.gloss}
@@ -2121,19 +2141,13 @@ function VideoCartoonPlayerImpl({
     const next = !musicIsolation;
     setMusicIsolation(next);
     saveMusicIsolationPref(next);
-    if (!next && attachedGraphToVideoRef.current) {
-      const v = videoRef.current;
-      const wasPlaying = isPlaying || wantPlayRef.current;
-      const resumeAt = v ? v.currentTime : virtualToRaw(absTime, effectiveSegments).rawSec;
-      pendingSeekRef.current = resumeAt;
-      wantPlayRef.current = wasPlaying;
-      isolatorGraphRef.current?.destroy();
-      isolatorGraphRef.current = null;
-      attachedGraphToVideoRef.current = false;
-      setVideoResetSeq((n) => n + 1);
-      return;
+    if (next) {
+      ensureAudioGraph(true);
+    } else if (isolatorGraphRef.current) {
+      // Instant smooth crossfade back to original stereo audio (no video reload!)
+      isolatorGraphRef.current.resume();
+      isolatorGraphRef.current.setEnabled(false);
     }
-    ensureAudioGraph(next);
   };
 
   const handleSliderSeek = (relVal: number) => {
@@ -2243,6 +2257,7 @@ function VideoCartoonPlayerImpl({
               poster={posterUrl}
               preload="auto"
               playsInline
+              crossOrigin={useDirectUrl ? undefined : "anonymous"}
               muted={ttsVoiceMode || !audioEnabled}
               // @ts-expect-error referrerPolicy is valid on HTMLMediaElement in Chromium
               referrerPolicy="no-referrer"

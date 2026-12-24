@@ -21,7 +21,13 @@ export type PresetThemeId =
   | "rose"
   | "midnight"
   | "forest"
-  | "gray";
+  | "gray"
+  | "sky-cream"
+  | "slate-cream"
+  | "sage-cream"
+  | "rose-cream"
+  | "lavender-cream"
+  | "teal-cream";
 
 export type ThemeId = PresetThemeId | "custom";
 
@@ -50,6 +56,60 @@ export const THEMES: ThemeOption[] = [
     isNew: true,
     pair: ["#1D1C2B", "#F7B986"],
     swatch: ["#FFFFFF", "#1D1C2B", "#F7B986", "#FCEBD8"],
+  },
+  {
+    id: "sky-cream",
+    name: "أزرق فاتح وكريمي",
+    subtitle: "سماوي هادئ #2C6E91 · كريمي دافئ #FBF7EE",
+    mode: "فاتح",
+    isNew: true,
+    pair: ["#2C6E91", "#FBF7EE"],
+    swatch: ["#FBF7EE", "#2C6E91", "#78B7D0", "#EAE3D2"],
+  },
+  {
+    id: "slate-cream",
+    name: "رمادي وكريمي",
+    subtitle: "رمادي متزن #4A5562 · كريمي ناعم #FAF6EE",
+    mode: "فاتح",
+    isNew: true,
+    pair: ["#4A5562", "#FAF6EE"],
+    swatch: ["#FAF6EE", "#4A5562", "#9AA5B1", "#ECE5D6"],
+  },
+  {
+    id: "sage-cream",
+    name: "مريمي وكريمي",
+    subtitle: "أخضر مريمي #4A6652 · كريمي دافئ #FAF6EC",
+    mode: "فاتح",
+    isNew: true,
+    pair: ["#4A6652", "#FAF6EC"],
+    swatch: ["#FAF6EC", "#4A6652", "#8FB096", "#EAE4D3"],
+  },
+  {
+    id: "rose-cream",
+    name: "وردي هادئ وكريمي",
+    subtitle: "وردي ترابي #8C4A56 · كريمي فاتح #FCF6F0",
+    mode: "فاتح",
+    isNew: true,
+    pair: ["#8C4A56", "#FCF6F0"],
+    swatch: ["#FCF6F0", "#8C4A56", "#CFA0A8", "#EFE4DC"],
+  },
+  {
+    id: "lavender-cream",
+    name: "خزامى وكريمي",
+    subtitle: "بنفسجي هادئ #5D4B82 · كريمي ناعم #FAF6F3",
+    mode: "فاتح",
+    isNew: true,
+    pair: ["#5D4B82", "#FAF6F3"],
+    swatch: ["#FAF6F3", "#5D4B82", "#A697C4", "#EDE6EC"],
+  },
+  {
+    id: "teal-cream",
+    name: "تركواز وكريمي",
+    subtitle: "تركواز مريح #266A68 · كريمي دافئ #F8F6EE",
+    mode: "فاتح",
+    isNew: true,
+    pair: ["#266A68", "#F8F6EE"],
+    swatch: ["#F8F6EE", "#266A68", "#6DB2AE", "#E9E3D4"],
   },
   {
     id: "royal-midnight",
@@ -267,6 +327,20 @@ const CUSTOM_CSS_VAR_KEYS = [
   "--reading-bg",
   "--reading-fg",
   "--reading-ring",
+  "--color-background",
+  "--color-foreground",
+  "--color-card",
+  "--color-card-foreground",
+  "--color-popover",
+  "--color-popover-foreground",
+  "--color-primary",
+  "--color-primary-foreground",
+  "--color-secondary",
+  "--color-secondary-foreground",
+  "--color-muted",
+  "--color-muted-foreground",
+  "--color-border",
+  "--color-input",
 ] as const;
 
 function parseHex(hex: string): [number, number, number] {
@@ -311,18 +385,27 @@ function bestInkOn(bgHex: string): string {
   return relativeLuminance(bgHex) > 0.34 ? "#1E1B18" : "#F9F7F2";
 }
 
+function ensureReadableAccent(bgHex: string, rawAccent: string): string {
+  const bgLum = relativeLuminance(bgHex);
+  const accLum = relativeLuminance(rawAccent);
+  const ratio = (Math.max(bgLum, accLum) + 0.05) / (Math.min(bgLum, accLum) + 0.05);
+  if (ratio >= 3.2) return rawAccent;
+  return bgLum < 0.35 ? mixHex(rawAccent, "#FFFFFF", 0.55) : mixHex(rawAccent, "#111111", 0.55);
+}
+
 function applyCustomVars(cfg: CustomThemeConfig) {
   const el = document.documentElement;
   const bgLum = relativeLuminance(cfg.bg);
   const isBgDark = bgLum < 0.25;
   const fg = bestInkOn(cfg.bg);
-  const card = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.06) : mixHex(cfg.bg, "#FFFFFF", 0.55);
+  const safeAccent = ensureReadableAccent(cfg.bg, cfg.accent);
+  const card = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.07) : mixHex(cfg.bg, "#FFFFFF", 0.55);
   const secondary = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.1) : mixHex(cfg.bg, cfg.accent, 0.14);
   const muted = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.08) : mixHex(cfg.bg, cfg.accent, 0.1);
   const mutedFg = mixHex(fg, cfg.bg, 0.36);
   const border = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.18) : mixHex(cfg.bg, cfg.accent, 0.22);
 
-  const primaryFg = bestInkOn(cfg.accent);
+  const safeAccentFg = bestInkOn(safeAccent);
   const surfaceBg = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.08) : cfg.accent;
   const surfaceFg = bestInkOn(surfaceBg);
   const surfaceMuted = mixHex(surfaceBg, "#000000", 0.2);
@@ -341,8 +424,8 @@ function applyCustomVars(cfg: CustomThemeConfig) {
     "--card-foreground": fg,
     "--popover": card,
     "--popover-foreground": fg,
-    "--primary": cfg.accent,
-    "--primary-foreground": primaryFg,
+    "--primary": safeAccent,
+    "--primary-foreground": safeAccentFg,
     "--secondary": secondary,
     "--secondary-foreground": fg,
     "--muted": muted,
@@ -380,18 +463,54 @@ function applyCustomVars(cfg: CustomThemeConfig) {
     "--n-primary-fg": surfacePrimaryFg,
     "--n-border": mixHex(navBg, navFg, 0.2),
 
-    "--reading-bg": "#FFFFFF",
-    "--reading-fg": "#1B1917",
+    "--reading-bg": isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.04) : "#FFFFFF",
+    "--reading-fg": isBgDark ? "#F5F2EC" : "#1B1917",
     "--reading-ring": cfg.accent,
+
+    "--color-background": cfg.bg,
+    "--color-foreground": fg,
+    "--color-card": card,
+    "--color-card-foreground": fg,
+    "--color-popover": card,
+    "--color-popover-foreground": fg,
+    "--color-primary": safeAccent,
+    "--color-primary-foreground": safeAccentFg,
+    "--color-secondary": secondary,
+    "--color-secondary-foreground": fg,
+    "--color-muted": muted,
+    "--color-muted-foreground": mutedFg,
+    "--color-border": border,
+    "--color-input": border,
   };
 
+  el.style.colorScheme = isBgDark ? "dark" : "light";
   for (const [k, v] of Object.entries(vars)) {
     el.style.setProperty(k, v);
   }
 }
 
+export function getFlippedThemePair(
+  currentTheme: ThemeId,
+  currentCustom: CustomThemeConfig,
+  clickedOpt?: ThemeOption,
+): CustomThemeConfig {
+  if (clickedOpt) {
+    // Flip clicked preset: dark/accent becomes background, light/canvas becomes accent
+    return { bg: clickedOpt.pair[0], accent: clickedOpt.pair[1] };
+  }
+  if (currentTheme === "custom") {
+    return { bg: currentCustom.accent, accent: currentCustom.bg };
+  }
+  const activeOpt = THEMES.find((t) => t.id === currentTheme);
+  if (activeOpt) {
+    return { bg: activeOpt.pair[0], accent: activeOpt.pair[1] };
+  }
+  return { bg: currentCustom.accent, accent: currentCustom.bg };
+}
+
 function clearCustomVars() {
   const el = document.documentElement;
+  el.style.removeProperty("color-scheme");
   for (const k of CUSTOM_CSS_VAR_KEYS) {
     el.style.removeProperty(k);
   }
@@ -631,6 +750,9 @@ export function useTheme(): [
     } catch {
       // ignore storage errors
     }
+    if (next !== "custom" && !DARK_THEMES.has(next) && isOledDarkMode()) {
+      setOledDarkMode(false);
+    }
     const latestCustom = getSavedCustomTheme();
     applyTheme(next, latestCustom);
     setThemeState(next);
@@ -645,6 +767,9 @@ export function useTheme(): [
       localStorage.setItem("nearfa-profile-updated-at", String(Date.now()));
     } catch {
       // ignore storage errors
+    }
+    if (relativeLuminance(next.bg) >= 0.25 && isOledDarkMode()) {
+      setOledDarkMode(false);
     }
     applyTheme("custom", next);
     setCustomColorsState(next);

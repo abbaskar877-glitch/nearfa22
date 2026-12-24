@@ -246,15 +246,23 @@ function AppShell() {
   const [onboardingVersion, setOnboardingVersion] = useState(0);
   const [prefs] = usePrefs();
   const { customization } = useCustomization();
-  useTheme();
+  const [theme, setTheme] = useTheme();
   const [iphonePreview, setIphonePreview] = useIphonePreview();
-  const isDevIphonePreview = isDeveloperAdmin(user) && iphonePreview;
+  const isDevUser = isDeveloperAdmin(user);
+  const isDevIphonePreview = isDevUser && iphonePreview;
   useLivePresenceTracker(user, profile, pathname);
   const prevUiLangRef = useRef<string | null>(null);
 
   useEffect(() => {
     applyIphonePreview(isDevIphonePreview);
   }, [isDevIphonePreview]);
+
+  useEffect(() => {
+    if (!authReady || isDevUser) return;
+    if (theme !== "blobs-ink" && theme !== "white") {
+      setTheme("blobs-ink");
+    }
+  }, [authReady, isDevUser, theme, setTheme]);
 
   const onboardingDone = user ? onboardingVersion >= 0 && hasCompletedOnboardingFast(user.id) : true;
   const [mountCompanion, setMountCompanion] = useState(false);
@@ -562,7 +570,7 @@ function AppShell() {
             <Route path="/tracing" element={<LazyPages.TracingPracticePage />} />
             <Route path="/spelling" element={<LazyPages.SpellingPracticePage />} />
             <Route path="/translate" element={<LazyPages.TranslatePage />} />
-            <Route path="/vision-vocab" element={<LazyPages.VisionVocabPage />} />
+            <Route path="/vision-vocab" element={<Navigate to="/specialties" replace />} />
             <Route path="/anatomy" element={<LazyPages.Anatomy3DPage />} />
             <Route path="/grammar" element={<LazyPages.GrammarPage />} />
             <Route path="/kids" element={<LazyPages.KidsLearningPage />} />

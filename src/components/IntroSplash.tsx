@@ -21,13 +21,22 @@ export function IntroSplash({ onDone }: IntroSplashProps) {
   }, [onDone]);
 
   useEffect(() => {
+    try {
+      if (sessionStorage.getItem("nearfa-splash-seen") === "1") {
+        onDone();
+        return;
+      }
+      sessionStorage.setItem("nearfa-splash-seen", "1");
+    } catch {
+      // ignore storage errors
+    }
     const reduced =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const holdMs = reduced ? 700 : 1680;
+    const holdMs = reduced ? 200 : 420;
     const timer = window.setTimeout(triggerExit, holdMs);
     return () => window.clearTimeout(timer);
-  }, [triggerExit]);
+  }, [onDone, triggerExit]);
 
   return (
     <div

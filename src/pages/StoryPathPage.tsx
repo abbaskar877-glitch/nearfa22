@@ -237,25 +237,24 @@ export function StoryPathPage() {
             <p className="mt-1 text-xs text-muted-foreground">جرّب تغيير البحث أو المستوى</p>
           </div>
         ) : (
-          <div className="space-y-1">
+          <div className="space-y-6">
             {storyRows.map((row, rowIdx) => {
-              const hasNextRow = rowIdx < storyRows.length - 1;
               const rowHasUnlocked = row.some((s) => unlockedSet.has(s.id));
               return (
                 <div key={`row-${rowIdx}`} className="relative">
                   {/* Horizontal Connecting Track Row */}
                   <div className="relative grid grid-cols-3 items-start gap-2.5 px-1 sm:gap-5">
-                    {/* Horizontal Rod passing through the middle of the 3 story covers */}
+                    {/* Horizontal Rod passing cleanly through the middle of the 3 story covers */}
                     <div
                       aria-hidden="true"
                       className={cn(
-                        "pointer-events-none absolute top-[62px] right-[14%] left-[14%] z-0 h-2.5 -translate-y-1/2 rounded-full shadow-inner sm:top-[82px] sm:h-3",
+                        "pointer-events-none absolute top-[58px] right-[12%] left-[12%] z-0 h-2 -translate-y-1/2 rounded-full shadow-inner sm:top-[76px] sm:h-2.5",
                         rowHasUnlocked
                           ? "bg-gradient-to-l from-[#A47148] via-[#7F4F24] to-[#5C3A21]"
                           : "bg-gradient-to-l from-[#6B4A33] via-[#523421] to-[#3E2719]",
                       )}
                     >
-                      <div className="h-[2px] w-full rounded-full bg-white/20" />
+                      <div className="h-[1.5px] w-full rounded-full bg-white/20" />
                     </div>
 
                     {row.map((story) => {
@@ -387,16 +386,6 @@ export function StoryPathPage() {
                       );
                     })}
                   </div>
-
-                  {/* Subtle vertical connector linking rows into a single continuous path */}
-                  {hasNextRow && (
-                    <div
-                      aria-hidden="true"
-                      className="flex h-7 items-center justify-center"
-                    >
-                      <div className="h-full w-1.5 rounded-full bg-gradient-to-b from-[#6B4A33] to-[#4B3120] opacity-75" />
-                    </div>
-                  )}
                 </div>
               );
             })}

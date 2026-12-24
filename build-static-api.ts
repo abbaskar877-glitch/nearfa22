@@ -75,7 +75,10 @@ import {
   type PathStoriesHostDeps,
 } from './server/pathStoriesService.ts';
 import { convertWordTupleToBritish } from './server/britishEnglish.ts';
-import { getAvailableRealCartoonLanguages } from './server/foreignCartoonsService.ts';
+import {
+  getAvailableRealCartoonLanguages,
+  getRawForeignCartoonsDataset,
+} from './server/foreignCartoonsService.ts';
 import {
   getListeningEpisodesForLang,
   getListeningSeriesMeta,
@@ -713,6 +716,24 @@ async function main() {
         episodes,
       }),
     );
+
+    // Export all foreign cartoon datasets (ar, ja, zh, ko, fr, es, de, tr, etc.)
+    const foreignLangs = getAvailableRealCartoonLanguages().filter(
+      (entry) => entry.lang !== 'en' && entry.lang !== 'en-gb',
+    );
+    for (const entry of foreignLangs) {
+      const ds = getRawForeignCartoonsDataset(entry.lang);
+      if (!ds || !Array.isArray(ds.episodes) || ds.episodes.length === 0) continue;
+      track(
+        writeGzJson(`foreign-cartoons/${entry.lang}.gzbin`, {
+          totalEpisodes: ds.totalEpisodes ?? ds.episodes.length,
+          totalClips: ds.totalClips ?? ds.episodes.length,
+          levelCounts: ds.levelCounts ?? [0, 0, 0, 0],
+          series: ds.series ?? [],
+          episodes: ds.episodes,
+        }),
+      );
+    }
   } catch (err) {
     console.warn('[static-api] real-cartoons skipped:', err);
   }

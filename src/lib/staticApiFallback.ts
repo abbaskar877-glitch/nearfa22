@@ -1894,7 +1894,10 @@ export async function resolveStaticApiFallback(
     }
 
     if (path === '/api/real-cartoons') {
-      const data = await loadGzJson<{
+      const lang = normalizeStaticLang(q.get('lang'));
+      const isEnglish = lang === 'en' || lang === 'en-gb';
+      const relFile = isEnglish ? 'real-cartoons.gzbin' : `foreign-cartoons/${lang}.gzbin`;
+      let data: {
         totalEpisodes: number;
         totalClips: number;
         levelCounts: number[];
@@ -1909,7 +1912,21 @@ export async function resolveStaticApiFallback(
           parts?: unknown;
           [k: string]: unknown;
         }>;
-      }>(nativeFetch, 'real-cartoons.gzbin');
+      };
+      try {
+        data = await loadGzJson(nativeFetch, relFile);
+      } catch {
+        return jsonResponse({
+          items: [],
+          total: 0,
+          totalEpisodes: 0,
+          totalClips: 0,
+          page: 0,
+          pageSize: Math.min(40, Math.max(6, Number(q.get('pageSize') ?? 16) || 16)),
+          series: [],
+          levelCounts: [0, 0, 0, 0],
+        });
+      }
       const series = (q.get('series') ?? 'all').trim();
       const level = Number(q.get('level') ?? -1);
       const search = (q.get('search') ?? '').trim().toLowerCase();
@@ -1944,9 +1961,15 @@ export async function resolveStaticApiFallback(
     const rcDetailMatch = path.match(/^\/api\/real-cartoons\/([^/]+)$/);
     if (rcDetailMatch) {
       const id = decodeURIComponent(rcDetailMatch[1]);
-      const lang = normalizeStaticLang(q.get('lang'));
+      let lang = normalizeStaticLang(q.get('lang'));
+      const prefixMatch = id.match(/^([a-z]{2,3})-\d+$/i);
+      if (prefixMatch && prefixMatch[1].toLowerCase() !== 'real') {
+        lang = normalizeStaticLang(prefixMatch[1]);
+      }
       const uiBase = getActiveUiLangParam(q);
-      const data = await loadGzJson<{
+      const isEnglish = lang === 'en' || lang === 'en-gb';
+      const relFile = isEnglish ? 'real-cartoons.gzbin' : `foreign-cartoons/${lang}.gzbin`;
+      let data: {
         episodes: Array<{
           id?: string;
           parts?: Array<{
@@ -1955,7 +1978,12 @@ export async function resolveStaticApiFallback(
           }>;
           [k: string]: unknown;
         }>;
-      }>(nativeFetch, 'real-cartoons.gzbin');
+      };
+      try {
+        data = await loadGzJson(nativeFetch, relFile);
+      } catch {
+        return jsonResponse({ error: 'المقطع غير متوفر لهذه اللغة حالياً' }, 404);
+      }
       const idx = data.episodes.findIndex((e) => e.id === id);
       if (idx < 0) return jsonResponse({ error: 'المقطع غير موجود' }, 404);
       const ep = data.episodes[idx];

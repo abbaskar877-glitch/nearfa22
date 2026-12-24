@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowDown,
@@ -38,7 +38,7 @@ import {
 } from "../lib/customization";
 import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin } from "../lib/communityStories";
-import { THEMES, useTheme } from "../lib/themes";
+import { getFlippedThemePair, THEMES, useTheme, type ThemeOption } from "../lib/themes";
 import { cn } from "../lib/utils";
 
 export type CustomizeTab = "colors" | "font" | "layout" | "wallpaper";
@@ -65,6 +65,7 @@ export function CustomizationSheet({
     theme === "custom" ? "custom" : "all",
   );
   const [uploadingWallpaper, setUploadingWallpaper] = useState(false);
+  const lastTapRef = useRef<{ id: string; at: number } | null>(null);
 
   const {
     customization,
@@ -355,27 +356,56 @@ export function CustomizationSheet({
                   </div>
                 </div>
               ) : (
-                <ul className="grid grid-cols-2 gap-3">
-                  {filteredThemes.map((opt) => {
-                    const active = theme === opt.id && !(activeStudioDesign && useStudioPalette);
-                    return (
-                      <li key={opt.id}>
-                        <button
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => {
-                            if (activeStudioDesign && useStudioPalette) {
-                              setUseDesignPalette(false);
-                            }
-                            setTheme(opt.id);
-                          }}
-                          className={cn(
-                            "group w-full overflow-hidden rounded-2xl border-2 text-right transition active:scale-[0.98]",
-                            active
-                              ? "border-primary ring-2 ring-primary/25"
-                              : "border-border/60 hover:border-border",
-                          )}
-                        >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
+                    <p className="text-[11px] text-muted-foreground">
+                      اضغط مرتين على أي لون لقلبه (فاتح ⇄ داكن)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeStudioDesign && useStudioPalette) {
+                          setUseDesignPalette(false);
+                        }
+                        setCustomColors(getFlippedThemePair(theme, customColors));
+                        toast.success("تم قلب ألوان المظهر");
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-muted px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition hover:bg-muted/80 active:scale-95"
+                    >
+                      <ArrowLeftRight className="size-3.5" />
+                      <span>قلب اللون</span>
+                    </button>
+                  </div>
+                  <ul className="grid grid-cols-2 gap-3">
+                    {filteredThemes.map((opt: ThemeOption) => {
+                      const active = theme === opt.id && !(activeStudioDesign && useStudioPalette);
+                      return (
+                        <li key={opt.id}>
+                          <button
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              if (activeStudioDesign && useStudioPalette) {
+                                setUseDesignPalette(false);
+                              }
+                              const now = Date.now();
+                              const prev = lastTapRef.current;
+                              if (prev && prev.id === opt.id && now - prev.at < 380) {
+                                lastTapRef.current = null;
+                                setCustomColors(getFlippedThemePair(theme, customColors, opt));
+                                toast.success(`تم قلب ألوان «${opt.name}»`);
+                                return;
+                              }
+                              lastTapRef.current = { id: opt.id, at: now };
+                              setTheme(opt.id);
+                            }}
+                            className={cn(
+                              "group w-full overflow-hidden rounded-2xl border-2 text-right transition active:scale-[0.98]",
+                              active
+                                ? "border-primary ring-2 ring-primary/25"
+                                : "border-border/60 hover:border-border",
+                            )}
+                          >
                           <span className="relative block overflow-hidden">
                             <span
                               className="flex h-10 items-center justify-between px-3 text-[11px] font-bold"
@@ -414,7 +444,8 @@ export function CustomizationSheet({
                       </li>
                     );
                   })}
-                </ul>
+                  </ul>
+                </div>
               )}
             </div>
           )}

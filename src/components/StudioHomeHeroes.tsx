@@ -843,7 +843,7 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
       { to: "/learn", title: stageLabel, icon: Play, tint: "bg-[#1DB954] text-[#071A0E]" },
       { to: "/stories", title: "القصص والروايات", icon: BookOpen, tint: "bg-[#E13300] text-white" },
       { to: "/podcasts", title: "البودكاست الصوتي", icon: Radio, tint: "bg-[#1E3264] text-white" },
-      { to: "/vision-vocab", title: "عدسة الكاميرا", icon: Camera, tint: "bg-[#8D67AB] text-white" },
+      { to: "/specialties", title: "التخصصات", icon: Stethoscope, tint: "bg-[#8D67AB] text-white" },
       { to: "/words", title: "القاموس الشامل", icon: Smartphone, tint: "bg-[#148A08] text-white" },
       { to: "/guide", title: "دلّيني", icon: Compass, tint: "bg-[#D84000] text-white" },
     ];
@@ -959,7 +959,6 @@ export function StudioHomeHero(props: StudioHomeHeroProps) {
     { to: "/learn", label: "المسار", icon: Sparkles },
     { to: "/stories", label: "القصص", icon: BookOpen },
     ...(isEnglishLang ? [{ to: "/school", label: "المناهج", icon: GraduationCap }] : []),
-    { to: "/vision-vocab", label: "الكاميرا", icon: Camera },
     { to: "/specialties", label: "التخصصات", icon: Stethoscope },
     { to: "/guide", label: "دلّيني", icon: Compass },
   ];

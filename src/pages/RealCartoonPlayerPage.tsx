@@ -41,7 +41,7 @@ function RealCartoonPlayerPageInner() {
   const episode = query.data;
 
   const [showTranslation, setShowTranslation] = useState(true);
-  const [showPronunciation, setShowPronunciation] = useState(false);
+  const [showPronunciation, setShowPronunciation] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [currentTimeSec, setCurrentTimeSec] = useState(0);
   const [seekRequest, setSeekRequest] = useState<CartoonSeekRequest | null>(null);
@@ -163,10 +163,10 @@ function RealCartoonPlayerPageInner() {
       setTranscribeStatus("idle");
       return;
     }
-    // Let the video buffer smoothly first (zero bandwidth contention on startup)
+    // Start automatic background subtitle synchronization right away (non-blocking)
     const timer = window.setTimeout(() => {
       void requestTranscription(episode, false);
-    }, 6000);
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [episode, requestTranscription, timeline]);
 

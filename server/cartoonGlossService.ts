@@ -1,5 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { pinyin } from "pinyin-pro";
+import * as wanakana from "wanakana";
 import { readJsonCompressed, writeJsonCompressed } from "./compressedFs.ts";
 import type {
   CartoonAction,
@@ -20,7 +22,146 @@ import {
 import type { EnglishDictHelper, WordTuple } from "./storyWordLookup.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const GLOSS_CACHE_DIR = path.join(__dirname, "..", "data", "lang-cache", "cartoon-glosses");
+const GLOSS_CACHE_DIR = path.join(__dirname, "..", "data", "lang-cache", "cartoon-glosses-v2");
+
+const JA_GRAMMAR_MAP: Record<string, { pron: string; ar: string; en: string }> = {
+  "は": { pron: "wa", ar: "موضوع", en: "topic" },
+  "が": { pron: "ga", ar: "فاعل", en: "subject" },
+  "を": { pron: "o", ar: "مفعول", en: "object" },
+  "に": { pron: "ni", ar: "إلى / في", en: "to / in" },
+  "で": { pron: "de", ar: "في / بـ", en: "at / with" },
+  "へ": { pron: "e", ar: "نحو", en: "toward" },
+  "と": { pron: "to", ar: "و / مع", en: "and / with" },
+  "も": { pron: "mo", ar: "أيضاً", en: "also" },
+  "の": { pron: "no", ar: "الخاص بـ", en: "of" },
+  "から": { pron: "kara", ar: "من / لأن", en: "from / because" },
+  "まで": { pron: "made", ar: "حتى", en: "until" },
+  "より": { pron: "yori", ar: "من (مقارنة)", en: "than" },
+  "や": { pron: "ya", ar: "و (أمثلة)", en: "and" },
+  "か": { pron: "ka", ar: "هل؟", en: "question" },
+  "ね": { pron: "ne", ar: "أليس كذلك", en: "right?" },
+  "よ": { pron: "yo", ar: "تأكيد", en: "emphasis" },
+  "ぜ": { pron: "ze", ar: "تأكيد", en: "hey / man" },
+  "ぞ": { pron: "zo", ar: "تشديد", en: "emphasis" },
+  "な": { pron: "na", ar: "تأكيد / لا", en: "huh / don't" },
+  "わ": { pron: "wa", ar: "تأكيد لطيف", en: "emphasis" },
+  "さ": { pron: "sa", ar: "توكيد", en: "well" },
+  "って": { pron: "tte", ar: "قال / إنّ", en: "quote" },
+  "です": { pron: "desu", ar: "يكون", en: "is / am" },
+  "でした": { pron: "deshita", ar: "كان", en: "was" },
+  "ます": { pron: "masu", ar: "أداة فعل", en: "polite" },
+  "ました": { pron: "mashita", ar: "ماضٍ (مؤدب)", en: "past" },
+  "ません": { pron: "masen", ar: "لا / نفي", en: "not" },
+  "だ": { pron: "da", ar: "يكون", en: "is" },
+  "だった": { pron: "datta", ar: "كان", en: "was" },
+  "じゃない": { pron: "janai", ar: "ليس", en: "is not" },
+  "ない": { pron: "nai", ar: "لا يوجد / ليس", en: "not" },
+  "もう": { pron: "mō", ar: "بالفعل", en: "already" },
+  "まだ": { pron: "mada", ar: "ما زال", en: "still" },
+  "あの": { pron: "ano", ar: "ذلك", en: "that" },
+  "この": { pron: "kono", ar: "هذا", en: "this" },
+  "その": { pron: "sono", ar: "ذاك", en: "that" },
+  "これ": { pron: "kore", ar: "هذا", en: "this" },
+  "それ": { pron: "sore", ar: "ذلك", en: "that" },
+  "あれ": { pron: "are", ar: "ذاك", en: "that one" },
+  "ふーん": { pron: "fūn", ar: "همم / حقاً؟", en: "hmm" },
+  "うん": { pron: "un", ar: "نعم", en: "yeah" },
+  "いや": { pron: "iya", ar: "لا", en: "no" },
+  "ええ": { pron: "ee", ar: "أجل", en: "yes" },
+  "おい": { pron: "oi", ar: "يا!", en: "hey!" },
+  "ねえ": { pron: "nee", ar: "اسمع", en: "hey" },
+  "ああ": { pron: "aa", ar: "آه", en: "ah" },
+};
+
+const JA_AUX_MERGE = new Set([
+  "た", "だ", "て", "で", "てる", "てた", "てい", "ている", "ていた", "ます", "ました", "ません",
+  "ませんでした", "ない", "なかった", "なく", "ぬ", "ん", "たい", "たかった", "たく", "よう",
+  "う", "よう", "られる", "られた", "せる", "させた", "させる", "れる", "れた", "ちゃ", "じゃ",
+  "ちゃう", "じゃう", "ちまった", "しまった", "しまう", "まっ", "っ", "き", "ぎ", "り", "び",
+  "み", "に", "し", "ち", "い", "く", "ぐ", "す", "つ", "ぶ", "む", "る", "え", "け", "げ",
+  "せ", "ぜ", "ね", "べ", "め", "れ", "お", "こ", "ご", "そ", "ぞ", "の", "ほ", "ぼ", "ぽ",
+  "も", "ろ", "った", "って", "んだ", "んで", "いた", "いて", "した", "して", "きた", "きて",
+  "すぎ", "すぎる", "すぎた", "そう", "らしい", "みたい", "っぽい",
+]);
+
+function isKanjiOrKana(s: string): boolean {
+  return /[\u3040-\u30FF\u4E00-\u9FFF]/.test(s);
+}
+
+function isPureHiragana(s: string): boolean {
+  return /^[\u3040-\u309Fー]+$/.test(s);
+}
+
+function hasKanji(s: string): boolean {
+  return /[\u4E00-\u9FFF]/.test(s);
+}
+
+function mergeJapaneseTokens(pieces: SegmentPiece[]): SegmentPiece[] {
+  const merged: SegmentPiece[] = [];
+  for (let i = 0; i < pieces.length; i++) {
+    const cur = pieces[i];
+    const prev = merged[merged.length - 1];
+    const curClean = cur.clean;
+
+    // Never merge punctuation-only tokens onto word clean value (already handled for text)
+    if (
+      prev &&
+      prev.wordOrder !== null &&
+      cur.wordOrder !== null &&
+      !JA_GRAMMAR_MAP[curClean] &&
+      isPureHiragana(curClean) &&
+      (
+        // Conjugation tail immediately following kanji verb/adj stem (e.g. 決 + まっ + た -> 決まった)
+        (hasKanji(prev.clean) && curClean.length <= 3 && (JA_AUX_MERGE.has(curClean) || /[っん]$/.test(curClean))) ||
+        // Trailing verb suffix after small tsu / conjugation (e.g. 決まっ + た -> 決まった, し + てい + た -> していた)
+        (/[っ]$/.test(prev.clean) && (curClean.startsWith("た") || curClean.startsWith("て") || curClean === "たら" || curClean === "ても")) ||
+        // Merge progressive / polite auxiliaries onto verb stem (e.g. して + いる, し + た, 食べ + ます)
+        (prev.clean.length <= 4 && isKanjiOrKana(prev.clean) && !JA_GRAMMAR_MAP[prev.clean] && JA_AUX_MERGE.has(curClean) && (curClean === "た" || curClean === "て" || curClean === "てい" || curClean === "ている" || curClean === "ていた" || curClean === "ます" || curClean === "ました" || curClean === "ません" || curClean === "ない" || curClean === "なかった")) ||
+        // Merge single-char verb stem し + てい/た/て
+        (prev.clean === "し" && (curClean === "て" || curClean === "てい" || curClean === "ている" || curClean === "ていた" || curClean === "た")) ||
+        // Merge てい + た -> ていた, て + いる -> ている
+        ((prev.clean.endsWith("て") || prev.clean.endsWith("で")) && (curClean === "い" || curClean === "いる" || curClean === "いた" || curClean === "る")) ||
+        ((prev.clean.endsWith("てい") || prev.clean.endsWith("でい")) && (curClean === "た" || curClean === "る")) ||
+        // Merge じゃ + ない -> じゃない, だっ + た -> だった, でし + た -> でした
+        (prev.clean === "じゃ" && curClean === "ない") ||
+        (prev.clean === "だっ" && curClean === "た") ||
+        (prev.clean === "でし" && curClean === "た")
+      )
+    ) {
+      // Only merge if there's no intervening punctuation on prev.text
+      if (!/[、。！？.,!?]/.test(prev.text)) {
+        prev.text += cur.text;
+        prev.clean += cur.clean;
+        continue;
+      }
+    }
+
+    // Also merge isolated single-kanji stem + `まっ` (e.g. 決 + まっ)
+    if (
+      prev &&
+      prev.wordOrder !== null &&
+      cur.wordOrder !== null &&
+      /[っ]$/.test(curClean) &&
+      hasKanji(prev.clean) &&
+      prev.clean.length <= 2 &&
+      !/[、。！？.,!?]/.test(prev.text)
+    ) {
+      prev.text += cur.text;
+      prev.clean += cur.clean;
+      continue;
+    }
+
+    merged.push({ ...cur });
+  }
+
+  let order = 0;
+  for (const item of merged) {
+    if (item.wordOrder !== null) {
+      item.wordOrder = order++;
+    }
+  }
+  return merged;
+}
 
 const ACTIONS: CartoonAction[] = [
   "talk",
@@ -187,7 +328,9 @@ export function segmentCueTokens(text: string, learningLang: string): SegmentPie
           isPhrase: false,
         });
       }
-      if (order > 0) return out;
+      if (order > 0) {
+        return baseLang === "ja" ? mergeJapaneseTokens(out) : out;
+      }
     } catch {
       // fall back to whitespace split
     }
@@ -385,6 +528,65 @@ async function translateStringsBatch(
   return out;
 }
 
+const romajiCache = new Map<string, string>();
+
+async function fetchJapaneseRomajiBatch(words: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const needed = Array.from(new Set(words.filter((w) => w && hasKanji(w))));
+  if (needed.length === 0) return out;
+
+  const missing: string[] = [];
+  for (const w of needed) {
+    const cached = romajiCache.get(w);
+    if (cached) out.set(w, cached);
+    else missing.push(w);
+  }
+  if (missing.length === 0) return out;
+
+  // Query translate_a/single with dt=rm to get accurate kanji readings (romaji)
+  const CHUNK = 18;
+  const chunks: string[][] = [];
+  for (let i = 0; i < missing.length; i += CHUNK) chunks.push(missing.slice(i, i + CHUNK));
+
+  await Promise.all(
+    chunks.slice(0, 6).map(async (batch) => {
+      try {
+        const q = batch.join("\n");
+        const res = await fetch(
+          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=ja&tl=en&dt=rm`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+            body: new URLSearchParams({ q }),
+            signal: AbortSignal.timeout(5000),
+          },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as unknown[];
+        const rows = Array.isArray(data?.[0]) ? (data[0] as unknown[]) : [];
+        // The last row with index 3 holds source transliteration (romaji)
+        const fullRm = rows
+          .map((seg) => (Array.isArray(seg) && typeof seg[3] === "string" ? seg[3] : ""))
+          .join("");
+        const splitLines = fullRm.split(/\r?\n/).map((s) => s.trim());
+        if (splitLines.length === batch.length) {
+          for (let i = 0; i < batch.length; i++) {
+            const val = splitLines[i];
+            if (val && !hasKanji(val)) {
+              out.set(batch[i], val);
+              romajiCache.set(batch[i], val);
+            }
+          }
+        }
+      } catch {
+        // ignore romaji lookup timeout
+      }
+    }),
+  );
+
+  return out;
+}
+
 const foreignDictIndexCache = new Map<string, Map<string, { pron: string; meaning: string }>>();
 
 async function getForeignWordIndex(
@@ -536,6 +738,18 @@ export async function enrichCartoonEpisodeWithGlosses(
           continue;
         }
 
+        // Built-in accurate grammar/particle map for Japanese (never let Google guess isolated particles!)
+        if (normLang === "ja") {
+          const jaHit = JA_GRAMMAR_MAP[seg.clean];
+          if (jaHit) {
+            resolvedDirect.set(lower, {
+              gloss: isArUi ? jaHit.ar : jaHit.en,
+              pron: jaHit.pron,
+            });
+            continue;
+          }
+        }
+
         // Check persistent word-gloss store first
         const storedGloss = glossStore.get(lower);
         if (storedGloss) {
@@ -589,13 +803,32 @@ export async function enrichCartoonEpisodeWithGlosses(
     }
   }
 
-  // Batch translate any remaining words + fallback sentences in parallel
-  const [wordBatchResults, sentenceBatchResults] = await Promise.all([
+  // Collect Japanese kanji tokens needing real romaji readings
+  const kanjiWordsForRomaji =
+    normLang === "ja"
+      ? Array.from(
+          new Set(
+            tokenizedParts.flatMap((p) =>
+              p.lines.flatMap((item) =>
+                item.segs
+                  .filter((s) => s.wordOrder !== null && hasKanji(s.clean))
+                  .map((s) => s.clean),
+              ),
+            ),
+          ),
+        )
+      : [];
+
+  // Batch translate any remaining words + fallback sentences + Japanese kanji romaji in parallel
+  const [wordBatchResults, sentenceBatchResults, jaRomajiMap] = await Promise.all([
     missingSet.size > 0 && !sameSrcAndUi
       ? translateStringsBatch(Array.from(missingSet), sl, tl, true)
       : Promise.resolve(new Map<string, string>()),
     missingSentenceSet.size > 0 && !sameSrcAndUi
       ? translateStringsBatch(Array.from(missingSentenceSet), sl, tl, false)
+      : Promise.resolve(new Map<string, string>()),
+    kanjiWordsForRomaji.length > 0
+      ? fetchJapaneseRomajiBatch(kanjiWordsForRomaji)
       : Promise.resolve(new Map<string, string>()),
   ]);
 
@@ -638,25 +871,48 @@ export async function enrichCartoonEpisodeWithGlosses(
         const entry = resolvedDirect.get(lower);
         const gVal = entry?.gloss || "";
         if (gVal) anyGlossResolved = true;
-        const dictPron =
+        let dictPron =
           entry?.pron ||
+          (normLang === "ja" ? jaRomajiMap.get(seg.clean) : "") ||
           foreignDict?.get(lower)?.pron ||
           (normLang === "en" || normLang === "en-gb"
             ? deps.enHelper.pronounceWord(seg.clean)
-            : arabicScriptUi && isTargetForeignLang(normLang)
-              ? formatPhonetic(normLang, seg.clean, "")
-              : "");
+            : normLang === "ja"
+              ? (!hasKanji(seg.clean) ? wanakana.toRomaji(seg.clean).trim() : "")
+              : normLang === "zh" || normLang === "yue"
+                ? pinyin(seg.clean, { toneType: "symbol" }).replace(/\s+/g, " ").trim()
+                : arabicScriptUi && isTargetForeignLang(normLang)
+                  ? formatPhonetic(normLang, seg.clean, "")
+                  : "");
+
+        // Never leave raw kanji/hanzi as a fake pronunciation string
+        if (dictPron && /[\u4E00-\u9FFF]/.test(dictPron)) {
+          if (normLang === "ja") {
+            dictPron = jaRomajiMap.get(seg.clean) || (!hasKanji(seg.clean) ? wanakana.toRomaji(seg.clean).trim() : "");
+          } else if (normLang === "zh" || normLang === "yue") {
+            dictPron = pinyin(seg.clean, { toneType: "symbol" }).replace(/\s+/g, " ").trim();
+          } else {
+            dictPron = "";
+          }
+        }
+
         const tokenPron = resolvePhoneticForUiLang({
           rawPron: dictPron || "",
           targetText: seg.clean,
           learningLang: normLang,
           uiLang: cleanUi,
         });
+        const finalPron =
+          tokenPron && !/[\u4E00-\u9FFF]/.test(tokenPron)
+            ? tokenPron
+            : dictPron && !/[\u4E00-\u9FFF]/.test(dictPron)
+              ? dictPron
+              : "";
         return {
           text: seg.text,
           clean: seg.clean,
           gloss: gVal,
-          pron: tokenPron || dictPron || "",
+          pron: finalPron,
           wordOrder: seg.wordOrder,
           isPhrase: seg.isPhrase,
         };

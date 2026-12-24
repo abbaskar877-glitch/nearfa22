@@ -24,8 +24,12 @@ import {
   playVocabularyAudio,
   usePrefs,
 } from "../lib/prefs";
+import { HelpCircle } from "lucide-react";
+import { recordGoalActivity } from "../lib/goals";
+import { emitNiEvent } from "../lib/niCompanion";
 import { RTL_LANGS } from "../lib/questions";
 import { normalizeStoryQuizInput, saveStoryPathQuizResult } from "../lib/storyPath";
+import { recordStudyActivity } from "../lib/studyActivity";
 import { cn } from "../lib/utils";
 import { playAudio } from "../utils/audioEngine";
 
@@ -35,6 +39,7 @@ interface StoryQuizWord {
   pron: string;
   context: string;
   contextArabic: string;
+  examples?: Array<{ target: string; arabic: string }>;
 }
 
 interface StoryQuizSentence {
@@ -208,8 +213,9 @@ export function StoryQuizPage() {
   const [qIdx, setQIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const [typedAnswer, setTypedAnswer] = useState("");
-  const [answerState, setAnswerState] = useState<"idle" | "correct" | "wrong">("idle");
+  const [answerState, setAnswerState] = useState<"idle" | "correct" | "wrong" | "idk">("idle");
   const [score, setScore] = useState(0);
+  const [earnedXp, setEarnedXp] = useState(0);
 
   const wordCount = data?.words.length ?? 0;
   const sentenceCount = data?.sentences.length ?? 0;
@@ -249,9 +255,33 @@ export function StoryQuizPage() {
     speakPrompt(currentQ.audioText, currentQ.isSentence, `sq-${currentQ.id}`);
   };
 
+  const handleDontKnow = () => {
+    if (answerState !== "idle" || !currentQ) return;
+    setSelectedOption(null);
+    setAnswerState("idk");
+    speakPrompt(currentQ.audioText, currentQ.isSentence, `sq-idk-${currentQ.id}`);
+  };
+
   const handleNext = () => {
     if (qIdx + 1 >= questions.length) {
       saveStoryPathQuizResult(id, lang, score, questions.length, wordCount);
+      const stars =
+        questions.length > 0
+          ? score / questions.length >= 0.9
+            ? 3
+            : score / questions.length >= 0.65
+              ? 2
+              : 1
+          : 1;
+      const xpGain = Math.max(20, score * 4 + stars * 15);
+      setEarnedXp(xpGain);
+      recordGoalActivity(
+        lang,
+        { xp: xpGain, stories: 1, words: wordCount },
+        `story-quiz:${id}:${new Date().toISOString().slice(0, 10)}`,
+      );
+      recordStudyActivity(lang);
+      emitNiEvent("stage_complete", displayTitle);
       setPhase("done");
       return;
     }
@@ -438,33 +468,49 @@ export function StoryQuizPage() {
                     </div>
                   </div>
 
-                  {card.context && (
-                    <div className="rounded-xl bg-muted/55 px-3 py-2 text-[11px] space-y-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <p
-                          dir={isTargetRtl ? "rtl" : "ltr"}
-                          className="min-w-0 flex-1 font-semibold text-foreground/90 leading-relaxed"
-                        >
-                          {card.context}
-                        </p>
-                        <button
-                          type="button"
-                          aria-label="استمع إلى الجملة"
-                          onClick={() =>
-                            playAudio(card.context, { lang, key: `svc-${idx}` })
-                          }
-                          className="grid size-6 shrink-0 place-items-center rounded-full bg-background text-primary hover:bg-primary hover:text-primary-foreground"
-                        >
-                          <Volume2 className="size-3" />
-                        </button>
+                  {(() => {
+                    const list =
+                      Array.isArray(card.examples) && card.examples.length > 0
+                        ? card.examples.slice(0, 2)
+                        : card.context && card.context.length <= 105
+                          ? [{ target: card.context, arabic: card.contextArabic }]
+                          : [];
+                    if (list.length === 0) return null;
+                    return (
+                      <div className="space-y-1.5 pt-0.5">
+                        {list.map((ex, exIdx) => (
+                          <div
+                            key={`${idx}-ex-${exIdx}`}
+                            className="rounded-xl border border-border/50 bg-muted/55 px-3 py-2 text-[11.5px] space-y-0.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p
+                                dir={isTargetRtl ? "rtl" : "ltr"}
+                                className="min-w-0 flex-1 font-bold leading-snug text-foreground"
+                              >
+                                {ex.target}
+                              </p>
+                              <button
+                                type="button"
+                                aria-label="استمع إلى المثال"
+                                onClick={() =>
+                                  playAudio(ex.target, { lang, key: `svc-${idx}-${exIdx}` })
+                                }
+                                className="grid size-6 shrink-0 place-items-center rounded-full bg-background text-primary hover:bg-primary hover:text-primary-foreground"
+                              >
+                                <Volume2 className="size-3" />
+                              </button>
+                            </div>
+                            {ex.arabic && (
+                              <p dir="auto" className="text-[11px] leading-snug text-muted-foreground">
+                                {ex.arabic}
+                              </p>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                      {card.contextArabic && (
-                        <p dir="auto" className="text-muted-foreground leading-relaxed">
-                          {card.contextArabic}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    );
+                  })()}
                 </li>
               ))}
             </ul>
@@ -544,7 +590,7 @@ export function StoryQuizPage() {
           </div>
 
           <section className="surface rounded-3xl p-5 space-y-4">
-            <div className="text-center space-y-2">
+            <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10.5px] font-bold text-primary">
                 {currentQ.kind === "write" && <Keyboard className="size-3" />}
                 {currentQ.kind === "sentence_to_ar" && <MessageSquareText className="size-3" />}
@@ -556,6 +602,25 @@ export function StoryQuizPage() {
                       ? `اختر الكلمة الصحيحة (${langName})`
                       : `اكتب الكلمة (${langName})`}
               </span>
+              <MarkDifficultButton
+                size="sm"
+                item={{
+                  kind: currentQ.isSentence ? "sentence" : "word",
+                  target: currentQ.audioText,
+                  meaningAr:
+                    currentQ.kind === "target_to_ar" || currentQ.kind === "sentence_to_ar"
+                      ? currentQ.correct
+                      : currentQ.prompt,
+                  pron: currentQ.pron,
+                  lang,
+                  sourceType: "story",
+                  sourceLabelAr: `مسار القصص: ${displayTitle}`,
+                  sourceUrl: `/story/${id}`,
+                }}
+              />
+            </div>
+
+            <div className="text-center space-y-2">
 
               <p
                 dir={
@@ -573,14 +638,16 @@ export function StoryQuizPage() {
                 {currentQ.prompt}
               </p>
 
-              {currentQ.subContext && currentQ.kind === "target_to_ar" && (
-                <p
-                  dir={isTargetRtl ? "rtl" : "ltr"}
-                  className="mx-auto max-w-md rounded-xl bg-muted/60 px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground"
-                >
-                  {currentQ.subContext}
-                </p>
-              )}
+              {currentQ.subContext &&
+                currentQ.kind === "target_to_ar" &&
+                currentQ.subContext.length <= 95 && (
+                  <p
+                    dir={isTargetRtl ? "rtl" : "ltr"}
+                    className="mx-auto max-w-md rounded-xl bg-muted/60 px-3 py-1.5 text-xs font-medium leading-snug text-muted-foreground"
+                  >
+                    {currentQ.subContext}
+                  </p>
+                )}
 
               {(currentQ.kind === "target_to_ar" || currentQ.kind === "sentence_to_ar") && (
                 <Button
@@ -673,25 +740,44 @@ export function StoryQuizPage() {
               </div>
             )}
 
+            {answerState === "idle" && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={handleDontKnow}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-dashed border-border px-3.5 text-xs font-bold text-muted-foreground transition hover:border-primary/50 hover:text-foreground"
+                >
+                  <HelpCircle className="size-3.5" />
+                  <span>لا أعلم</span>
+                </button>
+              </div>
+            )}
+
             {answerState !== "idle" && (
               <div
                 className={cn(
                   "flex items-center justify-between gap-2 rounded-2xl p-3 text-xs font-bold",
                   answerState === "correct"
                     ? "bg-success/15 text-success"
-                    : "bg-destructive/15 text-destructive",
+                    : answerState === "idk"
+                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      : "bg-destructive/15 text-destructive",
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2">
                   {answerState === "correct" ? (
                     <CheckCircle2 className="size-4 shrink-0" />
+                  ) : answerState === "idk" ? (
+                    <HelpCircle className="size-4 shrink-0" />
                   ) : (
                     <XCircle className="size-4 shrink-0" />
                   )}
                   <span className="truncate">
                     {answerState === "correct"
-                      ? "إجابة ممتازة!"
-                      : `الإجابة الصحيحة: ${currentQ.correct}`}
+                      ? "إجابة ممتازة! +4 XP"
+                      : answerState === "idk"
+                        ? `تعلّمها الآن: ${currentQ.correct}`
+                        : `الإجابة الصحيحة: ${currentQ.correct}`}
                   </span>
                 </div>
                 <Button
@@ -720,10 +806,20 @@ export function StoryQuizPage() {
               />
             ))}
           </div>
-          <div>
+          <div className="space-y-2">
             <h2 className="font-display text-2xl font-extrabold text-foreground">
               {score} / {questions.length}
             </h2>
+            <div className="flex items-center justify-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-extrabold text-amber-700 dark:text-amber-300 tabular-nums">
+                <Sparkles className="size-3.5" />
+                +{earnedXp || Math.max(20, score * 4 + finalStars * 15)} XP
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-3 py-1 text-xs font-extrabold text-primary tabular-nums">
+                <Star className="size-3.5 fill-current" />
+                {finalStars} / 3 نجوم
+              </span>
+            </div>
             <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
               أكملت اختبار القصة بنجاح ({wordCount} كلمة وجمل القصة)، ويمكنك الآن فتح قصة جديدة في مسار القصص!
             </p>

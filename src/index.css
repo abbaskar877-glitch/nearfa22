@@ -3254,4 +3254,446 @@ html, body {
   }
 }
 
+/* ============================================================================
+   NEW CREAM-PAIRED HARMONIOUS THEMES
+   (Sky+Cream, Slate+Cream, Sage+Cream, Rose+Cream, Lavender+Cream, Teal+Cream)
+   ============================================================================ */
+:root[data-theme="sky-cream"] {
+  --color-background: #FBF7EE;
+  --color-foreground: #183446;
+  --background: #FBF7EE;
+  --foreground: #183446;
+  --card: #FFFDF8;
+  --card-foreground: #183446;
+  --popover: #FFFDF8;
+  --popover-foreground: #183446;
+  --primary: #2C6E91;
+  --primary-foreground: #FBF7EE;
+  --secondary: #E4EEF3;
+  --secondary-foreground: #183446;
+  --muted: #EDE8DC;
+  --muted-foreground: #4C6473;
+  --accent: #DCEAF2;
+  --accent-foreground: #183446;
+  --border: #D4CFC2;
+  --input: #D4CFC2;
+  --ring: #2C6E91;
+  --bar: #2C6E91;
+  --s-bg: #2C6E91;
+  --s-fg: #FBF7EE;
+  --s-muted: #235975;
+  --s-muted-fg: #CFE3ED;
+  --s-secondary: #377FA5;
+  --s-border: rgba(251, 247, 238, 0.22);
+  --s-primary: #FBF7EE;
+  --s-primary-fg: #183446;
+  --h-bg: linear-gradient(160deg, #357EA3, #235A77);
+  --h-fg: #FBF7EE;
+  --h-muted: #204F69;
+  --h-muted-fg: #D2E7F2;
+  --h-border: rgba(251, 247, 238, 0.24);
+  --h-primary: #FBF7EE;
+  --h-primary-fg: #183446;
+  --h-bar: #FBF7EE;
+  --n-bg: rgba(251, 247, 238, 0.96);
+  --n-fg: #183446;
+  --n-muted-fg: #516A7A;
+  --n-primary: #2C6E91;
+  --n-primary-fg: #FBF7EE;
+  --n-border: rgba(44, 110, 145, 0.16);
+}
 
+:root[data-theme="slate-cream"] {
+  --color-background: #FAF6EE;
+  --color-foreground: #252B33;
+  --background: #FAF6EE;
+  --foreground: #252B33;
+  --card: #FFFDF8;
+  --card-foreground: #252B33;
+  --popover: #FFFDF8;
+  --popover-foreground: #252B33;
+  --primary: #4A5562;
+  --primary-foreground: #FAF6EE;
+  --secondary: #E7E6E0;
+  --secondary-foreground: #252B33;
+  --muted: #ECE6DA;
+  --muted-foreground: #5C6570;
+  --accent: #E2E4E6;
+  --accent-foreground: #252B33;
+  --border: #D5D0C5;
+  --input: #D5D0C5;
+  --ring: #4A5562;
+  --bar: #4A5562;
+  --s-bg: #4A5562;
+  --s-fg: #FAF6EE;
+  --s-muted: #3A434E;
+  --s-muted-fg: #D5DAE0;
+  --s-secondary: #5B6776;
+  --s-border: rgba(250, 246, 238, 0.22);
+  --s-primary: #FAF6EE;
+  --s-primary-fg: #252B33;
+  --h-bg: linear-gradient(160deg, #566372, #3A434E);
+  --h-fg: #FAF6EE;
+  --h-muted: #333B45;
+  --h-muted-fg: #D8DCE0;
+  --h-border: rgba(250, 246, 238, 0.24);
+  --h-primary: #FAF6EE;
+  --h-primary-fg: #252B33;
+  --h-bar: #FAF6EE;
+  --n-bg: rgba(250, 246, 238, 0.96);
+  --n-fg: #252B33;
+  --n-muted-fg: #5F6873;
+  --n-primary: #4A5562;
+  --n-primary-fg: #FAF6EE;
+  --n-border: rgba(74, 85, 98, 0.16);
+}
+
+:root[data-theme="sage-cream"] {
+  --color-background: #FAF6EC;
+  --color-foreground: #243328;
+  --background: #FAF6EC;
+  --foreground: #243328;
+  --card: #FFFDF8;
+  --card-foreground: #243328;
+  --popover: #FFFDF8;
+  --popover-foreground: #243328;
+  --primary: #4A6652;
+  --primary-foreground: #FAF6EC;
+  --secondary: #E4EBE2;
+  --secondary-foreground: #243328;
+  --muted: #EBE6D9;
+  --muted-foreground: #556658;
+  --accent: #DFE8DC;
+  --accent-foreground: #243328;
+  --border: #D2CFC2;
+  --input: #D2CFC2;
+  --ring: #4A6652;
+  --bar: #4A6652;
+  --s-bg: #4A6652;
+  --s-fg: #FAF6EC;
+  --s-muted: #3A5241;
+  --s-muted-fg: #D0DFD3;
+  --s-secondary: #5B7B64;
+  --s-border: rgba(250, 246, 236, 0.22);
+  --s-primary: #FAF6EC;
+  --s-primary-fg: #243328;
+  --h-bg: linear-gradient(160deg, #56755F, #3A5241);
+  --h-fg: #FAF6EC;
+  --h-muted: #33493A;
+  --h-muted-fg: #D2E1D5;
+  --h-border: rgba(250, 246, 236, 0.24);
+  --h-primary: #FAF6EC;
+  --h-primary-fg: #243328;
+  --h-bar: #FAF6EC;
+  --n-bg: rgba(250, 246, 236, 0.96);
+  --n-fg: #243328;
+  --n-muted-fg: #546658;
+  --n-primary: #4A6652;
+  --n-primary-fg: #FAF6EC;
+  --n-border: rgba(74, 102, 82, 0.16);
+}
+
+:root[data-theme="rose-cream"] {
+  --color-background: #FCF6F0;
+  --color-foreground: #3D2228;
+  --background: #FCF6F0;
+  --foreground: #3D2228;
+  --card: #FFFDFA;
+  --card-foreground: #3D2228;
+  --popover: #FFFDFA;
+  --popover-foreground: #3D2228;
+  --primary: #8C4A56;
+  --primary-foreground: #FCF6F0;
+  --secondary: #F1E3E3;
+  --secondary-foreground: #3D2228;
+  --muted: #EFE5DC;
+  --muted-foreground: #745158;
+  --accent: #EEDEDE;
+  --accent-foreground: #3D2228;
+  --border: #DECFC9;
+  --input: #DECFC9;
+  --ring: #8C4A56;
+  --bar: #8C4A56;
+  --s-bg: #8C4A56;
+  --s-fg: #FCF6F0;
+  --s-muted: #703943;
+  --s-muted-fg: #EBD4D8;
+  --s-secondary: #A15B68;
+  --s-border: rgba(252, 246, 240, 0.22);
+  --s-primary: #FCF6F0;
+  --s-primary-fg: #3D2228;
+  --h-bg: linear-gradient(160deg, #9C5663, #703943);
+  --h-fg: #FCF6F0;
+  --h-muted: #65333C;
+  --h-muted-fg: #EED8DC;
+  --h-border: rgba(252, 246, 240, 0.24);
+  --h-primary: #FCF6F0;
+  --h-primary-fg: #3D2228;
+  --h-bar: #FCF6F0;
+  --n-bg: rgba(252, 246, 240, 0.96);
+  --n-fg: #3D2228;
+  --n-muted-fg: #75535A;
+  --n-primary: #8C4A56;
+  --n-primary-fg: #FCF6F0;
+  --n-border: rgba(140, 74, 86, 0.16);
+}
+
+:root[data-theme="lavender-cream"] {
+  --color-background: #FAF6F3;
+  --color-foreground: #2A233B;
+  --background: #FAF6F3;
+  --foreground: #2A233B;
+  --card: #FFFDFB;
+  --card-foreground: #2A233B;
+  --popover: #FFFDFB;
+  --popover-foreground: #2A233B;
+  --primary: #5D4B82;
+  --primary-foreground: #FAF6F3;
+  --secondary: #EAE4F0;
+  --secondary-foreground: #2A233B;
+  --muted: #EDE7E2;
+  --muted-foreground: #625878;
+  --accent: #E6DFEE;
+  --accent-foreground: #2A233B;
+  --border: #D7D0DC;
+  --input: #D7D0DC;
+  --ring: #5D4B82;
+  --bar: #5D4B82;
+  --s-bg: #5D4B82;
+  --s-fg: #FAF6F3;
+  --s-muted: #493A68;
+  --s-muted-fg: #D8D1E6;
+  --s-secondary: #6F5C98;
+  --s-border: rgba(250, 246, 243, 0.22);
+  --s-primary: #FAF6F3;
+  --s-primary-fg: #2A233B;
+  --h-bg: linear-gradient(160deg, #6B5794, #493A68);
+  --h-fg: #FAF6F3;
+  --h-muted: #41335E;
+  --h-muted-fg: #DBD4E8;
+  --h-border: rgba(250, 246, 243, 0.24);
+  --h-primary: #FAF6F3;
+  --h-primary-fg: #2A233B;
+  --h-bar: #FAF6F3;
+  --n-bg: rgba(250, 246, 243, 0.96);
+  --n-fg: #2A233B;
+  --n-muted-fg: #63587A;
+  --n-primary: #5D4B82;
+  --n-primary-fg: #FAF6F3;
+  --n-border: rgba(93, 75, 130, 0.16);
+}
+
+:root[data-theme="teal-cream"] {
+  --color-background: #F8F6EE;
+  --color-foreground: #173332;
+  --background: #F8F6EE;
+  --foreground: #173332;
+  --card: #FFFDF8;
+  --card-foreground: #173332;
+  --popover: #FFFDF8;
+  --popover-foreground: #173332;
+  --primary: #266A68;
+  --primary-foreground: #F8F6EE;
+  --secondary: #E0ECEA;
+  --secondary-foreground: #173332;
+  --muted: #EAE6D9;
+  --muted-foreground: #466563;
+  --accent: #D7E7E5;
+  --accent-foreground: #173332;
+  --border: #CDD4CE;
+  --input: #CDD4CE;
+  --ring: #266A68;
+  --bar: #266A68;
+  --s-bg: #266A68;
+  --s-fg: #F8F6EE;
+  --s-muted: #1D5351;
+  --s-muted-fg: #C8E0DE;
+  --s-secondary: #31807D;
+  --s-border: rgba(248, 246, 238, 0.22);
+  --s-primary: #F8F6EE;
+  --s-primary-fg: #173332;
+  --h-bg: linear-gradient(160deg, #2F7C79, #1D5351);
+  --h-fg: #F8F6EE;
+  --h-muted: #1A4947;
+  --h-muted-fg: #CCE3E1;
+  --h-border: rgba(248, 246, 238, 0.24);
+  --h-primary: #F8F6EE;
+  --h-primary-fg: #173332;
+  --h-bar: #F8F6EE;
+  --n-bg: rgba(248, 246, 238, 0.96);
+  --n-fg: #173332;
+  --n-muted-fg: #486765;
+  --n-primary: #266A68;
+  --n-primary-fg: #F8F6EE;
+  --n-border: rgba(38, 106, 104, 0.16);
+}
+
+/* ============================================================================
+   UNIVERSAL HIGH-CONTRAST DARK MODE GUARDRAIL
+   Ensures ZERO invisible text (white-on-white or black-on-black) in EVERY dark,
+   night, obsidian, midnight, forest, OLED, or inverted custom color theme.
+   ============================================================================ */
+:root[data-color-mode="dark"] .bg-white,
+:root[data-color-mode="dark"] [class*="bg-white/"],
+:root[data-color-mode="dark"] .bg-slate-50,
+:root[data-color-mode="dark"] .bg-stone-50,
+:root[data-color-mode="dark"] .bg-gray-50,
+:root[data-color-mode="dark"] .bg-zinc-50,
+:root[data-color-mode="dark"] .bg-neutral-50,
+:root[data-color-mode="dark"] [class*="bg-[#FAF6EE]"],
+:root[data-color-mode="dark"] [class*="bg-[#faf6ee]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF5EA]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF7F2]"],
+:root[data-color-mode="dark"] [class*="bg-[#FBF8F2]"],
+:root[data-color-mode="dark"] [class*="bg-[#FCF8EF]"],
+:root[data-color-mode="dark"] [class*="bg-[#FBF7EE]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF6EC]"],
+:root[data-color-mode="dark"] [class*="bg-[#FCF6F0]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF6F3]"],
+:root[data-color-mode="dark"] [class*="bg-[#F8F6EE]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFFFFF]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFFDF9]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFFDFA]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFFDF8]"],
+:root[data-color-mode="dark"] [class*="bg-[#F7F1E3]"],
+:root[data-color-mode="dark"] [class*="bg-[#F7F0E4]"],
+:root[data-color-mode="dark"] [class*="bg-[#F6E9CE]"],
+:root[data-color-mode="dark"] [class*="bg-[#F5EDE0]"],
+:root[data-color-mode="dark"] [class*="bg-[#F3EAE0]"],
+:root[data-color-mode="dark"] [class*="bg-[#f8fafc]"],
+:root[data-color-mode="dark"] [class*="bg-[#f1f5f9]"] {
+  background-color: var(--card) !important;
+  color: var(--card-foreground);
+}
+
+:root[data-color-mode="dark"] [class*="bg-[#EFE2CB]"],
+:root[data-color-mode="dark"] [class*="bg-[#EFE6D8]"],
+:root[data-color-mode="dark"] [class*="bg-[#EFE6D3]"],
+:root[data-color-mode="dark"] [class*="bg-[#EFE6D4]"],
+:root[data-color-mode="dark"] [class*="bg-[#EDE2D0]"],
+:root[data-color-mode="dark"] [class*="bg-[#EAE1D3]"],
+:root[data-color-mode="dark"] [class*="bg-[#EAE0D0]"],
+:root[data-color-mode="dark"] [class*="bg-[#EAE0CE]"],
+:root[data-color-mode="dark"] [class*="bg-[#e2e8f0]"] {
+  background-color: var(--muted) !important;
+  color: var(--foreground);
+}
+
+/* Guarantee every hardcoded dark ink becomes crisp readable foreground in dark mode */
+:root[data-color-mode="dark"] .text-black,
+:root[data-color-mode="dark"] .text-slate-900,
+:root[data-color-mode="dark"] .text-slate-800,
+:root[data-color-mode="dark"] .text-gray-900,
+:root[data-color-mode="dark"] .text-gray-800,
+:root[data-color-mode="dark"] .text-zinc-900,
+:root[data-color-mode="dark"] .text-zinc-800,
+:root[data-color-mode="dark"] .text-neutral-900,
+:root[data-color-mode="dark"] .text-stone-900,
+:root[data-color-mode="dark"] .text-amber-950,
+:root[data-color-mode="dark"] .text-amber-900,
+:root[data-color-mode="dark"] [class*="text-[#2A1A10]"],
+:root[data-color-mode="dark"] [class*="text-[#2E1C12]"],
+:root[data-color-mode="dark"] [class*="text-[#2E2721]"],
+:root[data-color-mode="dark"] [class*="text-[#3B2518]"],
+:root[data-color-mode="dark"] [class*="text-[#4A3222]"],
+:root[data-color-mode="dark"] [class*="text-[#3A291D]"],
+:root[data-color-mode="dark"] [class*="text-[#332C26]"],
+:root[data-color-mode="dark"] [class*="text-[#23281A]"],
+:root[data-color-mode="dark"] [class*="text-[#1D1C2B]"],
+:root[data-color-mode="dark"] [class*="text-[#0f172a]"],
+:root[data-color-mode="dark"] [class*="text-[#334155]"],
+:root[data-color-mode="dark"] [class*="text-[#434E33]"] {
+  color: var(--foreground) !important;
+}
+
+:root[data-color-mode="dark"] .text-slate-700,
+:root[data-color-mode="dark"] .text-slate-600,
+:root[data-color-mode="dark"] .text-gray-700,
+:root[data-color-mode="dark"] .text-gray-600,
+:root[data-color-mode="dark"] .text-stone-700,
+:root[data-color-mode="dark"] .text-stone-600,
+:root[data-color-mode="dark"] [class*="text-[#6E5442]"],
+:root[data-color-mode="dark"] [class*="text-[#755B4A]"],
+:root[data-color-mode="dark"] [class*="text-[#7A5F4D]"],
+:root[data-color-mode="dark"] [class*="text-[#72665A]"],
+:root[data-color-mode="dark"] [class*="text-[#8A6D57]"],
+:root[data-color-mode="dark"] [class*="text-[#8E7461]"],
+:root[data-color-mode="dark"] [class*="text-[#6D594B]"],
+:root[data-color-mode="dark"] [class*="text-[#4E443B]"],
+:root[data-color-mode="dark"] [class*="text-[#475569]"],
+:root[data-color-mode="dark"] [class*="text-[#64748B]"] {
+  color: var(--muted-foreground) !important;
+}
+
+/* Form controls (inputs, textareas, selects) must always stay legible in dark mode */
+:root[data-color-mode="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+:root[data-color-mode="dark"] textarea,
+:root[data-color-mode="dark"] select {
+  color: var(--foreground);
+}
+
+:root[data-color-mode="dark"] input::placeholder,
+:root[data-color-mode="dark"] textarea::placeholder {
+  color: var(--muted-foreground) !important;
+  opacity: 0.78;
+}
+
+/* Protect contrast for solid primary/espresso buttons when dark mode runs */
+:root[data-color-mode="dark"] [class*="bg-[#4A3222]"]:not([class*="bg-[#4A3222]/"]),
+:root[data-color-mode="dark"] [class*="bg-[#3B2518]"]:not([class*="bg-[#3B2518]/"]),
+:root[data-color-mode="dark"] [class*="bg-[#3F372F]"]:not([class*="bg-[#3F372F]/"]) {
+  background-color: #5C3D28 !important;
+  border-color: rgba(246, 242, 234, 0.25) !important;
+  color: #FAF6EE !important;
+}
+
+/* Keep light gradients softly darkened in ALL dark modes */
+:root[data-color-mode="dark"] [class*="from-[#FAF6EE]"],
+:root[data-color-mode="dark"] [class*="from-[#F7F1E3]"],
+:root[data-color-mode="dark"] [class*="from-[#EFE2CB]"],
+:root[data-color-mode="dark"] [class*="from-[#FCF8EF]"],
+:root[data-color-mode="dark"] [class*="from-[#FFFDF9]"] {
+  background-image: linear-gradient(145deg, var(--card) 0%, var(--background) 100%) !important;
+}
+
+/* Protect borders in dark mode */
+:root[data-color-mode="dark"] [class*="border-[#D9CEBC]"],
+:root[data-color-mode="dark"] [class*="border-[#E3D5C1]"],
+:root[data-color-mode="dark"] [class*="border-[#DFD0BB]"],
+:root[data-color-mode="dark"] [class*="border-[#cbd5e1]"],
+:root[data-color-mode="dark"] [class*="border-[#e2e8f0]"] {
+  border-color: var(--border) !important;
+}
+
+/* High-contrast fix for Story Path & active buttons with bg-white inside dark cards */
+:root[data-color-mode="dark"] .surface .bg-white,
+:root[data-color-mode="dark"] .surface [class*="bg-white/"] {
+  background-color: var(--muted) !important;
+  color: var(--foreground) !important;
+}
+
+:root[data-color-mode="dark"] .surface {
+  color: var(--foreground);
+}
+
+/* Keep white-image cards, printed covers, speech bubbles, and reading sheets strictly crisp black-on-white */
+:root[data-color-mode="dark"] .keep-light-surface,
+:root[data-color-mode="dark"] [style*="background:#fff"],
+:root[data-color-mode="dark"] [style*="background: #fff"],
+:root[data-color-mode="dark"] [style*="background:#FFF"],
+:root[data-color-mode="dark"] [style*="background: #FFF"],
+:root[data-color-mode="dark"] [style*="background-color:#fff"],
+:root[data-color-mode="dark"] [style*="background-color: #fff"],
+:root[data-color-mode="dark"] [style*="background-color:#FFF"],
+:root[data-color-mode="dark"] [style*="background-color: #FFF"],
+:root[data-color-mode="dark"] [style*="background-color: rgb(255, 255, 255)"] {
+  background-color: #ffffff !important;
+  color: #1b1917 !important;
+}
+
+:root[data-color-mode="dark"] .keep-light-surface *,
+:root[data-color-mode="dark"] [style*="background-color:#fff"] *,
+:root[data-color-mode="dark"] [style*="background-color: #fff"] *,
+:root[data-color-mode="dark"] [style*="background-color: rgb(255, 255, 255)"] * {
+  color: #1b1917 !important;
+}
