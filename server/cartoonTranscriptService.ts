@@ -352,47 +352,61 @@ export async function transcribeCartoonEpisodeAudio(opts: {
       `- pronunciation: ${pronInstruction}`,
     ].join("\n");
 
-    const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
-      contents: [
-        {
-          inlineData: {
-            mimeType: "audio/mp3",
-            data: audioBuffer.toString("base64"),
-          },
-        },
-        { text: prompt },
-      ],
-      config: {
-        thinkingConfig: {
-          thinkingLevel: ThinkingLevel.LOW,
-        },
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            cues: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  startOffsetSec: { type: Type.NUMBER },
-                  endOffsetSec: { type: Type.NUMBER },
-                  text: { type: Type.STRING },
-                  translation: { type: Type.STRING },
-                  pronunciation: { type: Type.STRING },
+    const modelCandidates = ["gemini-2.5-flash", "gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    let rawText = "";
+    let lastErr: unknown = null;
+    for (const modelName of modelCandidates) {
+      try {
+        const reqConfig: Record<string, unknown> = {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              cues: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    startOffsetSec: { type: Type.NUMBER },
+                    endOffsetSec: { type: Type.NUMBER },
+                    text: { type: Type.STRING },
+                    translation: { type: Type.STRING },
+                    pronunciation: { type: Type.STRING },
+                  },
+                  required: ["startOffsetSec", "endOffsetSec", "text", "translation"],
                 },
-                required: ["startOffsetSec", "endOffsetSec", "text", "translation"],
               },
             },
+            required: ["cues"],
           },
-          required: ["cues"],
-        },
-      },
-    });
-
-    const rawText = (response.text ?? "").trim();
+        };
+        if (modelName === "gemini-4-hydrogen") {
+          reqConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+        }
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              inlineData: {
+                mimeType: "audio/mp3",
+                data: audioBuffer.toString("base64"),
+              },
+            },
+            { text: prompt },
+          ],
+          config: reqConfig,
+        });
+        const candidate = (response.text ?? "").trim();
+        if (candidate) {
+          rawText = candidate;
+          break;
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
     if (!rawText) {
+      if (lastErr) throw lastErr;
       throw new Error("EMPTY_TRANSCRIPT_RESPONSE");
     }
 

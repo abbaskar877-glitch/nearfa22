@@ -47,6 +47,7 @@ function RealCartoonPlayerPageInner() {
   const [seekRequest, setSeekRequest] = useState<CartoonSeekRequest | null>(null);
   const [transcribeStatus, setTranscribeStatus] = useState<"idle" | "loading" | "error">("idle");
   const transcribedAttemptRef = useRef<string | null>(null);
+  const autoRetryDoneRef = useRef<Set<string>>(new Set());
 
   const storageKey = scopedStorageKey(`lugha-real-cartoon-v2-${id}`, lang);
 
@@ -147,11 +148,19 @@ function RealCartoonPlayerPageInner() {
         if (hasCues) {
           queryClient.setQueryData(["real-cartoon-episode", lang, uiLang, id], updated);
           setTranscribeStatus("idle");
+        } else if (!autoRetryDoneRef.current.has(attemptKey)) {
+          autoRetryDoneRef.current.add(attemptKey);
+          window.setTimeout(() => void requestTranscription(targetEp, true), 2500);
         } else {
           setTranscribeStatus("error");
         }
       } catch {
-        setTranscribeStatus("error");
+        if (!autoRetryDoneRef.current.has(attemptKey)) {
+          autoRetryDoneRef.current.add(attemptKey);
+          window.setTimeout(() => void requestTranscription(targetEp, true), 3000);
+        } else {
+          setTranscribeStatus("error");
+        }
       }
     },
     [id, lang, queryClient, uiLang],
@@ -163,10 +172,10 @@ function RealCartoonPlayerPageInner() {
       setTranscribeStatus("idle");
       return;
     }
-    // Start automatic background subtitle synchronization right away (non-blocking)
+    // Start automatic background subtitle extraction immediately (non-blocking)
     const timer = window.setTimeout(() => {
       void requestTranscription(episode, false);
-    }, 300);
+    }, 200);
     return () => window.clearTimeout(timer);
   }, [episode, requestTranscription, timeline]);
 
@@ -256,10 +265,10 @@ function RealCartoonPlayerPageInner() {
         <>
           <div className="inline-flex items-center gap-2 rounded-xl border border-primary/25 bg-primary/10 px-3.5 py-2 text-xs font-medium text-primary">
             <LoaderCircle className="size-4 shrink-0 animate-spin" />
-            <span>جارٍ استخراج ومزامنة الحوار من الصوت الأصلي للكرتون…</span>
+            <span>جارٍ تجهيز الترجمة تلقائياً…</span>
           </div>
           <p className="text-[11.5px] text-muted-foreground">
-            يمكنك تشغيل الفيديو والاستماع للصوت الحقيقي الآن — ستظهر الترجمة تلقائياً فور اكتمال المزامنة.
+            شغّل الفيديو الآن — ستظهر الترجمة تلقائياً فور جاهزيتها.
           </p>
         </>
       ) : (
@@ -274,7 +283,7 @@ function RealCartoonPlayerPageInner() {
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium text-foreground shadow-xs transition hover:bg-muted"
           >
             <RefreshCw className="size-3.5" />
-            <span>استخراج ومزامنة الترجمة</span>
+            <span>إعادة تحميل الترجمة</span>
           </button>
         </>
       )}

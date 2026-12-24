@@ -80,15 +80,151 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 5500): Promise<T> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(url, { signal: controller?.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (!ct.includes("application/json")) throw new Error("Non-JSON response");
+    return (await res.json()) as T;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
+}
+
+async function buildFallbackStoryQuizData(
+  id: string,
+  lang: string,
+  uiLang: string,
+): Promise<StoryQuizPayload> {
+  const qs = new URLSearchParams({ lang, uiLang });
+  let title = "";
+  let arabicTitle = "";
+  let level = 0;
+  let targetLines: string[] = [];
+  let arabicLines: string[] = [];
+  let pronLines: string[] = [];
+
+  try {
+    const story = await fetchJsonWithTimeout<{
+      id?: string;
+      level?: number;
+      version?: { title?: string; lines?: string[]; pron?: string[] };
+      arabic?: { title?: string; lines?: string[] };
+    }>(`/api/story/${encodeURIComponent(id)}?${qs.toString()}`, 6000);
+    level = Number(story.level ?? 0) || 0;
+    title = String(story.version?.title ?? "");
+    arabicTitle = String(story.arabic?.title ?? "");
+    targetLines = Array.isArray(story.version?.lines) ? story.version.lines : [];
+    arabicLines = Array.isArray(story.arabic?.lines) ? story.arabic.lines : [];
+    pronLines = Array.isArray(story.version?.pron) ? story.version.pron : [];
+  } catch {
+    // continue using level word bank fallback below
+  }
+
+  const splitSents = (raw: string): string[] =>
+    raw
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(/(?<=[.!?؟。！？][”"»')\]}]*)\s*|(?<=[。！？])/u)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 6);
+
+  const sentences: StoryQuizSentence[] = [];
+  const seenSent = new Set<string>();
+  const minLen = Math.min(targetLines.length, arabicLines.length);
+  for (let i = 0; i < minLen && sentences.length < 12; i++) {
+    const tSents = splitSents(String(targetLines[i] ?? ""));
+    const aSents = splitSents(String(arabicLines[i] ?? ""));
+    const pSents = pronLines[i] ? splitSents(String(pronLines[i])) : [];
+    const pairs = Math.min(tSents.length, aSents.length);
+    for (let k = 0; k < pairs && sentences.length < 12; k++) {
+      const target = tSents[k];
+      const arabic = aSents[k];
+      if (!target || !arabic || target.length > 110 || arabic.length < 3 || seenSent.has(target)) {
+        continue;
+      }
+      seenSent.add(target);
+      sentences.push({ target, arabic, pron: pSents[k] ?? "" });
+    }
+  }
+
+  const joinedLower = targetLines.join(" ").toLowerCase();
+  const rawWordsRes = await fetchJsonWithTimeout<{
+    items?: Array<[string, string, string, ...unknown[]]>;
+  } | Array<[string, string, string, ...unknown[]]>>(
+    `/api/words?lang=${encodeURIComponent(lang)}&level=${level}&limit=260&uiLang=${encodeURIComponent(uiLang)}`,
+    6000,
+  ).catch(() => null);
+
+  const rows: Array<[string, string, string, ...unknown[]]> = Array.isArray(rawWordsRes)
+    ? rawWordsRes
+    : Array.isArray(rawWordsRes?.items)
+      ? rawWordsRes.items
+      : [];
+
+  const inStory: StoryQuizWord[] = [];
+  const extraPool: StoryQuizWord[] = [];
+  const seenWord = new Set<string>();
+
+  for (const row of rows) {
+    const word = String(row?.[0] ?? "").trim();
+    const pron = String(row?.[1] ?? "").trim();
+    const meaning = String(row?.[2] ?? "").trim();
+    const lower = word.toLowerCase();
+    if (!word || !meaning || seenWord.has(lower) || meaning.toLowerCase() === lower) continue;
+    seenWord.add(lower);
+    const ex = sentences.find((s) => s.target.toLowerCase().includes(lower));
+    const item: StoryQuizWord = {
+      word,
+      meaning,
+      pron,
+      context: ex?.target ?? "",
+      contextArabic: ex?.arabic ?? "",
+      examples: ex ? [{ target: ex.target, arabic: ex.arabic }] : [],
+    };
+    if (joinedLower && joinedLower.includes(lower)) {
+      inStory.push(item);
+    } else {
+      extraPool.push(item);
+    }
+  }
+
+  const words = [...inStory, ...extraPool].slice(0, 30);
+  if (words.length < 4) {
+    throw new Error("تعذر جلب بيانات الاختبار");
+  }
+
+  return {
+    storyId: id,
+    title: title || `قصة ${id}`,
+    arabicTitle: arabicTitle || title || "اختبار القصة",
+    level,
+    words,
+    sentences,
+  };
+}
+
 async function fetchStoryQuizData(
   id: string,
   lang: string,
   uiLang: string,
 ): Promise<StoryQuizPayload> {
   const qs = new URLSearchParams({ lang, uiLang });
-  const res = await fetch(`/api/story-quiz/${encodeURIComponent(id)}?${qs.toString()}`);
-  if (!res.ok) throw new Error("تعذر جلب بيانات الاختبار");
-  return (await res.json()) as StoryQuizPayload;
+  try {
+    const payload = await fetchJsonWithTimeout<StoryQuizPayload>(
+      `/api/story-quiz/${encodeURIComponent(id)}?${qs.toString()}`,
+      6500,
+    );
+    if (payload && Array.isArray(payload.words) && payload.words.length >= 2) {
+      return payload;
+    }
+  } catch {
+    // Fallback cleanly to client-side story + word bank assembly below
+  }
+  return buildFallbackStoryQuizData(id, lang, uiLang);
 }
 
 function buildQuizQuestions(data: StoryQuizPayload): StoryQuizQuestion[] {

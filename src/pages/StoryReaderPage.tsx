@@ -779,7 +779,7 @@ export function StoryReaderPage() {
             <div className="my-2 border-t border-border/45" />
             <div className="flex items-center justify-end">
               <Button asChild size="sm" variant="secondary" className="h-9 gap-1.5 rounded-xl text-xs font-bold">
-                <Link to={`/story-quiz/${id}`}>
+                <Link to={`/stories-path/${id}/quiz`}>
                   <Sparkles className="size-3.5 text-primary" />
                   <span>اختبار القصة (30 كلمة)</span>
                 </Link>

@@ -439,6 +439,109 @@ export function splitTextIntoAudioChunks(text: string, maxLen = MAX_CHUNK_LENGTH
   return chunks.length > 0 ? chunks : [clean];
 }
 
+let localApiTts404 = false;
+let audioUnlockInstalled = false;
+let activeUtterance: SpeechSynthesisUtterance | null = null;
+const dictApiCache = new Map<string, string | null>();
+const YOUDAO_LANG_MAP: Record<string, string> = {
+  en: "eng",
+  "en-us": "eng",
+  "en-gb": "eng",
+  zh: "zh",
+  "zh-cn": "zh",
+  ja: "jap",
+  ko: "ko",
+  fr: "fr",
+};
+
+function installAudioUnlockOnce(): void {
+  if (audioUnlockInstalled || typeof window === "undefined") return;
+  audioUnlockInstalled = true;
+  const unlock = () => {
+    try {
+      const a = new Audio(
+        "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+      );
+      a.volume = 0;
+      const p = a.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {
+      // ignore
+    }
+    try {
+      if (typeof window.speechSynthesis !== "undefined") {
+        window.speechSynthesis.getVoices();
+      }
+    } catch {
+      // ignore
+    }
+    window.removeEventListener("pointerdown", unlock, true);
+    window.removeEventListener("touchstart", unlock, true);
+    window.removeEventListener("click", unlock, true);
+  };
+  window.addEventListener("pointerdown", unlock, true);
+  window.addEventListener("touchstart", unlock, true);
+  window.addEventListener("click", unlock, true);
+}
+
+installAudioUnlockOnce();
+
+function cancelSpeechFallback(): void {
+  activeUtterance = null;
+  try {
+    if (typeof window !== "undefined" && typeof window.speechSynthesis !== "undefined") {
+      window.speechSynthesis.cancel();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function speakWithBrowserFallback(
+  text: string,
+  langCode: string,
+  rate: number,
+  myToken: number,
+  callbacks: { onPlay: () => void; onEnded: () => void },
+): boolean {
+  if (typeof window === "undefined" || typeof window.speechSynthesis === "undefined") {
+    return false;
+  }
+  const clean = text.trim();
+  if (!clean) return false;
+  try {
+    cancelSpeechFallback();
+    const synth = window.speechSynthesis;
+    const exactLang = normalizeExactTtsLang(langCode);
+    const baseLang = exactLang.split("-")[0].toLowerCase();
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = exactLang;
+    u.rate = Math.max(0.7, Math.min(1.25, rate || 0.95));
+    const voices = synth.getVoices();
+    const match =
+      voices.find((v) => v.lang.toLowerCase() === exactLang.toLowerCase()) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(baseLang));
+    if (match) u.voice = match;
+    u.onstart = () => {
+      if (activeSessionToken === myToken) callbacks.onPlay();
+    };
+    u.onend = () => {
+      if (activeUtterance === u) activeUtterance = null;
+      if (activeSessionToken === myToken) callbacks.onEnded();
+    };
+    u.onerror = () => {
+      if (activeUtterance === u) activeUtterance = null;
+      if (activeSessionToken === myToken) callbacks.onEnded();
+    };
+    activeUtterance = u;
+    callbacks.onPlay();
+    synth.speak(u);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isStaticHost(): boolean {
   if (typeof window === "undefined") return false;
   const host = window.location.hostname.toLowerCase();
@@ -486,6 +589,9 @@ async function fetchValidAudioBlob(url: string, timeoutMs: number): Promise<Blob
       signal: controller?.signal,
       cache: "force-cache",
     });
+    if (res.status === 404 && url.startsWith("/api/tts")) {
+      localApiTts404 = true;
+    }
     if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     if (contentType && !contentType.startsWith("audio/") && !contentType.includes("octet-stream")) {
@@ -557,21 +663,10 @@ export async function fetchAudioBlobUrl(
     const remoteTimeout = style === "podcast" ? 12000 : 7500;
 
     let blob: Blob;
-    if (isStaticHost()) {
-      blob = await fetchValidAudioBlob(`${CANONICAL_TTS_ORIGIN}/api/tts?${query}`, remoteTimeout);
+    if (isStaticHost() || localApiTts404) {
+      throw new Error("Local /api/tts unavailable");
     } else {
-      try {
-        blob = await fetchValidAudioBlob(`/api/tts?${query}`, localTimeout);
-      } catch (localErr) {
-        if (typeof window !== "undefined" && window.location.origin !== CANONICAL_TTS_ORIGIN) {
-          blob = await fetchValidAudioBlob(
-            `${CANONICAL_TTS_ORIGIN}/api/tts?${query}`,
-            remoteTimeout,
-          );
-        } else {
-          throw localErr;
-        }
-      }
+      blob = await fetchValidAudioBlob(`/api/tts?${query}`, Math.min(localTimeout, 4800));
     }
 
     return cacheBlobUrl(cacheKey, blob);
@@ -673,6 +768,7 @@ function teardownAudioElement(audio: HTMLAudioElement | null) {
 
 export function stopAudio(): void {
   activeSessionToken += 1;
+  cancelSpeechFallback();
   if (activeSequenceTimer !== null) {
     clearTimeout(activeSequenceTimer);
     activeSequenceTimer = null;
@@ -737,6 +833,12 @@ export async function playBufferedAudioUrl(
   const bufferDelayMs = Math.max(0, opts.bufferDelayMs ?? 0);
   const audio = new Audio();
   audio.preload = "auto";
+  try {
+    (audio as HTMLAudioElement & { referrerPolicy?: string }).referrerPolicy = "no-referrer";
+  } catch {
+    // ignore
+  }
+  audio.setAttribute("referrerpolicy", "no-referrer");
   audio.preservesPitch = true;
   audio.playbackRate = rate;
   audio.src = url;
@@ -959,7 +1061,50 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
       engineState.isBuffering = false;
       emitEngineState();
     } catch {
-      failCleanly();
+      if (activeSessionToken !== myToken) return;
+      const gLang = normalizeGoogleTtsVocabLang(lang);
+      const directGttsUrl = buildDirectGoogleTtsVocabUrl(chunks[idx], gLang);
+      const gttsOk = await playFreshVocabAudioUrl(
+        directGttsUrl,
+        myToken,
+        playbackRate,
+        {
+          onPlay: () => {
+            if (activeSessionToken !== myToken) return;
+            engineState.isBuffering = false;
+            engineState.isPlaying = true;
+            emitEngineState();
+            if (!notifiedStart) {
+              notifiedStart = true;
+              opts.onStart?.();
+            }
+          },
+          onEnded: () => {
+            if (activeSessionToken !== myToken) return;
+            void playChunkAt(idx + 1);
+          },
+          onError: () => {},
+        },
+      );
+      if (gttsOk || activeSessionToken !== myToken) return;
+
+      const spoke = speakWithBrowserFallback(chunks[idx], lang, playbackRate, myToken, {
+        onPlay: () => {
+          if (activeSessionToken !== myToken) return;
+          engineState.isBuffering = false;
+          engineState.isPlaying = true;
+          emitEngineState();
+          if (!notifiedStart) {
+            notifiedStart = true;
+            opts.onStart?.();
+          }
+        },
+        onEnded: () => {
+          if (activeSessionToken !== myToken) return;
+          void playChunkAt(idx + 1);
+        },
+      });
+      if (!spoke) failCleanly();
     }
   };
 
@@ -1261,6 +1406,50 @@ function waitForVocabCanPlay(audio: HTMLAudioElement, timeoutMs = 4500): Promise
   });
 }
 
+async function fetchDictionaryApiEnglishAudio(cleanWord: string): Promise<string | null> {
+  const key = cleanWord.trim().toLowerCase();
+  if (!key || /\s/.test(key) || !/^[a-z'-]+$/.test(key)) return null;
+  if (dictApiCache.has(key)) return dictApiCache.get(key) ?? null;
+  try {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 3000) : null;
+    try {
+      const res = await fetch(
+        `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`,
+        { signal: controller?.signal },
+      );
+      if (!res.ok) {
+        dictApiCache.set(key, null);
+        return null;
+      }
+      const data = (await res.json()) as Array<{ phonetics?: Array<{ audio?: string }> }>;
+      const list = Array.isArray(data) ? data : [];
+      for (const entry of list) {
+        for (const p of entry.phonetics ?? []) {
+          const a = (p.audio || "").trim();
+          if (a && /^https?:\/\//i.test(a)) {
+            dictApiCache.set(key, a);
+            return a;
+          }
+        }
+      }
+      dictApiCache.set(key, null);
+      return null;
+    } finally {
+      if (timer !== null) window.clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+function buildYoudaoDictVocabUrl(cleanWord: string, rawLang: string): string | null {
+  const base = rawLang.split("-")[0] || "";
+  const le = YOUDAO_LANG_MAP[rawLang] ?? YOUDAO_LANG_MAP[base];
+  if (!le) return null;
+  return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(cleanWord)}&le=${encodeURIComponent(le)}`;
+}
+
 async function playFreshVocabAudioUrl(
   url: string,
   myToken: number,
@@ -1273,11 +1462,17 @@ async function playFreshVocabAudioUrl(
 ): Promise<boolean> {
   if (activeSessionToken !== myToken) return false;
 
-  const audio = new Audio(url);
+  const audio = new Audio();
   audio.preload = "auto";
+  try {
+    (audio as HTMLAudioElement & { referrerPolicy?: string }).referrerPolicy = "no-referrer";
+  } catch {
+    // ignore
+  }
   audio.setAttribute("referrerpolicy", "no-referrer");
   applyPitchPreservation(audio);
   audio.playbackRate = playbackRate;
+  audio.src = url;
 
   let finished = false;
   const cleanupHandlers = () => {
@@ -1287,29 +1482,26 @@ async function playFreshVocabAudioUrl(
     audio.onerror = null;
   };
 
-  try {
-    await waitForVocabCanPlay(audio);
-  } catch {
-    cleanupHandlers();
-    teardownAudioElement(audio);
-    return false;
-  }
-
-  if (activeSessionToken !== myToken) {
-    cleanupHandlers();
-    teardownAudioElement(audio);
-    return false;
-  }
-
+  // Start playback immediately on direct URLs to preserve mobile user gestures,
+  // and wait cleanly only for brief buffering if needed.
   return await new Promise<boolean>((resolve) => {
     const settle = (ok: boolean) => {
       if (finished) return;
       finished = true;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
       resolve(ok);
     };
 
+    const timeoutId = window.setTimeout(() => {
+      if (activeAudioEl === audio) activeAudioEl = null;
+      cleanupHandlers();
+      teardownAudioElement(audio);
+      settle(false);
+    }, 3800);
+
     audio.onplay = () => {
       if (activeSessionToken !== myToken) return;
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
       callbacks.onPlay();
       settle(true);
     };
@@ -1321,11 +1513,11 @@ async function playFreshVocabAudioUrl(
     audio.onerror = () => {
       if (activeAudioEl === audio) activeAudioEl = null;
       cleanupHandlers();
+      teardownAudioElement(audio);
       settle(false);
     };
 
     try {
-      audio.currentTime = 0;
       applyPitchPreservation(audio);
       audio.playbackRate = playbackRate;
     } catch {
@@ -1333,12 +1525,15 @@ async function playFreshVocabAudioUrl(
     }
 
     activeAudioEl = audio;
-    void audio.play().catch(() => {
-      if (activeAudioEl === audio) activeAudioEl = null;
-      cleanupHandlers();
-      teardownAudioElement(audio);
-      settle(false);
-    });
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        if (activeAudioEl === audio) activeAudioEl = null;
+        cleanupHandlers();
+        teardownAudioElement(audio);
+        settle(false);
+      });
+    }
   });
 }
 
@@ -1448,57 +1643,70 @@ export function playVocabularyAudio(
     return;
   }
 
-  // Build ordered ultra-fast candidates (same-origin first -> /api/tts -> canonical origin)
   const proxyVocabUrl = buildProxyGoogleTtsVocabUrl(cleanWord, googleLang);
   const directApiTtsUrl = buildOnlineTtsUrl(cleanWord, rawLang);
-  const candidates: string[] = [proxyVocabUrl, directApiTtsUrl];
-  if (
-    typeof window !== "undefined" &&
-    !isStaticHost() &&
-    window.location.origin !== CANONICAL_TTS_ORIGIN
-  ) {
-    candidates.push(
-      `${CANONICAL_TTS_ORIGIN}/api/tts/vocab?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(cleanWord)}`,
-    );
-  }
-  candidates.push(buildDirectGoogleTtsVocabUrl(cleanWord, googleLang));
+  const directGoogleUrl = buildDirectGoogleTtsVocabUrl(cleanWord, googleLang);
+  const youdaoUrl = buildYoudaoDictVocabUrl(cleanWord, rawLang);
 
-  // Kick off background gesture-safe playback using first candidate directly on `<audio>`
-  // so the very first click plays instantly within the active user gesture!
+  const candidates: string[] = [];
+  if (!isStaticHost() && !localApiTts404) {
+    candidates.push(proxyVocabUrl);
+  }
+  // Real Google Translate MP3 works directly with no-referrer even on static/404 hosts
+  candidates.push(directGoogleUrl);
+  if (youdaoUrl) candidates.push(youdaoUrl);
+  if (!isStaticHost() && !localApiTts404) {
+    candidates.push(directApiTtsUrl);
+  }
+
   void (async () => {
-    // 1. Try direct same-origin `/api/tts/vocab` immediately inside audio element (fastest start)
-    const firstOk = await playFreshVocabAudioUrl(proxyVocabUrl, myToken, ttsRate, callbacks);
-    if (firstOk || activeSessionToken !== myToken) {
-      // Warm blob cache silently for 0ms repeat taps
-      if (firstOk) {
-        void fetchValidAudioBlob(proxyVocabUrl, 4500)
-          .then((b) => cacheVocabBlobUrl(cacheKey, b))
-          .catch(() => {});
+    // For single English words, try real human pronunciation from dictionaryapi.dev first if local TTS is unavailable
+    if (baseLang === "en" && (isStaticHost() || localApiTts404)) {
+      const humanUrl = await fetchDictionaryApiEnglishAudio(cleanWord);
+      if (humanUrl && activeSessionToken === myToken) {
+        const humanOk = await playFreshVocabAudioUrl(humanUrl, myToken, 1.0, callbacks);
+        if (humanOk || activeSessionToken !== myToken) return;
       }
-      return;
     }
 
-    // 2. Fallback through remaining fast candidates
-    for (let i = 1; i < candidates.length; i++) {
+    for (let i = 0; i < candidates.length; i++) {
       if (activeSessionToken !== myToken) return;
       const url = candidates[i];
       if (!url) continue;
-      if (url.startsWith("/") || url.startsWith(CANONICAL_TTS_ORIGIN)) {
+
+      if (url.startsWith("/api/tts")) {
         try {
-          const blob = await fetchValidAudioBlob(url, 5500);
+          const blob = await fetchValidAudioBlob(url, 3200);
           if (activeSessionToken !== myToken) return;
           const bUrl = cacheVocabBlobUrl(cacheKey, blob);
           const ok = await playFreshVocabAudioUrl(bUrl, myToken, ttsRate, callbacks);
           if (ok || activeSessionToken !== myToken) return;
           continue;
         } catch {
-          // try direct audio URL below
+          continue;
         }
       }
+
       const ok = await playFreshVocabAudioUrl(url, myToken, ttsRate, callbacks);
       if (ok || activeSessionToken !== myToken) return;
     }
 
-    callbacks.onError();
+    // Final English human MP3 check if local proxy failed mid-flight
+    if (baseLang === "en" && activeSessionToken === myToken) {
+      const humanUrl = await fetchDictionaryApiEnglishAudio(cleanWord);
+      if (humanUrl && activeSessionToken === myToken) {
+        const humanOk = await playFreshVocabAudioUrl(humanUrl, myToken, 1.0, callbacks);
+        if (humanOk || activeSessionToken !== myToken) return;
+      }
+    }
+
+    // Final clean browser speech fallback so users are never stuck without audio
+    const spoke = speakWithBrowserFallback(cleanWord, rawLang, ttsRate, myToken, {
+      onPlay: callbacks.onPlay,
+      onEnded: callbacks.onEnded,
+    });
+    if (!spoke) {
+      callbacks.onError();
+    }
   })();
 }
