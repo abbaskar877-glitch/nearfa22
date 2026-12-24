@@ -27,9 +27,8 @@ import { emitNiEvent } from "../lib/niCompanion";
 import {
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
-  pickBestSpeechVoice,
+  playVocabularyAudio,
   resolveEffectiveSpeechLang,
-  speak,
   SPEECH_LOCALE,
   stopAllSpeech,
   type TtsVoiceId,
@@ -38,6 +37,7 @@ import {
 } from "../lib/prefs";
 import { storyQuery, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
 import { splitStoryIntoLines } from "../lib/storyLines";
 import { cn } from "../lib/utils";
 
@@ -159,7 +159,6 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
   const rafRef = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioBucketRef = useRef<"slow" | "norm" | null>(null);
-  const uttRef = useRef<SpeechSynthesisUtterance | null>(null);
   const lastLineRef = useRef<{ text: string; idx: number } | null>(null);
   const rateRef = useRef<StorySpeed>(rate);
   const queueRef = useRef<Array<{ text: string; idx: number }>>([]);
@@ -188,13 +187,6 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
       } catch {
         // ignore
       }
-    }
-    if (uttRef.current) {
-      uttRef.current.onstart = null;
-      uttRef.current.onboundary = null;
-      uttRef.current.onend = null;
-      uttRef.current.onerror = null;
-      uttRef.current = null;
     }
   };
 
@@ -265,85 +257,16 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
         }
       };
 
-      const speakChunkBrowserFallback = (chunkIdx: number) => {
-        const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-        if (!synth) {
-          if (runIdRef.current === myRun) {
-            queueRef.current = [];
-            activeGroupRef.current = null;
-            setPlaying(null);
-            setPlayingGroup(null);
-            setCursor(null);
-            setError("تعذر تشغيل الصوت حالياً.");
-          }
-          return;
-        }
+      const handleAudioFailure = () => {
         if (runIdRef.current !== myRun) return;
-        if (chunkIdx >= chunks.length) {
-          finishLine();
-          return;
-        }
-        const [fromIdx, toIdx] = chunks[chunkIdx];
-        const charStart = tokens[fromIdx].start;
-        const chunkText = lineText.slice(charStart, tokens[toIdx].end);
-        const effectiveLang = resolveEffectiveSpeechLang(chunkText, speechLang);
-        const utt = new SpeechSynthesisUtterance(chunkText);
-        uttRef.current = utt;
-        utt.lang = effectiveLang;
-        utt.rate = activeSpeed;
-        const voiceInfo = getAiVoiceInfo(ttsVoice);
-        utt.pitch = voiceInfo.gender === "female" ? 1.04 : 0.94;
-        const voice = pickBestSpeechVoice(synth.getVoices(), effectiveLang, voiceInfo.gender);
-        if (voice) utt.voice = voice;
-
-        let gotBoundary = false;
-        const stepFallback = (wordIdx: number) => {
-          if (runIdRef.current !== myRun || gotBoundary || wordIdx > toIdx) return;
-          setCursor({ line: lineIdx, word: wordIdx });
-          timerRef.current = setTimeout(
-            () => stepFallback(wordIdx + 1),
-            estimateWordSeconds(tokens[wordIdx].text, activeSpeed) * 1000,
-          );
-        };
-
-        utt.onstart = () => {
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          setCursor({ line: lineIdx, word: fromIdx });
-          timerRef.current = setTimeout(
-            () => stepFallback(fromIdx + 1),
-            estimateWordSeconds(tokens[fromIdx].text, activeSpeed) * 1000,
-          );
-        };
-
-        utt.onboundary = (ev) => {
-          if (runIdRef.current !== myRun) return;
-          if (ev.name && ev.name !== "word") return;
-          gotBoundary = true;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          const idx = findWordIndexAtChar(tokens, charStart + ev.charIndex);
-          setCursor({ line: lineIdx, word: Math.min(toIdx, Math.max(fromIdx, idx)) });
-        };
-
-        utt.onend = () => {
-          if (uttRef.current === utt) uttRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          speakChunkBrowserFallback(chunkIdx + 1);
-        };
-
-        utt.onerror = (ev) => {
-          if (uttRef.current === utt) uttRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          setPlaying(null);
-          setCursor(null);
-          if (ev.error !== "canceled" && ev.error !== "interrupted") {
-            setError("تعذر تشغيل الصوت. تأكد من توفر الصوت على جهازك.");
-          }
-        };
-
-        synth.speak(utt);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        queueRef.current = [];
+        activeGroupRef.current = null;
+        setPlaying(null);
+        setPlayingGroup(null);
+        setCursor(null);
+        notifyAudioOffline();
+        setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
       };
 
       const playNeuralChunk = async (chunkIdx: number) => {
@@ -437,9 +360,11 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
               audioBucketRef.current = null;
             }
             if (runIdRef.current !== myRun) return;
-            speakChunkBrowserFallback(chunkIdx);
+            handleAudioFailure();
           };
 
+          await waitForAudioCanPlayThrough(audio);
+          if (runIdRef.current !== myRun) return;
           await audio.play();
           if (runIdRef.current !== myRun) {
             audio.onplay = null;
@@ -459,7 +384,7 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
           }
         } catch {
           if (runIdRef.current !== myRun) return;
-          speakChunkBrowserFallback(chunkIdx);
+          handleAudioFailure();
         }
       };
 
@@ -501,8 +426,6 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
       } else if (lastLineRef.current && lastLineRef.current.idx === playing) {
         startSingleLine(lastLineRef.current.text, lastLineRef.current.idx, rate);
       }
-    } else if (uttRef.current && playing !== null && lastLineRef.current) {
-      startSingleLine(lastLineRef.current.text, lastLineRef.current.idx, rate);
     }
   }, [rate, playing, startSingleLine]);
 
@@ -714,7 +637,9 @@ export function StoryReaderPage() {
       }
       setSelectedWord({ word: clean, lineIdx, wordIdx, context });
       if (snap.sound && snap.playing === null) {
-        speak(clean, snap.active, snap.speed, `story-word-${lineIdx}-${wordIdx}-${clean}`);
+        playVocabularyAudio(clean, snap.active, {
+          key: `story-word-${lineIdx}-${wordIdx}-${clean}`,
+        });
       }
     },
     [],
@@ -1299,7 +1224,7 @@ export function StoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === wordKey) {
                         stopAllSpeech();
                       } else {
-                        speak(selectedWord.word, prefs.active, speed, wordKey);
+                        playVocabularyAudio(selectedWord.word, prefs.active, { key: wordKey });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

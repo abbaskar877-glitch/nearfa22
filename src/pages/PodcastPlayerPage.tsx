@@ -32,8 +32,8 @@ import {
 } from "../lib/podcasts";
 import {
   fetchNeuralTtsBlobUrl,
+  playVocabularyAudio,
   scopedStorageKey,
-  speak,
   SPEECH_LOCALE,
   stopAllSpeech,
   usePrefs,
@@ -41,6 +41,7 @@ import {
 } from "../lib/prefs";
 import { podcastEpisodeQuery, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { notifyAudioOffline, stopAudio, waitForAudioCanPlayThrough } from "../utils/audioEngine";
 import { recordStudyActivity } from "../lib/studyActivity";
 import { cn } from "../lib/utils";
 
@@ -268,13 +269,7 @@ function PodcastPlayerPageInner() {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
-    }
+    stopAudio();
     if (audioRef.current) {
       const a = audioRef.current;
       a.onplay = null;
@@ -559,75 +554,10 @@ function PodcastPlayerPageInner() {
         if (runIdRef.current !== myRun || !isPlayingRef.current) return;
         setIsBuffering(false);
 
-        const playWithBrowserSpeechFallback = (fallbackText: string, onDone: () => void) => {
-          if (typeof window === "undefined" || !window.speechSynthesis) {
-            stopAudioEngine();
-            setAudioError("تعذر تشغيل الصوت على هذا المتصفح حالياً. اضغط تشغيل لإعادة المحاولة.");
-            return;
-          }
-          try {
-            window.speechSynthesis.cancel();
-            const utter = new SpeechSynthesisUtterance(fallbackText);
-            utter.lang = speechLang;
-            utter.rate = Math.max(0.7, Math.min(1.25, speedRef.current));
-            const voices = window.speechSynthesis.getVoices();
-            const base = speechLang.toLowerCase().split("-")[0];
-            const match =
-              voices.find((v) => v.lang.toLowerCase().startsWith(speechLang.toLowerCase())) ??
-              voices.find((v) => v.lang.toLowerCase().startsWith(base));
-            if (match) utter.voice = match;
-            const startedAt = Date.now();
-            const estMs = Math.max(
-              1000,
-              tokens
-                .slice(fromIdx, toIdx + 1)
-                .reduce((acc, tk) => acc + estimatePodcastWordSec(tk.text, speedRef.current) * 1000, 0),
-            );
-            setActiveWordIdx(fromIdx);
-            if (fallbackTimerRef.current !== null) window.clearInterval(fallbackTimerRef.current);
-            fallbackTimerRef.current = window.setInterval(() => {
-              if (runIdRef.current !== myRun || !isPlayingRef.current) {
-                if (fallbackTimerRef.current !== null) {
-                  window.clearInterval(fallbackTimerRef.current);
-                  fallbackTimerRef.current = null;
-                }
-                return;
-              }
-              const frac = Math.min(0.98, (Date.now() - startedAt) / estMs);
-              const span = Math.max(1, toIdx - fromIdx + 1);
-              setLineProgressFrac(Math.min(1, (fromIdx + frac * span) / Math.max(1, tokens.length)));
-              setActiveWordIdx(Math.min(toIdx, fromIdx + Math.floor(frac * span)));
-            }, 90);
-            utter.onend = () => {
-              if (fallbackTimerRef.current !== null) {
-                window.clearInterval(fallbackTimerRef.current);
-                fallbackTimerRef.current = null;
-              }
-              if (runIdRef.current === myRun && isPlayingRef.current) {
-                onDone();
-              }
-            };
-            utter.onerror = () => {
-              if (fallbackTimerRef.current !== null) {
-                window.clearInterval(fallbackTimerRef.current);
-                fallbackTimerRef.current = null;
-              }
-              if (runIdRef.current === myRun) {
-                stopAudioEngine();
-                setAudioError("تعذر تشغيل الصوت حالياً. اضغط تشغيل لإعادة المحاولة.");
-              }
-            };
-            window.speechSynthesis.speak(utter);
-          } catch {
-            stopAudioEngine();
-            setAudioError("تعذر تشغيل الصوت حالياً. اضغط تشغيل لإعادة المحاولة.");
-          }
-        };
-
         if (!blobUrl) {
-          playWithBrowserSpeechFallback(chunkText, () => {
-            void playTurn(lineIdx, chunkIdx + 1);
-          });
+          stopAudioEngine();
+          notifyAudioOffline();
+          setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
           return;
         }
 
@@ -727,18 +657,20 @@ function PodcastPlayerPageInner() {
           }
           if (audioRef.current === audio) audioRef.current = null;
           if (runIdRef.current !== myRun) return;
-          playWithBrowserSpeechFallback(chunkText, () => {
-            void playTurn(lineIdx, chunkIdx + 1);
-          });
+          stopAudioEngine();
+          notifyAudioOffline();
+          setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
         };
 
         try {
+          await waitForAudioCanPlayThrough(audio);
+          if (runIdRef.current !== myRun || !isPlayingRef.current) return;
           await audio.play();
         } catch {
           if (runIdRef.current !== myRun) return;
-          playWithBrowserSpeechFallback(chunkText, () => {
-            void playTurn(lineIdx, chunkIdx + 1);
-          });
+          stopAudioEngine();
+          notifyAudioOffline();
+          setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
         }
       };
 
@@ -867,7 +799,7 @@ function PodcastPlayerPageInner() {
     }
     setSelectedWord({ word: clean, lineIdx, wordIdx, context });
     if (prefs.sound) {
-      speak(clean, lang, 0.9, `pod-word-${lineIdx}-${wordIdx}`);
+      playVocabularyAudio(clean, lang, { key: `pod-word-${lineIdx}-${wordIdx}` });
     }
   };
 
@@ -1433,7 +1365,7 @@ function PodcastPlayerPageInner() {
                     <button
                       type="button"
                       aria-label={`استمع إلى ${v.term}`}
-                      onClick={() => speak(v.term, lang, 0.9, `pod-hl-${i}`)}
+                      onClick={() => playVocabularyAudio(v.term, lang, { key: `pod-hl-${i}` })}
                       className="grid size-8 place-items-center rounded-xl bg-secondary text-foreground"
                     >
                       <Volume2 className="size-3.5" />
@@ -1492,7 +1424,7 @@ function PodcastPlayerPageInner() {
                     onClick={() => {
                       const wKey = `pod-popup-${selectedWord.word}`;
                       if (speech.isPlaying && speech.activeKey === wKey) stopAllSpeech();
-                      else speak(selectedWord.word, lang, 0.88, wKey);
+                      else playVocabularyAudio(selectedWord.word, lang, { key: wKey });
                     }}
                     className="h-8 gap-1 rounded-lg px-2.5 text-[11px] whitespace-nowrap"
                   >

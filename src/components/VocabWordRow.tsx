@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Check, LoaderCircle, Plus, RotateCcw, Search, Square, Trash2, Volume2, X } from "lucide-react";
 import { MarkDifficultButton } from "./MarkDifficultButton";
 import type { CustomVocabKind } from "../lib/customVocab";
-import { replaySpeech, speak, stopAllSpeech, useSpeechPlayback } from "../lib/prefs";
+import { playVocabularyAudio, replaySpeech, stopAllSpeech, useSpeechPlayback } from "../lib/prefs";
 import type { ReviewItemDraft } from "../lib/reviewStore";
 import { buildHighlightSegments } from "../lib/smartSearch";
 import { cn } from "../lib/utils";
@@ -451,7 +451,7 @@ export function VocabWordRow({
           type="button"
           aria-label={`استمع: ${target}`}
           onClick={() =>
-            isSpeakingThis ? stopAllSpeech() : speak(target, lang, 0.9, speechKey)
+            isSpeakingThis ? stopAllSpeech() : playVocabularyAudio(target, lang, { key: speechKey })
           }
           className={cn(
             "grid size-10 shrink-0 place-items-center rounded-full transition active:scale-90",

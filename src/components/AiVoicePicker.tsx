@@ -1,34 +1,43 @@
 import { useEffect } from "react";
-import { Check, Volume2, X } from "lucide-react";
+import { Check, LoaderCircle, Square, Volume2, X } from "lucide-react";
 import {
-  AI_VOICES,
   getCurrentUiLang,
-  getLangInfo,
-  getLocalizedAiVoiceInfo,
   getLocalizedLangName,
-  speak,
-  stopAllSpeech,
   type TtsVoiceId,
   usePrefs,
 } from "../lib/prefs";
 import { cn } from "../lib/utils";
+import {
+  previewVoiceSample,
+  stopAudio,
+  TTS_SPEED_OPTIONS,
+  useAudioEngine,
+  useTtsSpeed,
+  type TtsSpeedOption,
+} from "../utils/audioEngine";
 
-const VOICE_SAMPLE_TEXT: Record<string, string> = {
-  en: "Hello! Welcome to your daily lesson.",
-  "en-gb": "Hello! Lovely to see you today.",
-  es: "¡Hola! Bienvenido a tu lección diaria.",
-  fr: "Bonjour ! Bienvenue dans votre leçon.",
-  de: "Hallo! Willkommen zu deiner Lektion.",
-  it: "Ciao! Benvenuto alla tua lezione.",
-  ru: "Привет! Добро пожаловать на урок.",
-  tr: "Merhaba! Dersine hoş geldin.",
-  ja: "こんにちは！今日のレッスンを始めましょう。",
-  ko: "안녕하세요! 오늘 수업을 시작해 볼까요?",
-  zh: "你好！欢迎来到今天的课程。",
-  fa: "سلام! به درس امروز خوش آمدید.",
-  ar: "مرحباً! أهلاً بك في درسك اليوم.",
-  pt: "Olá! Bem-vindo à sua aula.",
-};
+const VOICE_OPTIONS: Array<{
+  id: TtsVoiceId;
+  labelAr: string;
+  labelEn: string;
+  descAr: string;
+  descEn: string;
+}> = [
+  {
+    id: "m1",
+    labelAr: "صوت واضح (رجل)",
+    labelEn: "Clear Voice (Male)",
+    descAr: "بث صوتي بشري طبيعي عبر الإنترنت",
+    descEn: "Natural online human voice",
+  },
+  {
+    id: "f1",
+    labelAr: "صوت واضح (امرأة)",
+    labelEn: "Clear Voice (Female)",
+    descAr: "بث صوتي بشري طبيعي عبر الإنترنت",
+    descEn: "Natural online human voice",
+  },
+];
 
 export function AiVoicePickerSheet({
   open,
@@ -40,14 +49,14 @@ export function AiVoicePickerSheet({
   sampleText?: string;
 }) {
   const [prefs, updatePrefs] = usePrefs();
-  const langInfo = getLangInfo(prefs.active);
+  const [speed, setSpeed] = useTtsSpeed();
+  const audio = useAudioEngine();
+  const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
   const activeLangName = getLocalizedLangName(prefs.active, prefs.uiLang);
-  const maleVoices = AI_VOICES.filter((v) => v.gender === "male").map((v) =>
-    getLocalizedAiVoiceInfo(v.id, prefs.uiLang),
-  );
-  const femaleVoices = AI_VOICES.filter((v) => v.gender === "female").map((v) =>
-    getLocalizedAiVoiceInfo(v.id, prefs.uiLang),
-  );
+  const selectedId: TtsVoiceId = prefs.ttsVoice.startsWith("f") ? "f1" : "m1";
+  const isPreviewActive =
+    Boolean(audio.activeKey && audio.activeKey.startsWith("voice-preview-")) &&
+    (audio.isPlaying || audio.isBuffering);
 
   useEffect(() => {
     if (!open) return;
@@ -61,20 +70,27 @@ export function AiVoicePickerSheet({
   if (!open) return null;
 
   const handleSelectVoice = (voiceId: TtsVoiceId) => {
-    stopAllSpeech();
     updatePrefs({ ttsVoice: voiceId });
-    const text =
-      (sampleText && sampleText.trim()) ||
-      VOICE_SAMPLE_TEXT[prefs.active] ||
-      VOICE_SAMPLE_TEXT.en;
-    speak(text, prefs.active, 0.92, `voice-preview-${voiceId}-${prefs.active}`);
+    previewVoiceSample(prefs.active, voiceId, sampleText);
+  };
+
+  const handleTogglePreview = () => {
+    if (isPreviewActive) {
+      stopAudio();
+    } else {
+      previewVoiceSample(prefs.active, selectedId, sampleText);
+    }
+  };
+
+  const handleSelectSpeed = (next: TtsSpeedOption) => {
+    setSpeed(next);
   };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="اختيار صوت الذكاء الاصطناعي"
+      aria-label={isAr ? "إعدادات الصوت والنطق" : "Voice & Audio Settings"}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
@@ -84,81 +100,110 @@ export function AiVoicePickerSheet({
       >
         <div className="flex items-center justify-between border-b border-border/60 px-5 py-4">
           <div>
-            <h2 className="text-base font-bold">صوت القارئ (الذكاء الاصطناعي)</h2>
+            <h2 className="text-base font-bold">
+              {isAr ? "إعدادات الصوت والنطق" : "Voice & Audio Settings"}
+            </h2>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              يُطبّق على التطبيق كله · معاينة بصوت {activeLangName}
+              {isAr
+                ? `صوت بشري واضح عبر الإنترنت · ${activeLangName}`
+                : `Clear online human voice · ${activeLangName}`}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={isAr ? "إغلاق" : "Close"}
             className="grid size-9 place-items-center rounded-full bg-muted text-muted-foreground transition hover:text-foreground"
           >
             <X className="size-4" />
           </button>
         </div>
 
-        <div className="max-h-[75dvh] space-y-4 overflow-y-auto px-5 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+        <div className="max-h-[75dvh] space-y-5 overflow-y-auto px-5 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+          {/* Real Voice Preview */}
           <div>
-            <p className="mb-2 text-xs font-semibold text-muted-foreground">أصوات الأولاد (٣ أصوات)</p>
-            <div className="grid grid-cols-1 gap-2">
-              {maleVoices.map((voice) => {
-                const active = prefs.ttsVoice === voice.id;
+            <button
+              type="button"
+              onClick={handleTogglePreview}
+              className={cn(
+                "flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-2xl px-4 py-3 text-sm font-bold transition active:scale-[0.99]",
+                isPreviewActive
+                  ? "bg-muted text-foreground ring-1 ring-primary/40"
+                  : "bg-primary text-primary-foreground shadow-sm hover:opacity-95",
+              )}
+            >
+              {audio.isBuffering && isPreviewActive ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : isPreviewActive ? (
+                <Square className="size-4 fill-current" />
+              ) : (
+                <Volume2 className="size-4" />
+              )}
+              <span>
+                {audio.isBuffering && isPreviewActive
+                  ? isAr
+                    ? "جارٍ تحميل الصوت..."
+                    : "Loading audio..."
+                  : isPreviewActive
+                    ? isAr
+                      ? "إيقاف المعاينة"
+                      : "Stop preview"
+                    : isAr
+                      ? `معاينة الصوت الحقيقي (${activeLangName})`
+                      : `Preview Clear Voice (${activeLangName})`}
+              </span>
+            </button>
+          </div>
+
+          {/* Playback Speed Toggle */}
+          <div>
+            <p className="mb-2 text-xs font-semibold text-muted-foreground">
+              {isAr ? "سرعة القراءة" : "Playback Speed"}
+            </p>
+            <div
+              role="group"
+              aria-label={isAr ? "سرعة القراءة" : "Playback Speed"}
+              className="grid grid-cols-3 gap-1.5 rounded-2xl border border-border bg-muted/60 p-1"
+            >
+              {TTS_SPEED_OPTIONS.map((opt) => {
+                const active = speed === opt;
+                const label = opt === 1.0 ? "1.0x" : `${opt}x`;
                 return (
                   <button
-                    key={voice.id}
+                    key={opt}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => handleSelectVoice(voice.id)}
+                    onClick={() => handleSelectSpeed(opt)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-right transition active:scale-[0.99]",
+                      "inline-flex h-10 items-center justify-center rounded-xl text-sm font-bold tabular-nums transition active:scale-[0.98]",
                       active
-                        ? "border-primary bg-primary/10 text-foreground"
-                        : "border-border bg-background/60 hover:bg-muted/60",
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
                     )}
                   >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        className={cn(
-                          "grid size-9 shrink-0 place-items-center rounded-xl",
-                          active
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted text-muted-foreground",
-                        )}
-                      >
-                        <Volume2 className="size-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold">
-                          {voice.name}{" "}
-                          <span className="text-[11px] font-medium text-muted-foreground">
-                            · {voice.genderLabel}
-                          </span>
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">{voice.tag}</p>
-                      </div>
-                    </div>
-                    {active && <Check className="size-4 shrink-0 text-primary" />}
+                    {label}
                   </button>
                 );
               })}
             </div>
           </div>
 
+          {/* Simple Real Voice Tone Switch */}
           <div>
-            <p className="mb-2 text-xs font-semibold text-muted-foreground">أصوات البنات (٣ أصوات)</p>
+            <p className="mb-2 text-xs font-semibold text-muted-foreground">
+              {isAr ? "نبرة الصوت" : "Voice Tone"}
+            </p>
             <div className="grid grid-cols-1 gap-2">
-              {femaleVoices.map((voice) => {
-                const active = prefs.ttsVoice === voice.id;
+              {VOICE_OPTIONS.map((opt) => {
+                const active = selectedId === opt.id;
                 return (
                   <button
-                    key={voice.id}
+                    key={opt.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => handleSelectVoice(voice.id)}
+                    onClick={() => handleSelectVoice(opt.id)}
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-right transition active:scale-[0.99]",
+                      "flex w-full items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 text-start transition active:scale-[0.99]",
                       active
                         ? "border-primary bg-primary/10 text-foreground"
                         : "border-border bg-background/60 hover:bg-muted/60",
@@ -176,13 +221,10 @@ export function AiVoicePickerSheet({
                         <Volume2 className="size-4" />
                       </span>
                       <div className="min-w-0">
-                        <p className="text-sm font-bold">
-                          {voice.name}{" "}
-                          <span className="text-[11px] font-medium text-muted-foreground">
-                            · {voice.genderLabel}
-                          </span>
+                        <p className="text-sm font-bold">{isAr ? opt.labelAr : opt.labelEn}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {isAr ? opt.descAr : opt.descEn}
                         </p>
-                        <p className="text-[11px] text-muted-foreground">{voice.tag}</p>
                       </div>
                     </div>
                     {active && <Check className="size-4 shrink-0 text-primary" />}
@@ -198,6 +240,8 @@ export function AiVoicePickerSheet({
 }
 
 export function getVoiceTriggerLabel(ttsVoiceId?: string): string {
-  const info = getLocalizedAiVoiceInfo(ttsVoiceId, getCurrentUiLang());
-  return `${info.name} (${info.genderLabel})`;
+  const isAr = (getCurrentUiLang() || "ar").split("-")[0] === "ar";
+  const isFemale = typeof ttsVoiceId === "string" && ttsVoiceId.startsWith("f");
+  if (isAr) return isFemale ? "صوت واضح (امرأة)" : "صوت واضح (رجل)";
+  return isFemale ? "Clear (Female)" : "Clear (Male)";
 }

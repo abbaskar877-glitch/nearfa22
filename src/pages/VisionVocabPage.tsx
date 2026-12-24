@@ -21,7 +21,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { isWordInNotebook, saveWordToNotebook } from "../lib/notebookStore";
-import { getLangInfo, getLocalizedLangName, speak, usePrefs } from "../lib/prefs";
+import { getLangInfo, getLocalizedLangName, playVocabularyAudio, speak, usePrefs } from "../lib/prefs";
 import { RTL_LANGS } from "../lib/questions";
 import { cn } from "../lib/utils";
 
@@ -1092,7 +1092,7 @@ export function VisionVocabPage() {
                     >
                       <button
                         type="button"
-                        onClick={() => speak(item.word, lang)}
+                        onClick={() => playVocabularyAudio(item.word, lang)}
                         aria-label={`استماع: ${item.word}`}
                         className="grid size-10 place-items-center rounded-xl bg-muted text-foreground transition active:scale-90"
                       >
@@ -1183,7 +1183,7 @@ export function VisionVocabPage() {
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => speak(rw.word, lang)}
+                                onClick={() => playVocabularyAudio(rw.word, lang)}
                                 aria-label={`استماع: ${rw.word}`}
                                 className="grid size-8 place-items-center rounded-lg bg-background text-foreground transition active:scale-90"
                               >

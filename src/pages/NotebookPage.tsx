@@ -22,7 +22,7 @@ import {
   useNotebookEntries,
   type NotebookEntry,
 } from "../lib/notebookStore";
-import { speak, usePrefs } from "../lib/prefs";
+import { playVocabularyAudio, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 
 type NotebookFilter = "all" | "learning" | "mastered" | "stories";
@@ -343,7 +343,11 @@ export function NotebookPage() {
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => speak(currentCard.word, prefs.active, 1, `nb-card-${currentCard.id}`)}
+                onClick={() =>
+                  playVocabularyAudio(currentCard.word, prefs.active, {
+                    key: `nb-card-${currentCard.id}`,
+                  })
+                }
                 className="gap-1.5"
               >
                 <Volume2 className="size-3.5" />
@@ -473,7 +477,11 @@ export function NotebookPage() {
                       variant="ghost"
                       size="icon"
                       aria-label={`استمع لكلمة ${item.word}`}
-                      onClick={() => speak(item.word, prefs.active, 1, `nb-item-${item.id}`)}
+                      onClick={() =>
+                        playVocabularyAudio(item.word, prefs.active, {
+                          key: `nb-item-${item.id}`,
+                        })
+                      }
                       className="size-8 rounded-full"
                     >
                       <Volume2 className="size-4" />

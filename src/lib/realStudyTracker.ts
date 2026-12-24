@@ -12,6 +12,7 @@ import {
   Timestamp,
   where,
 } from "firebase/firestore";
+import { isAudioEnginePlaying } from "../utils/audioEngine";
 import { getTodayDateKey } from "./analytics";
 import { AUTH_CHANGE_EVENT, getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
 import { auth, db, hasFirebaseCloudAccess } from "./firebase";
@@ -683,7 +684,7 @@ export function classifyStudyContext(pathname: string): {
 
 function hasActivePlayingMediaElement(): boolean {
   if (typeof document === "undefined") return false;
-  if (typeof window !== "undefined" && window.speechSynthesis?.speaking) {
+  if (isAudioEnginePlaying()) {
     return true;
   }
   const mediaEls = document.querySelectorAll("video, audio");

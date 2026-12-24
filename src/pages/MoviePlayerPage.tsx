@@ -208,13 +208,6 @@ export function MoviePlayerPage() {
         // ignore
       }
     }
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
-    }
     stopAllSpeech();
     setTtsLineIdx(null);
     setTtsWordIdx(-1);

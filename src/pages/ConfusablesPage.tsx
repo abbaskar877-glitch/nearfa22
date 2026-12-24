@@ -20,6 +20,7 @@ import { Button } from "../components/ui/button";
 import {
   getLangInfo,
   getLocalizedLangName,
+  playVocabularyAudio,
   speak,
   stopAllSpeech,
   usePrefs,
@@ -482,7 +483,9 @@ export function ConfusablesPage() {
 
                               <button
                                 type="button"
-                                onClick={() => speak(stripParens(side.word), activeLang, 0.84)}
+                                onClick={() =>
+                                  playVocabularyAudio(stripParens(side.word), activeLang)
+                                }
                                 aria-label={`نطق ${side.word}`}
                                 className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-foreground transition hover:border-primary/50 hover:text-primary active:scale-95"
                               >

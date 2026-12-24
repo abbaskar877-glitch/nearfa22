@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Lightbulb, Snail, Square, Volume2 } from "lucide-react";
-import { speak, stopAllSpeech, useSpeechPlayback } from "../lib/prefs";
+import { playVocabularyAudio, stopAllSpeech, useSpeechPlayback } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import { isRtlText, resolveVisualMeta } from "../lib/writingPracticeData";
 
@@ -78,7 +78,9 @@ export function WordPictureCard({
             <button
               type="button"
               onClick={() =>
-                isPlayingNormal ? stopAllSpeech() : speak(word, lang, 0.88, normalKey)
+                isPlayingNormal
+                  ? stopAllSpeech()
+                  : playVocabularyAudio(word, lang, { key: normalKey })
               }
               className={cn(
                 "inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 text-xs font-bold transition active:scale-95 whitespace-nowrap",
@@ -93,7 +95,11 @@ export function WordPictureCard({
 
             <button
               type="button"
-              onClick={() => (isPlayingSlow ? stopAllSpeech() : speak(word, lang, 0.6, slowKey))}
+              onClick={() =>
+                isPlayingSlow
+                  ? stopAllSpeech()
+                  : playVocabularyAudio(word, lang, { rate: 0.78, key: slowKey })
+              }
               className={cn(
                 "inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border px-3.5 text-xs font-semibold transition active:scale-95 whitespace-nowrap",
                 isPlayingSlow

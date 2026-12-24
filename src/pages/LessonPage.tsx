@@ -40,7 +40,14 @@ import {
   usePathProgress,
   type PathNode,
 } from "../lib/path";
-import { getLangInfo, getLocalizedLangName, speak, stopAllSpeech, usePrefs } from "../lib/prefs";
+import {
+  getLangInfo,
+  getLocalizedLangName,
+  playVocabularyAudio,
+  speak,
+  stopAllSpeech,
+  usePrefs,
+} from "../lib/prefs";
 import { pathStageQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
 import { useStageKeys } from "../lib/stageKeys";
@@ -993,7 +1000,7 @@ function LearnWordsView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => speak(word.target, lang, 0.9, `path-teach-${word.key}`)}
+                onClick={() => playVocabularyAudio(word.target, lang, { key: `path-teach-${word.key}` })}
                 className="flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95"
               >
                 <Volume2 className="size-4" />
@@ -1001,7 +1008,12 @@ function LearnWordsView({
               </button>
               <button
                 type="button"
-                onClick={() => speak(word.target, lang, 0.62, `path-teach-slow-${word.key}`)}
+                onClick={() =>
+                  playVocabularyAudio(word.target, lang, {
+                    rate: 0.78,
+                    key: `path-teach-slow-${word.key}`,
+                  })
+                }
                 aria-label="نطق بطيء"
                 className="flex h-10 items-center gap-1 rounded-xl bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition active:scale-95"
               >

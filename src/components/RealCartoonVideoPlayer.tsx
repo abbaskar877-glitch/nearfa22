@@ -27,7 +27,7 @@ import {
   RealCartoonEpisodeSummary,
   saveMusicIsolationPref,
 } from "../lib/cartoons";
-import { fetchNeuralTtsBlobUrl, getCurrentUiLang, speak } from "../lib/prefs";
+import { fetchNeuralTtsBlobUrl, getCurrentUiLang, playVocabularyAudio, speak } from "../lib/prefs";
 import { createVocalIsolatorGraph, VocalIsolatorGraph } from "../lib/vocalIsolator";
 import { cn } from "../lib/utils";
 import { CartoonTheaterSvg, CartoonThumbnailSvg } from "./CartoonSceneArt";
@@ -1022,13 +1022,6 @@ function AnimatedCartoonVideoPlayer({
         // ignore
       }
     }
-    if (typeof window !== "undefined" && window.speechSynthesis?.speaking) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
-    }
     setIsPlaying(false);
     setIsBuffering(false);
   }, []);
@@ -1267,23 +1260,7 @@ function AnimatedCartoonVideoPlayer({
           // ignore
         }
       }
-      try {
-        const blobUrl = await fetchNeuralTtsBlobUrl(
-          wordText,
-          lang,
-          0.9,
-          speaker === "b" ? "b" : "a",
-        );
-        if (blobUrl) {
-          const a = new Audio(blobUrl);
-          wordAudioRef.current = a;
-          void a.play().catch(() => {});
-          return;
-        }
-      } catch {
-        // fallback to speechSynthesis
-      }
-      speak(wordText, lang, 0.9);
+      playVocabularyAudio(wordText, lang, { key: `cartoon-word-${lineIdx}-${tokenIdx}` });
     },
     [lang],
   );
@@ -1589,13 +1566,6 @@ function VideoCartoonPlayerImpl({
         a.pause();
         a.removeAttribute("src");
         a.load();
-      } catch {
-        // ignore
-      }
-    }
-    if (typeof window !== "undefined" && window.speechSynthesis?.speaking) {
-      try {
-        window.speechSynthesis.cancel();
       } catch {
         // ignore
       }
@@ -2218,23 +2188,7 @@ function VideoCartoonPlayerImpl({
           // ignore
         }
       }
-      try {
-        const blobUrl = await fetchNeuralTtsBlobUrl(
-          wordText,
-          lang,
-          0.9,
-          speaker === "b" ? "b" : "a",
-        );
-        if (blobUrl) {
-          const a = new Audio(blobUrl);
-          wordAudioRef.current = a;
-          void a.play().catch(() => {});
-          return;
-        }
-      } catch {
-        // fallback
-      }
-      speak(wordText, lang, 0.9);
+      playVocabularyAudio(wordText, lang, { key: `cartoon-word-${lineIdx}-${tokenIdx}` });
     },
     [lang],
   );

@@ -37,6 +37,7 @@ import {
   usePrefs,
 } from "../lib/prefs";
 import { sfx } from "../lib/questions";
+import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
 import {
   speakingVideoDetailQuery,
   speakingVideosCatalogQuery,
@@ -214,13 +215,6 @@ export function SpeakingVideoPlayerPage() {
         // ignore
       }
     }
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
-    }
     stopAllSpeech();
     setIsPlayingScene(false);
     setSpeakingSpeaker(null);
@@ -293,6 +287,7 @@ export function SpeakingVideoPlayerPage() {
 
         return await new Promise<boolean>((resolve) => {
           const audio = new Audio(blobUrl);
+          audio.preload = "auto";
           audio.preservesPitch = true;
           audio.playbackRate = Math.min(1.6, Math.max(0.55, rate));
           audioRef.current = audio;
@@ -303,36 +298,26 @@ export function SpeakingVideoPlayerPage() {
           };
           audio.onerror = () => {
             if (audioRef.current === audio) audioRef.current = null;
+            notifyAudioOffline();
             resolve(false);
           };
-          audio.play().catch(() => {
-            if (audioRef.current === audio) audioRef.current = null;
-            resolve(false);
-          });
+          void waitForAudioCanPlayThrough(audio)
+            .then(() => {
+              if (playTokenRef.current !== token) {
+                resolve(false);
+                return;
+              }
+              return audio.play();
+            })
+            .catch(() => {
+              if (audioRef.current === audio) audioRef.current = null;
+              notifyAudioOffline();
+              resolve(false);
+            });
         });
       } catch {
-        // Fallback to browser SpeechSynthesis
-        if (
-          playTokenRef.current !== token ||
-          typeof window === "undefined" ||
-          !window.speechSynthesis
-        ) {
-          return false;
-        }
-        return await new Promise<boolean>((resolve) => {
-          try {
-            window.speechSynthesis.cancel();
-            const utt = new SpeechSynthesisUtterance(line.text);
-            const langKey = normalizeSpeechLangKey(lang);
-            utt.lang = SPEECH_LOCALE[langKey] ?? SPEECH_LOCALE[lang] ?? "en-US";
-            utt.rate = Math.min(1.6, Math.max(0.6, rate));
-            utt.onend = () => resolve(playTokenRef.current === token);
-            utt.onerror = () => resolve(false);
-            window.speechSynthesis.speak(utt);
-          } catch {
-            resolve(false);
-          }
-        });
+        if (playTokenRef.current === token) notifyAudioOffline();
+        return false;
       }
     },
     [lang],

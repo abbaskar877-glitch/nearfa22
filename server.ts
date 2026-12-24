@@ -132,7 +132,7 @@ import {
   getListeningListResponse,
 } from "./server/multilingualCartoonsService.ts";
 import { enrichCartoonEpisodeWithGlosses } from "./server/cartoonGlossService.ts";
-import { synthesizeMaleSpeech } from "./server/ttsService.ts";
+import { synthesizeMaleSpeech, synthesizeWithGoogleTranslateTts } from "./server/ttsService.ts";
 import {
   createEnglishDictHelper,
   enrichStoryPronForEnglish,
@@ -3703,9 +3703,9 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
-    const text = String(req.query.text ?? "").trim();
-    const lang = String(req.query.lang ?? "en");
-    const rate = Number(req.query.rate ?? 0.9);
+    const text = String(req.query.q ?? req.query.text ?? "").trim();
+    const lang = String(req.query.tl ?? req.query.lang ?? "en");
+    const rate = Number(req.query.rate ?? 1.0);
     const rawVoice = typeof req.query.voice === "string" ? req.query.voice.trim() : "m1";
     const voice = rawVoice || "m1";
     const style = req.query.style === "podcast" ? "podcast" : "default";
@@ -3739,6 +3739,43 @@ async function startServer() {
       res.send(buffer);
     } catch {
       res.status(503).json({ error: "تعذر توليد الصوت حالياً" });
+    }
+  });
+
+  app.options("/api/tts/vocab", (_req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
+    res.setHeader("Access-Control-Max-Age", "86400");
+    res.sendStatus(204);
+  });
+
+  app.get("/api/tts/vocab", ttsLimiter, async (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
+    const text = String(req.query.q ?? req.query.text ?? "").trim().slice(0, 120);
+    const rawLang = String(req.query.tl ?? req.query.lang ?? "en").trim().toLowerCase().replace(/_/g, "-");
+    if (!text) {
+      res.status(400).json({ error: "الكلمة مطلوبة" });
+      return;
+    }
+    try {
+      const normalizedLang =
+        rawLang === "en-gb" || rawLang === "en-uk"
+          ? "en-gb"
+          : rawLang.split("-")[0] || "en";
+      const result = await synthesizeWithGoogleTranslateTts(text, normalizedLang);
+      if (!result) {
+        res.status(503).json({ error: "تعذر تحميل نطق الكلمة حالياً" });
+        return;
+      }
+      res.setHeader("Content-Type", result.contentType);
+      res.setHeader("Content-Length", String(result.buffer.length));
+      res.setHeader("Cache-Control", "public, max-age=604800");
+      res.send(result.buffer);
+    } catch {
+      res.status(503).json({ error: "تعذر تحميل نطق الكلمة حالياً" });
     }
   });
 

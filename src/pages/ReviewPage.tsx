@@ -26,6 +26,7 @@ import { emitNiEvent } from "../lib/niCompanion";
 import {
   getLangInfo,
   getLocalizedLangName,
+  playVocabularyAudio,
   speak,
   stopAllSpeech,
   usePrefs,
@@ -474,7 +475,9 @@ function ReviewPageInner({
                       if (speech.isPlaying && speech.activeKey === key) {
                         stopAllSpeech();
                       } else {
-                        speak(currentTodayCard.target, currentTodayCard.lang || lang, 0.9, key);
+                        playVocabularyAudio(currentTodayCard.target, currentTodayCard.lang || lang, {
+                          key,
+                        });
                       }
                     }}
                     className="h-8 rounded-xl px-3 text-xs gap-1.5"
@@ -496,12 +499,10 @@ function ReviewPageInner({
                     size="sm"
                     variant="outline"
                     onClick={() =>
-                      speak(
-                        currentTodayCard.target,
-                        currentTodayCard.lang || lang,
-                        0.62,
-                        `today-slow-${currentTodayCard.id}`,
-                      )
+                      playVocabularyAudio(currentTodayCard.target, currentTodayCard.lang || lang, {
+                        rate: 0.78,
+                        key: `today-slow-${currentTodayCard.id}`,
+                      })
                     }
                     className="h-8 rounded-xl px-2.5 text-xs gap-1"
                   >
@@ -606,7 +607,9 @@ function ReviewPageInner({
                           onClick={() =>
                             isActive
                               ? stopAllSpeech()
-                              : speak(item.target, item.lang || lang, 0.9, `today-list-${item.id}`)
+                              : playVocabularyAudio(item.target, item.lang || lang, {
+                                  key: `today-list-${item.id}`,
+                                })
                           }
                           className={cn(
                             "grid size-8 place-items-center rounded-full transition",
@@ -804,7 +807,7 @@ function ReviewPageInner({
                       if (speech.isPlaying && speech.activeKey === key) {
                         stopAllSpeech();
                       } else {
-                        speak(cleanText, currentCard.lang || "en", 0.9, key);
+                        playVocabularyAudio(cleanText, currentCard.lang || lang, { key });
                       }
                     }}
                     className="h-8 rounded-xl px-3 text-xs gap-1.5"
@@ -827,11 +830,10 @@ function ReviewPageInner({
                     size="sm"
                     variant="outline"
                     onClick={() =>
-                      speak(
+                      playVocabularyAudio(
                         currentCard.target.replace(/\.{3,}/g, "blank"),
-                        currentCard.lang || "en",
-                        0.6,
-                        `rev-slow-${currentCard.id}`,
+                        currentCard.lang || lang,
+                        { rate: 0.78, key: `rev-slow-${currentCard.id}` },
                       )
                     }
                     className="h-8 rounded-xl px-2.5 text-xs gap-1"
@@ -881,7 +883,9 @@ function ReviewPageInner({
                           </span>
                           <button
                             type="button"
-                            onClick={() => speak(currentCard.answerEn!, currentCard.lang || lang, 0.88)}
+                            onClick={() =>
+                              playVocabularyAudio(currentCard.answerEn!, currentCard.lang || lang)
+                            }
                             aria-label="استمع للإجابة"
                             className="grid size-6 shrink-0 place-items-center rounded text-muted-foreground hover:text-foreground"
                           >
@@ -1148,11 +1152,10 @@ function ReviewPageInner({
                           onClick={() =>
                             isActive
                               ? stopAllSpeech()
-                              : speak(
+                              : playVocabularyAudio(
                                   item.target.replace(/\.{3,}/g, "blank"),
                                   item.lang || lang,
-                                  0.9,
-                                  `rev-list-${item.id}`,
+                                  { key: `rev-list-${item.id}` },
                                 )
                           }
                           className={cn(

@@ -61,24 +61,16 @@ import {
   setNiAudioMuted,
 } from "../lib/niSounds";
 import { usePrefs } from "../lib/prefs";
+import { playAudio } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 import { hasBottomNav } from "./BottomNav";
 import { NiRobot } from "./NiRobot";
 
 function speakEnglishUtterance(text: string) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-  window.dispatchEvent(new Event("nearfa-learning-pulse"));
-  try {
-    window.speechSynthesis.cancel();
-    const clean = text.replace(/[^\p{L}\p{N}\s'.,!?-]/gu, "").trim();
-    if (!clean) return;
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.lang = "en-US";
-    utter.rate = 0.92;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore speechSynthesis failures
-  }
+  if (typeof window === "undefined") return;
+  const clean = text.replace(/[^\p{L}\p{N}\s'.,!?-]/gu, "").trim();
+  if (!clean) return;
+  playAudio(clean, { lang: "en" });
 }
 
 function renderFormattedLine(line: string, lineKey: string) {

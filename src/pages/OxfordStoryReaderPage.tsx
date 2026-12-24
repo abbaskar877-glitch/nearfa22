@@ -33,10 +33,9 @@ import {
   type DecodedSpeechHandle,
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
-  pickBestSpeechVoice,
   playDecodedSpeechUrl,
+  playVocabularyAudio,
   resolveEffectiveSpeechLang,
-  speak,
   SPEECH_LOCALE,
   stopAllSpeech,
   type TtsVoiceId,
@@ -45,6 +44,7 @@ import {
 } from "../lib/prefs";
 import { type StoryFull, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { notifyAudioOffline } from "../utils/audioEngine";
 import { splitStoryIntoLines } from "../lib/storyLines";
 import { cn } from "../lib/utils";
 
@@ -169,7 +169,6 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
   const rafRef = useRef<number | null>(null);
   const audioRef = useRef<DecodedSpeechHandle | null>(null);
   const audioBucketRef = useRef<"slow" | "norm" | null>(null);
-  const uttRef = useRef<SpeechSynthesisUtterance | null>(null);
   const lastLineRef = useRef<{ text: string; idx: number } | null>(null);
   const rateRef = useRef<StorySpeed>(rate);
   const queueRef = useRef<Array<{ text: string; idx: number }>>([]);
@@ -193,13 +192,6 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
       } catch {
         // ignore
       }
-    }
-    if (uttRef.current) {
-      uttRef.current.onstart = null;
-      uttRef.current.onboundary = null;
-      uttRef.current.onend = null;
-      uttRef.current.onerror = null;
-      uttRef.current = null;
     }
   };
 
@@ -270,86 +262,16 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
         }
       };
 
-      const speakChunkBrowserFallback = (chunkIdx: number) => {
-        const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-        if (!synth) {
-          if (runIdRef.current === myRun) {
-            queueRef.current = [];
-            allModeRef.current = false;
-            setPlaying(null);
-            setPlayingAll(false);
-            setCursor(null);
-            setError("تعذر تشغيل الصوت حالياً.");
-          }
-          return;
-        }
+      const handleAudioFailure = () => {
         if (runIdRef.current !== myRun) return;
-        if (chunkIdx >= chunks.length) {
-          finishLine();
-          return;
-        }
-        const [fromIdx, toIdx] = chunks[chunkIdx];
-        const charStart = tokens[fromIdx].start;
-        const chunkText = lineText.slice(charStart, tokens[toIdx].end);
-        const effectiveLang = resolveEffectiveSpeechLang(chunkText, speechLang);
-        const utt = new SpeechSynthesisUtterance(chunkText);
-        uttRef.current = utt;
-        utt.lang = effectiveLang;
-        utt.rate = activeSpeed;
-        const voiceInfo = getAiVoiceInfo(ttsVoice);
-        utt.pitch = voiceInfo.gender === "female" ? 1.04 : 0.94;
-        const voice = pickBestSpeechVoice(synth.getVoices(), effectiveLang, voiceInfo.gender);
-        if (voice) utt.voice = voice;
-
-        let gotBoundary = false;
-        const stepFallback = (wordIdx: number) => {
-          if (runIdRef.current !== myRun || gotBoundary || wordIdx > toIdx) return;
-          setCursor({ line: lineIdx, word: wordIdx });
-          timerRef.current = setTimeout(
-            () => stepFallback(wordIdx + 1),
-            estimateWordSeconds(tokens[wordIdx].text, activeSpeed) * 1000,
-          );
-        };
-
-        utt.onstart = () => {
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          setCursor({ line: lineIdx, word: fromIdx });
-          timerRef.current = setTimeout(
-            () => stepFallback(fromIdx + 1),
-            estimateWordSeconds(tokens[fromIdx].text, activeSpeed) * 1000,
-          );
-        };
-
-        utt.onboundary = (ev) => {
-          if (runIdRef.current !== myRun) return;
-          if (ev.name && ev.name !== "word") return;
-          gotBoundary = true;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          const idx = findWordIndexAtChar(tokens, charStart + ev.charIndex);
-          setCursor({ line: lineIdx, word: Math.min(toIdx, Math.max(fromIdx, idx)) });
-        };
-
-        utt.onend = () => {
-          if (uttRef.current === utt) uttRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          speakChunkBrowserFallback(chunkIdx + 1);
-        };
-
-        utt.onerror = (ev) => {
-          if (uttRef.current === utt) uttRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          setPlaying(null);
-          setPlayingAll(false);
-          setCursor(null);
-          if (ev.error !== "canceled" && ev.error !== "interrupted") {
-            setError("تعذر تشغيل الصوت.");
-          }
-        };
-
-        synth.speak(utt);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        queueRef.current = [];
+        allModeRef.current = false;
+        setPlaying(null);
+        setPlayingAll(false);
+        setCursor(null);
+        notifyAudioOffline();
+        setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
       };
 
       const playNeuralChunk = async (chunkIdx: number) => {
@@ -440,7 +362,7 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
                 audioBucketRef.current = null;
               }
               if (runIdRef.current !== myRun) return;
-              speakChunkBrowserFallback(chunkIdx);
+              handleAudioFailure();
             },
           });
           if (runIdRef.current !== myRun) {
@@ -454,7 +376,7 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
           }
         } catch {
           if (runIdRef.current !== myRun) return;
-          speakChunkBrowserFallback(chunkIdx);
+          handleAudioFailure();
         }
       };
 
@@ -496,8 +418,6 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
       } else if (lastLineRef.current && lastLineRef.current.idx === playing) {
         startSingleLine(lastLineRef.current.text, lastLineRef.current.idx, rate);
       }
-    } else if (uttRef.current && playing !== null && lastLineRef.current) {
-      startSingleLine(lastLineRef.current.text, lastLineRef.current.idx, rate);
     }
   }, [rate, playing, startSingleLine]);
 
@@ -680,7 +600,9 @@ export function OxfordStoryReaderPage() {
       }
       setSelectedWord({ word: clean, lineIdx, wordIdx, context });
       if (snap.sound && snap.playing === null) {
-        speak(clean, snap.active, snap.speed, `ox-story-word-${lineIdx}-${wordIdx}-${clean}`);
+        playVocabularyAudio(clean, snap.active, {
+          key: `ox-story-word-${lineIdx}-${wordIdx}-${clean}`,
+        });
       }
     },
     [],
@@ -817,7 +739,11 @@ export function OxfordStoryReaderPage() {
                   >
                     <button
                       type="button"
-                      onClick={() => speak(w.target, prefs.active, speed, `ox-unit-vocab-${idx}`)}
+                      onClick={() =>
+                        playVocabularyAudio(w.target, prefs.active, {
+                          key: `ox-unit-vocab-${idx}`,
+                        })
+                      }
                       className="min-w-0 flex-1 text-start"
                     >
                       <span
@@ -840,7 +766,11 @@ export function OxfordStoryReaderPage() {
                       <button
                         type="button"
                         aria-label={`استمع لكلمة ${w.target}`}
-                        onClick={() => speak(w.target, prefs.active, speed, `ox-unit-vocab-${idx}`)}
+                        onClick={() =>
+                          playVocabularyAudio(w.target, prefs.active, {
+                            key: `ox-unit-vocab-${idx}`,
+                          })
+                        }
                         className="grid size-8 place-items-center rounded-lg bg-muted text-muted-foreground hover:text-foreground"
                       >
                         <Volume2 className="size-3.5" />
@@ -1242,7 +1172,7 @@ export function OxfordStoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === wordKey) {
                         stopAllSpeech();
                       } else {
-                        speak(selectedWord.word, prefs.active, speed, wordKey);
+                        playVocabularyAudio(selectedWord.word, prefs.active, { key: wordKey });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

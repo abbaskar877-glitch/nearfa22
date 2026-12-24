@@ -31,6 +31,7 @@ import { oxfordWordsCatalogQuery } from "../lib/oxfordData";
 import {
   getLangInfo,
   getLocalizedLangName,
+  playVocabularyAudio,
   speak,
   stopAllSpeech,
   usePrefs,
@@ -1096,7 +1097,11 @@ export function WordsPage() {
                           onClick={() =>
                             isSpeakingThis
                               ? stopAllSpeech()
-                              : speak(item.target, item.lang || lang, 0.9, speechKey)
+                              : item.kind === "sentence"
+                                ? speak(item.target, item.lang || lang, 0.9, speechKey)
+                                : playVocabularyAudio(item.target, item.lang || lang, {
+                                    key: speechKey,
+                                  })
                           }
                           className={cn(
                             "grid size-9 shrink-0 place-items-center rounded-full transition active:scale-90",

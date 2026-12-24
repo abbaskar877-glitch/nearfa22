@@ -37,7 +37,6 @@ import {
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
   getLocalizedLangName,
-  pickBestSpeechVoice,
   speak,
   SPEECH_LOCALE,
   stopAllSpeech,
@@ -46,6 +45,7 @@ import {
   useSpeechPlayback,
 } from "../lib/prefs";
 import { wordLookupQuery } from "../lib/queries";
+import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
 import { splitStorySentences } from "../lib/storyLines";
 import { toggleStoryLibraryFlag, type StoryLibraryMeta } from "../lib/storyLibrary";
 import { cn } from "../lib/utils";
@@ -151,7 +151,6 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const uttRef = useRef<SpeechSynthesisUtterance | null>(null);
   const queueRef = useRef<Array<{ text: string; idx: number }>>([]);
   const rateRef = useRef<StorySpeed>(rate);
 
@@ -184,13 +183,6 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
       } catch {
         // ignore
       }
-    }
-    if (uttRef.current) {
-      uttRef.current.onstart = null;
-      uttRef.current.onboundary = null;
-      uttRef.current.onend = null;
-      uttRef.current.onerror = null;
-      uttRef.current = null;
     }
   };
 
@@ -239,71 +231,13 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
         }
       };
 
-      const speakBrowserFallback = (chunkIdx: number) => {
-        const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-        if (!synth || runIdRef.current !== myRun) {
-          finishLine();
-          return;
-        }
-        if (chunkIdx >= chunks.length) {
-          finishLine();
-          return;
-        }
-        const [fromIdx, toIdx] = chunks[chunkIdx];
-        const charStart = tokens[fromIdx].start;
-        const utt = new SpeechSynthesisUtterance(lineText.slice(charStart, tokens[toIdx].end));
-        uttRef.current = utt;
-        utt.lang = speechLang;
-        utt.rate = activeSpeed;
-        const voiceInfo = getAiVoiceInfo(ttsVoice);
-        utt.pitch = voiceInfo.gender === "female" ? 1.04 : 0.94;
-        const voice = pickBestSpeechVoice(synth.getVoices(), speechLang, voiceInfo.gender);
-        if (voice) utt.voice = voice;
-
-        let gotBoundary = false;
-        const stepFallback = (wordIdx: number) => {
-          if (runIdRef.current !== myRun || gotBoundary || wordIdx > toIdx) return;
-          setCursor({ line: lineIdx, word: wordIdx });
-          timerRef.current = setTimeout(
-            () => stepFallback(wordIdx + 1),
-            estimateWordSeconds(tokens[wordIdx].text, activeSpeed) * 1000,
-          );
-        };
-
-        utt.onstart = () => {
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          setCursor({ line: lineIdx, word: fromIdx });
-          timerRef.current = setTimeout(
-            () => stepFallback(fromIdx + 1),
-            estimateWordSeconds(tokens[fromIdx].text, activeSpeed) * 1000,
-          );
-        };
-
-        utt.onboundary = (ev) => {
-          if (runIdRef.current !== myRun) return;
-          if (ev.name && ev.name !== "word") return;
-          gotBoundary = true;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          const idx = findWordIndexAtChar(tokens, charStart + ev.charIndex);
-          setCursor({ line: lineIdx, word: Math.min(toIdx, Math.max(fromIdx, idx)) });
-        };
-
-        utt.onend = () => {
-          if (uttRef.current === utt) uttRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          if (timerRef.current) clearTimeout(timerRef.current);
-          speakBrowserFallback(chunkIdx + 1);
-        };
-
-        utt.onerror = () => {
-          if (uttRef.current === utt) uttRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          setPlaying(null);
-          setCursor(null);
-        };
-
-        synth.speak(utt);
+      const handleAudioFailure = () => {
+        if (runIdRef.current !== myRun) return;
+        if (timerRef.current) clearTimeout(timerRef.current);
+        queueRef.current = [];
+        setPlaying(null);
+        setCursor(null);
+        notifyAudioOffline();
       };
 
       const playNeuralChunk = async (chunkIdx: number) => {
@@ -376,12 +310,14 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
               rafRef.current = null;
             }
             if (audioRef.current === audio) audioRef.current = null;
-            if (runIdRef.current === myRun) speakBrowserFallback(chunkIdx);
+            if (runIdRef.current === myRun) handleAudioFailure();
           };
 
+          await waitForAudioCanPlayThrough(audio);
+          if (runIdRef.current !== myRun) return;
           await audio.play();
         } catch {
-          if (runIdRef.current === myRun) speakBrowserFallback(chunkIdx);
+          if (runIdRef.current === myRun) handleAudioFailure();
         }
       };
 

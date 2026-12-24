@@ -42,7 +42,7 @@ import {
 import {
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
-  pickBestSpeechVoice,
+  playVocabularyAudio,
   resolveEffectiveSpeechLang,
   speak,
   SPEECH_LOCALE,
@@ -53,6 +53,7 @@ import {
 } from "../lib/prefs";
 import { wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -152,27 +153,9 @@ function useSceneAudio(
         const fetchRate = speed === 0.5 ? 0.5 : 1.0;
         const playbackRate = speed === 0.5 ? 0.72 : speed;
 
-        const fallbackBrowser = () => {
-          const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
-          if (!synth || runIdRef.current !== myRun) {
-            resolve(false);
-            return;
-          }
-          const effectiveLang = resolveEffectiveSpeechLang(text, speechLang);
-          const utt = new SpeechSynthesisUtterance(text);
-          utt.lang = effectiveLang;
-          utt.rate = speed;
-          const info = getAiVoiceInfo(ttsVoice);
-          const voice = pickBestSpeechVoice(synth.getVoices(), effectiveLang, info.gender);
-          if (voice) utt.voice = voice;
-          utt.onboundary = (ev) => {
-            if (runIdRef.current !== myRun) return;
-            const found = tokens.findIndex((t) => t.start >= ev.charIndex);
-            if (found >= 0) setActiveWordIdx(found);
-          };
-          utt.onend = () => resolve(runIdRef.current === myRun);
-          utt.onerror = () => resolve(false);
-          synth.speak(utt);
+        const handleAudioFailure = () => {
+          if (runIdRef.current === myRun) notifyAudioOffline();
+          resolve(false);
         };
 
         void (async () => {
@@ -183,6 +166,8 @@ function useSceneAudio(
               return;
             }
             const audio = new Audio(blobUrl);
+            audio.preload = "auto";
+            audio.preservesPitch = true;
             audio.playbackRate = playbackRate;
             audioRef.current = audio;
 
@@ -201,14 +186,15 @@ function useSceneAudio(
               if (runIdRef.current === myRun) rafRef.current = requestAnimationFrame(tick);
             };
             audio.onended = () => resolve(runIdRef.current === myRun);
-            audio.onerror = () => {
-              if (runIdRef.current === myRun) fallbackBrowser();
-              else resolve(false);
-            };
+            audio.onerror = () => handleAudioFailure();
+            await waitForAudioCanPlayThrough(audio);
+            if (runIdRef.current !== myRun) {
+              resolve(false);
+              return;
+            }
             await audio.play();
           } catch {
-            if (runIdRef.current === myRun) fallbackBrowser();
-            else resolve(false);
+            handleAudioFailure();
           }
         })();
       }),
@@ -556,7 +542,9 @@ export function IllustratedStoryReaderPage() {
     }
     setSelectedWord({ word: clean, sceneIdx, wordIdx, context });
     if (prefs.sound && playingIdx === null) {
-      speak(clean, prefs.active, speed, `ill-word-${sceneIdx}-${wordIdx}-${clean}`);
+      playVocabularyAudio(clean, prefs.active, {
+        key: `ill-word-${sceneIdx}-${wordIdx}-${clean}`,
+      });
     }
   };
 
@@ -824,7 +812,9 @@ export function IllustratedStoryReaderPage() {
                     >
                       <button
                         type="button"
-                        onClick={() => speak(v.word, prefs.active, speed, `ill-vocab-${v.word}`)}
+                        onClick={() =>
+                          playVocabularyAudio(v.word, prefs.active, { key: `ill-vocab-${v.word}` })
+                        }
                         className="min-w-0 flex-1 text-start"
                       >
                         <p dir="ltr" className="truncate text-xs font-bold text-foreground">
@@ -1360,7 +1350,7 @@ export function IllustratedStoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === k) {
                         stopAllSpeech();
                       } else {
-                        speak(selectedWord.word, prefs.active, speed, k);
+                        playVocabularyAudio(selectedWord.word, prefs.active, { key: k });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

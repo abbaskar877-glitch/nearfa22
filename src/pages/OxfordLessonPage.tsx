@@ -31,7 +31,14 @@ import {
   type OxfordDistractorWord,
   type OxfordWord,
 } from "../lib/oxfordData";
-import { getLangInfo, getLocalizedLangName, speak, stopAllSpeech, usePrefs } from "../lib/prefs";
+import {
+  getLangInfo,
+  getLocalizedLangName,
+  playVocabularyAudio,
+  speak,
+  stopAllSpeech,
+  usePrefs,
+} from "../lib/prefs";
 import { sfx } from "../lib/questions";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
 import { cn } from "../lib/utils";
@@ -441,7 +448,9 @@ export function OxfordLessonPage() {
   useEffect(() => {
     if (phase === "play" && activeQuestion?.kind === "listening" && isCorrectAnswer === null) {
       const timer = setTimeout(() => {
-        speak(activeQuestion.word.target, lang, 0.85, `ox-listen-${activeQuestion.id}`);
+        playVocabularyAudio(activeQuestion.word.target, lang, {
+          key: `ox-listen-${activeQuestion.id}`,
+        });
       }, 220);
       return () => clearTimeout(timer);
     }
@@ -466,7 +475,7 @@ export function OxfordLessonPage() {
       setMicroStatus("correct");
       setUnderstoodIndices((prev) => new Set(prev).add(activeWordIdx));
       sfx.correct(prefs.sound, prefs.haptics);
-      speak(activeWord.target, lang, 0.9, `ox-mc-${activeWord.id}`);
+      playVocabularyAudio(activeWord.target, lang, { key: `ox-mc-${activeWord.id}` });
     } else {
       setMicroStatus("wrong");
       sfx.wrong(prefs.sound, prefs.haptics);
@@ -522,7 +531,7 @@ export function OxfordLessonPage() {
     if (ok) {
       sfx.correct(prefs.sound, prefs.haptics);
       emitNiEvent("correct", activeQuestion.word.target);
-      speak(activeQuestion.word.target, lang, 0.9, `ox-ans-${activeQuestion.id}`);
+      playVocabularyAudio(activeQuestion.word.target, lang, { key: `ox-ans-${activeQuestion.id}` });
     } else {
       sfx.wrong(prefs.sound, prefs.haptics);
       emitNiEvent("wrong", activeQuestion.word.target);
@@ -784,7 +793,9 @@ export function OxfordLessonPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => speak(activeWord.target, lang, 0.9, `ox-teach-${activeWord.id}`)}
+                onClick={() =>
+                  playVocabularyAudio(activeWord.target, lang, { key: `ox-teach-${activeWord.id}` })
+                }
                 className="flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95"
               >
                 <Volume2 className="size-4" />
@@ -793,7 +804,10 @@ export function OxfordLessonPage() {
               <button
                 type="button"
                 onClick={() =>
-                  speak(activeWord.target, lang, 0.62, `ox-teach-slow-${activeWord.id}`)
+                  playVocabularyAudio(activeWord.target, lang, {
+                    rate: 0.78,
+                    key: `ox-teach-slow-${activeWord.id}`,
+                  })
                 }
                 aria-label="نطق بطيء"
                 className="flex h-10 items-center gap-1 rounded-xl bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition active:scale-95"
@@ -1125,7 +1139,7 @@ export function OxfordLessonPage() {
                     />
                     <button
                       type="button"
-                      onClick={() => speak(w.target, lang, 0.9, `ox-done-${w.id}`)}
+                      onClick={() => playVocabularyAudio(w.target, lang, { key: `ox-done-${w.id}` })}
                       className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-foreground"
                       aria-label={`استمع إلى ${w.target}`}
                     >
@@ -1296,7 +1310,9 @@ export function OxfordLessonPage() {
               <button
                 type="button"
                 onClick={() =>
-                  speak(activeQuestion.word.target, lang, 0.88, `ox-lq-${activeQuestion.id}`)
+                  playVocabularyAudio(activeQuestion.word.target, lang, {
+                    key: `ox-lq-${activeQuestion.id}`,
+                  })
                 }
                 className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-5 text-xs font-bold text-primary-foreground shadow-sm transition active:scale-95"
               >
@@ -1306,7 +1322,10 @@ export function OxfordLessonPage() {
               <button
                 type="button"
                 onClick={() =>
-                  speak(activeQuestion.word.target, lang, 0.62, `ox-lq-slow-${activeQuestion.id}`)
+                  playVocabularyAudio(activeQuestion.word.target, lang, {
+                    rate: 0.78,
+                    key: `ox-lq-slow-${activeQuestion.id}`,
+                  })
                 }
                 className="flex h-12 items-center gap-1.5 rounded-2xl bg-secondary px-4 text-xs font-semibold text-secondary-foreground transition active:scale-95"
               >
@@ -1454,7 +1473,9 @@ export function OxfordLessonPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    speak(activeQuestion.word.target, lang, 0.9, `ox-fb-${activeQuestion.id}`)
+                    playVocabularyAudio(activeQuestion.word.target, lang, {
+                      key: `ox-fb-${activeQuestion.id}`,
+                    })
                   }
                   className="inline-flex items-center gap-1 font-semibold text-primary"
                 >

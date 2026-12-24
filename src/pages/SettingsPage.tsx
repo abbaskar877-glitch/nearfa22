@@ -125,6 +125,13 @@ import { getThemeDisplayName, useIphonePreview, useOledDarkMode, useTheme } from
 import { getUiLangInfo, searchUiLanguages, UI_LANGUAGES } from "../lib/uiLanguages";
 import { isUiPackReadySync, loadUiLanguagePack } from "../lib/uiPackLoader";
 import { cn } from "../lib/utils";
+import {
+  previewVoiceSample,
+  stopAudio,
+  TTS_SPEED_OPTIONS,
+  useAudioEngine,
+  useTtsSpeed,
+} from "../utils/audioEngine";
 
 type SheetKind =
   | "langs"
@@ -147,6 +154,8 @@ type SheetKind =
 export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [prefs, updatePrefs] = usePrefs();
+  const [ttsSpeed, setTtsSpeed] = useTtsSpeed();
+  const audioEngine = useAudioEngine();
   const [sheet, setSheet] = useState<SheetKind>(() => {
     const open = searchParams.get("open");
     if (open === "langs") return "langs";
@@ -610,10 +619,86 @@ export function SettingsPage() {
         )}
         <SettingsRow
           icon={<AudioLines />}
-          label="صوت النطق الذكي"
+          label="صوت النطق الواضح"
           value={getVoiceTriggerLabel(prefs.ttsVoice)}
           onClick={() => setSheet("voice")}
         />
+        <div className="w-full px-3.5 py-2.5 text-right">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <IconBox>
+                <Volume2 className="text-primary" />
+              </IconBox>
+              <div className="min-w-0">
+                <span className="block truncate text-[13px] font-medium">
+                  {(prefs.uiLang || "ar").split("-")[0] === "ar"
+                    ? "سرعة الصوت والمعاينة"
+                    : "Voice speed & preview"}
+                </span>
+                <span className="block truncate text-[10.5px] text-muted-foreground">
+                  {(prefs.uiLang || "ar").split("-")[0] === "ar"
+                    ? `بث بشري واضح · ${activeLangName}`
+                    : `Clear online voice · ${activeLangName}`}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const isPreviewing =
+                  Boolean(audioEngine.activeKey?.startsWith("voice-preview-")) &&
+                  (audioEngine.isPlaying || audioEngine.isBuffering);
+                if (isPreviewing) {
+                  stopAudio();
+                } else {
+                  previewVoiceSample(prefs.active, prefs.ttsVoice);
+                }
+              }}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3 text-[11.5px] font-bold text-primary-foreground shadow-xs transition hover:opacity-95 active:scale-[0.97]"
+            >
+              {audioEngine.isBuffering && audioEngine.activeKey?.startsWith("voice-preview-") ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <Volume2 className="size-3.5" />
+              )}
+              <span>
+                {audioEngine.isPlaying && audioEngine.activeKey?.startsWith("voice-preview-")
+                  ? (prefs.uiLang || "ar").split("-")[0] === "ar"
+                    ? "إيقاف"
+                    : "Stop"
+                  : (prefs.uiLang || "ar").split("-")[0] === "ar"
+                    ? "معاينة الصوت"
+                    : "Preview"}
+              </span>
+            </button>
+          </div>
+          <div
+            role="group"
+            aria-label={(prefs.uiLang || "ar").split("-")[0] === "ar" ? "سرعة الصوت" : "Voice speed"}
+            className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-muted/60 p-1"
+          >
+            {TTS_SPEED_OPTIONS.map((opt) => {
+              const active = ttsSpeed === opt;
+              const label = opt === 1.0 ? "1.0x" : `${opt}x`;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTtsSpeed(opt)}
+                  className={cn(
+                    "inline-flex h-8 items-center justify-center rounded-lg text-[12px] font-bold tabular-nums transition active:scale-[0.98]",
+                    active
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <div className="w-full px-3.5 py-2.5 text-right">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">

@@ -28,8 +28,8 @@ const VOICE_MAP_BY_LANG: Record<string, Record<TtsVoiceId, EdgeVoiceSpec>> = {
     m1: { voice: "en-US-AndrewMultilingualNeural", pitch: "+0Hz" },
     m2: { voice: "en-US-BrianMultilingualNeural", pitch: "+0Hz" },
     m3: { voice: "en-US-ChristopherNeural", pitch: "+0Hz" },
-    f1: { voice: "en-US-AriaNeural", pitch: "+0Hz" },
-    f2: { voice: "en-US-MichelleNeural", pitch: "+0Hz" },
+    f1: { voice: "en-US-AvaMultilingualNeural", pitch: "+0Hz" },
+    f2: { voice: "en-US-AriaNeural", pitch: "+0Hz" },
     f3: { voice: "en-US-JennyNeural", pitch: "+0Hz" },
   },
   "en-gb": {
@@ -917,6 +917,147 @@ async function synthesizeWithGemini(
   }
 }
 
+const GOOGLE_TTS_LANG_MAP: Record<string, string> = {
+  en: "en",
+  "en-gb": "en-GB",
+  ar: "ar",
+  ja: "ja",
+  es: "es",
+  fr: "fr",
+  de: "de",
+  tr: "tr",
+  it: "it",
+  pt: "pt",
+  ru: "ru",
+  zh: "zh-CN",
+  yue: "zh-TW",
+  ko: "ko",
+  fa: "fa",
+  hi: "hi",
+  ur: "ur",
+  id: "id",
+  bn: "bn",
+  vi: "vi",
+  sw: "sw",
+  tl: "tl",
+  nl: "nl",
+  sv: "sv",
+  pl: "pl",
+  el: "el",
+  uk: "uk",
+  ro: "ro",
+  th: "th",
+  ms: "ms",
+  no: "no",
+  da: "da",
+  fi: "fi",
+  cs: "cs",
+  hu: "hu",
+  sr: "sr",
+  bg: "bg",
+  sq: "sq",
+  sk: "sk",
+  hr: "hr",
+  af: "af",
+  ne: "ne",
+  ta: "ta",
+  mr: "mr",
+  te: "te",
+  gu: "gu",
+  kn: "kn",
+  ml: "ml",
+  my: "my",
+  km: "km",
+  si: "si",
+  pcm: "en",
+};
+
+function splitForGoogleTts(text: string, maxLen = 170): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const parts = clean
+    .split(/(?<=[.!?؟。！？،,;؛:])\s*/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const chunks: string[] = [];
+  let buf = "";
+  for (const part of parts) {
+    if (part.length > maxLen) {
+      if (buf) {
+        chunks.push(buf);
+        buf = "";
+      }
+      const words = part.split(/\s+/);
+      let wb = "";
+      for (const w of words) {
+        const next = wb ? `${wb} ${w}` : w;
+        if (next.length > maxLen) {
+          if (wb) chunks.push(wb);
+          wb = w.slice(0, maxLen);
+        } else {
+          wb = next;
+        }
+      }
+      if (wb) chunks.push(wb);
+      continue;
+    }
+    const next = buf ? `${buf} ${part}` : part;
+    if (next.length > maxLen) {
+      if (buf) chunks.push(buf);
+      buf = part;
+    } else {
+      buf = next;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+export async function synthesizeWithGoogleTranslateTts(
+  text: string,
+  langCode: string,
+): Promise<TtsAudioResult | null> {
+  const tl = GOOGLE_TTS_LANG_MAP[langCode] ?? "en";
+  const chunks = splitForGoogleTts(text, 170);
+  if (!chunks.length) return null;
+
+  const buffers: Buffer[] = [];
+  for (const chunk of chunks) {
+    const url = new URL("https://translate.google.com/translate_tts");
+    url.searchParams.set("ie", "UTF-8");
+    url.searchParams.set("client", "tw-ob");
+    url.searchParams.set("tl", tl);
+    url.searchParams.set("q", chunk);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const resp = await fetch(url.toString(), {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+          Accept: "audio/mpeg,audio/*;q=0.9,*/*;q=0.8",
+        },
+        signal: controller.signal,
+      });
+      if (!resp.ok) return null;
+      const arr = await resp.arrayBuffer();
+      if (arr.byteLength < 128) return null;
+      buffers.push(Buffer.from(arr));
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    buffer: Buffer.concat(buffers),
+    contentType: "audio/mpeg",
+  };
+}
+
 export async function synthesizeMaleSpeech(opts: {
   text: string;
   lang?: string;
@@ -1062,7 +1203,14 @@ export async function synthesizeMaleSpeech(opts: {
       return geminiResult;
     }
 
-    // 3. Final opposite-gender Edge Neural voice fallback in target language
+    // 3. Fallback: Google Translate TTS audio stream (crisp MP3 per exact language code)
+    const googleResult = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
+    if (googleResult) {
+      setCachedAudio(cacheKey, googleResult);
+      return googleResult;
+    }
+
+    // 4. Final opposite-gender Edge Neural voice fallback in target language
     const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
     if (oppositeDefault.voice !== primarySpec.voice) {
       try {
