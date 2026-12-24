@@ -1016,7 +1016,7 @@ export async function playBufferedAudioUrl(
     bufferDelayMs?: number;
     audioElement?: HTMLAudioElement;
     preserveElementOnFail?: boolean;
-    onPlay?: () => void;
+    onPlay?: (el: HTMLAudioElement) => void;
     onEnded?: () => void;
     onError?: () => void;
   } = {},
@@ -1088,7 +1088,7 @@ export async function playBufferedAudioUrl(
   audio.onplay = () => {
     if (activeHandle !== handle) return;
     sharedAudioUnlocked = true;
-    if (!stopped) opts.onPlay?.();
+    if (!stopped) opts.onPlay?.(audio);
   };
   audio.onended = () => {
     if (activeAudioEl === audio && activeHandle === handle) activeAudioEl = null;
@@ -1228,9 +1228,9 @@ function playUrlCandidateChain(
         bufferDelayMs: opts.bufferDelayMs,
         audioElement: opts.sessionAudioEl,
         preserveElementOnFail: Boolean(opts.sessionAudioEl),
-        onPlay: () => {
+        onPlay: (el) => {
           if (activeSessionToken !== opts.myToken) return;
-          opts.onPlay(handle.element);
+          opts.onPlay(el);
         },
         onEnded: () => {
           if (finishedOrFailed || activeSessionToken !== opts.myToken) return;
@@ -1403,12 +1403,12 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
             bufferDelayMs: SINGLE_WORD_BUFFER_DELAY_MS,
             audioElement: sessionAudioEl,
             preserveElementOnFail: Boolean(sessionAudioEl),
-            onPlay: () => {
+            onPlay: (el) => {
               if (activeSessionToken !== myToken) return;
               engineState.isBuffering = false;
               engineState.isPlaying = true;
               emitEngineState();
-              opts.onElement?.(handle.element);
+              opts.onElement?.(el);
               if (!notifiedStart) {
                 notifiedStart = true;
                 opts.onStart?.();
