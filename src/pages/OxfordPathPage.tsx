@@ -33,8 +33,7 @@ import { getLocalizedCefrLevel } from "../lib/path";
 import { getLangInfo, getLocalizedLangName, playVocabularyAudio, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 
-const LEVEL_CODES = ["A1", "A2", "B1", "B2", "C1", "C2"];
-const OPEN_INITIAL_OXFORD_STAGES = 20;
+const LEVEL_CODES = ["A1", "A2", "B1", "B2"];
 const STAGES_PER_SECTION = 10;
 const UNITS_ROW_SIZE = 4;
 
@@ -82,8 +81,8 @@ export function OxfordPathPage() {
     descriptionAr: "",
     color: "emerald",
     image: "",
-    wordCount: [600, 800, 1000, 1000, 900, 700][idx],
-    unitCount: [120, 160, 200, 200, 180, 140][idx],
+    wordCount: 1250,
+    unitCount: 250,
   }));
 
   const resolvedLevels = levels.length > 0 ? levels : fallbackLevels;
@@ -100,7 +99,7 @@ export function OxfordPathPage() {
 
   // Load all units for the selected CEFR level
   const unitsQuery = useQuery({
-    ...oxfordLevelUnitsQuery(selectedLevelId, 0, "", false, oxfordLang, 220),
+    ...oxfordLevelUnitsQuery(selectedLevelId, 0, "", false, oxfordLang, 260),
     placeholderData: keepPreviousData,
   });
 
@@ -114,16 +113,7 @@ export function OxfordPathPage() {
   const allLevelUnits = unitsQuery.data?.units ?? [];
   const totalStages = allLevelUnits.length || activeLevel.unitCount;
 
-  const highestDoneIdx = (() => {
-    let highest = -1;
-    for (let i = 0; i < totalStages; i++) {
-      const uid = allLevelUnits[i]?.unitId ?? `${activeLevel.levelId}-u${i + 1}`;
-      if ((progress.completedUnits[uid]?.stars ?? 0) > 0) highest = i;
-    }
-    return highest;
-  })();
-
-  const unlockedUpTo = Math.max(OPEN_INITIAL_OXFORD_STAGES - 1, highestDoneIdx + 1);
+  const unlockedUpTo = Math.max(totalStages, 1000);
 
   const nextPlayIdx = (() => {
     for (let i = 0; i < totalStages; i++) {
@@ -272,7 +262,7 @@ export function OxfordPathPage() {
                   </span>
                 </div>
 
-                <div className="mt-3 grid grid-cols-6 gap-1" dir="ltr">
+                <div className="mt-3 grid grid-cols-4 gap-1" dir="ltr">
                   {resolvedLevels.map((lvl) => {
                     const isSel = lvl.levelId === selectedLevelId;
                     return (
@@ -460,7 +450,7 @@ export function OxfordPathPage() {
           ) : (
             /* CLASSIC WINDING PATH LAYOUT */
             <>
-              <div className="grid grid-cols-6 gap-1.5" dir="ltr">
+              <div className="grid grid-cols-4 gap-1.5" dir="ltr">
                 {resolvedLevels.map((lvl) => {
                   const isSel = lvl.levelId === selectedLevelId;
                   return (
@@ -495,7 +485,7 @@ export function OxfordPathPage() {
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  أول {OPEN_INITIAL_OXFORD_STAGES} مرحلة مفتوحة الآن، كل مرحلة 5 كلمات و15 سؤالاً فعلياً.
+                  جميع المراحل مفتوحة بالكامل (A1–B2)، كل مرحلة 5 كلمات و15 سؤالاً فعلياً.
                 </p>
                 <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-0.5">
                   {Array.from({ length: totalSections }, (_, s) => {
@@ -662,7 +652,7 @@ export function OxfordPathPage() {
               <div>
                 <h2 className="text-lg font-bold">اختر مستوى أوكسفورد</h2>
                 <p className="text-xs text-muted-foreground">
-                  {totalWordsAll.toLocaleString("en")} كلمة من A1 إلى C2
+                  {totalWordsAll.toLocaleString("en")} كلمة من A1 إلى B2 (مفتوحة بالكامل)
                 </p>
               </div>
               <button
@@ -1192,7 +1182,7 @@ function OxfordGroupReviewSheet({
   );
 }
 
-const OXFORD_STORY_TARGET_WORDS = [100, 250, 450, 650, 850, 1000] as const;
+const OXFORD_STORY_TARGET_WORDS = [100, 250, 450, 650] as const;
 
 function OxfordGroupStorySheet({
   level,

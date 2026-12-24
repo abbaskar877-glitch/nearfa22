@@ -1050,6 +1050,19 @@ export function HomePage() {
         {activeTab === "learn" && (
           <div className="grid grid-cols-2 gap-2">
             <Link
+              to="/oxford-path"
+              className="surface flex items-center justify-between gap-2 rounded-2xl border-primary/40 bg-primary/[0.04] px-3 py-3 transition active:scale-[0.99]"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-semibold text-primary">A1 – B2 · الرئيسي</p>
+                <p className="mt-0.5 truncate text-xs font-bold sm:text-sm">مسار أوكسفورد</p>
+                <p className="mt-0.5 truncate text-[10px] text-muted-foreground sm:text-[11px]">
+                  5000 كلمة · مفتوح بالكامل
+                </p>
+              </div>
+              <ArrowLeft className="size-3.5 shrink-0 text-primary" />
+            </Link>
+            <Link
               to="/learn"
               className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
             >
@@ -1062,20 +1075,7 @@ export function HomePage() {
                   {nodeInfo.kind === "stage"
                     ? `المرحلة ${nodeInfo.number}`
                     : `المراجعة ${nodeInfo.number}`}{" "}
-                  · 936 مرحلة
-                </p>
-              </div>
-              <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
-            </Link>
-            <Link
-              to="/oxford-path"
-              className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
-            >
-              <div className="min-w-0">
-                <p className="truncate text-[11px] font-medium text-muted-foreground">A1 – C2</p>
-                <p className="mt-0.5 truncate text-xs font-bold sm:text-sm">مسار أوكسفورد</p>
-                <p className="mt-0.5 truncate text-[10px] text-muted-foreground sm:text-[11px]">
-                  أهم 5000 كلمة
+                  · مسار منفصل
                 </p>
               </div>
               <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />

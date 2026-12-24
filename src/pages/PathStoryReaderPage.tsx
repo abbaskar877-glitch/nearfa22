@@ -596,11 +596,9 @@ export function PathStoryReaderPage() {
         return;
       }
       setSelectedWord({ word: clean, lineIdx, wordIdx, context });
-      if (snap.sound && snap.playing === null) {
-        playVocabularyAudio(clean, snap.active, {
-          key: `path-story-word-${lineIdx}-${wordIdx}-${clean}`,
-        });
-      }
+      playVocabularyAudio(clean, snap.active, {
+        key: `path-story-word-${lineIdx}-${wordIdx}-${clean}`,
+      });
     },
     [],
   );

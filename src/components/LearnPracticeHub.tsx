@@ -338,8 +338,8 @@ export function LearnPracticeHub({
       {
         id: "oxford-path",
         to: "/oxford-path",
-        title: "مسار أوكسفورد 5000",
-        sub: "أهم 5,000 كلمة أكاديمية متدرّجة (A1–C2)",
+        title: "مسار أوكسفورد (الرئيسي)",
+        sub: "5,000 كلمة متدرّجة (A1–B2) مفتوحة بالكامل",
         icon: BookMarked,
       },
       {

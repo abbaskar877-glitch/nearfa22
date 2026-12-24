@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, Plus, Square, Trash2, Volume2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, LoaderCircle, Plus, Square, Trash2, Volume2, X } from "lucide-react";
 import { MarkDifficultButton } from "./MarkDifficultButton";
 import { Button } from "./ui/button";
 import {
@@ -10,14 +10,58 @@ import {
 } from "./VocabWordRow";
 import { useCustomVocab } from "../lib/customVocab";
 import { useLearnedItems } from "../lib/niCompanion";
-import { speak, stopAllSpeech, usePrefs, useSpeechPlayback } from "../lib/prefs";
-import { sentencesQuery } from "../lib/queries";
+import { playVocabularyAudio, speak, stopAllSpeech, usePrefs, useSpeechPlayback } from "../lib/prefs";
+import { sentencesQuery, wordLookupQuery } from "../lib/queries";
 import {
   parseSearchQuery,
   precomputeSearchFields,
   scoreSearchCandidate,
 } from "../lib/smartSearch";
 import { cn } from "../lib/utils";
+
+const NON_WORD_TRIM_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
+function cleanClickableSentenceWord(raw: string): string {
+  return raw.replace(NON_WORD_TRIM_RE, "").trim();
+}
+
+function InteractiveSentenceWords({
+  text,
+  lang,
+  selectedWord,
+  onWordClick,
+}: {
+  text: string;
+  lang: string;
+  selectedWord: string | null;
+  onWordClick: (word: string, context: string) => void;
+}) {
+  const tokens = useMemo(() => text.split(/(\s+)/), [text]);
+  const isRtl = lang === "ar" || lang === "fa" || lang === "ur" || lang === "ps";
+
+  return (
+    <span dir={isRtl ? "rtl" : "ltr"} className="inline">
+      {tokens.map((tok, idx) => {
+        if (!tok || /^\s+$/.test(tok)) return <span key={idx}>{tok}</span>;
+        const clean = cleanClickableSentenceWord(tok);
+        if (!clean) return <span key={idx}>{tok}</span>;
+        const isSelected = selectedWord !== null && clean.toLowerCase() === selectedWord.toLowerCase();
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => onWordClick(clean, text)}
+            className={cn(
+              "inline rounded px-0.5 transition hover:bg-primary/15 hover:text-primary active:scale-95",
+              isSelected && "bg-primary/20 text-primary underline decoration-primary/60 underline-offset-4",
+            )}
+          >
+            {tok}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
 
 const LEVEL_CODES = ["A1", "A2", "B1", "B2", "C1", "C2"];
 
@@ -67,7 +111,30 @@ export function SentencesPanel({
   const [savedOnly, setSavedOnly] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [page, setPage] = useState(0);
+  const [selectedWord, setSelectedWord] = useState<{
+    word: string;
+    context: string;
+    lang: string;
+  } | null>(null);
   const deferredSearch = useDeferredValue(search);
+
+  const wordLookup = useQuery({
+    ...wordLookupQuery(
+      selectedWord?.lang ?? (prefs.active === "ar" ? "en" : prefs.active),
+      selectedWord?.word ?? "",
+      selectedWord?.context ?? "",
+    ),
+    enabled: Boolean(selectedWord?.word),
+  });
+
+  const handleSentenceWordClick = (word: string, context: string, targetLang: string) => {
+    const clean = cleanClickableSentenceWord(word);
+    if (!clean) return;
+    setSelectedWord({ word: clean, context, lang: targetLang });
+    playVocabularyAudio(clean, targetLang, {
+      key: `sent-word-${targetLang}-${clean}`,
+    });
+  };
 
   useEffect(() => {
     setPage(0);
@@ -294,7 +361,18 @@ export function SentencesPanel({
 
                 <div className="min-w-0 space-y-1">
                   <p dir="auto" className="break-words text-[15.5px] font-semibold leading-relaxed text-foreground">
-                    <HighlightedText text={item.target} query={deferredSearch} />
+                    {deferredSearch.trim() ? (
+                      <HighlightedText text={item.target} query={deferredSearch} />
+                    ) : (
+                      <InteractiveSentenceWords
+                        text={item.target}
+                        lang={prefs.active === "ar" ? "en" : prefs.active}
+                        selectedWord={selectedWord?.context === item.target ? selectedWord.word : null}
+                        onWordClick={(w, ctx) =>
+                          handleSentenceWordClick(w, ctx, prefs.active === "ar" ? "en" : prefs.active)
+                        }
+                      />
+                    )}
                   </p>
                   {item.pron && (
                     <p dir="auto" className="break-words text-xs leading-relaxed text-muted-foreground">
@@ -411,7 +489,18 @@ export function SentencesPanel({
                 {/* Full-width sentence, pronunciation, and meaning */}
                 <div className="min-w-0 space-y-1">
                   <p dir="auto" className="break-words text-[15.5px] font-semibold leading-relaxed text-foreground">
-                    <HighlightedText text={display} query={deferredSearch} />
+                    {deferredSearch.trim() || !display ? (
+                      <HighlightedText text={display} query={deferredSearch} />
+                    ) : (
+                      <InteractiveSentenceWords
+                        text={display}
+                        lang={prefs.active === "ar" ? "en" : prefs.active}
+                        selectedWord={selectedWord?.context === display ? selectedWord.word : null}
+                        onWordClick={(w, ctx) =>
+                          handleSentenceWordClick(w, ctx, prefs.active === "ar" ? "en" : prefs.active)
+                        }
+                      />
+                    )}
                   </p>
                   {pron && (
                     <p dir="auto" className="break-words text-xs leading-relaxed text-muted-foreground">
@@ -497,6 +586,103 @@ export function SentencesPanel({
             نَسب الجمل ومعلومات الترخيص
           </a>
         </details>
+      )}
+
+      {selectedWord && (
+        <div
+          role="dialog"
+          aria-label={`معنى ونطق كلمة ${selectedWord.word}`}
+          className="fixed inset-x-0 bottom-20 z-50 mx-auto max-w-lg px-4 pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="surface animate-rise rounded-2xl border border-primary/35 bg-card/95 p-4 shadow-2xl backdrop-blur-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h2 dir="auto" className="truncate font-display text-lg font-bold text-foreground">
+                    {selectedWord.word}
+                  </h2>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      const wordKey = `sent-word-${selectedWord.lang}-${selectedWord.word}`;
+                      if (speech.isPlaying && speech.activeKey === wordKey) {
+                        stopAllSpeech();
+                      } else {
+                        playVocabularyAudio(selectedWord.word, selectedWord.lang, { key: wordKey });
+                      }
+                    }}
+                    className="h-7 gap-1 rounded-lg px-2 text-[11px]"
+                  >
+                    {speech.isPlaying &&
+                    speech.activeKey === `sent-word-${selectedWord.lang}-${selectedWord.word}` ? (
+                      <>
+                        <Square className="size-3" />
+                        <span>إيقاف</span>
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="size-3.5" />
+                        <span>استمع</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                {wordLookup.isPending ? (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                    <span>جارِ جلب المعنى والنطق…</span>
+                  </p>
+                ) : wordLookup.isError ? (
+                  <p className="mt-2 text-xs text-destructive">تعذر جلب تفاصيل الكلمة</p>
+                ) : wordLookup.data ? (
+                  <div className="mt-2.5 space-y-1.5 text-sm">
+                    <p>
+                      <span className="text-xs font-semibold text-muted-foreground">المعنى: </span>
+                      <span className="font-semibold text-foreground">{wordLookup.data.meaning}</span>
+                    </p>
+                    {wordLookup.data.pron && (
+                      <p>
+                        <span className="text-xs font-semibold text-muted-foreground">النطق: </span>
+                        <span dir="auto" className="text-foreground/90">
+                          {wordLookup.data.pron}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                {wordLookup.data && (
+                  <MarkDifficultButton
+                    size="sm"
+                    item={{
+                      kind: "word",
+                      target: selectedWord.word,
+                      meaningAr: wordLookup.data.meaning,
+                      pron: wordLookup.data.pron,
+                      lang: selectedWord.lang,
+                      sourceType: "sentence",
+                      sourceLabelAr: "الجمل",
+                      sourceUrl: "/words?tab=sentences",
+                    }}
+                  />
+                )}
+                <button
+                  type="button"
+                  aria-label="إغلاق بطاقة الكلمة"
+                  onClick={() => setSelectedWord(null)}
+                  className="grid size-8 place-items-center rounded-full bg-muted text-muted-foreground transition hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

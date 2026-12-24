@@ -202,16 +202,11 @@ export function isLevelFirstNode(node: number): boolean {
 }
 
 export function isNodeUnlocked(
-  node: number,
-  progressOrNext: number | Pick<LangProgress, "next" | "stars" | "done">,
-  unlockedNodes: readonly number[] = [],
+  _node: number,
+  _progressOrNext: number | Pick<LangProgress, "next" | "stars" | "done">,
+  _unlockedNodes: readonly number[] = [],
 ): boolean {
-  if (node === 0) return true;
-  if (unlockedNodes.includes(node)) return true;
-  if (typeof progressOrNext === "number") {
-    return node < progressOrNext;
-  }
-  return isNodeDone(node, progressOrNext);
+  return true;
 }
 
 export function isNodeDone(

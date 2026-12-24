@@ -109,17 +109,74 @@ const localizedLevelInFlight = new Map<string, Promise<OxfordUnitSummaryItem[]>>
 const localizedUnitMemCache = new Map<string, OxfordUnit>();
 const localizedUnitInFlight = new Map<string, Promise<OxfordUnit>>();
 
+function redistributeOxfordToA1B2(raw: OxfordDataset): OxfordDataset {
+  const targetLevels = raw.levels.slice(0, 4);
+  if (targetLevels.length < 4) return raw;
+
+  const allUnits = raw.levels.flatMap((lvl) => lvl.units);
+  const perLevel = Math.ceil(allUnits.length / 4);
+
+  const redistributedLevels: OxfordLevelFull[] = targetLevels.map((lvl, idx) => {
+    const slice = allUnits.slice(idx * perLevel, (idx + 1) * perLevel);
+    const renumberedUnits: OxfordUnit[] = slice.map((u, uIdx) => ({
+      ...u,
+      unitNumber: uIdx + 1,
+    }));
+    const wordCount = renumberedUnits.reduce((sum, u) => sum + u.words.length, 0);
+    const levelMeta: Array<{ tagAr: string; descriptionAr: string }> = [
+      {
+        tagAr: "1,250 كلمة تأسيسية ويومية",
+        descriptionAr: "أساسيات اللغة والحياة اليومية، الأسرة، البيت، الطعام، والأفعال الأكثر استخداماً.",
+      },
+      {
+        tagAr: "1,250 كلمة للتواصل العملي",
+        descriptionAr: "التسوق، السفر، الروتين اليومي، الصحة، والمواقف الواقعية للتحدث بثقة.",
+      },
+      {
+        tagAr: "1,250 كلمة للعمل والدراسة",
+        descriptionAr: "مفردات العمل، الدراسة، وصف التجارب، والتعبير عن الرأي بوضوح.",
+      },
+      {
+        tagAr: "1,250 كلمة فوق متوسطة ومتقدمة",
+        descriptionAr: "يشمل مستوى B2 جميع المفردات فوق المتوسطة والمتقدمة المدمجة من C1 وC2.",
+      },
+    ];
+    return {
+      ...lvl,
+      unitCount: renumberedUnits.length,
+      wordCount,
+      units: renumberedUnits,
+      tagAr: levelMeta[idx]?.tagAr ?? lvl.tagAr,
+      descriptionAr: levelMeta[idx]?.descriptionAr ?? lvl.descriptionAr,
+    };
+  });
+
+  return {
+    ...raw,
+    totalUnits: redistributedLevels.reduce((sum, l) => sum + l.unitCount, 0),
+    totalWords: redistributedLevels.reduce((sum, l) => sum + l.wordCount, 0),
+    levels: redistributedLevels,
+  };
+}
+
+function normalizeOxfordLevelId(levelId?: string): string {
+  const clean = (levelId || "").trim().toLowerCase();
+  if (clean === "ox-c1" || clean === "ox-c2") return "ox-b2";
+  return clean || "ox-a1";
+}
+
 function loadDataset(): OxfordDataset {
   if (cachedDataset) return cachedDataset;
   const raw = readJsonCompressedStrict<OxfordDataset>(DATA_PATH);
-  cachedDataset = raw;
+  const dataset = redistributeOxfordToA1B2(raw);
+  cachedDataset = dataset;
   unitIndex.clear();
-  raw.levels.forEach((lvl, levelIdx) => {
+  dataset.levels.forEach((lvl, levelIdx) => {
     lvl.units.forEach((u, unitIdx) => {
       unitIndex.set(u.unitId, { levelIdx, unitIdx });
     });
   });
-  return raw;
+  return dataset;
 }
 
 function adaptWordForBritish(w: OxfordWord, lang: string): OxfordWord {
@@ -170,7 +227,7 @@ async function ensureLocalizedLevelUnits(
   const mem = localizedLevelMemCache.get(memKey);
   if (mem) return mem;
 
-  const diskFile = cachePath(lang, "oxford", `level_${level.levelId}.json`);
+  const diskFile = cachePath(lang, "oxford", `level_${level.levelId}_a1b2.json`);
   const disk = readJsonFile<OxfordUnitSummaryItem[]>(diskFile);
   if (Array.isArray(disk) && disk.length === level.units.length) {
     localizedLevelMemCache.set(memKey, disk);
@@ -400,10 +457,11 @@ export async function getOxfordLevelUnits(opts: {
   const data = loadDataset();
   const lang = opts.lang ?? "en";
   const page = Math.max(0, opts.page ?? 0);
-  const pageSize = Math.min(250, Math.max(6, opts.pageSize ?? 24));
+  const pageSize = Math.min(300, Math.max(6, opts.pageSize ?? 24));
   const q = (opts.search ?? "").trim().toLowerCase();
+  const safeLevelId = normalizeOxfordLevelId(opts.levelId);
 
-  const targetLevel = data.levels.find((l) => l.levelId === opts.levelId) ?? data.levels[0];
+  const targetLevel = data.levels.find((l) => l.levelId === safeLevelId) ?? data.levels[0];
 
   let sourcePool: OxfordUnitSummaryItem[];
 
@@ -560,7 +618,9 @@ export async function getOxfordWordsCatalog(opts: {
   const data = loadDataset();
   const lang = opts.lang ?? "en";
   const levelFilter =
-    typeof opts.level === "number" && opts.level >= 0 && opts.level <= 5 ? opts.level : -1;
+    typeof opts.level === "number" && opts.level >= 0
+      ? Math.min(opts.level, data.levels.length - 1)
+      : -1;
   const parsedQ = parseSearchQuery(opts.search ?? "");
   const exactOnly = opts.mode === "exact";
   const sortMode = opts.sort ?? (parsedQ.raw ? "relevance" : "rank");
@@ -805,7 +865,8 @@ export async function getOxfordGroupReviewDetail(
   lang = "en",
 ) {
   const data = loadDataset();
-  const level = data.levels.find((l) => l.levelId === levelId) ?? data.levels[0];
+  const safeLevelId = normalizeOxfordLevelId(levelId);
+  const level = data.levels.find((l) => l.levelId === safeLevelId) ?? data.levels[0];
   const safeGroupIdx = Math.max(1, Math.min(Math.ceil(level.units.length / 4), groupIdx));
   const startIdx = (safeGroupIdx - 1) * 4;
   const groupUnits = level.units.slice(startIdx, startIdx + 4);
@@ -855,7 +916,7 @@ export function getOxfordPassiveLocalizedLevelUnits(
   const memKey = `${lang}:${levelId}`;
   const mem = localizedLevelMemCache.get(memKey);
   if (mem) return mem;
-  const diskFile = cachePath(lang, "oxford", `level_${levelId}.json`);
+  const diskFile = cachePath(lang, "oxford", `level_${normalizeOxfordLevelId(levelId)}_a1b2.json`);
   const disk = readJsonFile<OxfordUnitSummaryItem[]>(diskFile);
   if (Array.isArray(disk) && disk.length > 0) {
     localizedLevelMemCache.set(memKey, disk);

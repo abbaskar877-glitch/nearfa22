@@ -599,11 +599,9 @@ export function OxfordStoryReaderPage() {
         return;
       }
       setSelectedWord({ word: clean, lineIdx, wordIdx, context });
-      if (snap.sound && snap.playing === null) {
-        playVocabularyAudio(clean, snap.active, {
-          key: `ox-story-word-${lineIdx}-${wordIdx}-${clean}`,
-        });
-      }
+      playVocabularyAudio(clean, snap.active, {
+        key: `ox-story-word-${lineIdx}-${wordIdx}-${clean}`,
+      });
     },
     [],
   );

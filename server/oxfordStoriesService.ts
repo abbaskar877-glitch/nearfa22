@@ -689,7 +689,9 @@ const OX_STORY_IN_FLIGHT = new Map<string, Promise<PersistedOxfordStory | null>>
 
 function resolveLevelIdxFromId(levelId: string): number {
   const levels = getOxfordRawLevels();
-  const idx = levels.findIndex((l) => l.levelId === levelId);
+  const clean = (levelId || "").trim().toLowerCase();
+  const normalized = clean === "ox-c1" || clean === "ox-c2" ? "ox-b2" : clean;
+  const idx = levels.findIndex((l) => l.levelId === normalized);
   return idx >= 0 ? idx : 0;
 }
 

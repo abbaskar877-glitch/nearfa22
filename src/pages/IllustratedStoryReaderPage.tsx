@@ -541,11 +541,9 @@ export function IllustratedStoryReaderPage() {
       return;
     }
     setSelectedWord({ word: clean, sceneIdx, wordIdx, context });
-    if (prefs.sound && playingIdx === null) {
-      playVocabularyAudio(clean, prefs.active, {
-        key: `ill-word-${sceneIdx}-${wordIdx}-${clean}`,
-      });
-    }
+    playVocabularyAudio(clean, prefs.active, {
+      key: `ill-word-${sceneIdx}-${wordIdx}-${clean}`,
+    });
   };
 
   const handleCompleteStory = () => {

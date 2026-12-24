@@ -26,15 +26,6 @@ export function PathHeader({ active, level = 0, onLevel, hideLevelPicker = false
         className="grid flex-1 grid-cols-4 gap-0.5 rounded-xl bg-muted p-0.5"
         aria-label="أقسام المسار"
       >
-        {active === "path" ? (
-          <span aria-current="page" className={cn(tabClass, "bg-background font-semibold shadow-sm")}>
-            <Map className="size-3 shrink-0" /> المسار
-          </span>
-        ) : (
-          <Link to="/learn" className={cn(tabClass, "text-muted-foreground hover:text-foreground")}>
-            <Map className="size-3 shrink-0" /> المسار
-          </Link>
-        )}
         {active === "oxford" ? (
           <span aria-current="page" className={cn(tabClass, "bg-background font-semibold shadow-sm text-primary")}>
             <GraduationCap className="size-3 shrink-0" /> أوكسفورد
@@ -42,6 +33,15 @@ export function PathHeader({ active, level = 0, onLevel, hideLevelPicker = false
         ) : (
           <Link to="/oxford-path" className={cn(tabClass, "text-muted-foreground hover:text-foreground")}>
             <GraduationCap className="size-3 shrink-0" /> أوكسفورد
+          </Link>
+        )}
+        {active === "path" ? (
+          <span aria-current="page" className={cn(tabClass, "bg-background font-semibold shadow-sm")}>
+            <Map className="size-3 shrink-0" /> مسار التعلّم
+          </span>
+        ) : (
+          <Link to="/learn" className={cn(tabClass, "text-muted-foreground hover:text-foreground")}>
+            <Map className="size-3 shrink-0" /> مسار التعلّم
           </Link>
         )}
         {active === "vocab" ? (

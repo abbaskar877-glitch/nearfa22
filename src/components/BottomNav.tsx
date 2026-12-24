@@ -30,12 +30,12 @@ const NAV_ITEMS: Array<{
   },
   {
     id: "path",
-    to: "/learn",
+    to: "/oxford-path",
     label: "المسار",
     match: (p) =>
+      p.startsWith("/oxford-path") ||
       p === "/learn" ||
       p === "/learn/" ||
-      p.startsWith("/oxford-path") ||
       p.startsWith("/sign-language"),
   },
   { id: "vocab", to: "/words", label: "المفردات", match: (p) => p.startsWith("/words") },

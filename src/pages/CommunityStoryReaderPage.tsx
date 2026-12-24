@@ -37,6 +37,7 @@ import {
   fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
   getLocalizedLangName,
+  playVocabularyAudio,
   speak,
   SPEECH_LOCALE,
   stopAllSpeech,
@@ -910,9 +911,12 @@ export function CommunityStoryReaderPage() {
                 lineIdx={idx}
                 activeWord={audio.cursor?.line === idx ? audio.cursor.word : -1}
                 selectedWordIdx={selectedWord?.lineIdx === idx ? selectedWord.wordIdx : -1}
-                onWordClick={(word, wordIdx) =>
-                  setSelectedWord({ word, lineIdx: idx, wordIdx, context: line })
-                }
+                onWordClick={(word, wordIdx) => {
+                  setSelectedWord({ word, lineIdx: idx, wordIdx, context: line });
+                  playVocabularyAudio(word, story.lang, {
+                    key: `community-word-${word}`,
+                  });
+                }}
               />
 
               {translation && (
@@ -980,7 +984,7 @@ export function CommunityStoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === wordKey) {
                         stopAllSpeech();
                       } else {
-                        speak(selectedWord.word, story.lang, speed, wordKey);
+                        playVocabularyAudio(selectedWord.word, story.lang, { key: wordKey });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

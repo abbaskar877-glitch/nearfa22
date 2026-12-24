@@ -230,14 +230,16 @@ export const FEATURE_UNLOCK_RULES: FeatureUnlockRule[] = [
   {
     id: "mastery-specialties",
     requiredLevel: 8,
-    titleAr: "التخصصات الـ 250 ومسار أوكسفورد والتشريح 3D",
-    summaryAr: "مسار أوكسفورد 5000، جميع التخصصات الطبية والمهنية والأكاديمية، والتشريح ثلاثي الأبعاد.",
-    prefixes: ["/oxford-path", "/oxford/", "/specialties", "/medical", "/anatomy"],
+    titleAr: "التخصصات الـ 250 والتشريح 3D",
+    summaryAr: "جميع التخصصات الطبية والمهنية والأكاديمية، والتشريح ثلاثي الأبعاد.",
+    prefixes: ["/specialties", "/medical", "/anatomy"],
   },
 ];
 
 const ALWAYS_UNLOCKED_PREFIXES = [
   "/",
+  "/oxford-path",
+  "/oxford/",
   "/learn",
   "/lesson/",
   "/level-zero",
