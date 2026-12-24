@@ -242,6 +242,7 @@ const ALWAYS_UNLOCKED_PREFIXES = [
   "/oxford/",
   "/learn",
   "/lesson/",
+  "/stories-path",
   "/level-zero",
   "/words",
   "/sentences",

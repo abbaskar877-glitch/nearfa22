@@ -37,6 +37,8 @@ export const ROUTE_LOADERS = {
     "MedicalLessonPage",
   ),
   "/stories": makeNamedLoader(() => import("../pages/StoriesPage"), "StoriesPage"),
+  "/stories-path": makeNamedLoader(() => import("../pages/StoryPathPage"), "StoryPathPage"),
+  "/stories-path/quiz": makeNamedLoader(() => import("../pages/StoryQuizPage"), "StoryQuizPage"),
   "/stories/write": makeNamedLoader(
     () => import("../pages/UserStoryComposerPage"),
     "UserStoryComposerPage",
@@ -141,6 +143,8 @@ export const LazyPages = {
   MedicalSpecialtyPage: lazyWithRetry(ROUTE_LOADERS["/specialties/detail"]),
   MedicalLessonPage: lazyWithRetry(ROUTE_LOADERS["/specialties/lesson"]),
   StoriesPage: lazyWithRetry(ROUTE_LOADERS["/stories"]),
+  StoryPathPage: lazyWithRetry(ROUTE_LOADERS["/stories-path"]),
+  StoryQuizPage: lazyWithRetry(ROUTE_LOADERS["/stories-path/quiz"]),
   UserStoryComposerPage: lazyWithRetry(ROUTE_LOADERS["/stories/write"]),
   CommunityStoryReaderPage: lazyWithRetry(ROUTE_LOADERS["/stories/community"]),
   IllustratedStoryReaderPage: lazyWithRetry(ROUTE_LOADERS["/illustrated-stories/detail"]),

@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { assetUrl } from "../lib/assetUrl";
 import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
+import { HowToUseButton } from "./SectionHowToUseGuide";
 
 export interface CorePathStepsCardProps {
   placementCefr?: string | null;
@@ -132,14 +133,17 @@ export const CorePathStepsCard = React.memo(function CorePathStepsCard({
           </h2>
         </div>
 
-        <Link
-          to="/learn"
-          {...hoverPrefetch("/learn")}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C9A27C]/75 bg-[#FBF6EB] px-3 py-1.5 text-[11px] font-extrabold text-[#4A3222] transition hover:border-[#9E6E46] hover:bg-[#EFE2CB] active:scale-[0.97] sm:px-3.5 sm:text-[12px]"
-        >
-          <span>{isAr ? "عرض الكل" : "View all"}</span>
-          <ArrowIcon className="size-3 text-[#755B4A] sm:size-3.5" />
-        </Link>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <HowToUseButton sectionId="core-steps" />
+          <Link
+            to="/learn"
+            {...hoverPrefetch("/learn")}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C9A27C]/75 bg-[#FBF6EB] px-3 py-1.5 text-[11px] font-extrabold text-[#4A3222] transition hover:border-[#9E6E46] hover:bg-[#EFE2CB] active:scale-[0.97] sm:px-3.5 sm:text-[12px]"
+          >
+            <span>{isAr ? "عرض الكل" : "View all"}</span>
+            <ArrowIcon className="size-3 text-[#755B4A] sm:size-3.5" />
+          </Link>
+        </div>
       </div>
 
       {/* Hairline divider */}

@@ -23,6 +23,7 @@ import {
 import { readNiHidden, subscribeNiVisibility, writeNiHidden } from "../lib/niCompanion";
 import { usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
+import { HowToUseButton } from "./SectionHowToUseGuide";
 
 type GoalsHookResult = ReturnType<typeof useGoals>;
 
@@ -96,6 +97,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
         </div>
 
         <div className="flex shrink-0 flex-col items-stretch gap-1">
+          <HowToUseButton sectionId="daily-plan" className="h-[26px] justify-center text-[10px]" />
           <button
             type="button"
             aria-pressed={!niHidden}

@@ -409,7 +409,12 @@ export async function lookupStoryWord(opts: {
   const cacheKey = `${normLang}::${cleanUi}:${clean.toLowerCase()}`;
   ensureLookupCacheLoaded();
   const cached = lookupCache.get(cacheKey);
-  if (cached && cached.meaning) {
+  if (
+    cached &&
+    cached.meaning &&
+    cached.meaning.trim().toLowerCase() !== clean.toLowerCase() &&
+    cached.meaning.trim() !== "اسم علم / كلمة سياقية"
+  ) {
     return {
       word: clean,
       meaning: cached.meaning,
@@ -424,13 +429,44 @@ export async function lookupStoryWord(opts: {
 
   // English / British English
   if (normLang === "en" || normLang === "en-gb") {
-    const hit = opts.enHelper.lookup(clean);
+    const candidates = [clean];
+    const lowerClean = clean.toLowerCase();
+    if (lowerClean.endsWith("'s") || lowerClean.endsWith("’s")) {
+      candidates.push(clean.slice(0, -2));
+    }
+    if (lowerClean.endsWith("ies") && lowerClean.length > 4) {
+      candidates.push(clean.slice(0, -3) + "y");
+    }
+    if (lowerClean.endsWith("ing") && lowerClean.length > 5) {
+      candidates.push(clean.slice(0, -3));
+      candidates.push(clean.slice(0, -3) + "e");
+    }
+    if (lowerClean.endsWith("ed") && lowerClean.length > 4) {
+      candidates.push(clean.slice(0, -2));
+      candidates.push(clean.slice(0, -1));
+    }
+    if (lowerClean.endsWith("es") && lowerClean.length > 4) {
+      candidates.push(clean.slice(0, -2));
+    }
+    if (lowerClean.endsWith("s") && lowerClean.length > 3) {
+      candidates.push(clean.slice(0, -1));
+    }
+
+    let hit: ReturnType<EnglishDictHelper["lookup"]> | undefined;
+    for (const cand of candidates) {
+      const h = opts.enHelper.lookup(cand);
+      if (h && h.meaning) {
+        hit = h;
+        break;
+      }
+    }
+
     if (arabicUi && cleanUi.split("-")[0] === "ar" && hit && hit.meaning) {
       return {
         word: clean,
         meaning: hit.meaning,
         pron: resolvePhoneticForUiLang({
-          rawPron: hit.pron,
+          rawPron: hit.pron || opts.enHelper.pronounceWord(clean),
           targetText: clean,
           learningLang: normLang,
           uiLang: cleanUi,
@@ -446,14 +482,18 @@ export async function lookupStoryWord(opts: {
     });
     const { meaning } = await translateWordDirect(clean, "en", cleanUi, opts.context);
     const finalMeaning =
+      (meaning && meaning.toLowerCase() !== clean.toLowerCase() ? meaning : "") ||
+      hit?.meaning ||
       meaning ||
-      (cleanUi.split("-")[0] === "ar" ? "اسم علم / كلمة سياقية" : hit?.meaning || clean);
+      (cleanUi.split("-")[0] === "ar" ? "كلمة سياقية" : clean);
     const result: WordLookupResult = {
       word: clean,
       meaning: finalMeaning,
       pron: pron || basePron,
     };
-    if (meaning) saveLookupEntry(cacheKey, result);
+    if (finalMeaning && finalMeaning.toLowerCase() !== clean.toLowerCase()) {
+      saveLookupEntry(cacheKey, result);
+    }
     return result;
   }
 

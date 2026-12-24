@@ -62,7 +62,7 @@ interface GreetingsHeroCarouselProps {
  *   connected by softly pulsing SVG branches to القاموس / الجمل / المراجعة.
  */
 export function GreetingsHeroCarousel({
-  lessonHref = "/learn",
+  lessonHref = "/oxford-path",
   onStartLesson,
   reduceMotion = false,
   showDailyCheckIn = false,

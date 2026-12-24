@@ -1,14 +1,17 @@
+import { useQuery } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
-import { Brain, Check, ChevronDown, ChevronLeft, GraduationCap, Library, Map, X } from "lucide-react";
+import { Brain, Check, ChevronDown, ChevronLeft, GraduationCap, Library, Map, Stethoscope, X } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useActiveSpecialty } from "../lib/activeSpecialty";
 import { LEVEL_ZERO_LESSONS, useLevelZeroProgress } from "../lib/levelZero";
 import { CEFR_LEVELS, getLocalizedCefrLevel } from "../lib/path";
 import { usePrefs } from "../lib/prefs";
+import { medicalSpecialtiesQuery } from "../lib/queries";
 import { useReviewStore } from "../lib/reviewStore";
 import { cn } from "../lib/utils";
 
 interface PathHeaderProps {
-  active: "path" | "oxford" | "vocab";
+  active: "path" | "oxford" | "vocab" | "specialty";
   level?: number;
   onLevel?: () => void;
   hideLevelPicker?: boolean;
@@ -16,14 +19,24 @@ interface PathHeaderProps {
 
 export function PathHeader({ active, level = 0, onLevel, hideLevelPicker = false }: PathHeaderProps) {
   const tabClass =
-    "flex h-7 items-center justify-center gap-1 rounded-[10px] px-1.5 text-[11px] transition whitespace-nowrap shrink-0";
+    "flex h-7 items-center justify-center gap-1 rounded-[10px] px-2 text-[10.5px] transition whitespace-nowrap shrink-0";
   const [prefs] = usePrefs();
   const { dueCount } = useReviewStore(prefs.active);
+  const [activeSpecId] = useActiveSpecialty(prefs.active);
+  const specQ = useQuery({
+    ...medicalSpecialtiesQuery("all", prefs.active, prefs.uiLang),
+    enabled: Boolean(activeSpecId),
+  });
+  const activeSpec = activeSpecId
+    ? (specQ.data ?? []).find((s) => s.id === activeSpecId)
+    : undefined;
+  const specialtyLabel = activeSpec ? `مسار ${activeSpec.nameAr}` : "مسار التخصص";
+  const specialtyTo = activeSpecId ? `/medical/${encodeURIComponent(activeSpecId)}` : "/medical";
 
   return (
     <div className="mt-2.5 flex items-center gap-1.5">
       <nav
-        className="grid flex-1 grid-cols-4 gap-0.5 rounded-xl bg-muted p-0.5"
+        className="no-scrollbar flex flex-1 items-center gap-0.5 overflow-x-auto rounded-xl bg-muted p-0.5"
         aria-label="أقسام المسار"
       >
         {active === "oxford" ? (
@@ -42,6 +55,17 @@ export function PathHeader({ active, level = 0, onLevel, hideLevelPicker = false
         ) : (
           <Link to="/learn" className={cn(tabClass, "text-muted-foreground hover:text-foreground")}>
             <Map className="size-3 shrink-0" /> مسار التعلّم
+          </Link>
+        )}
+        {active === "specialty" ? (
+          <span aria-current="page" className={cn(tabClass, "max-w-[130px] bg-background font-semibold shadow-sm text-primary")}>
+            <Stethoscope className="size-3 shrink-0" />
+            <span className="truncate">{specialtyLabel}</span>
+          </span>
+        ) : (
+          <Link to={specialtyTo} className={cn(tabClass, "max-w-[130px] text-muted-foreground hover:text-foreground")}>
+            <Stethoscope className="size-3 shrink-0" />
+            <span className="truncate">{specialtyLabel}</span>
           </Link>
         )}
         {active === "vocab" ? (

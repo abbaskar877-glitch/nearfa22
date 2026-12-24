@@ -18,6 +18,7 @@ import {
   stopAllSpeech,
 } from "../lib/prefs";
 import { storyQuery, type StoryFull, type StorySummary } from "../lib/queries";
+import { buildOnlineTtsUrl } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
 const STORY_CAPSULE_SELECTION_PREFIX = "lugha-capsule-story-v1";
@@ -201,6 +202,7 @@ export function StoryCapsulePlayer({
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playerAudioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const runIdRef = useRef(0);
   const isPlayingRef = useRef(false);
@@ -249,8 +251,14 @@ export function StoryCapsulePlayer({
     stopAllSpeech();
   }, []);
 
+  const poolSignature = useMemo(
+    () => levelPool.map((st) => st.id).join("|"),
+    [levelPool],
+  );
+
   useEffect(() => {
-    if (levelPool.length === 0) {
+    const pool = levelPoolRef.current;
+    if (pool.length === 0) {
       setSelectedId(null);
       return;
     }
@@ -261,12 +269,12 @@ export function StoryCapsulePlayer({
     historyRef.current = [];
 
     const saved = readSavedStoryId(lang, userLevel);
-    if (saved && levelPool.some((st) => st.id === saved)) {
+    if (saved && pool.some((st) => st.id === saved)) {
       setSelectedId(saved);
     } else {
-      setSelectedId(levelPool[0].id);
+      setSelectedId(pool[0].id);
     }
-  }, [lang, userLevel, levelPool, stopEngine]);
+  }, [lang, userLevel, poolSignature, stopEngine]);
 
   useEffect(() => {
     return () => {
@@ -411,24 +419,31 @@ export function StoryCapsulePlayer({
         }
 
         setIsBuffering(true);
-        let blobUrl: string | null = null;
+        let playSrc: string | null = null;
         try {
-          blobUrl = await fetchNeuralTtsBlobUrl(text, speechLang, 0.96, "f1", "default");
+          playSrc = await fetchNeuralTtsBlobUrl(text, speechLang, 0.96, "f1", "default");
         } catch {
-          blobUrl = null;
+          playSrc = buildOnlineTtsUrl(text, speechLang, "f1", "default");
         }
 
         if (runIdRef.current !== myRun || !isPlayingRef.current) return;
         setIsBuffering(false);
 
-        if (!blobUrl) {
+        if (!playSrc) {
           stopEngine(false);
           setAudioError("تعذر تشغيل صوت القصة الآن. افتح القصة أو أعد المحاولة.");
           return;
         }
 
-        const audio = new Audio(blobUrl);
+        const audio = playerAudioRef.current ?? new Audio();
+        playerAudioRef.current = audio;
+        audio.onplay = null;
+        audio.ontimeupdate = null;
+        audio.onended = null;
+        audio.onerror = null;
         audio.preload = "auto";
+        audio.muted = false;
+        audio.src = playSrc;
         audioRef.current = audio;
 
         audio.ontimeupdate = () => {
@@ -475,6 +490,20 @@ export function StoryCapsulePlayer({
     if (isPlaying) {
       stopEngine();
     } else {
+      // Unlock HTMLAudioElement synchronously inside the user gesture for mobile/iframe autoplay
+      try {
+        if (!playerAudioRef.current) {
+          playerAudioRef.current = new Audio();
+        }
+        const el = playerAudioRef.current;
+        el.muted = true;
+        el.src =
+          "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+        const p = el.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch {
+        // ignore unlock failure
+      }
       void playStoryFromLine(activeStory, currentLineIdxRef.current);
     }
   };

@@ -9,6 +9,8 @@ import {
   Eye,
   Flag,
   GraduationCap,
+  Keyboard,
+  Lightbulb,
   Play,
   RotateCcw,
   Search,
@@ -50,8 +52,31 @@ import { RTL_LANGS } from "../lib/questions";
 import { cn } from "../lib/utils";
 
 type PageTab = "today" | "session" | "all";
+type StudyMode = "mixed" | "write" | "flashcard";
 type SourceFilter = "all" | "school_mistakes" | "manual" | "due" | "mastered";
 type KindFilter = "all" | "word" | "sentence" | "school_question";
+
+function normalizeRecallText(raw: string): string {
+  return raw
+    .normalize("NFKC")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "") // strip Arabic diacritics & tatweel
+    .replace(/[’‘`]/g, "'")
+    .replace(/[.,!?;:…؟。！？،؛、"“”()[\]{}]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function buildHintForTarget(target: string, revealedChars: number): string {
+  const clean = target.trim();
+  if (!clean) return "";
+  if (clean.length <= 2) return clean[0] + " _";
+  const show = Math.min(Math.max(1, revealedChars), Math.max(1, clean.length - 1));
+  return clean
+    .split("")
+    .map((ch, idx) => (ch === " " || ch === "'" || ch === "-" || idx < show ? ch : "_"))
+    .join(" ");
+}
 
 const KIND_LABELS: Record<ReviewItem["kind"], string> = {
   word: "كلمة",
@@ -136,6 +161,10 @@ function ReviewPageInner({
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [search, setSearch] = useState("");
   const [revealed, setRevealed] = useState(false);
+  const [studyMode, setStudyMode] = useState<StudyMode>("mixed");
+  const [typedAnswer, setTypedAnswer] = useState("");
+  const [typedResult, setTypedResult] = useState<"idle" | "correct" | "wrong">("idle");
+  const [hintLevel, setHintLevel] = useState(0);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Active study queue: either automatic due items or a custom practice queue
@@ -146,6 +175,9 @@ function ReviewPageInner({
 
   useEffect(() => {
     setTodayRevealed(false);
+    setTypedAnswer("");
+    setTypedResult("idle");
+    setHintLevel(0);
     stopAllSpeech();
   }, [currentTodayCard?.id]);
 
@@ -167,8 +199,37 @@ function ReviewPageInner({
 
   useEffect(() => {
     setRevealed(false);
+    setTypedAnswer("");
+    setTypedResult("idle");
+    setHintLevel(0);
     stopAllSpeech();
   }, [currentCard?.id]);
+
+  const isSessionWriteCard = useMemo(() => {
+    if (!currentCard || currentCard.kind === "school_question") return false;
+    if (studyMode === "write") return true;
+    if (studyMode === "flashcard") return false;
+    return sessionReviewedCount % 2 === 0;
+  }, [currentCard, studyMode, sessionReviewedCount]);
+
+  const expectedSessionAnswer = (currentCard?.answerEn || currentCard?.target || "").trim();
+
+  const handleCheckTypedAnswer = (expectedRaw: string, targetLangCode: string) => {
+    const userNorm = normalizeRecallText(typedAnswer);
+    const expectedNorm = normalizeRecallText(expectedRaw);
+    if (!userNorm) return;
+    const isCorrect = userNorm === expectedNorm;
+    setTypedResult(isCorrect ? "correct" : "wrong");
+    setRevealed(true);
+    playVocabularyAudio(expectedRaw, targetLangCode, {
+      key: `rev-check-${expectedRaw}`,
+    });
+    if (isCorrect) {
+      toast.success("إجابة صحيحة! أحسنت");
+    } else {
+      toast.error("تحتاج مراجعة — لاحظ الكتابة الصحيحة");
+    }
+  };
 
   const filteredList = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -727,6 +788,36 @@ function ReviewPageInner({
             </section>
           ) : (
             <section className="surface rounded-3xl p-5 space-y-4">
+              {/* Mode selector: Mixed / Write (AR->Target) / Flashcards */}
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/70 p-1">
+                {([
+                  { id: "mixed", label: "مختلط" },
+                  { id: "write", label: "كتابة من العربي" },
+                  { id: "flashcard", label: "بطاقات" },
+                ] as const).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setStudyMode(m.id);
+                      setRevealed(false);
+                      setTypedAnswer("");
+                      setTypedResult("idle");
+                      setHintLevel(0);
+                    }}
+                    className={cn(
+                      "flex h-8 flex-1 items-center justify-center gap-1 rounded-lg px-2 text-[11px] font-bold transition whitespace-nowrap",
+                      studyMode === m.id
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {m.id === "write" && <Keyboard className="size-3 shrink-0" />}
+                    <span>{m.label}</span>
+                  </button>
+                ))}
+              </div>
+
               {/* Top Card Meta */}
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -773,99 +864,186 @@ function ReviewPageInner({
               )}
 
               {/* Prompt / Target Content */}
-              <div className="py-3 text-center space-y-2.5">
-                <p
-                  dir={RTL_LANGS.has(currentCard.lang) ? "rtl" : "ltr"}
-                  className={cn(
-                    "break-words font-bold leading-snug text-foreground",
-                    currentCard.kind === "word"
-                      ? "font-display text-2xl sm:text-3xl"
-                      : cn(
-                          "text-base sm:text-lg",
-                          RTL_LANGS.has(currentCard.lang) ? "text-right" : "text-left",
-                        ),
-                  )}
-                >
-                  {currentCard.target}
-                </p>
-
-                {currentCard.pron && (
-                  <p dir="auto" className="text-xs font-medium text-primary">
-                    {currentCard.pron}
+              {isSessionWriteCard && !revealed ? (
+                <div className="space-y-3 py-2 text-center">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10.5px] font-bold text-primary">
+                    <Keyboard className="size-3" />
+                    اكتب المقابل بلغة التعلّم
+                  </span>
+                  <p dir="auto" className="break-words font-display text-2xl font-bold leading-snug text-foreground sm:text-3xl">
+                    {currentCard.meaningAr}
                   </p>
-                )}
-
-                {/* Audio Controls */}
-                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      const cleanText = currentCard.target.replace(/\.{3,}/g, "blank");
-                      const key = `rev-${currentCard.id}`;
-                      if (speech.isPlaying && speech.activeKey === key) {
-                        stopAllSpeech();
-                      } else {
-                        playVocabularyAudio(cleanText, currentCard.lang || lang, { key });
-                      }
+                  {hintLevel > 0 && (
+                    <p dir={RTL_LANGS.has(currentCard.lang) ? "rtl" : "ltr"} className="font-mono text-xs tracking-widest text-primary">
+                      {buildHintForTarget(expectedSessionAnswer, hintLevel)}
+                    </p>
+                  )}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleCheckTypedAnswer(expectedSessionAnswer, currentCard.lang || lang);
                     }}
-                    className="h-8 rounded-xl px-3 text-xs gap-1.5"
+                    className="space-y-2.5 pt-1"
                   >
-                    {speech.isPlaying && speech.activeKey === `rev-${currentCard.id}` ? (
-                      <>
-                        <Square className="size-3" />
-                        <span>إيقاف</span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="size-3.5" />
-                        <span>استمع</span>
-                      </>
-                    )}
-                  </Button>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      playVocabularyAudio(
-                        currentCard.target.replace(/\.{3,}/g, "blank"),
-                        currentCard.lang || lang,
-                        { rate: 0.78, key: `rev-slow-${currentCard.id}` },
-                      )
-                    }
-                    className="h-8 rounded-xl px-2.5 text-xs gap-1"
-                  >
-                    <Snail className="size-3.5" />
-                    <span>بطيء</span>
-                  </Button>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => handleRemoveFromSession(currentCard.id)}
-                    title="أزِل من قائمة المراجعة"
-                    className="h-8 rounded-xl px-2.5 text-xs text-muted-foreground hover:text-destructive gap-1"
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>تم إتقانها</span>
-                  </Button>
+                    <input
+                      type="text"
+                      value={typedAnswer}
+                      onChange={(e) => setTypedAnswer(e.target.value)}
+                      dir={RTL_LANGS.has(currentCard.lang) ? "rtl" : "ltr"}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder="اكتب الكلمة أو الجملة هنا..."
+                      className="h-12 w-full rounded-2xl border border-border bg-background px-4 text-center text-base font-semibold outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="submit"
+                        disabled={!typedAnswer.trim()}
+                        className="h-11 flex-1 rounded-2xl text-sm font-bold"
+                      >
+                        تحقق من إجابتي
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setHintLevel((h) => h + 1)}
+                        className="h-11 gap-1 rounded-2xl px-3 text-xs font-bold"
+                      >
+                        <Lightbulb className="size-3.5" />
+                        <span>تلميح</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setRevealed(true)}
+                        className="h-11 rounded-2xl px-3 text-xs text-muted-foreground"
+                      >
+                        إظهار
+                      </Button>
+                    </div>
+                  </form>
                 </div>
-              </div>
+              ) : (
+                <div className="py-3 text-center space-y-2.5">
+                  {typedResult !== "idle" && (
+                    <div
+                      className={cn(
+                        "mx-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold",
+                        typedResult === "correct"
+                          ? "bg-success/15 text-success"
+                          : "bg-destructive/15 text-destructive",
+                      )}
+                    >
+                      {typedResult === "correct" ? (
+                        <>
+                          <CheckCircle2 className="size-3.5" />
+                          <span>إجابتك صحيحة!</span>
+                        </>
+                      ) : (
+                        <>
+                          <X className="size-3.5" />
+                          <span>كتبت: «{typedAnswer}»</span>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  <p
+                    dir={RTL_LANGS.has(currentCard.lang) ? "rtl" : "ltr"}
+                    className={cn(
+                      "break-words font-bold leading-snug text-foreground",
+                      currentCard.kind === "word"
+                        ? "font-display text-2xl sm:text-3xl"
+                        : cn(
+                            "text-base sm:text-lg",
+                            RTL_LANGS.has(currentCard.lang) ? "text-right" : "text-left",
+                          ),
+                    )}
+                  >
+                    {currentCard.target}
+                  </p>
+
+                  {currentCard.pron && (
+                    <p dir="auto" className="text-xs font-medium text-primary">
+                      {currentCard.pron}
+                    </p>
+                  )}
+
+                  {/* Audio Controls */}
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const cleanText = currentCard.target.replace(/\.{3,}/g, "blank");
+                        const key = `rev-${currentCard.id}`;
+                        if (speech.isPlaying && speech.activeKey === key) {
+                          stopAllSpeech();
+                        } else {
+                          playVocabularyAudio(cleanText, currentCard.lang || lang, { key });
+                        }
+                      }}
+                      className="h-8 rounded-xl px-3 text-xs gap-1.5"
+                    >
+                      {speech.isPlaying && speech.activeKey === `rev-${currentCard.id}` ? (
+                        <>
+                          <Square className="size-3" />
+                          <span>إيقاف</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="size-3.5" />
+                          <span>استمع</span>
+                        </>
+                      )}
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        playVocabularyAudio(
+                          currentCard.target.replace(/\.{3,}/g, "blank"),
+                          currentCard.lang || lang,
+                          { rate: 0.78, key: `rev-slow-${currentCard.id}` },
+                        )
+                      }
+                      className="h-8 rounded-xl px-2.5 text-xs gap-1"
+                    >
+                      <Snail className="size-3.5" />
+                      <span>بطيء</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleRemoveFromSession(currentCard.id)}
+                      title="أزِل من قائمة المراجعة"
+                      className="h-8 rounded-xl px-2.5 text-xs text-muted-foreground hover:text-destructive gap-1"
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>تم إتقانها</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               {/* Reveal / Answer & SM-2 Rating */}
               {!revealed ? (
-                <Button
-                  type="button"
-                  onClick={() => setRevealed(true)}
-                  className="h-12 w-full rounded-2xl text-sm font-bold gap-2"
-                >
-                  <Eye className="size-4" />
-                  <span>إظهار المعنى والإجابة</span>
-                </Button>
+                !isSessionWriteCard && (
+                  <Button
+                    type="button"
+                    onClick={() => setRevealed(true)}
+                    className="h-12 w-full rounded-2xl text-sm font-bold gap-2"
+                  >
+                    <Eye className="size-4" />
+                    <span>إظهار المعنى والإجابة</span>
+                  </Button>
+                )
               ) : (
                 <div className="animate-rise space-y-4">
                   <div className="rounded-2xl border border-border bg-background/70 p-4 space-y-2 text-start">

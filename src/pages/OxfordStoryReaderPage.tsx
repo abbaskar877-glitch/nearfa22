@@ -1152,7 +1152,7 @@ export function OxfordStoryReaderPage() {
         <div
           role="dialog"
           aria-label={`معنى ونطق كلمة ${selectedWord.word}`}
-          className="fixed inset-x-0 bottom-3 z-40 mx-auto max-w-lg px-4 pb-[env(safe-area-inset-bottom)]"
+          className="fixed inset-x-0 bottom-20 z-50 mx-auto max-w-lg px-4 pb-[env(safe-area-inset-bottom)] sm:bottom-4"
         >
           <div className="surface animate-rise rounded-2xl border border-primary/35 bg-card/95 p-4 shadow-2xl backdrop-blur-xl">
             <div className="flex items-start justify-between gap-3">

@@ -1190,6 +1190,20 @@ export function StoryReaderPage() {
               </p>
             )}
           </footer>
+
+          <section className="surface mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-primary/[0.06] p-4">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <h2 className="text-sm font-extrabold text-foreground">
+                اختبر نفسك في كلمات هذه القصة
+              </h2>
+              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                استعرض شرح أهم 10–30 كلمة من القصة (اختيارياً) ثم خض اختباراً تفاعلياً مشابهاً للمسار.
+              </p>
+            </div>
+            <Button asChild size="sm" className="h-10 shrink-0 rounded-xl px-4 text-xs font-extrabold">
+              <Link to={`/stories-path/${id}/quiz`}>ابدأ الاختبار</Link>
+            </Button>
+          </section>
         </>
       ) : (
         <div className="py-16 text-center">
@@ -1204,7 +1218,7 @@ export function StoryReaderPage() {
         <div
           role="dialog"
           aria-label={`معنى ونطق كلمة ${selectedWord.word}`}
-          className="fixed inset-x-0 bottom-3 z-40 mx-auto max-w-lg px-4 pb-[env(safe-area-inset-bottom)]"
+          className="fixed inset-x-0 bottom-20 z-50 mx-auto max-w-lg px-4 pb-[env(safe-area-inset-bottom)] sm:bottom-4"
         >
           <div className="surface animate-rise rounded-2xl border border-primary/35 bg-card/95 p-4 shadow-2xl backdrop-blur-xl">
             <div className="flex items-start justify-between gap-3">

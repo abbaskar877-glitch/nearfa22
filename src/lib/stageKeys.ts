@@ -270,6 +270,27 @@ export function addNormalKeys(amount: number, now = Date.now()): {
   return { state: nextState, added };
 }
 
+export function spendNormalKeys(
+  amount: number,
+  now = Date.now(),
+): { ok: true; state: StageKeysStoreState } | { ok: false; state: StageKeysStoreState; reason: "insufficient_keys" } {
+  const cost = Math.max(0, Math.floor(amount));
+  const current = readAndSyncStageKeys(now);
+  if (cost === 0) return { ok: true, state: current };
+  if (current.keys < cost) {
+    return { ok: false, state: current, reason: "insufficient_keys" };
+  }
+  const nextKeys = current.keys - cost;
+  const nextState: StageKeysStoreState = {
+    ...current,
+    keys: nextKeys,
+    lastFreeKeyAt:
+      current.keys >= FREE_KEYS_CAP && nextKeys < FREE_KEYS_CAP ? now : current.lastFreeKeyAt,
+  };
+  saveStageKeys(nextState);
+  return { ok: true, state: nextState };
+}
+
 export function addGoldenKeys(amount: number, now = Date.now()): {
   state: StageKeysStoreState;
   added: number;

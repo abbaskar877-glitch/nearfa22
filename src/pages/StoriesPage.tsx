@@ -15,6 +15,7 @@ import {
   LoaderCircle,
   PenLine,
   Plus,
+  Route,
   Search,
   ShieldAlert,
   Trash2,
@@ -471,11 +472,18 @@ export function StoriesPage() {
             </button>
           )}
 
-          {activeTab === "community" && (
+          {activeTab === "community" ? (
             <Button asChild size="sm" className="h-10 gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap">
               <Link to="/stories/write">
                 <Plus className="size-3.5" />
                 <span>نشر قصة</span>
+              </Link>
+            </Button>
+          ) : (
+            <Button asChild size="sm" className="h-10 gap-1.5 rounded-xl px-3.5 text-xs font-bold whitespace-nowrap">
+              <Link to="/stories-path">
+                <Route className="size-3.5" />
+                <span>مسار القصص</span>
               </Link>
             </Button>
           )}

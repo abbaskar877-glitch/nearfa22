@@ -119,9 +119,11 @@ import { medicalSpecialtiesQuery, podcastsListQuery, storiesQuery } from "../lib
 import { formatLeaderboardHours, useRealStudyTrackerState } from "../lib/realStudyTracker";
 import { useReviewStore, useTodayStudiedStore } from "../lib/reviewStore";
 import { prefetchRoute } from "../lib/routePrefetch";
+import { useActiveSpecialty } from "../lib/activeSpecialty";
 import { computeConsecutiveStreak, readActivityDays } from "../lib/studyActivity";
 import { getUiLangInfo } from "../lib/uiLanguages";
 import { cn, runWithViewTransition } from "../lib/utils";
+import { HowToUseButton } from "../components/SectionHowToUseGuide";
 
 type HomeTabId = "stories" | "learn" | "school" | "vocab" | "sentences" | "routine" | "top300";
 
@@ -236,7 +238,19 @@ export function HomePage() {
     (storiesLevelQ.data?.length ?? 0) > 0 || storiesLevelQ.isPending
       ? storiesLevelQ
       : storiesFallbackQ;
-  const featuredStories = (storiesQ.data ?? []).slice(0, 14);
+  const featuredStories = useMemo(
+    () => (storiesQ.data ?? []).slice(0, 14),
+    [storiesQ.data],
+  );
+
+  const [activeSpecialtyId] = useActiveSpecialty(prefs.active);
+  const activeSpecialtyMetaQ = useQuery({
+    ...medicalSpecialtiesQuery("all", prefs.active, prefs.uiLang),
+    enabled: Boolean(activeSpecialtyId),
+  });
+  const activeSpecialtyMeta = activeSpecialtyId
+    ? (activeSpecialtyMetaQ.data ?? []).find((s) => s.id === activeSpecialtyId)
+    : undefined;
 
   const podcastsLevelQ = useQuery({
     ...podcastsListQuery(userPathLevel, "", 0, 30, prefs.active, prefs.uiLang),
@@ -253,8 +267,14 @@ export function HomePage() {
     (podcastsLevelQ.data?.items?.length ?? 0) > 0 || podcastsLevelQ.isPending
       ? podcastsLevelQ
       : podcastsFallbackQ;
-  const podcastPool = podcastsQ.data?.items ?? [];
-  const featuredPodcasts = podcastPool.slice(0, 10);
+  const podcastPool = useMemo(
+    () => podcastsQ.data?.items ?? [],
+    [podcastsQ.data?.items],
+  );
+  const featuredPodcasts = useMemo(
+    () => podcastPool.slice(0, 10),
+    [podcastPool],
+  );
 
   const COMING_SOON_ITEM_IDS = useMemo(
     () => new Set<HomeItemId>(["translate", "ai_coach", "ni_na_call"]),
@@ -1081,6 +1101,23 @@ export function HomePage() {
               <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
             </Link>
             <Link
+              to={activeSpecialtyId ? `/medical/${encodeURIComponent(activeSpecialtyId)}` : "/medical"}
+              className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-medium text-muted-foreground">
+                  {activeSpecialtyMeta ? "تخصصك المختار" : "اختياري"}
+                </p>
+                <p className="mt-0.5 truncate text-xs font-bold sm:text-sm">
+                  {activeSpecialtyMeta ? `مسار ${activeSpecialtyMeta.nameAr}` : "مسار التخصص"}
+                </p>
+                <p className="mt-0.5 truncate text-[10px] text-muted-foreground sm:text-[11px]">
+                  {activeSpecialtyMeta ? "متابعة دروس تخصصك" : "اختر تخصصك إن رغبت"}
+                </p>
+              </div>
+              <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
+            </Link>
+            <Link
               to="/grammar"
               className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
             >
@@ -1481,7 +1518,7 @@ export function HomePage() {
           </div>
 
           <GreetingsHeroCarousel
-            lessonHref="/learn"
+            lessonHref="/oxford-path"
             reduceMotion={reduceMotion}
             showDailyCheckIn={true}
           />
@@ -1521,9 +1558,12 @@ export function HomePage() {
           className="stagger-in mb-5"
         >
           <BroadcastNoticeBanner />
-          <h2 className="mb-2.5 px-0.5 font-display text-[15px] font-extrabold tracking-tight text-[#3B2518]">
-            مسار التعلّم
-          </h2>
+          <div className="mb-2.5 flex items-center justify-between gap-2 px-0.5">
+            <h2 className="font-display text-[15px] font-extrabold tracking-tight text-[#3B2518]">
+              مسار التعلّم
+            </h2>
+            <HowToUseButton sectionId="learning-path" />
+          </div>
           <div className="grid grid-cols-2 gap-x-4 px-1">
             {[trackRight, trackLeft].map((col, cIdx) => (
               <div key={cIdx} className="relative space-y-1.5 py-0.5">
@@ -1743,14 +1783,17 @@ export function HomePage() {
                 </span>
               )}
             </div>
-            <Link
-              to="/stories"
-              onMouseEnter={() => prefetchRoute("/stories")}
-              className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
-            >
-              <span>عرض الكل</span>
-              <ChevronLeft className="size-3.5" />
-            </Link>
+            <div className="flex shrink-0 items-center gap-2">
+              <HowToUseButton sectionId="stories" />
+              <Link
+                to="/stories"
+                onMouseEnter={() => prefetchRoute("/stories")}
+                className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
+              >
+                <span>عرض الكل</span>
+                <ChevronLeft className="size-3.5" />
+              </Link>
+            </div>
           </div>
 
           {storiesQ.isPending ? (
@@ -1847,14 +1890,17 @@ export function HomePage() {
                 </span>
               )}
             </div>
-            <Link
-              to="/podcasts"
-              onMouseEnter={() => prefetchRoute("/podcasts")}
-              className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
-            >
-              <span>عرض الكل</span>
-              <ChevronLeft className="size-3.5" />
-            </Link>
+            <div className="flex shrink-0 items-center gap-2">
+              <HowToUseButton sectionId="podcasts" />
+              <Link
+                to="/podcasts"
+                onMouseEnter={() => prefetchRoute("/podcasts")}
+                className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
+              >
+                <span>عرض الكل</span>
+                <ChevronLeft className="size-3.5" />
+              </Link>
+            </div>
           </div>
 
           {podcastsQ.isPending ? (
@@ -2165,8 +2211,8 @@ export function HomePage() {
           className="stagger-in no-scrollbar mb-6 flex items-center gap-2 overflow-x-auto pb-1 lg:justify-center"
         >
           <Link
-            to="/learn"
-            onMouseEnter={() => prefetchRoute("/learn")}
+            to="/oxford-path"
+            onMouseEnter={() => prefetchRoute("/oxford-path")}
             className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-primary px-4 text-[12px] font-extrabold text-primary-foreground transition active:scale-95 whitespace-nowrap"
           >
             <span>المسار</span>
@@ -2317,8 +2363,8 @@ export function HomePage() {
 
                 {/* Primary Apricot Capsule CTA */}
                 <Link
-                  to="/learn"
-                  onMouseEnter={() => prefetchRoute("/learn")}
+                  to="/oxford-path"
+                  onMouseEnter={() => prefetchRoute("/oxford-path")}
                   className="group mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#F7B986] px-5 text-[14px] font-extrabold text-[#1D1C2B] transition duration-150 hover:opacity-95 active:scale-[0.985]"
                 >
                   <span>{started ? "متابعة المسار" : "ابدأ أول مرحلة"}</span>

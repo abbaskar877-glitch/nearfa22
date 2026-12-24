@@ -529,6 +529,8 @@ function AppShell() {
             <Route path="/medical/:specialty" element={<LazyPages.MedicalSpecialtyPage />} />
             <Route path="/medical/:specialty/lesson/:unit" element={<LazyPages.MedicalLessonPage />} />
             <Route path="/stories" element={<LazyPages.StoriesPage />} />
+            <Route path="/stories-path" element={<LazyPages.StoryPathPage />} />
+            <Route path="/stories-path/:id/quiz" element={<LazyPages.StoryQuizPage />} />
             <Route path="/stories/write" element={<LazyPages.UserStoryComposerPage />} />
             <Route path="/stories/write/:storyId" element={<LazyPages.UserStoryComposerPage />} />
             <Route path="/stories/community/:id" element={<LazyPages.CommunityStoryReaderPage />} />

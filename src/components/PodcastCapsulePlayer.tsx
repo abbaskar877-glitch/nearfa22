@@ -27,6 +27,7 @@ import {
   stopAllSpeech,
 } from "../lib/prefs";
 import { podcastEpisodeQuery } from "../lib/queries";
+import { buildOnlineTtsUrl } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
 const CAPSULE_SELECTION_PREFIX = "lugha-capsule-podcast-v1";
@@ -217,6 +218,7 @@ export function PodcastCapsulePlayer({
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playerAudioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const runIdRef = useRef(0);
   const isPlayingRef = useRef(false);
@@ -265,9 +267,15 @@ export function PodcastCapsulePlayer({
     stopAllSpeech();
   }, []);
 
-  // Re-sync selected episode whenever language, Path level, or episode list changes
+  const poolSignature = useMemo(
+    () => levelPool.map((ep) => ep.id).join("|"),
+    [levelPool],
+  );
+
+  // Re-sync selected episode only when language, level, or actual episode IDs change
   useEffect(() => {
-    if (levelPool.length === 0) {
+    const pool = levelPoolRef.current;
+    if (pool.length === 0) {
       setSelectedId(null);
       return;
     }
@@ -278,12 +286,12 @@ export function PodcastCapsulePlayer({
     historyRef.current = [];
 
     const saved = readSavedEpisodeId(lang, userLevel);
-    if (saved && levelPool.some((ep) => ep.id === saved)) {
+    if (saved && pool.some((ep) => ep.id === saved)) {
       setSelectedId(saved);
     } else {
-      setSelectedId(levelPool[0].id);
+      setSelectedId(pool[0].id);
     }
-  }, [lang, userLevel, levelPool, stopEngine]);
+  }, [lang, userLevel, poolSignature, stopEngine]);
 
   // Clean up audio on unmount
   useEffect(() => {
@@ -421,9 +429,9 @@ export function PodcastCapsulePlayer({
 
         const voiceSlot = line.speaker === "a" ? "m1" : "f1";
         setIsBuffering(true);
-        let blobUrl: string | null = null;
+        let playSrc: string | null = null;
         try {
-          blobUrl = await fetchNeuralTtsBlobUrl(
+          playSrc = await fetchNeuralTtsBlobUrl(
             line.text,
             speechLang,
             1.0,
@@ -432,7 +440,7 @@ export function PodcastCapsulePlayer({
           );
         } catch {
           try {
-            blobUrl = await fetchNeuralTtsBlobUrl(
+            playSrc = await fetchNeuralTtsBlobUrl(
               line.text,
               speechLang,
               1.0,
@@ -440,21 +448,29 @@ export function PodcastCapsulePlayer({
               "default",
             );
           } catch {
-            blobUrl = null;
+            // Direct streaming fallback via same-origin /api/tts
+            playSrc = buildOnlineTtsUrl(line.text, speechLang, voiceSlot, "podcast");
           }
         }
 
         if (runIdRef.current !== myRun || !isPlayingRef.current) return;
         setIsBuffering(false);
 
-        if (!blobUrl) {
+        if (!playSrc) {
           stopEngine(false);
           setAudioError("تعذر تشغيل الصوت الآن. افتح الحلقة أو أعد المحاولة.");
           return;
         }
 
-        const audio = new Audio(blobUrl);
+        const audio = playerAudioRef.current ?? new Audio();
+        playerAudioRef.current = audio;
+        audio.onplay = null;
+        audio.ontimeupdate = null;
+        audio.onended = null;
+        audio.onerror = null;
         audio.preload = "auto";
+        audio.muted = false;
+        audio.src = playSrc;
         audioRef.current = audio;
 
         const spanSec = Math.max(1, line.endSec - line.startSec);
@@ -503,6 +519,20 @@ export function PodcastCapsulePlayer({
     if (isPlaying) {
       stopEngine();
     } else {
+      // Unlock HTMLAudioElement synchronously inside the user gesture for mobile/iframe autoplay
+      try {
+        if (!playerAudioRef.current) {
+          playerAudioRef.current = new Audio();
+        }
+        const el = playerAudioRef.current;
+        el.muted = true;
+        el.src =
+          "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+        const p = el.play();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch {
+        // ignore unlock failure
+      }
       void playEpisodeFromLine(activeEpisode, currentLineIdxRef.current);
     }
   };

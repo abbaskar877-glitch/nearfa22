@@ -183,11 +183,16 @@ export interface WordLookupResponse {
   pron: string;
 }
 
-export const wordLookupQuery = (lang: string, word: string, context = "") =>
+export const wordLookupQuery = (
+  lang: string,
+  word: string,
+  context = "",
+  uiLang: string = getCurrentUiLang(),
+) =>
   queryOptions({
-    queryKey: ["word-lookup", lang, word.toLowerCase()],
+    queryKey: ["word-lookup", lang, uiLang, word.toLowerCase()],
     queryFn: () => {
-      const qs = new URLSearchParams({ lang, word });
+      const qs = new URLSearchParams({ lang, word, uiLang });
       if (context) qs.set("context", context.slice(0, 220));
       return fetchJson<WordLookupResponse>(`/api/word-lookup?${qs.toString()}`);
     },

@@ -563,9 +563,30 @@ export async function resolveStaticApiFallback(
       const uiBase = getActiveUiLangParam(q);
       const words = await loadLangWords(nativeFetch, lang);
       const clean = word.replace(/[^a-zÀ-ÿ'-]/gi, '');
-      const hit =
-        words.find((w) => String(w[0]).toLowerCase() === clean) ??
-        words.find((w) => String(w[0]).toLowerCase() === word);
+      const candidates = [clean, word];
+      if (lang === 'en' || lang === 'en-gb') {
+        if (clean.endsWith("'s") || clean.endsWith("’s")) candidates.push(clean.slice(0, -2));
+        if (clean.endsWith('ies') && clean.length > 4) candidates.push(clean.slice(0, -3) + 'y');
+        if (clean.endsWith('ing') && clean.length > 5) {
+          candidates.push(clean.slice(0, -3));
+          candidates.push(clean.slice(0, -3) + 'e');
+        }
+        if (clean.endsWith('ed') && clean.length > 4) {
+          candidates.push(clean.slice(0, -2));
+          candidates.push(clean.slice(0, -1));
+        }
+        if (clean.endsWith('es') && clean.length > 4) candidates.push(clean.slice(0, -2));
+        if (clean.endsWith('s') && clean.length > 3) candidates.push(clean.slice(0, -1));
+      }
+      let hit: (typeof words)[number] | undefined;
+      for (const cand of candidates) {
+        if (!cand) continue;
+        const found = words.find((w) => String(w[0]).toLowerCase() === cand);
+        if (found) {
+          hit = found;
+          break;
+        }
+      }
       return jsonResponse({
         word: hit?.[0] ?? word,
         pron: hit
