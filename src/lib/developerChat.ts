@@ -299,6 +299,55 @@ export async function compressSupportImage(file: File): Promise<string> {
 }
 
 export const SUPPORT_UPDATED_EVENT = "nearfa-support-updated";
+export const SUPPORT_ALERTS_PREF_KEY = "nearfa-support-alerts-enabled-v1";
+const SUPPORT_CHAT_OPEN_EVENT = "nearfa-support-chat-open";
+let openSupportChatCount = 0;
+
+export function areSupportAlertsEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(SUPPORT_ALERTS_PREF_KEY);
+    if (raw === null) return true;
+    return raw !== "0" && raw !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setSupportAlertsEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(SUPPORT_ALERTS_PREF_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
+  }
+}
+
+export function setSupportChatOpen(isOpen: boolean): void {
+  openSupportChatCount = Math.max(0, openSupportChatCount + (isOpen ? 1 : -1));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SUPPORT_CHAT_OPEN_EVENT));
+  }
+}
+
+export function isSupportChatOpen(): boolean {
+  return openSupportChatCount > 0;
+}
+
+export function onSupportChatOpenChange(cb: () => void): () => void {
+  window.addEventListener(SUPPORT_CHAT_OPEN_EVENT, cb);
+  return () => window.removeEventListener(SUPPORT_CHAT_OPEN_EVENT, cb);
+}
+
+export interface SupportLiveAlert {
+  key: string;
+  role: "user" | "admin";
+  threadId: string;
+  title: string;
+  preview: string;
+  updatedAt: number;
+}
 
 export function invalidateMySupportUnreadCache(threadId?: string): void {
   if (threadId) myUnreadFsCache.delete(threadId);
@@ -401,6 +450,130 @@ export async function getAdminSupportUnreadCount(user: AuthUser | null): Promise
   }
 
   return unreadThreadIds.size;
+}
+
+export async function fetchLatestSupportAlert(
+  user: AuthUser | null,
+  isAdmin: boolean,
+): Promise<SupportLiveAlert | null> {
+  if (!areSupportAlertsEnabled()) return null;
+  await auth.authStateReady().catch(() => {});
+
+  if (isAdmin) {
+    let newest: SupportThread | null = null;
+    try {
+      const token = await getAdminIdToken();
+      const res = await fetch("/api/admin/support/threads", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { threads?: SupportThread[] };
+        if (Array.isArray(data.threads)) {
+          for (const t of data.threads) {
+            if (t.unreadByAdmin && (!newest || t.updatedAt > newest.updatedAt)) {
+              newest = t;
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore transient error
+    }
+
+    if (!newest) {
+      const now = Date.now();
+      const needFs = !adminThreadsFsCache || now - adminThreadsFsCache.at >= 45_000;
+      let fsList = adminThreadsFsCache?.threads ?? [];
+      if (needFs) {
+        try {
+          const snap = await getDocs(
+            query(
+              collection(db, SUPPORT_COLLECTION),
+              where("unreadByAdmin", "==", true),
+              limit(20),
+            ),
+          );
+          fsList = snap.docs.map((d) =>
+            mapThreadDoc(d.id, d.data() as Record<string, unknown>),
+          );
+          adminThreadsFsCache = { at: now, threads: fsList };
+          adminUnreadFsCache = { at: now, ids: fsList.map((t) => t.threadId) };
+        } catch {
+          // ignore
+        }
+      }
+      for (const t of fsList) {
+        if (t.unreadByAdmin && (!newest || t.updatedAt > newest.updatedAt)) {
+          newest = t;
+        }
+      }
+    }
+
+    if (!newest) return null;
+    return {
+      key: `admin:${newest.threadId}:${newest.updatedAt}:${newest.messageCount}`,
+      role: "admin",
+      threadId: newest.threadId,
+      title: `رسالة جديدة من ${newest.userName || "مستخدم"}`,
+      preview: newest.lastMessagePreview || "اضغط لفتح المحادثة والرد",
+      updatedAt: newest.updatedAt,
+    };
+  }
+
+  const identity = resolveSupportThreadIdentity(user);
+  let thread: SupportThread | null = null;
+  try {
+    const headers = await getOptionalUserBearerHeaders(identity);
+    const res = await fetch(
+      `/api/support/my-thread?threadId=${encodeURIComponent(identity.threadId)}`,
+      { headers, cache: "no-store" },
+    );
+    const ct = res.headers.get("content-type") || "";
+    if (res.ok && ct.includes("application/json")) {
+      const data = (await res.json()) as { thread?: SupportThread | null };
+      if (data.thread?.unreadByUser) thread = data.thread;
+    }
+  } catch {
+    // ignore transient error
+  }
+
+  if (
+    !thread &&
+    identity.accountType === "google" &&
+    auth.currentUser?.uid === identity.threadId &&
+    hasFirebaseCloudAccess(auth.currentUser)
+  ) {
+    const cached = myUnreadFsCache.get(identity.threadId);
+    const shouldQuery = !cached || Date.now() - cached.at >= 45_000;
+    if (shouldQuery) {
+      try {
+        const snap = await getDoc(doc(db, SUPPORT_COLLECTION, identity.threadId));
+        if (snap.exists()) {
+          const mapped = mapThreadDoc(snap.id, snap.data() as Record<string, unknown>);
+          myUnreadFsCache.set(identity.threadId, {
+            at: Date.now(),
+            unread: mapped.unreadByUser,
+          });
+          if (mapped.unreadByUser) thread = mapped;
+        } else {
+          myUnreadFsCache.set(identity.threadId, { at: Date.now(), unread: false });
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  if (!thread || !thread.unreadByUser) return null;
+  return {
+    key: `user:${thread.threadId}:${thread.updatedAt}:${thread.messageCount}`,
+    role: "user",
+    threadId: thread.threadId,
+    title: "ردّ عليك المطوّر",
+    preview: thread.lastMessagePreview || "لديك رد جديد من المطوّر",
+    updatedAt: thread.updatedAt,
+  };
 }
 
 export function subscribeMySupportThread(
@@ -520,13 +693,36 @@ export async function markSupportThreadReadByUser(
   const identity = resolveSupportThreadIdentity(user);
   myUnreadFsCache.set(threadId, { at: Date.now(), unread: false });
 
-  // Server handles read receipts with 0 Firestore writes
+  const cachedThread = myThreadFsCache.get(threadId);
+  if (cachedThread?.thread) {
+    myThreadFsCache.set(threadId, {
+      ...cachedThread,
+      thread: { ...cachedThread.thread, unreadByUser: false },
+    });
+  }
+  adminThreadsFsCache = null;
+
   const headers = await getOptionalUserBearerHeaders(identity);
   await fetch("/api/support/my-thread/read", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify({ threadId }),
   }).catch(() => {});
+
+  if (
+    identity.accountType === "google" &&
+    auth.currentUser?.uid === threadId &&
+    hasFirebaseCloudAccess(auth.currentUser)
+  ) {
+    await updateDoc(doc(db, SUPPORT_COLLECTION, threadId), {
+      unreadByUser: false,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
+  }
 }
 
 export async function sendUserSupportMessage(params: {
@@ -922,7 +1118,7 @@ export async function markSupportThreadReadByAdmin(threadId: string): Promise<vo
       ids: adminUnreadFsCache.ids.filter((id) => id !== threadId),
     };
   }
-  // Server handles read flags with 0 Firestore writes
+  adminThreadsFsCache = null;
   try {
     const token = await getAdminIdToken();
     await fetch(`/api/admin/support/threads/${encodeURIComponent(threadId)}`, {
@@ -935,6 +1131,13 @@ export async function markSupportThreadReadByAdmin(threadId: string): Promise<vo
     }).catch(() => {});
   } catch {
     // ignore
+  }
+  await updateDoc(doc(db, SUPPORT_COLLECTION, threadId), {
+    unreadByAdmin: false,
+    updatedAt: serverTimestamp(),
+  }).catch(() => {});
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
   }
 }
 

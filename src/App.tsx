@@ -9,6 +9,7 @@ import { FeatureLockGate } from "./components/FeatureLockGate";
 import { GiftClaimModal } from "./components/GiftClaimModal";
 import { IntroSplash } from "./components/IntroSplash";
 import { MandatoryAuthScreen } from "./components/MandatoryAuthScreen";
+import { SupportLiveAlertBanner } from "./components/SupportLiveAlertBanner";
 import { UiTranslator } from "./components/UiTranslator";
 import { recordStudyActivity } from "./lib/achievements";
 import { getTodayDateKey, recordUserVisit, startUsageTimeTracking } from "./lib/analytics";
@@ -665,6 +666,7 @@ function AppShell() {
         </div>
       )}
       <GiftClaimModal blocked={showSplash || Boolean(compGift)} />
+      <SupportLiveAlertBanner blocked={showSplash} />
       <Toaster position="top-center" />
     </>
   );

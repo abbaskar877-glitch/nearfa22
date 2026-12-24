@@ -3,6 +3,9 @@ import { useNavigate } from "react-router-dom";
 import {
   Ban,
   BarChart3,
+  Bell,
+  BellOff,
+  Check,
   CheckCheck,
   CheckCircle2,
   ChevronRight,
@@ -22,16 +25,20 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
 import {
+  areSupportAlertsEnabled,
   deleteSupportThreadAdmin,
   fetchAllSupportThreadsAdminNow,
   markSupportThreadReadByAdmin,
   markSupportThreadReadByUser,
   sendDeveloperReply,
   sendUserSupportMessage,
+  setSupportAlertsEnabled,
+  setSupportChatOpen,
   setSupportThreadStatusAdmin,
   subscribeAllSupportThreadsAdmin,
   subscribeMySupportThread,
   subscribeThreadMessagesAdmin,
+  SUPPORT_UPDATED_EVENT,
   type SupportMessage,
   type SupportThread,
 } from "../lib/developerChat";
@@ -96,18 +103,64 @@ function formatChatTime(ts: number): string {
   }
 }
 
+function ChatAlertsToggleButton() {
+  const [enabled, setEnabled] = useState<boolean>(() => areSupportAlertsEnabled());
+
+  useEffect(() => {
+    const sync = () => setEnabled(areSupportAlertsEnabled());
+    window.addEventListener(SUPPORT_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(SUPPORT_UPDATED_EVENT, sync);
+  }, []);
+
+  const handleToggle = () => {
+    const next = !enabled;
+    setSupportAlertsEnabled(next);
+    setEnabled(next);
+    toast.success(
+      next
+        ? "تم تفعيل إشعارات الدردشة أعلى الشاشة"
+        : "تم إيقاف إشعارات الدردشة أعلى الشاشة",
+    );
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleToggle}
+      aria-label={enabled ? "إيقاف إشعارات الدردشة" : "تفعيل إشعارات الدردشة"}
+      aria-pressed={enabled}
+      title={enabled ? "إشعارات الدردشة مفعّلة (اضغط للإيقاف)" : "إشعارات الدردشة متوقفة (اضغط للتفعيل)"}
+      className={cn(
+        "grid size-10 shrink-0 place-items-center rounded-full transition active:scale-95",
+        enabled
+          ? "bg-primary/14 text-primary hover:bg-primary/20"
+          : "bg-muted text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {enabled ? <Bell className="size-4" /> : <BellOff className="size-4" />}
+    </button>
+  );
+}
+
 export function DeveloperChatSheet({
   onClose,
   onStatusSync,
+  initialThreadId = null,
 }: {
   onClose: () => void;
   onStatusSync?: () => void;
+  initialThreadId?: string | null;
 }) {
   const { user, profile } = useAuth();
   const [prefs] = usePrefs();
   const [isAdmin, setIsAdmin] = useState(false);
   const [roleChecked, setRoleChecked] = useState(false);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSupportChatOpen(true);
+    return () => setSupportChatOpen(false);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -152,6 +205,7 @@ export function DeveloperChatSheet({
           </div>
         ) : isAdmin ? (
           <AdminSupportInboxView
+            initialThreadId={initialThreadId}
             onClose={onClose}
             onStatusSync={onStatusSync}
             onPreviewImage={setPreviewImage}
@@ -231,16 +285,36 @@ function UserSupportChatView({
   const onStatusSyncRef = useRef(onStatusSync);
   const sentLocalRef = useRef<SupportMessage[]>([]);
 
+  const threadRef = useRef<SupportThread | null>(null);
+  const markedReadKeyRef = useRef<string>("");
+
   useEffect(() => {
     onStatusSyncRef.current = onStatusSync;
   }, [onStatusSync]);
 
   useEffect(() => {
     sentLocalRef.current = [];
+    threadRef.current = null;
+    markedReadKeyRef.current = "";
     setLoading(true);
     setLoadError(null);
+    const markReadOnce = (t: SupportThread) => {
+      const key = `${t.threadId}:${t.updatedAt}:${t.messageCount}`;
+      if (markedReadKeyRef.current === key) return;
+      markedReadKeyRef.current = key;
+      void markSupportThreadReadByUser(t.threadId, user).then(() => {
+        setThread((prev) => (prev ? { ...prev, unreadByUser: false } : prev));
+        onStatusSyncRef.current?.();
+      });
+    };
     const unsub = subscribeMySupportThread(user, {
       onThread: (t) => {
+        if (t) {
+          threadRef.current =
+            !threadRef.current || t.updatedAt >= threadRef.current.updatedAt
+              ? t
+              : threadRef.current;
+        }
         setThread((prev) => {
           if (!t) return prev;
           if (!prev) return t;
@@ -248,14 +322,16 @@ function UserSupportChatView({
         });
         setLoading(false);
         if (t?.unreadByUser) {
-          void markSupportThreadReadByUser(t.threadId, user).then(() =>
-            onStatusSyncRef.current?.(),
-          );
+          markReadOnce(t);
         }
       },
       onMessages: (msgs) => {
         setMessages(mergeUniqueMessages(msgs, sentLocalRef.current));
         setLoading(false);
+        const cur = threadRef.current;
+        if (cur?.unreadByUser) {
+          markReadOnce(cur);
+        }
       },
       onError: (msg) => {
         setLoadError(msg);
@@ -340,14 +416,17 @@ function UserSupportChatView({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="إغلاق"
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-muted transition active:scale-95"
-        >
-          <X className="size-4" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ChatAlertsToggleButton />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-muted transition active:scale-95"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
@@ -410,10 +489,12 @@ function UserSupportChatView({
 /* ---------- Developer Admin Inbox & Reply View ---------- */
 
 function AdminSupportInboxView({
+  initialThreadId = null,
   onClose,
   onStatusSync,
   onPreviewImage,
 }: {
+  initialThreadId?: string | null;
   onClose: () => void;
   onStatusSync?: () => void;
   onPreviewImage: (src: string) => void;
@@ -423,7 +504,7 @@ function AdminSupportInboxView({
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"arab" | "foreign" | "reports">("arab");
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(initialThreadId);
 
   const [reports, setReports] = useState<StoryReport[]>([]);
   const [loadingReports, setLoadingReports] = useState(true);
@@ -782,6 +863,7 @@ function AdminSupportInboxView({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            <ChatAlertsToggleButton />
             <button
               type="button"
               disabled={refreshingInbox}
@@ -1020,12 +1102,33 @@ function AdminSupportInboxView({
                           {t.lastSenderRole === "admin" ? "أنت: " : ""}
                           {t.lastMessagePreview}
                         </p>
-                        {t.unreadByAdmin && (
+                        {t.unreadByAdmin ? (
                           <span
                             aria-label="رسالة جديدة"
                             className="size-2.5 shrink-0 rounded-full bg-primary"
                           />
-                        )}
+                        ) : t.lastSenderRole === "admin" ? (
+                          <span
+                            className={cn(
+                              "inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold",
+                              !t.unreadByUser
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {!t.unreadByUser ? (
+                              <>
+                                <CheckCheck className="size-3" />
+                                <span>قرأها</span>
+                              </>
+                            ) : (
+                              <>
+                                <Check className="size-3" />
+                                <span>لم يقرأها</span>
+                              </>
+                            )}
+                          </span>
+                        ) : null}
                       </div>
                     </div>
                   </button>
@@ -1285,6 +1388,30 @@ function AdminSupportInboxView({
                 onPreviewImage={onPreviewImage}
               />
             ))}
+            {selectedThread.lastSenderRole === "admin" && messages.length > 0 && (
+              <div className="flex justify-end px-1">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold",
+                    !selectedThread.unreadByUser
+                      ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {!selectedThread.unreadByUser ? (
+                    <>
+                      <CheckCheck className="size-3" />
+                      <span>قرأها المستخدم</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="size-3" />
+                      <span>لم يقرأها المستخدم بعد</span>
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
             <div ref={listEndRef} />
           </div>
         )}

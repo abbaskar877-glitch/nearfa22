@@ -20,11 +20,15 @@ export type GiftProPlan = "none" | "monthly" | "yearly" | "lifetime";
 
 export interface DeveloperGiftRecord {
   giftId: string;
+  targetAll?: boolean;
   targetUserId?: string;
   targetEmail?: string;
   targetName?: string;
   targetDisplayLabel: string;
   bonusXp: number;
+  bonusKeys: number;
+  bonusGoldenKeys: number;
+  bonusGems: number;
   proPlan: GiftProPlan;
   title: string;
   message: string;
@@ -50,6 +54,33 @@ export interface GiftSearchCandidate {
 const GIFTS_COL = "developer_gifts";
 const ALLOWED_PRO_PLANS = new Set<GiftProPlan>(["none", "monthly", "yearly", "lifetime"]);
 const MAX_GIFT_XP = 50_000;
+const MAX_GIFT_KEYS = 500;
+const MAX_GIFT_GOLDEN_KEYS = 200;
+const MAX_GIFT_GEMS = 9999;
+const CLAIMED_GLOBAL_GIFTS_KEY = "nearfa-claimed-global-gifts-v1";
+
+function readLocalClaimedGlobalGifts(uid: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(`${CLAIMED_GLOBAL_GIFTS_KEY}:${uid}`);
+    const arr = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveLocalClaimedGlobalGift(uid: string, giftId: string): void {
+  try {
+    const next = readLocalClaimedGlobalGifts(uid);
+    next.add(giftId);
+    localStorage.setItem(
+      `${CLAIMED_GLOBAL_GIFTS_KEY}:${uid}`,
+      JSON.stringify(Array.from(next).slice(-120)),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function toEpochMs(val: unknown): number {
   if (typeof val === "number" && Number.isFinite(val)) return val;
@@ -81,11 +112,15 @@ function parseGiftDoc(id: string, d: Record<string, unknown>): DeveloperGiftReco
   const proPlan: GiftProPlan = ALLOWED_PRO_PLANS.has(rawPlan) ? rawPlan : "none";
   return {
     giftId: id,
+    targetAll: Boolean(d.targetAll),
     targetUserId: typeof d.targetUserId === "string" && d.targetUserId ? d.targetUserId : undefined,
     targetEmail: typeof d.targetEmail === "string" && d.targetEmail ? d.targetEmail : undefined,
     targetName: typeof d.targetName === "string" && d.targetName ? d.targetName : undefined,
     targetDisplayLabel: typeof d.targetDisplayLabel === "string" ? d.targetDisplayLabel.slice(0, 140) : "",
     bonusXp: Math.max(0, Math.min(MAX_GIFT_XP, Math.floor(Number(d.bonusXp) || 0))),
+    bonusKeys: Math.max(0, Math.min(MAX_GIFT_KEYS, Math.floor(Number(d.bonusKeys) || 0))),
+    bonusGoldenKeys: Math.max(0, Math.min(MAX_GIFT_GOLDEN_KEYS, Math.floor(Number(d.bonusGoldenKeys) || 0))),
+    bonusGems: Math.max(0, Math.min(MAX_GIFT_GEMS, Math.floor(Number(d.bonusGems) || 0))),
     proPlan,
     title: typeof d.title === "string" ? d.title.slice(0, 120) : "هدية خاصة",
     message: typeof d.message === "string" ? d.message.slice(0, 600) : "",
@@ -208,11 +243,15 @@ export async function listDeveloperGiftsAdmin(): Promise<DeveloperGiftRecord[]> 
 }
 
 export async function sendDeveloperGiftAdmin(input: {
+  targetAll?: boolean;
   targetUserId?: string;
   targetEmail?: string;
   targetName?: string;
   targetDisplayLabel?: string;
   bonusXp: number;
+  bonusKeys?: number;
+  bonusGoldenKeys?: number;
+  bonusGems?: number;
   proPlan: GiftProPlan;
   title: string;
   message: string;
@@ -221,32 +260,43 @@ export async function sendDeveloperGiftAdmin(input: {
   if (!dev) throw new Error("يجب تسجيل الدخول بحساب المطوّر الموثّق.");
 
   const bonusXp = Math.max(0, Math.min(MAX_GIFT_XP, Math.floor(Number(input.bonusXp) || 0)));
+  const bonusKeys = Math.max(0, Math.min(MAX_GIFT_KEYS, Math.floor(Number(input.bonusKeys) || 0)));
+  const bonusGoldenKeys = Math.max(
+    0,
+    Math.min(MAX_GIFT_GOLDEN_KEYS, Math.floor(Number(input.bonusGoldenKeys) || 0)),
+  );
+  const bonusGems = Math.max(0, Math.min(MAX_GIFT_GEMS, Math.floor(Number(input.bonusGems) || 0)));
   const proPlan: GiftProPlan = ALLOWED_PRO_PLANS.has(input.proPlan) ? input.proPlan : "none";
-  if (bonusXp === 0 && proPlan === "none") {
-    throw new Error("أضف نقاط XP أو اختر باقة Pro أولاً.");
+  if (bonusXp === 0 && bonusKeys === 0 && bonusGoldenKeys === 0 && bonusGems === 0 && proPlan === "none") {
+    throw new Error("أضف XP أو مفاتيح أو جواهر أو باقة Pro أولاً.");
   }
 
-  const targetUserId = (input.targetUserId || "").trim().slice(0, 128);
-  const targetEmail = (input.targetEmail || "").trim().toLowerCase().slice(0, 120);
-  const targetName = (input.targetName || "").trim().slice(0, 80);
-  if (!targetUserId && !targetEmail && !targetName) {
-    throw new Error("حدّد مستلماً صحيحاً (الاسم أو البريد أو UID).");
+  const targetAll = Boolean(input.targetAll);
+  const targetUserId = targetAll ? "" : (input.targetUserId || "").trim().slice(0, 128);
+  const targetEmail = targetAll ? "" : (input.targetEmail || "").trim().toLowerCase().slice(0, 120);
+  const targetName = targetAll ? "" : (input.targetName || "").trim().slice(0, 80);
+  if (!targetAll && !targetUserId && !targetEmail && !targetName) {
+    throw new Error("حدّد مستلماً صحيحاً أو اختر الإرسال للجميع.");
   }
 
-  const targetDisplayLabel = (input.targetDisplayLabel || targetEmail || targetName || targetUserId)
-    .trim()
-    .slice(0, 140);
+  const targetDisplayLabel = targetAll
+    ? "جميع المستخدمين"
+    : (input.targetDisplayLabel || targetEmail || targetName || targetUserId).trim().slice(0, 140);
   const title = (input.title || "هدية خاصة من مطوّر التطبيق!").trim().slice(0, 120);
   const message = (input.message || "").trim().slice(0, 600);
   const giftId = makeGiftId();
 
   const payload = {
     giftId,
+    targetAll,
     ...(targetUserId ? { targetUserId } : {}),
     ...(targetEmail ? { targetEmail } : {}),
     ...(targetName ? { targetName } : {}),
     targetDisplayLabel,
     bonusXp,
+    bonusKeys,
+    bonusGoldenKeys,
+    bonusGems,
     proPlan,
     title,
     message,
@@ -259,11 +309,15 @@ export async function sendDeveloperGiftAdmin(input: {
     await setDoc(doc(db, GIFTS_COL, giftId), payload);
     return {
       giftId,
+      targetAll,
       ...(targetUserId ? { targetUserId } : {}),
       ...(targetEmail ? { targetEmail } : {}),
       ...(targetName ? { targetName } : {}),
       targetDisplayLabel,
       bonusXp,
+      bonusKeys,
+      bonusGoldenKeys,
+      bonusGems,
       proPlan,
       title,
       message,
@@ -289,6 +343,7 @@ export async function fetchPendingDeveloperGifts(
 
   const found = new Map<string, DeveloperGiftRecord>();
   const emailLower = fb.emailVerified ? (fb.email || "").trim().toLowerCase() : "";
+  const claimedLocal = readLocalClaimedGlobalGifts(fb.uid);
 
   const tasks: Array<Promise<void>> = [
     getDocs(
@@ -303,6 +358,34 @@ export async function fetchPendingDeveloperGifts(
         for (const d of snap.docs) {
           found.set(d.id, parseGiftDoc(d.id, d.data() as Record<string, unknown>));
         }
+      })
+      .catch(() => {}),
+    getDocs(
+      query(
+        collection(db, GIFTS_COL),
+        where("targetAll", "==", true),
+        where("status", "==", "pending"),
+        limit(15),
+      ),
+    )
+      .then(async (snap) => {
+        const candidates = snap.docs
+          .filter((d) => !claimedLocal.has(d.id))
+          .map((d) => parseGiftDoc(d.id, d.data() as Record<string, unknown>));
+        await Promise.all(
+          candidates.map(async (g) => {
+            try {
+              const claimSnap = await getDoc(doc(db, GIFTS_COL, g.giftId, "claims", fb.uid));
+              if (claimSnap.exists()) {
+                saveLocalClaimedGlobalGift(fb.uid, g.giftId);
+              } else {
+                found.set(g.giftId, g);
+              }
+            } catch {
+              // skip if claim status cannot be checked
+            }
+          }),
+        );
       })
       .catch(() => {}),
   ];
@@ -351,6 +434,33 @@ export async function claimDeveloperGift(
       throw new Error("الهدية غير موجودة.");
     }
     const gift = parseGiftDoc(snap.id, snap.data() as Record<string, unknown>);
+    const cleanName = (profileName || fb.displayName || "").trim().slice(0, 60);
+
+    if (gift.targetAll) {
+      const claimRef = doc(db, GIFTS_COL, cleanId, "claims", fb.uid);
+      const claimSnap = await getDoc(claimRef);
+      if (claimSnap.exists()) {
+        saveLocalClaimedGlobalGift(fb.uid, cleanId);
+        throw new Error("تم استلام هذه الهدية مسبقاً.");
+      }
+      await setDoc(claimRef, {
+        userId: fb.uid,
+        claimedByName: cleanName,
+        claimedAt: serverTimestamp(),
+      });
+      saveLocalClaimedGlobalGift(fb.uid, cleanId);
+      return {
+        gift: {
+          ...gift,
+          status: "claimed",
+          claimedAt: Date.now(),
+          claimedByUid: fb.uid,
+          claimedByName: cleanName,
+        },
+        subscriptionGranted: false,
+      };
+    }
+
     if (gift.status === "claimed") {
       throw new Error("تم استلام هذه الهدية مسبقاً.");
     }
@@ -363,7 +473,6 @@ export async function claimDeveloperGift(
       throw new Error("هذه الهدية مخصّصة لحساب آخر.");
     }
 
-    const cleanName = (profileName || fb.displayName || "").trim().slice(0, 60);
     await updateDoc(giftRef, {
       status: "claimed",
       claimedAt: serverTimestamp(),

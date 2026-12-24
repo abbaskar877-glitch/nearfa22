@@ -140,7 +140,7 @@ export const ConversationsGrowthShowcase = React.memo(
       <section
         dir="rtl"
         aria-label="محادثات وتطوير مستمر"
-        className="relative overflow-hidden rounded-[26px] bg-[#FAF6EE] px-2 py-5 sm:px-4 sm:py-6"
+        className="keep-cream-ink relative overflow-hidden rounded-[26px] bg-[#FAF6EE] px-2 py-5 sm:px-4 sm:py-6"
       >
         {/* Header */}
         <div className="relative mb-6 text-center sm:mb-7">

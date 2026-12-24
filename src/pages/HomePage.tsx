@@ -15,7 +15,6 @@ import {
   Crown,
   Film,
   Flame,
-  Gem,
   GitCompare,
   GraduationCap,
   Hand,
@@ -1468,33 +1467,52 @@ export function HomePage() {
             )}
 
             {isDev && (
-              <>
-                <Link
-                  to="/nir-pass"
-                  onMouseEnter={() => prefetchRoute("/nir-pass")}
-                  aria-label="القسائم"
-                  className="inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 text-[10.5px] font-extrabold tabular-nums text-[#3B2518] transition hover:border-[#9E6E46]"
-                >
-                  <Ticket className="size-3 text-[#9E6E46]" strokeWidth={2.2} />
-                  <span>{stageKeys.vouchers ?? 0}</span>
-                </Link>
-                <Link
-                  to="/nir-pass"
-                  onMouseEnter={() => prefetchRoute("/nir-pass")}
-                  aria-label="الجواهر"
-                  className="inline-flex h-8 items-center gap-1 rounded-full border border-[#0E5A8A]/25 bg-[#EFF7FC] px-2 text-[10.5px] font-extrabold tabular-nums text-[#0E5A8A] transition hover:border-[#0E5A8A]/50"
-                >
-                  <Gem className="size-3" strokeWidth={2.2} />
-                  <span>{stageKeys.gems}</span>
-                </Link>
-              </>
+              <Link
+                to="/nir-pass"
+                onMouseEnter={() => prefetchRoute("/nir-pass")}
+                aria-label="القسائم"
+                className="keep-cream-ink inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 text-[10.5px] font-extrabold tabular-nums text-[#3B2518] transition hover:border-[#9E6E46]"
+              >
+                <Ticket className="size-3 text-[#9E6E46]" strokeWidth={2.2} />
+                <span>{stageKeys.vouchers ?? 0}</span>
+              </Link>
+            )}
+
+            {isDev ? (
+              <Link
+                to="/nir-pass"
+                onMouseEnter={() => prefetchRoute("/nir-pass")}
+                aria-label="الجواهر"
+                className="keep-cream-ink inline-flex h-8 items-center gap-1 rounded-full border border-[#0E5A8A]/25 bg-[#EFF7FC] px-2 text-[10.5px] font-extrabold tabular-nums text-[#0E5A8A] transition hover:border-[#0E5A8A]/50"
+              >
+                <img
+                  src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                  alt="الجواهر"
+                  className="size-4 object-contain"
+                />
+                <span className="text-[#0E5A8A]">{stageKeys.gems}</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => toast.info("قريباً · سيتم فتح متجر الجواهر قريباً")}
+                aria-label="الجواهر"
+                className="keep-cream-ink inline-flex h-8 items-center gap-1 rounded-full border border-[#0E5A8A]/25 bg-[#EFF7FC] px-2 text-[10.5px] font-extrabold tabular-nums text-[#0E5A8A] transition hover:border-[#0E5A8A]/50 active:scale-95"
+              >
+                <img
+                  src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                  alt="الجواهر"
+                  className="size-4 object-contain"
+                />
+                <span className="text-[#0E5A8A]">{stageKeys.gems}</span>
+              </button>
             )}
 
             <Link
               to="/settings?open=langs"
               onMouseEnter={() => prefetchRoute("/settings")}
               aria-label="تغيير اللغة"
-              className="inline-flex h-8 max-w-[108px] items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3]/95 px-2.5 text-[10.5px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46]/65 active:scale-95 whitespace-nowrap"
+              className="keep-cream-ink inline-flex h-8 max-w-[108px] items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3]/95 px-2.5 text-[10.5px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46]/65 active:scale-95 whitespace-nowrap"
             >
               <span aria-hidden="true" className="text-xs leading-none">
                 {langInfo.flag}

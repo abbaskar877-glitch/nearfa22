@@ -964,22 +964,29 @@ service cloud.firestore {
     match /developer_gifts/{giftId} {
       allow get: if isValidId(giftId) && (
         isPrimaryAdmin()
+        || (isActiveAccount() && resource.data.targetAll == true)
         || (isActiveAccount() && resource.data.targetUserId == request.auth.uid)
         || (isVerified() && resource.data.targetEmail == tokenEmail())
       );
       allow list: if isPrimaryAdmin()
+        || (isActiveAccount() && resource.data.targetAll == true)
         || (isActiveAccount() && resource.data.targetUserId == request.auth.uid)
         || (isVerified() && resource.data.targetEmail == tokenEmail());
       allow create: if isPrimaryAdmin()
         && isValidId(giftId)
         && incoming().bonusXp is int
         && incoming().bonusXp >= 0 && incoming().bonusXp <= 50000
+        && (!('bonusKeys' in incoming()) || (incoming().bonusKeys is int && incoming().bonusKeys >= 0 && incoming().bonusKeys <= 500))
+        && (!('bonusGoldenKeys' in incoming()) || (incoming().bonusGoldenKeys is int && incoming().bonusGoldenKeys >= 0 && incoming().bonusGoldenKeys <= 200))
+        && (!('bonusGems' in incoming()) || (incoming().bonusGems is int && incoming().bonusGems >= 0 && incoming().bonusGems <= 9999))
+        && (!('targetAll' in incoming()) || incoming().targetAll is bool)
         && incoming().proPlan in ['none', 'monthly', 'yearly', 'lifetime']
         && incoming().status == 'pending'
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if isActiveAccount()
         && isValidId(giftId)
+        && existing().targetAll != true
         && existing().status == 'pending'
         && incoming().status == 'claimed'
         && incoming().claimedByUid == request.auth.uid
@@ -990,6 +997,19 @@ service cloud.firestore {
           || (isVerified() && existing().targetEmail == tokenEmail())
         );
       allow delete: if isValidId(giftId) && isPrimaryAdmin();
+
+      match /claims/{userId} {
+        allow get: if isValidId(giftId) && isValidId(userId) && (isPrimaryAdmin() || (isActiveAccount() && request.auth.uid == userId));
+        allow list: if isValidId(giftId) && isPrimaryAdmin();
+        allow create: if isActiveAccount()
+          && isValidId(giftId)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && incoming().userId == userId
+          && incoming().claimedAt == request.time
+          && get(/databases/$(database)/documents/developer_gifts/$(giftId)).data.targetAll == true;
+        allow update, delete: if false;
+      }
     }
 
     match /dev_mod_chat/main {

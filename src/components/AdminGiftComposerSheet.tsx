@@ -4,14 +4,17 @@ import {
   Clock,
   Crown,
   Gift,
+  KeyRound,
   LoaderCircle,
   Search,
   Send,
   Sparkles,
   UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { assetUrl } from "../lib/assetUrl";
 import {
   formatGiftProLabelAr,
   listDeveloperGiftsAdmin,
@@ -61,7 +64,11 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
   const [candidates, setCandidates] = useState<GiftSearchCandidate[]>([]);
   const [searching, setSearching] = useState(false);
 
+  const [sendToAll, setSendToAll] = useState(false);
   const [bonusXp, setBonusXp] = useState("1000");
+  const [bonusKeys, setBonusKeys] = useState("0");
+  const [bonusGoldenKeys, setBonusGoldenKeys] = useState("0");
+  const [bonusGems, setBonusGems] = useState("0");
   const [proPlan, setProPlan] = useState<GiftProPlan>("none");
   const [title, setTitle] = useState("هدية خاصة من مطوّر التطبيق!");
   const [message, setMessage] = useState("شكراً لاستخدامك التطبيق — استمتع بهذه الهدية!");
@@ -120,44 +127,73 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     if (sending) return;
     const xpNum = Math.max(0, Math.floor(Number(bonusXp) || 0));
-    if (xpNum === 0 && proPlan === "none") {
-      toast.error("أضف نقاط XP أو اختر باقة Pro أولاً.");
+    const keysNum = Math.max(0, Math.floor(Number(bonusKeys) || 0));
+    const goldenNum = Math.max(0, Math.floor(Number(bonusGoldenKeys) || 0));
+    const gemsNum = Math.max(0, Math.floor(Number(bonusGems) || 0));
+    if (xpNum === 0 && keysNum === 0 && goldenNum === 0 && gemsNum === 0 && proPlan === "none") {
+      toast.error("أضف XP أو مفاتيح أو جواهر أو باقة Pro أولاً.");
       return;
     }
 
     const parsedManual = parseTargetInput(targetInput);
-    const payload = selectedCandidate
+    if (
+      !sendToAll &&
+      !selectedCandidate &&
+      !parsedManual.targetUserId &&
+      !parsedManual.targetEmail &&
+      !parsedManual.targetName
+    ) {
+      toast.error("اكتب اسم المستخدم أو بريده الإلكتروني أو اختر الإرسال للجميع.");
+      return;
+    }
+
+    const payload = sendToAll
       ? {
-          targetUserId: selectedCandidate.userId,
-          targetEmail: selectedCandidate.email,
-          targetName: selectedCandidate.displayName,
-          targetDisplayLabel: `${selectedCandidate.displayName}${selectedCandidate.email ? ` (${selectedCandidate.email})` : ""}`,
+          targetAll: true,
+          targetDisplayLabel: "جميع المستخدمين",
           bonusXp: xpNum,
+          bonusKeys: keysNum,
+          bonusGoldenKeys: goldenNum,
+          bonusGems: gemsNum,
           proPlan,
           title: title.trim(),
           message: message.trim(),
         }
-      : {
-          ...parsedManual,
-          targetDisplayLabel: targetInput.trim(),
-          bonusXp: xpNum,
-          proPlan,
-          title: title.trim(),
-          message: message.trim(),
-        };
-
-    if (!payload.targetUserId && !payload.targetEmail && !payload.targetName) {
-      toast.error("اكتب اسم المستخدم أو بريده الإلكتروني أو معرّف الحساب.");
-      return;
-    }
+      : selectedCandidate
+        ? {
+            targetUserId: selectedCandidate.userId,
+            targetEmail: selectedCandidate.email,
+            targetName: selectedCandidate.displayName,
+            targetDisplayLabel: `${selectedCandidate.displayName}${selectedCandidate.email ? ` (${selectedCandidate.email})` : ""}`,
+            bonusXp: xpNum,
+            bonusKeys: keysNum,
+            bonusGoldenKeys: goldenNum,
+            bonusGems: gemsNum,
+            proPlan,
+            title: title.trim(),
+            message: message.trim(),
+          }
+        : {
+            ...parsedManual,
+            targetDisplayLabel: targetInput.trim(),
+            bonusXp: xpNum,
+            bonusKeys: keysNum,
+            bonusGoldenKeys: goldenNum,
+            bonusGems: gemsNum,
+            proPlan,
+            title: title.trim(),
+            message: message.trim(),
+          };
 
     setSending(true);
     try {
       const created = await sendDeveloperGiftAdmin(payload);
       setSentGifts((prev) => [created, ...prev]);
       toast.success(`تم إرسال الهدية إلى «${created.targetDisplayLabel}» بنجاح!`);
-      setSelectedCandidate(null);
-      setTargetInput("");
+      if (!sendToAll) {
+        setSelectedCandidate(null);
+        setTargetInput("");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذّر إرسال الهدية.");
     } finally {
@@ -201,6 +237,38 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
           <form onSubmit={(e) => void handleSend(e)} className="space-y-3">
+            {/* Recipient mode: Specific user vs Everyone */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => setSendToAll(false)}
+                className={cn(
+                  "flex h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition",
+                  !sendToAll ? "bg-card text-foreground shadow-xs" : "text-muted-foreground",
+                )}
+              >
+                <UserCheck className="size-3.5" />
+                <span>شخص محدد</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSendToAll(true)}
+                className={cn(
+                  "flex h-9 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition",
+                  sendToAll ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground",
+                )}
+              >
+                <Users className="size-3.5" />
+                <span>الجميع</span>
+              </button>
+            </div>
+
+            {sendToAll ? (
+              <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2.5 text-xs font-bold text-primary">
+                <Users className="size-4 shrink-0" />
+                <span>ستصل هذه الهدية لكل مستخدم مسجّل (مرة واحدة لكل حساب)</span>
+              </div>
+            ) : (
             <div>
               <label className="mb-1.5 block text-xs font-bold text-foreground">
                 المستلم (الاسم، البريد الإلكتروني، أو UID)
@@ -290,6 +358,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                 </div>
               )}
             </div>
+            )}
 
             <div>
               <label className="mb-1.5 block text-xs font-bold text-foreground">
@@ -323,6 +392,59 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                     </button>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            {/* Keys, Golden Keys, and Gems */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-2">
+                <label className="mb-1 flex items-center gap-1 text-[10.5px] font-bold text-foreground">
+                  <KeyRound className="size-3 text-amber-600" />
+                  <span>مفاتيح</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={500}
+                  dir="ltr"
+                  value={bonusKeys}
+                  onChange={(e) => setBonusKeys(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2 text-center font-display text-xs font-bold outline-none focus:border-primary"
+                />
+              </div>
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-2">
+                <label className="mb-1 flex items-center gap-1 text-[10.5px] font-bold text-foreground">
+                  <Crown className="size-3 text-amber-500" />
+                  <span>ذهبية</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={200}
+                  dir="ltr"
+                  value={bonusGoldenKeys}
+                  onChange={(e) => setBonusGoldenKeys(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2 text-center font-display text-xs font-bold outline-none focus:border-primary"
+                />
+              </div>
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-2">
+                <label className="mb-1 flex items-center gap-1 text-[10.5px] font-bold text-foreground">
+                  <img
+                    src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                    alt="جواهر"
+                    className="size-3.5 object-contain"
+                  />
+                  <span>جواهر</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={9999}
+                  dir="ltr"
+                  value={bonusGems}
+                  onChange={(e) => setBonusGems(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2 text-center font-display text-xs font-bold outline-none focus:border-primary"
+                />
               </div>
             </div>
 
@@ -377,7 +499,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
 
             <Button
               type="submit"
-              disabled={sending || !targetInput.trim()}
+              disabled={sending || (!sendToAll && !targetInput.trim())}
               className="h-11 w-full gap-2 rounded-2xl text-sm font-bold"
             >
               {sending ? (
@@ -435,6 +557,26 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                       {g.bonusXp > 0 && (
                         <span className="inline-flex items-center gap-0.5 font-bold text-primary">
                           <Sparkles className="size-3" /> +{g.bonusXp.toLocaleString("en-US")} XP
+                        </span>
+                      )}
+                      {g.bonusKeys > 0 && (
+                        <span className="inline-flex items-center gap-0.5 font-bold text-amber-700 dark:text-amber-300">
+                          <KeyRound className="size-3" /> +{g.bonusKeys} مفتاح
+                        </span>
+                      )}
+                      {g.bonusGoldenKeys > 0 && (
+                        <span className="inline-flex items-center gap-0.5 font-bold text-amber-500">
+                          <Crown className="size-3" /> +{g.bonusGoldenKeys} ذهبي
+                        </span>
+                      )}
+                      {g.bonusGems > 0 && (
+                        <span className="inline-flex items-center gap-0.5 font-bold text-sky-600 dark:text-sky-300">
+                          <img
+                            src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                            alt="جواهر"
+                            className="size-3.5 object-contain"
+                          />
+                          +{g.bonusGems}
                         </span>
                       )}
                       {g.proPlan !== "none" && (

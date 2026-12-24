@@ -3697,3 +3697,79 @@ html, body {
 :root[data-color-mode="dark"] [style*="background-color: rgb(255, 255, 255)"] * {
   color: #1b1917 !important;
 }
+
+/* Warm cream/parchment illustrated cards & medallions keep crisp espresso ink in dark mode */
+:root[data-color-mode="dark"] .keep-cream-ink {
+  color: #3b2518 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#FAF6EE]"] {
+  background-color: #faf6ee !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#FBF6EC]"] {
+  background-color: #fbf6ec !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#F7F1E3]"] {
+  background-color: #f7f1e3 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#EFE0C7]"] {
+  background-color: #efe0c7 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#EADBBE]"] {
+  background-color: #eadbbe !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#F9F2E2]"] {
+  background-color: #f9f2e2 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#FDF9F1]"] {
+  background-color: #fdf9f1 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#E6D1AE]"] {
+  background-color: #e6d1ae !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#EFF7FC]"] {
+  background-color: #eff7fc !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#3B2518]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#2A1A10]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#2E1C12]"],
+:root[data-color-mode="dark"] .keep-cream-ink h1,
+:root[data-color-mode="dark"] .keep-cream-ink h2,
+:root[data-color-mode="dark"] .keep-cream-ink h3 {
+  color: #3b2518 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#4A3222]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#5E3B22]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#5C4332]"] {
+  color: #4a3222 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#6F5341]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#755B4A]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#6E5442]"] {
+  color: #6b4f3d !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#9E6E46]"] {
+  color: #8f5c34 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#C05A1C]"] {
+  color: #b44c12 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#C99B63]"] {
+  color: #9e6e36 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#0E5A8A]"] {
+  color: #0e5a8a !important;
+}
+/* Protect light cream text inside dark espresso buttons & gradient badges that sit on cream cards */
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#4A3222]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#4A3222]"] *,
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#3B2518]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#3B2518]"] *,
+:root[data-color-mode="dark"] .keep-cream-ink [class*="to-[#3B2518]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="to-[#3B2518]"] *,
+:root[data-color-mode="dark"] .keep-cream-ink [class*="from-[#6B462B]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="from-[#6B462B]"] *,
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#C85319]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#C85319]"] * {
+  color: #faf6ee !important;
+}
+

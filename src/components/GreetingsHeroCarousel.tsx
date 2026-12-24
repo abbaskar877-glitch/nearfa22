@@ -196,7 +196,7 @@ export function GreetingsHeroCarousel({
               className="relative z-20 grid grid-cols-[minmax(0,1.02fr)_minmax(148px,0.98fr)] items-center gap-2 sm:grid-cols-[minmax(0,1.08fr)_minmax(210px,0.92fr)] sm:gap-5"
             >
               {/* RIGHT SIDE: 100% Real, Crisp, Stationary HTML Typography & CTA */}
-              <div className="flex min-w-0 flex-col items-start pe-1 py-1 text-right">
+              <div className="keep-cream-ink flex min-w-0 flex-col items-start pe-1 py-1 text-right">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#9E6E46]/35 bg-[#EADBBE]/80 px-3 py-1 text-[10.5px] font-bold text-[#4A3222] sm:px-3.5 sm:text-[11.5px]">
                   <span aria-hidden="true" className="size-1.5 rounded-full bg-[#9E6E46]" />
                   <span>مسار التعلم</span>
@@ -470,7 +470,7 @@ export function GreetingsHeroCarousel({
                     : `Daily Check-In · Day ${displayStreak}`
                 }
                 className={cn(
-                  "group/checkin absolute -left-[6px] -top-[6px] z-30 grid size-[68px] place-items-center rounded-full p-[3px] text-center transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]",
+                  "keep-cream-ink group/checkin absolute -left-[6px] -top-[6px] z-30 grid size-[68px] place-items-center rounded-full p-[3px] text-center transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]",
                   checkIn.claimedToday
                     ? "bg-gradient-to-br from-[#C9A882] via-[#9E6E46]/70 to-[#6B462B]/80 shadow-[0_10px_22px_-10px_rgba(59,37,24,0.48),inset_0_1px_1px_rgba(255,255,255,0.45)]"
                     : "bg-gradient-to-br from-[#E9C98E] via-[#B77E3C] to-[#5D381C] shadow-[0_14px_26px_-10px_rgba(59,37,24,0.58),0_0_0_2.5px_rgba(250,246,238,0.9),0_0_0_4px_rgba(158,110,70,0.28)]",
