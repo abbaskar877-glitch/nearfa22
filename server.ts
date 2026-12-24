@@ -33,6 +33,8 @@ import {
 } from "./server/analyticsStore.ts";
 import {
   getAdminLiveUsersSnapshot,
+  getLivePresenceByUid,
+  listAllLivePresenceRecords,
   resolveCoordinatesToLocation,
   upsertLivePresence,
 } from "./server/livePresenceStore.ts";
@@ -219,6 +221,7 @@ import {
   claimOrVerifyQuickSession,
   createRateLimiter,
   getClientIpAddress,
+  listQuickCredentialUids,
   prototypePollutionGuardMiddleware,
   resolveVerifiedCaller,
   revokeAllQuickSessions,
@@ -247,6 +250,8 @@ import {
   getServerSupportThread,
   listAllServerSupportThreads,
   updateServerSupportThread,
+  upsertMirrorSupportMessages,
+  upsertMirrorSupportThreads,
 } from "./server/supportChatStore.ts";
 import {
   createServerStoryReport,
@@ -4170,7 +4175,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
-    const text = String(req.query.q ?? req.query.text ?? "").trim().slice(0, 120);
+    const text = String(req.query.q ?? req.query.text ?? "").trim().slice(0, 240);
     const rawLang = String(req.query.tl ?? req.query.lang ?? "en").trim().toLowerCase().replace(/_/g, "-");
     if (!text) {
       res.status(400).json({ error: "الكلمة مطلوبة" });
@@ -4180,7 +4185,9 @@ async function startServer() {
       const normalizedLang =
         rawLang === "en-gb" || rawLang === "en-uk"
           ? "en-gb"
-          : rawLang.split("-")[0] || "en";
+          : rawLang === "zh-cn" || rawLang === "zh-tw"
+            ? rawLang
+            : rawLang.split("-")[0] || "en";
       const result = await synthesizeWithGoogleTranslateTts(text, normalizedLang);
       if (!result) {
         res.status(503).json({ error: "تعذر تحميل نطق الكلمة حالياً" });
@@ -6119,12 +6126,40 @@ async function startServer() {
       text: String(body.text ?? ""),
       imageDataUrl: typeof body.imageDataUrl === "string" ? body.imageDataUrl : undefined,
       messageId: typeof body.messageId === "string" ? body.messageId : undefined,
+      userName: typeof body.userName === "string" ? body.userName : undefined,
+      userAvatar: typeof body.userAvatar === "string" ? body.userAvatar : undefined,
+      userLang: typeof body.userLang === "string" ? body.userLang : undefined,
+      accountType:
+        body.accountType === "google" || body.accountType === "quick" ? body.accountType : undefined,
     });
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;
     }
     res.json({ ok: true, thread: result.thread, message: result.message });
+  });
+
+  app.post("/api/admin/support/mirror", async (req, res) => {
+    const admin = await verifyDeveloperAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية المزامنة حصرية لمطوّر التطبيق فقط." });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    let updatedThreads = 0;
+    let updatedMessages = 0;
+    if (Array.isArray(body.threads)) {
+      updatedThreads = upsertMirrorSupportThreads(
+        body.threads as Array<Record<string, unknown>>,
+      );
+    }
+    if (typeof body.threadId === "string" && Array.isArray(body.messages)) {
+      updatedMessages = upsertMirrorSupportMessages(
+        body.threadId,
+        body.messages as Array<Record<string, unknown>>,
+      );
+    }
+    res.json({ ok: true, updatedThreads, updatedMessages });
   });
 
   app.patch("/api/admin/support/threads/:threadId", async (req, res) => {
@@ -6797,13 +6832,20 @@ async function startServer() {
   function extractSnapshotSummary(snapshot: Record<string, unknown> | null | undefined) {
     if (!snapshot || typeof snapshot !== "object") {
       return {
+        displayName: "",
+        avatarUrl: undefined as string | undefined,
+        coverSrc: undefined as string | undefined,
         activeLang: "en",
         learningLangs: [] as string[],
         dailyGoal: 0,
         completedStages: 0,
         totalStars: 0,
         xp: 0,
+        level: 1,
         streakDays: 0,
+        dailyCheckInStreak: 0,
+        dailyCheckInLastDate: null as string | null,
+        dailyCheckInTotal: 0,
         reviewCount: 0,
         storiesReadCount: 0,
         activeDaysCount: 0,
@@ -6827,6 +6869,28 @@ async function startServer() {
       snapshot.summary && typeof snapshot.summary === "object"
         ? (snapshot.summary as Record<string, unknown>)
         : {};
+    const profileObj =
+      snapshot.profile && typeof snapshot.profile === "object"
+        ? (snapshot.profile as Record<string, unknown>)
+        : {};
+    const displayName =
+      sanitizeInspectorName(
+        snapshot.displayName ?? snapshot.nameCustom ?? profileObj.name ?? summary.displayName,
+      ) || "";
+    const rawAvatar =
+      typeof snapshot.avatarSrc === "string" && snapshot.avatarSrc
+        ? snapshot.avatarSrc
+        : typeof profileObj.avatarSrc === "string" && profileObj.avatarSrc
+          ? profileObj.avatarSrc
+          : undefined;
+    const avatarUrl = rawAvatar && rawAvatar.length <= 24000 ? rawAvatar : undefined;
+    const rawCover =
+      typeof snapshot.coverSrc === "string" && snapshot.coverSrc
+        ? snapshot.coverSrc
+        : typeof profileObj.coverSrc === "string" && profileObj.coverSrc
+          ? profileObj.coverSrc
+          : undefined;
+    const coverSrc = rawCover && rawCover.length <= 60000 ? rawCover : undefined;
     const pathByLang =
       snapshot.pathByLang && typeof snapshot.pathByLang === "object"
         ? (snapshot.pathByLang as Record<string, Record<string, unknown>>)
@@ -6907,14 +6971,35 @@ async function startServer() {
 
     languagesDetail.sort((a, b) => b.completedStages - a.completedStages || b.activeDays - a.activeDays);
 
+    const rawCheckIn =
+      snapshot.dailyCheckIn && typeof snapshot.dailyCheckIn === "object"
+        ? (snapshot.dailyCheckIn as Record<string, unknown>)
+        : {};
+    const dailyCheckInStreak = Math.max(0, Math.floor(Number(rawCheckIn.streak) || 0));
+    const dailyCheckInTotal = Math.max(0, Math.floor(Number(rawCheckIn.totalClaims) || 0));
+    const dailyCheckInLastDate =
+      typeof rawCheckIn.lastClaimDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawCheckIn.lastClaimDate)
+        ? rawCheckIn.lastClaimDate
+        : null;
+
     return {
+      displayName,
+      avatarUrl,
+      coverSrc,
       activeLang,
       learningLangs: Array.from(new Set(learningLangs.length > 0 ? learningLangs : [activeLang])),
       dailyGoal,
       completedStages: Math.max(calcStages, Math.floor(Number(summary.completedStages) || 0)),
       totalStars: Math.max(calcStars, Math.floor(Number(summary.totalStars) || 0)),
-      xp: Math.max(0, Math.floor(Number(summary.xp) || 0)),
-      streakDays: Math.max(0, Math.floor(Number(summary.streakDays) || 0)),
+      xp: Math.max(Math.floor(Number(snapshot.xp) || 0), Math.floor(Number(summary.xp) || 0)),
+      level: Math.max(1, Math.min(50, Math.floor(Number(snapshot.level) || 1))),
+      streakDays: Math.max(
+        Math.floor(Number(snapshot.streakDays) || 0),
+        Math.floor(Number(summary.streakDays) || 0),
+      ),
+      dailyCheckInStreak,
+      dailyCheckInLastDate,
+      dailyCheckInTotal,
       reviewCount: Math.max(reviewItems.length, Math.floor(Number(summary.reviewCount) || 0)),
       storiesReadCount: Object.keys(storyPositions).length,
       activeDaysCount: allDays.size,
@@ -6936,11 +7021,19 @@ async function startServer() {
         userId: string;
         displayName: string;
         avatarUrl?: string;
+        coverSrc?: string;
         accountType: "google" | "quick";
         activeLang: string;
         xp: number;
+        level: number;
         completedStages: number;
         streakDays: number;
+        dailyCheckInStreak: number;
+        dailyCheckInLastDate: string | null;
+        dailyCheckInTotal: number;
+        overrideLevel: number | null;
+        unlockAllFeatures: boolean;
+        unlockedFeatures: string[];
         todayStudySeconds: number;
         isPro: boolean;
         plan: string;
@@ -6969,8 +7062,15 @@ async function startServer() {
           accountType: uid.startsWith("u_") ? "quick" : "google",
           activeLang: todayStudy?.learningLang ?? "en",
           xp: 0,
+          level: 1,
           completedStages: 0,
           streakDays: 0,
+          dailyCheckInStreak: 0,
+          dailyCheckInLastDate: null,
+          dailyCheckInTotal: 0,
+          overrideLevel: null,
+          unlockAllFeatures: false,
+          unlockedFeatures: [],
           todayStudySeconds: todayStudy?.activeSeconds ?? 0,
           isPro,
           plan: isPro && sub ? sub.plan : "free",
@@ -6981,6 +7081,36 @@ async function startServer() {
       }
       return item;
     };
+
+    for (const lp of listAllLivePresenceRecords()) {
+      const u = ensure(lp.userId);
+      if (!u) continue;
+      const nm = sanitizeInspectorName(lp.displayName);
+      if (nm && nm !== "متعلّم nearfa") u.displayName = nm;
+      if (lp.avatarUrl && !u.avatarUrl) u.avatarUrl = lp.avatarUrl;
+      if (lp.learningLang) u.activeLang = lp.learningLang;
+      u.accountType = lp.accountType;
+      if (lp.dateKey === todayKey) {
+        u.todayStudySeconds = Math.max(u.todayStudySeconds, lp.todayActiveSeconds || 0);
+      }
+      u.lastSeenAt = Math.max(u.lastSeenAt, lp.lastSeenAt || 0);
+    }
+
+    for (const acct of listEmailAccountsForAdmin()) {
+      const u = ensure(acct.uid);
+      if (!u) continue;
+      const nm = sanitizeInspectorName(acct.name);
+      if (nm && u.displayName === "متعلّم nearfa") u.displayName = nm;
+      u.accountType = "google";
+      u.lastSeenAt = Math.max(u.lastSeenAt, acct.createdAt || 0);
+    }
+
+    for (const qc of listQuickCredentialUids()) {
+      const u = ensure(qc.uid);
+      if (!u) continue;
+      u.accountType = "quick";
+      u.lastSeenAt = Math.max(u.lastSeenAt, qc.updatedAt || qc.createdAt || 0);
+    }
 
     for (const t of listAllServerSupportThreads()) {
       const u = ensure(t.userId);
@@ -7019,10 +7149,19 @@ async function startServer() {
       const u = ensure(v.key);
       if (!u) continue;
       const parsed = extractSnapshotSummary(v.snapshot);
+      if (parsed.displayName && u.displayName === "متعلّم nearfa") u.displayName = parsed.displayName;
+      if (parsed.avatarUrl && !u.avatarUrl) u.avatarUrl = parsed.avatarUrl;
+      if (parsed.coverSrc && !u.coverSrc) u.coverSrc = parsed.coverSrc;
       u.activeLang = parsed.activeLang || u.activeLang;
       u.xp = Math.max(u.xp, parsed.xp);
+      u.level = Math.max(u.level, parsed.level);
       u.completedStages = Math.max(u.completedStages, parsed.completedStages);
       u.streakDays = Math.max(u.streakDays, parsed.streakDays);
+      u.dailyCheckInStreak = Math.max(u.dailyCheckInStreak, parsed.dailyCheckInStreak);
+      u.dailyCheckInTotal = Math.max(u.dailyCheckInTotal, parsed.dailyCheckInTotal);
+      if (!u.dailyCheckInLastDate && parsed.dailyCheckInLastDate) {
+        u.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
+      }
       u.lastSeenAt = Math.max(u.lastSeenAt, v.updatedAt || 0);
     }
 
@@ -7053,35 +7192,60 @@ async function startServer() {
     const sub = getServerSubscription(cleanUid);
     const ban = getServerAuthorBan(cleanUid);
     const support = getServerSupportThread(cleanUid);
+    const presence = getLivePresenceByUid(cleanUid);
+    const emailAcct = getEmailAccountByUid(cleanUid);
     const stories = listServerCommunityStories({ authorId: cleanUid });
 
     const displayName =
       sanitizeInspectorName(study.latestRecord?.displayName) ||
+      sanitizeInspectorName(presence?.displayName) ||
       sanitizeInspectorName(support.thread?.userName) ||
       sanitizeInspectorName(sub?.userName) ||
+      sanitizeInspectorName(emailAcct?.name) ||
+      parsed.displayName ||
       "متعلّم nearfa";
-    const avatarUrl = study.latestRecord?.avatarUrl || support.thread?.userAvatar;
+    const avatarUrl =
+      study.latestRecord?.avatarUrl ||
+      presence?.avatarUrl ||
+      support.thread?.userAvatar ||
+      parsed.avatarUrl;
 
     res.setHeader("Cache-Control", "no-store");
     res.json({
       userId: cleanUid,
       displayName,
       ...(avatarUrl ? { avatarUrl } : {}),
-      accountType: cleanUid.startsWith("u_") ? "quick" : "google",
+      ...(parsed.coverSrc ? { coverSrc: parsed.coverSrc } : {}),
+      accountType: presence?.accountType ?? (cleanUid.startsWith("u_") ? "quick" : "google"),
       emailHidden: true,
-      activeLang: parsed.activeLang || study.latestRecord?.learningLang || support.thread?.userLang || "en",
+      activeLang:
+        parsed.activeLang ||
+        study.latestRecord?.learningLang ||
+        presence?.learningLang ||
+        support.thread?.userLang ||
+        "en",
       learningLangs: parsed.learningLangs,
       dailyGoal: parsed.dailyGoal,
       xp: parsed.xp,
+      level: parsed.level,
       completedStages: parsed.completedStages,
       totalStars: parsed.totalStars,
       streakDays: parsed.streakDays,
+      dailyCheckInStreak: parsed.dailyCheckInStreak,
+      dailyCheckInLastDate: parsed.dailyCheckInLastDate,
+      dailyCheckInTotal: parsed.dailyCheckInTotal,
+      overrideLevel: null,
+      unlockAllFeatures: false,
+      unlockedFeatures: [],
       reviewCount: parsed.reviewCount,
       storiesReadCount: parsed.storiesReadCount,
       publishedStoriesCount: stories.length,
       activeDaysCount: parsed.activeDaysCount,
       languagesDetail: parsed.languagesDetail,
-      todayStudySeconds: study.todaySeconds,
+      todayStudySeconds: Math.max(
+        study.todaySeconds,
+        presence?.dateKey === getTodayDateKeyServer() ? presence.todayActiveSeconds || 0 : 0,
+      ),
       recent7DaysStudySeconds: study.recent7DaysSeconds,
       todayBreakdown: study.todayBreakdown,
       dailyHistory: study.dailyHistory,
@@ -7090,7 +7254,7 @@ async function startServer() {
       banReason: ban?.reason ?? "",
       supportMessageCount: support.messages.length,
       lastProgressSyncAt: vaultRec?.updatedAt ?? 0,
-      lastStudyAt: study.latestRecord?.updatedAtMs ?? 0,
+      lastStudyAt: Math.max(study.latestRecord?.updatedAtMs ?? 0, presence?.lastSeenAt ?? 0),
       lastSupportAt: support.thread?.updatedAt ?? 0,
     });
   });

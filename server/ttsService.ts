@@ -930,6 +930,8 @@ const GOOGLE_TTS_LANG_MAP: Record<string, string> = {
   pt: "pt",
   ru: "ru",
   zh: "zh-CN",
+  "zh-cn": "zh-CN",
+  "zh-tw": "zh-TW",
   yue: "zh-TW",
   ko: "ko",
   fa: "fa",

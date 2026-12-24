@@ -308,6 +308,16 @@ export function upsertLivePresence(input: {
   return record;
 }
 
+export function listAllLivePresenceRecords(): LivePresenceRecord[] {
+  return Array.from(presenceMap.values()).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+}
+
+export function getLivePresenceByUid(uid: string): LivePresenceRecord | null {
+  const clean = uid.trim();
+  if (!clean) return null;
+  return presenceMap.get(clean) ?? null;
+}
+
 export function getAdminLiveUsersSnapshot(): AdminLiveUsersSnapshot {
   const now = Date.now();
   const todayKey = getTodayDateKeyUtc();

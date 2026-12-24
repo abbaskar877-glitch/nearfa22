@@ -12,9 +12,15 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { getTodayDateKey } from "./analytics";
-import { auth, db } from "./firebase";
+import {
+  auth,
+  db,
+  isFirestoreQuotaCooldownActive,
+  isFirestoreQuotaExceeded,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
 import { sanitizeUserOverrides } from "./levelUnlocks";
-import { getAdminIdToken } from "./moderationAdmin";
+import { fetchWithAdminToken } from "./moderationAdmin";
 import type { StudyBreakdown } from "./realStudyTracker";
 import type { UserSubscription } from "./subscriptions";
 
@@ -228,7 +234,7 @@ function extractProgressDocSummary(data: Record<string, unknown>) {
 
 export async function fetchAdminTotalUsersCount(): Promise<number | null> {
   let count: number | null = null;
-  if (db) {
+  if (db && !isFirestoreQuotaCooldownActive()) {
     try {
       const snap = await Promise.race([
         getCountFromServer(collection(db, "users")),
@@ -237,14 +243,12 @@ export async function fetchAdminTotalUsersCount(): Promise<number | null> {
       if (snap) {
         count = snap.data().count;
       }
-    } catch {
-      // ignore if permission/network issue
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
     }
   }
   try {
-    const token = await getAdminIdToken();
-    const res = await fetch("/api/admin/users", {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetchWithAdminToken("/api/admin/users", {
       cache: "no-store",
     });
     const ct = res.headers.get("content-type") || "";
@@ -261,17 +265,22 @@ export async function fetchAdminTotalUsersCount(): Promise<number | null> {
 }
 
 export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem[]> {
-  const token = await getAdminIdToken();
   const byUid = new Map<string, AdminUserDirectoryItem>();
+  let serverOk = false;
+  let serverErrMsg: string | null = null;
 
   try {
-    const res = await fetch("/api/admin/users", {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
-    const ct = res.headers.get("content-type") || "";
-    if (res.ok && ct.includes("application/json")) {
-      const payload = (await res.json()) as { users?: AdminUserDirectoryItem[] };
+    const [usersRes, liveRes] = await Promise.allSettled([
+      fetchWithAdminToken("/api/admin/users", { cache: "no-store" }),
+      fetchWithAdminToken("/api/admin/live-users", { cache: "no-store" }),
+    ]);
+
+    if (usersRes.status === "fulfilled") {
+      const res = usersRes.value;
+      const ct = res.headers.get("content-type") || "";
+      if (res.ok && ct.includes("application/json")) {
+        serverOk = true;
+        const payload = (await res.json()) as { users?: AdminUserDirectoryItem[] };
         if (Array.isArray(payload.users)) {
           for (const u of payload.users) {
             byUid.set(u.userId, {
@@ -288,20 +297,100 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
             });
           }
         }
+      } else if (ct.includes("application/json")) {
+        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (errBody?.error) serverErrMsg = errBody.error;
+      }
     }
-  } catch {
-    // fallback to cloud lists below
+
+    if (liveRes.status === "fulfilled") {
+      const res = liveRes.value;
+      const ct = res.headers.get("content-type") || "";
+      if (res.ok && ct.includes("application/json")) {
+        serverOk = true;
+        const payload = (await res.json()) as {
+          users?: Array<{
+            userId: string;
+            displayName?: string;
+            avatarUrl?: string;
+            accountType?: "google" | "quick";
+            learningLang?: string;
+            todayActiveSeconds?: number;
+            lastSeenAt?: number;
+          }>;
+        };
+        if (Array.isArray(payload.users)) {
+          for (const lu of payload.users) {
+            if (!lu?.userId || !VALID_UID_RE.test(lu.userId) || lu.userId === "guest") continue;
+            const prev = byUid.get(lu.userId);
+            const nm = sanitizeName(lu.displayName) || "متعلّم nearfa";
+            if (!prev) {
+              byUid.set(lu.userId, {
+                userId: lu.userId,
+                displayName: nm,
+                ...(lu.avatarUrl ? { avatarUrl: lu.avatarUrl } : {}),
+                accountType: lu.accountType ?? (QUICK_ID_RE.test(lu.userId) ? "quick" : "google"),
+                activeLang: lu.learningLang || "en",
+                xp: 0,
+                level: 1,
+                completedStages: 0,
+                streakDays: 0,
+                dailyCheckInStreak: 0,
+                dailyCheckInLastDate: null,
+                dailyCheckInTotal: 0,
+                overrideLevel: null,
+                unlockAllFeatures: false,
+                unlockedFeatures: [],
+                todayStudySeconds: Math.max(0, Math.floor(Number(lu.todayActiveSeconds) || 0)),
+                isPro: false,
+                plan: "free",
+                isBanned: false,
+                lastSeenAt: Number(lu.lastSeenAt) || 0,
+              });
+            } else {
+              if (prev.displayName === "متعلّم nearfa" && nm !== "متعلّم nearfa") {
+                prev.displayName = nm;
+              }
+              if (!prev.avatarUrl && lu.avatarUrl) prev.avatarUrl = lu.avatarUrl;
+              prev.todayStudySeconds = Math.max(
+                prev.todayStudySeconds,
+                Math.floor(Number(lu.todayActiveSeconds) || 0),
+              );
+              prev.lastSeenAt = Math.max(prev.lastSeenAt, Number(lu.lastSeenAt) || 0);
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message) {
+      serverErrMsg = serverErrMsg || err.message;
+    }
   }
 
   // Merge Firestore users, overrides, support threads & subscriptions
-  const mergeCloudThreadAndSub = async () => {
+  let fsOk = false;
+  if (db && !isFirestoreQuotaCooldownActive()) {
     try {
-      const [usersSnap, overridesSnap, threadsSnap, subsSnap] = await Promise.all([
-        getDocs(query(collection(db, "users"), limit(300))).catch(() => null),
-        getDocs(query(collection(db, "user_overrides"), limit(200))).catch(() => null),
-        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(100))).catch(() => null),
-        getDocs(query(collection(db, "subscriptions"), limit(150))).catch(() => null),
+      const [usersRes, overridesRes, threadsRes, subsRes] = await Promise.allSettled([
+        getDocs(query(collection(db, "users"), limit(300))),
+        getDocs(query(collection(db, "user_overrides"), limit(200))),
+        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(100))),
+        getDocs(query(collection(db, "subscriptions"), limit(150))),
       ]);
+
+      for (const r of [usersRes, overridesRes, threadsRes, subsRes]) {
+        if (r.status === "rejected") {
+          markFirestoreQuotaExceeded(r.reason);
+        } else {
+          fsOk = true;
+        }
+      }
+
+      const usersSnap = usersRes.status === "fulfilled" ? usersRes.value : null;
+      const overridesSnap = overridesRes.status === "fulfilled" ? overridesRes.value : null;
+      const threadsSnap = threadsRes.status === "fulfilled" ? threadsRes.value : null;
+      const subsSnap = subsRes.status === "fulfilled" ? subsRes.value : null;
 
       usersSnap?.forEach((d) => {
         const data = d.data() as Record<string, unknown>;
@@ -452,12 +541,14 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
           prev.lastSeenAt = Math.max(prev.lastSeenAt, updatedAt);
         }
       });
-    } catch {
-      // ignore offline/quota error; server directory already loaded
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
     }
-  };
+  }
 
-  await mergeCloudThreadAndSub();
+  if (!serverOk && !fsOk && byUid.size === 0) {
+    throw new Error(serverErrMsg || "تعذّر تحميل قائمة المستخدمين حالياً، يرجى التحقق من جلسة المطوّر.");
+  }
 
   return Array.from(byUid.values()).sort(
     (a, b) => b.lastSeenAt - a.lastSeenAt || b.xp - a.xp || b.todayStudySeconds - a.todayStudySeconds,
@@ -473,7 +564,6 @@ export async function inspectUserAccountAdmin(
     throw new Error("معرّف الحساب غير صالح.");
   }
 
-  const token = await getAdminIdToken();
   const todayKey = getTodayDateKey();
   const isQuick = QUICK_ID_RE.test(cleanUid);
 
@@ -524,12 +614,14 @@ export async function inspectUserAccountAdmin(
   };
 
   // 1) Fast Express server inspect (0 Firestore reads)
+  let serverOk = false;
+  let serverErrMsg: string | null = null;
   try {
-    const res = await fetch(`/api/admin/users/${encodeURIComponent(cleanUid)}/inspect`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetchWithAdminToken(`/api/admin/users/${encodeURIComponent(cleanUid)}/inspect`, {
       cache: "no-store",
     });
     if (res.ok) {
+      serverOk = true;
       const srv = (await res.json()) as Partial<AdminInspectedUser>;
       base = {
         ...base,
@@ -545,142 +637,167 @@ export async function inspectUserAccountAdmin(
         languagesDetail: Array.isArray(srv.languagesDetail) ? srv.languagesDetail : [],
         learningLangs: Array.isArray(srv.learningLangs) ? srv.learningLangs : [],
       };
+    } else {
+      const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (errBody?.error) serverErrMsg = errBody.error;
     }
-  } catch {
-    // continue to Firestore cloud inspection
+  } catch (err) {
+    if (err instanceof Error && err.message) serverErrMsg = err.message;
   }
 
   // 2) Cloud Firestore inspection (strictly non-PII paths only — NEVER reads account/profile email!)
-  try {
-    const unifiedRef = !isQuick ? doc(db, "users", cleanUid) : null;
-    const legacyProgressRef = isQuick
-      ? doc(db, "quick_sync", cleanUid)
-      : doc(db, "users", cleanUid, "sync", "progress");
-    const studyRef = isQuick
-      ? doc(db, "leaderboard_quick", todayKey, "entries", cleanUid)
-      : doc(db, "users", cleanUid, "daily_study", todayKey);
-    const subRef = doc(db, "subscriptions", cleanUid);
-    const banRef = doc(db, "banned_authors", cleanUid);
-    const overrideRef = doc(db, "user_overrides", cleanUid);
+  let fsOk = false;
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      const unifiedRef = !isQuick ? doc(db, "users", cleanUid) : null;
+      const legacyProgressRef = isQuick
+        ? doc(db, "quick_sync", cleanUid)
+        : doc(db, "users", cleanUid, "sync", "progress");
+      const studyRef = isQuick
+        ? doc(db, "leaderboard_quick", todayKey, "entries", cleanUid)
+        : doc(db, "users", cleanUid, "daily_study", todayKey);
+      const subRef = doc(db, "subscriptions", cleanUid);
+      const banRef = doc(db, "banned_authors", cleanUid);
+      const overrideRef = doc(db, "user_overrides", cleanUid);
 
-    const [unifiedSnap, legacyProgressSnap, studySnap, subSnap, banSnap, overrideSnap] =
-      await Promise.all([
-        unifiedRef ? getDoc(unifiedRef).catch(() => null) : Promise.resolve(null),
-        getDoc(legacyProgressRef).catch(() => null),
-        getDoc(studyRef).catch(() => null),
-        getDoc(subRef).catch(() => null),
-        getDoc(banRef).catch(() => null),
-        getDoc(overrideRef).catch(() => null),
-      ]);
-    const progressSnap = unifiedSnap && unifiedSnap.exists() ? unifiedSnap : legacyProgressSnap;
+      const [unifiedRes, legacyRes, studyRes, subRes, banRes, overrideRes] =
+        await Promise.allSettled([
+          unifiedRef ? getDoc(unifiedRef) : Promise.resolve(null),
+          getDoc(legacyProgressRef),
+          getDoc(studyRef),
+          getDoc(subRef),
+          getDoc(banRef),
+          getDoc(overrideRef),
+        ]);
 
-    if (progressSnap && progressSnap.exists()) {
-      const rawData = progressSnap.data() as Record<string, unknown>;
-      if (typeof rawData.avatarSrc === "string" && rawData.avatarSrc.trim()) {
-        base.avatarUrl = rawData.avatarSrc.trim();
-      }
-      if (typeof rawData.coverSrc === "string" && rawData.coverSrc.trim()) {
-        base.coverSrc = rawData.coverSrc.trim();
-      }
-      if (
-        (!base.displayName || base.displayName === "متعلّم nearfa") &&
-        (rawData.displayName || rawData.nameCustom)
-      ) {
-        const cleanNm = sanitizeName(rawData.displayName || rawData.nameCustom);
-        if (cleanNm) base.displayName = cleanNm;
-      }
-      const parsed = extractProgressDocSummary(rawData);
-      base.activeLang = parsed.activeLang || base.activeLang;
-      base.learningLangs = Array.from(new Set([...base.learningLangs, ...parsed.learningLangs]));
-      base.dailyGoal = Math.max(base.dailyGoal, parsed.dailyGoal);
-      base.xp = Math.max(base.xp, parsed.xp);
-      base.level = Math.max(base.level, parsed.level);
-      base.completedStages = Math.max(base.completedStages, parsed.completedStages);
-      base.totalStars = Math.max(base.totalStars, parsed.totalStars);
-      base.streakDays = Math.max(base.streakDays, parsed.streakDays);
-      base.dailyCheckInStreak = Math.max(base.dailyCheckInStreak, parsed.dailyCheckInStreak);
-      base.dailyCheckInTotal = Math.max(base.dailyCheckInTotal, parsed.dailyCheckInTotal);
-      if (parsed.dailyCheckInLastDate) {
-        base.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
-      }
-      base.reviewCount = Math.max(base.reviewCount, parsed.reviewCount);
-      base.storiesReadCount = Math.max(base.storiesReadCount, parsed.storiesReadCount);
-      base.activeDaysCount = Math.max(base.activeDaysCount, parsed.activeDaysCount);
-      base.lastProgressSyncAt = Math.max(base.lastProgressSyncAt, parsed.updatedAt);
-
-      // Merge per-language breakdown taking highest progress per language
-      const langMap = new Map<string, AdminInspectedLanguage>();
-      for (const item of base.languagesDetail) langMap.set(item.lang, { ...item });
-      for (const item of parsed.languagesDetail) {
-        const prev = langMap.get(item.lang);
-        if (!prev) {
-          langMap.set(item.lang, { ...item });
-        } else {
-          langMap.set(item.lang, {
-            lang: item.lang,
-            completedStages: Math.max(prev.completedStages, item.completedStages),
-            totalStars: Math.max(prev.totalStars, item.totalStars),
-            placementLevel: item.placementLevel || prev.placementLevel,
-            activeDays: Math.max(prev.activeDays, item.activeDays),
-          });
+      for (const r of [unifiedRes, legacyRes, studyRes, subRes, banRes, overrideRes]) {
+        if (r.status === "rejected") {
+          markFirestoreQuotaExceeded(r.reason);
+        } else if (r.value !== null) {
+          fsOk = true;
         }
       }
-      base.languagesDetail = Array.from(langMap.values()).sort(
-        (a, b) => b.completedStages - a.completedStages || b.activeDays - a.activeDays,
-      );
-    }
 
-    if (studySnap && studySnap.exists()) {
-      const sd = studySnap.data() as Record<string, unknown>;
-      const sec = Math.max(0, Math.floor(Number(sd.activeSeconds) || 0));
-      base.todayStudySeconds = Math.max(base.todayStudySeconds, sec);
-      base.recent7DaysStudySeconds = Math.max(base.recent7DaysStudySeconds, base.todayStudySeconds);
-      base.lastStudyAt = Math.max(base.lastStudyAt, toMs(sd.updatedAt));
-      if (typeof sd.displayName === "string" && base.displayName === "متعلّم nearfa") {
-        const clean = sanitizeName(sd.displayName);
-        if (clean) base.displayName = clean;
+      const unifiedSnap = unifiedRes.status === "fulfilled" ? unifiedRes.value : null;
+      const legacyProgressSnap = legacyRes.status === "fulfilled" ? legacyRes.value : null;
+      const studySnap = studyRes.status === "fulfilled" ? studyRes.value : null;
+      const subSnap = subRes.status === "fulfilled" ? subRes.value : null;
+      const banSnap = banRes.status === "fulfilled" ? banRes.value : null;
+      const overrideSnap = overrideRes.status === "fulfilled" ? overrideRes.value : null;
+      const progressSnap = unifiedSnap && unifiedSnap.exists() ? unifiedSnap : legacyProgressSnap;
+
+      if (progressSnap && progressSnap.exists()) {
+        const rawData = progressSnap.data() as Record<string, unknown>;
+        if (typeof rawData.avatarSrc === "string" && rawData.avatarSrc.trim()) {
+          base.avatarUrl = rawData.avatarSrc.trim();
+        }
+        if (typeof rawData.coverSrc === "string" && rawData.coverSrc.trim()) {
+          base.coverSrc = rawData.coverSrc.trim();
+        }
+        if (
+          (!base.displayName || base.displayName === "متعلّم nearfa") &&
+          (rawData.displayName || rawData.nameCustom)
+        ) {
+          const cleanNm = sanitizeName(rawData.displayName || rawData.nameCustom);
+          if (cleanNm) base.displayName = cleanNm;
+        }
+        const parsed = extractProgressDocSummary(rawData);
+        base.activeLang = parsed.activeLang || base.activeLang;
+        base.learningLangs = Array.from(new Set([...base.learningLangs, ...parsed.learningLangs]));
+        base.dailyGoal = Math.max(base.dailyGoal, parsed.dailyGoal);
+        base.xp = Math.max(base.xp, parsed.xp);
+        base.level = Math.max(base.level, parsed.level);
+        base.completedStages = Math.max(base.completedStages, parsed.completedStages);
+        base.totalStars = Math.max(base.totalStars, parsed.totalStars);
+        base.streakDays = Math.max(base.streakDays, parsed.streakDays);
+        base.dailyCheckInStreak = Math.max(base.dailyCheckInStreak, parsed.dailyCheckInStreak);
+        base.dailyCheckInTotal = Math.max(base.dailyCheckInTotal, parsed.dailyCheckInTotal);
+        if (parsed.dailyCheckInLastDate) {
+          base.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
+        }
+        base.reviewCount = Math.max(base.reviewCount, parsed.reviewCount);
+        base.storiesReadCount = Math.max(base.storiesReadCount, parsed.storiesReadCount);
+        base.activeDaysCount = Math.max(base.activeDaysCount, parsed.activeDaysCount);
+        base.lastProgressSyncAt = Math.max(base.lastProgressSyncAt, parsed.updatedAt);
+
+        // Merge per-language breakdown taking highest progress per language
+        const langMap = new Map<string, AdminInspectedLanguage>();
+        for (const item of base.languagesDetail) langMap.set(item.lang, { ...item });
+        for (const item of parsed.languagesDetail) {
+          const prev = langMap.get(item.lang);
+          if (!prev) {
+            langMap.set(item.lang, { ...item });
+          } else {
+            langMap.set(item.lang, {
+              lang: item.lang,
+              completedStages: Math.max(prev.completedStages, item.completedStages),
+              totalStars: Math.max(prev.totalStars, item.totalStars),
+              placementLevel: item.placementLevel || prev.placementLevel,
+              activeDays: Math.max(prev.activeDays, item.activeDays),
+            });
+          }
+        }
+        base.languagesDetail = Array.from(langMap.values()).sort(
+          (a, b) => b.completedStages - a.completedStages || b.activeDays - a.activeDays,
+        );
       }
-      if (typeof sd.learningLang === "string" && sd.learningLang) {
-        base.activeLang = sd.learningLang;
+
+      if (studySnap && studySnap.exists()) {
+        const sd = studySnap.data() as Record<string, unknown>;
+        const sec = Math.max(0, Math.floor(Number(sd.activeSeconds) || 0));
+        base.todayStudySeconds = Math.max(base.todayStudySeconds, sec);
+        base.recent7DaysStudySeconds = Math.max(base.recent7DaysStudySeconds, base.todayStudySeconds);
+        base.lastStudyAt = Math.max(base.lastStudyAt, toMs(sd.updatedAt));
+        if (typeof sd.displayName === "string" && base.displayName === "متعلّم nearfa") {
+          const clean = sanitizeName(sd.displayName);
+          if (clean) base.displayName = clean;
+        }
+        if (typeof sd.learningLang === "string" && sd.learningLang) {
+          base.activeLang = sd.learningLang;
+        }
       }
-    }
 
-    if (subSnap && subSnap.exists()) {
-      const d = subSnap.data() as Record<string, unknown>;
-      const fsSub: UserSubscription = {
-        userId: String(d.userId ?? subSnap.id),
-        plan: (["free", "monthly", "yearly", "lifetime"].includes(String(d.plan))
-          ? String(d.plan)
-          : "free") as UserSubscription["plan"],
-        status: (["active", "expired", "revoked"].includes(String(d.status))
-          ? String(d.status)
-          : "revoked") as UserSubscription["status"],
-        expiresAt: Math.max(0, Math.floor(Number(d.expiresAt) || 0)),
-        ...(typeof d.userName === "string" && d.userName ? { userName: sanitizeName(d.userName) } : {}),
-        ...(typeof d.note === "string" && d.note ? { note: d.note } : {}),
-        grantedBy: String(d.grantedBy ?? ""),
-        createdAt: toMs(d.createdAt),
-        updatedAt: toMs(d.updatedAt),
-      };
-      if (!base.subscription || fsSub.updatedAt >= base.subscription.updatedAt) {
-        base.subscription = fsSub;
+      if (subSnap && subSnap.exists()) {
+        const d = subSnap.data() as Record<string, unknown>;
+        const fsSub: UserSubscription = {
+          userId: String(d.userId ?? subSnap.id),
+          plan: (["free", "monthly", "yearly", "lifetime"].includes(String(d.plan))
+            ? String(d.plan)
+            : "free") as UserSubscription["plan"],
+          status: (["active", "expired", "revoked"].includes(String(d.status))
+            ? String(d.status)
+            : "revoked") as UserSubscription["status"],
+          expiresAt: Math.max(0, Math.floor(Number(d.expiresAt) || 0)),
+          ...(typeof d.userName === "string" && d.userName ? { userName: sanitizeName(d.userName) } : {}),
+          ...(typeof d.note === "string" && d.note ? { note: d.note } : {}),
+          grantedBy: String(d.grantedBy ?? ""),
+          createdAt: toMs(d.createdAt),
+          updatedAt: toMs(d.updatedAt),
+        };
+        if (!base.subscription || fsSub.updatedAt >= base.subscription.updatedAt) {
+          base.subscription = fsSub;
+        }
       }
-    }
 
-    if (banSnap && banSnap.exists()) {
-      const bd = banSnap.data() as Record<string, unknown>;
-      base.isBanned = true;
-      base.banReason = String(bd.reason ?? base.banReason ?? "");
-    }
+      if (banSnap && banSnap.exists()) {
+        const bd = banSnap.data() as Record<string, unknown>;
+        base.isBanned = true;
+        base.banReason = String(bd.reason ?? base.banReason ?? "");
+      }
 
-    if (overrideSnap && overrideSnap.exists()) {
-      const clean = sanitizeUserOverrides(overrideSnap.data());
-      base.overrideLevel = clean.overrideLevel;
-      base.unlockAllFeatures = clean.unlockAllFeatures;
-      base.unlockedFeatures = clean.unlockedFeatures;
+      if (overrideSnap && overrideSnap.exists()) {
+        const clean = sanitizeUserOverrides(overrideSnap.data());
+        base.overrideLevel = clean.overrideLevel;
+        base.unlockAllFeatures = clean.unlockAllFeatures;
+        base.unlockedFeatures = clean.unlockedFeatures;
+      }
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
     }
-  } catch {
-    // ignore offline/quota error; server data remains intact
+  }
+
+  if (!serverOk && !fsOk) {
+    throw new Error(serverErrMsg || "تعذّر تحميل إحصائيات هذا الحساب حالياً.");
   }
 
   return base;
@@ -706,12 +823,20 @@ export async function saveUserOverrideAdmin(params: {
     unlockedFeatures: params.unlockedFeatures,
   });
 
-  await setDoc(doc(db, "user_overrides", cleanUid), {
-    userId: cleanUid,
-    overrideLevel: clean.overrideLevel,
-    unlockAllFeatures: clean.unlockAllFeatures,
-    unlockedFeatures: clean.unlockedFeatures,
-    updatedBy: currentUid,
-    updatedAt: serverTimestamp(),
-  });
+  try {
+    await setDoc(doc(db, "user_overrides", cleanUid), {
+      userId: cleanUid,
+      overrideLevel: clean.overrideLevel,
+      unlockAllFeatures: clean.unlockAllFeatures,
+      unlockedFeatures: clean.unlockedFeatures,
+      updatedBy: currentUid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isFirestoreQuotaExceeded(err)) {
+      markFirestoreQuotaExceeded(err);
+      throw new Error("تم استنفاد حصة قاعدة البيانات السحابية مؤقتاً، حاول لاحقاً.");
+    }
+    throw err;
+  }
 }

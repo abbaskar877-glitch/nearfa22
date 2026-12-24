@@ -57,13 +57,37 @@ function toEpochMs(val: unknown): number {
   return Date.now();
 }
 
-export async function getAdminIdToken(): Promise<string> {
-  await auth.authStateReady().catch(() => {});
+export async function getAdminIdToken(forceRefresh = false): Promise<string> {
+  await Promise.race([
+    auth.authStateReady().catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 2500)),
+  ]);
   const fbUser = auth.currentUser;
   if (!fbUser || !fbUser.emailVerified) {
     throw new Error("يجب تسجيل الدخول بحساب Google الموثق أولاً.");
   }
-  return fbUser.getIdToken();
+  return fbUser.getIdToken(forceRefresh);
+}
+
+export async function fetchWithAdminToken(
+  url: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const token = await getAdminIdToken(false);
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  const firstRes = await fetch(url, { ...init, headers });
+  if (firstRes.status === 401 || firstRes.status === 403) {
+    try {
+      const freshToken = await getAdminIdToken(true);
+      const retryHeaders = new Headers(init.headers);
+      retryHeaders.set("Authorization", `Bearer ${freshToken}`);
+      return await fetch(url, { ...init, headers: retryHeaders });
+    } catch {
+      return firstRes;
+    }
+  }
+  return firstRes;
 }
 
 export async function checkIsModeratorAdmin(user: AuthUser | null): Promise<boolean> {

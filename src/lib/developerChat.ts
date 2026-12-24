@@ -16,8 +16,18 @@ import {
 import { getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
 import { checkAuthorBanStatus } from "./communityStories";
 import { detectBrowserCountryCode, normalizeCountryCode } from "./countryRegions";
-import { auth, db, hasFirebaseCloudAccess } from "./firebase";
-import { checkIsModeratorAdmin, getAdminIdToken } from "./moderationAdmin";
+import {
+  auth,
+  db,
+  hasFirebaseCloudAccess,
+  isFirestoreQuotaCooldownActive,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
+import {
+  checkIsModeratorAdmin,
+  fetchWithAdminToken,
+  getAdminIdToken,
+} from "./moderationAdmin";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
 export type SupportAccountType = "google" | "quick";
@@ -193,6 +203,24 @@ function mergeMessages(
     }
   }
   return Array.from(byId.values()).sort((x, y) => x.createdAt - y.createdAt);
+}
+
+function mirrorSupportToServerAdmin(payload: {
+  threads?: SupportThread[];
+  threadId?: string;
+  messages?: SupportMessage[];
+}): void {
+  if (
+    (!payload.threads || payload.threads.length === 0) &&
+    (!payload.messages || payload.messages.length === 0)
+  ) {
+    return;
+  }
+  void fetchWithAdminToken("/api/admin/support/mirror", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).catch(() => {});
 }
 
 async function getOptionalUserBearerHeaders(
@@ -413,9 +441,7 @@ export async function getAdminSupportUnreadCount(user: AuthUser | null): Promise
   const unreadThreadIds = new Set<string>();
 
   try {
-    const token = await getAdminIdToken();
-    const res = await fetch("/api/admin/support/threads", {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetchWithAdminToken("/api/admin/support/threads", {
       cache: "no-store",
     });
     if (res.ok) {
@@ -432,7 +458,7 @@ export async function getAdminSupportUnreadCount(user: AuthUser | null): Promise
 
   if (adminUnreadFsCache && Date.now() - adminUnreadFsCache.at < SUPPORT_FS_READ_TTL_MS) {
     adminUnreadFsCache.ids.forEach((id) => unreadThreadIds.add(id));
-  } else {
+  } else if (db && !isFirestoreQuotaCooldownActive()) {
     try {
       const snap = await getDocs(
         query(
@@ -444,8 +470,8 @@ export async function getAdminSupportUnreadCount(user: AuthUser | null): Promise
       const ids = snap.docs.map((d) => d.id);
       adminUnreadFsCache = { at: Date.now(), ids };
       ids.forEach((id) => unreadThreadIds.add(id));
-    } catch {
-      // ignore offline/quota errors; server results already included
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
     }
   }
 
@@ -462,9 +488,7 @@ export async function fetchLatestSupportAlert(
   if (isAdmin) {
     let newest: SupportThread | null = null;
     try {
-      const token = await getAdminIdToken();
-      const res = await fetch("/api/admin/support/threads", {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await fetchWithAdminToken("/api/admin/support/threads", {
         cache: "no-store",
       });
       if (res.ok) {
@@ -481,7 +505,7 @@ export async function fetchLatestSupportAlert(
       // ignore transient error
     }
 
-    if (!newest) {
+    if (!newest && db && !isFirestoreQuotaCooldownActive()) {
       const now = Date.now();
       const needFs = !adminThreadsFsCache || now - adminThreadsFsCache.at >= 45_000;
       let fsList = adminThreadsFsCache?.threads ?? [];
@@ -499,8 +523,9 @@ export async function fetchLatestSupportAlert(
           );
           adminThreadsFsCache = { at: now, threads: fsList };
           adminUnreadFsCache = { at: now, ids: fsList.map((t) => t.threadId) };
-        } catch {
-          // ignore
+          if (fsList.length > 0) mirrorSupportToServerAdmin({ threads: fsList });
+        } catch (err) {
+          markFirestoreQuotaExceeded(err);
         }
       }
       for (const t of fsList) {
@@ -630,7 +655,9 @@ export function subscribeMySupportThread(
     if (
       identity.accountType !== "google" ||
       auth.currentUser?.uid !== threadId ||
-      !hasFirebaseCloudAccess(auth.currentUser)
+      !hasFirebaseCloudAccess(auth.currentUser) ||
+      !db ||
+      isFirestoreQuotaCooldownActive()
     ) {
       return;
     }
@@ -665,7 +692,8 @@ export function subscribeMySupportThread(
       );
       myThreadFsCache.set(threadId, { at: Date.now(), thread: fsThread, messages: fsMessages });
       emitMerged();
-    } catch {
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
       emitMerged();
     }
   };
@@ -938,30 +966,46 @@ export async function sendUserSupportMessage(params: {
 export async function fetchAllSupportThreadsAdminNow(): Promise<SupportThread[]> {
   let srvThreads: SupportThread[] = [];
   let fsThreads: SupportThread[] = [];
+  let serverOk = false;
+  let fsOk = false;
+  let lastErrorMsg: string | null = null;
 
   try {
-    const token = await getAdminIdToken();
-    const res = await fetch("/api/admin/support/threads", {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetchWithAdminToken("/api/admin/support/threads", {
       cache: "no-store",
     });
     if (res.ok) {
+      serverOk = true;
       const data = (await res.json()) as { threads?: SupportThread[] };
       if (Array.isArray(data.threads)) srvThreads = data.threads;
+    } else {
+      const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (errBody?.error) lastErrorMsg = errBody.error;
     }
-  } catch {
-    // ignore transient error
+  } catch (err) {
+    if (err instanceof Error && err.message) lastErrorMsg = err.message;
   }
 
-  try {
-    const snap = await getDocs(
-      query(collection(db, SUPPORT_COLLECTION), orderBy("updatedAt", "desc"), limit(80)),
-    );
-    fsThreads = snap.docs.map((d) =>
-      mapThreadDoc(d.id, d.data() as Record<string, unknown>),
-    );
-  } catch {
-    // ignore quota/offline error
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      const snap = await getDocs(
+        query(collection(db, SUPPORT_COLLECTION), orderBy("updatedAt", "desc"), limit(80)),
+      );
+      fsOk = true;
+      fsThreads = snap.docs.map((d) =>
+        mapThreadDoc(d.id, d.data() as Record<string, unknown>),
+      );
+      if (fsThreads.length > 0) {
+        adminThreadsFsCache = { at: Date.now(), threads: fsThreads };
+        mirrorSupportToServerAdmin({ threads: fsThreads });
+      }
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
+  }
+
+  if (!serverOk && !fsOk) {
+    throw new Error(lastErrorMsg || "تعذّر تحميل محادثات المستخدمين حالياً.");
   }
 
   return mergeThreads(fsThreads, srvThreads);
@@ -974,37 +1018,60 @@ export function subscribeAllSupportThreadsAdmin(callbacks: {
   let disposed = false;
   let fsThreads: SupportThread[] = [];
   let srvThreads: SupportThread[] = [];
-  let gotAnySource = false;
+  let serverSettled = false;
+  let fsSettled = false;
+  let serverOk = false;
+  let fsOk = false;
+  let lastErrorMsg: string | null = null;
 
-  const emitMerged = () => {
+  const emitOrReport = () => {
     if (disposed) return;
-    gotAnySource = true;
-    callbacks.onThreads(mergeThreads(fsThreads, srvThreads));
+    if (serverOk || fsOk) {
+      callbacks.onThreads(mergeThreads(fsThreads, srvThreads));
+      return;
+    }
+    if (serverSettled && fsSettled) {
+      callbacks.onError?.(lastErrorMsg || "تعذّر تحميل محادثات المستخدمين حالياً.");
+    }
   };
 
   const fetchServerInbox = async () => {
     try {
-      const token = await getAdminIdToken();
-      const res = await fetch("/api/admin/support/threads", {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await fetchWithAdminToken("/api/admin/support/threads", {
         cache: "no-store",
       });
-      if (!res.ok || disposed) return;
-      const payload = (await res.json()) as { threads?: SupportThread[] };
-      srvThreads = Array.isArray(payload.threads) ? payload.threads : [];
-      emitMerged();
-    } catch {
-      if (!gotAnySource && !disposed) {
-        emitMerged();
+      if (disposed) return;
+      serverSettled = true;
+      if (res.ok) {
+        serverOk = true;
+        const payload = (await res.json()) as { threads?: SupportThread[] };
+        srvThreads = Array.isArray(payload.threads) ? payload.threads : [];
+      } else {
+        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (errBody?.error) lastErrorMsg = errBody.error;
+      }
+    } catch (err) {
+      if (disposed) return;
+      serverSettled = true;
+      if (err instanceof Error && err.message) {
+        lastErrorMsg = lastErrorMsg || err.message;
       }
     }
+    emitOrReport();
   };
 
   // Single cached Firestore hydration (no continuous onSnapshot listener)
   const hydrateFirestoreInboxOnce = async () => {
     if (adminThreadsFsCache && Date.now() - adminThreadsFsCache.at < SUPPORT_FS_READ_TTL_MS) {
+      fsSettled = true;
+      fsOk = true;
       fsThreads = adminThreadsFsCache.threads;
-      emitMerged();
+      emitOrReport();
+      return;
+    }
+    if (!db || isFirestoreQuotaCooldownActive()) {
+      fsSettled = true;
+      emitOrReport();
       return;
     }
     try {
@@ -1012,14 +1079,21 @@ export function subscribeAllSupportThreadsAdmin(callbacks: {
         query(collection(db, SUPPORT_COLLECTION), orderBy("updatedAt", "desc"), limit(80)),
       );
       if (disposed) return;
+      fsSettled = true;
+      fsOk = true;
       fsThreads = snap.docs.map((d) =>
         mapThreadDoc(d.id, d.data() as Record<string, unknown>),
       );
       adminThreadsFsCache = { at: Date.now(), threads: fsThreads };
-      emitMerged();
-    } catch {
-      if (!gotAnySource && !disposed) emitMerged();
+      if (fsThreads.length > 0) {
+        mirrorSupportToServerAdmin({ threads: fsThreads });
+      }
+    } catch (err) {
+      if (disposed) return;
+      fsSettled = true;
+      markFirestoreQuotaExceeded(err);
     }
+    emitOrReport();
   };
 
   void fetchServerInbox();
@@ -1046,36 +1120,63 @@ export function subscribeThreadMessagesAdmin(
   let disposed = false;
   let fsMessages: SupportMessage[] = [];
   let srvMessages: SupportMessage[] = [];
+  let serverSettled = false;
+  let fsSettled = false;
+  let serverOk = false;
+  let fsOk = false;
+  let lastErrorMsg: string | null = null;
 
-  const emitMerged = () => {
+  const emitOrReport = () => {
     if (disposed) return;
-    callbacks.onMessages(mergeMessages(fsMessages, srvMessages));
+    if (serverOk || fsOk) {
+      callbacks.onMessages(mergeMessages(fsMessages, srvMessages));
+      return;
+    }
+    if (serverSettled && fsSettled) {
+      callbacks.onError?.(lastErrorMsg || "تعذّر تحميل رسائل هذه المحادثة.");
+    }
   };
 
   const fetchServerMsgs = async () => {
     try {
-      const token = await getAdminIdToken();
-      const res = await fetch(
+      const res = await fetchWithAdminToken(
         `/api/admin/support/threads/${encodeURIComponent(threadId)}/messages`,
         {
-          headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
         },
       );
-      if (!res.ok || disposed) return;
-      const payload = (await res.json()) as { messages?: SupportMessage[] };
-      srvMessages = Array.isArray(payload.messages) ? payload.messages : [];
-      emitMerged();
-    } catch {
-      // ignore transient error
+      if (disposed) return;
+      serverSettled = true;
+      if (res.ok) {
+        serverOk = true;
+        const payload = (await res.json()) as { messages?: SupportMessage[] };
+        srvMessages = Array.isArray(payload.messages) ? payload.messages : [];
+      } else {
+        const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (errBody?.error) lastErrorMsg = errBody.error;
+      }
+    } catch (err) {
+      if (disposed) return;
+      serverSettled = true;
+      if (err instanceof Error && err.message) {
+        lastErrorMsg = lastErrorMsg || err.message;
+      }
     }
+    emitOrReport();
   };
 
   const hydrateFirestoreMsgsOnce = async () => {
     const cached = adminMsgsFsCache.get(threadId);
     if (cached && Date.now() - cached.at < SUPPORT_FS_READ_TTL_MS) {
+      fsSettled = true;
+      fsOk = true;
       fsMessages = cached.messages;
-      emitMerged();
+      emitOrReport();
+      return;
+    }
+    if (!db || isFirestoreQuotaCooldownActive()) {
+      fsSettled = true;
+      emitOrReport();
       return;
     }
     try {
@@ -1087,14 +1188,21 @@ export function subscribeThreadMessagesAdmin(
         ),
       );
       if (disposed) return;
+      fsSettled = true;
+      fsOk = true;
       fsMessages = snap.docs.map((d) =>
         mapMessageDoc(d.id, d.data() as Record<string, unknown>),
       );
       adminMsgsFsCache.set(threadId, { at: Date.now(), messages: fsMessages });
-      emitMerged();
-    } catch {
-      emitMerged();
+      if (fsMessages.length > 0) {
+        mirrorSupportToServerAdmin({ threadId, messages: fsMessages });
+      }
+    } catch (err) {
+      if (disposed) return;
+      fsSettled = true;
+      markFirestoreQuotaExceeded(err);
     }
+    emitOrReport();
   };
 
   void fetchServerMsgs();
@@ -1120,22 +1228,24 @@ export async function markSupportThreadReadByAdmin(threadId: string): Promise<vo
   }
   adminThreadsFsCache = null;
   try {
-    const token = await getAdminIdToken();
-    await fetch(`/api/admin/support/threads/${encodeURIComponent(threadId)}`, {
+    await fetchWithAdminToken(`/api/admin/support/threads/${encodeURIComponent(threadId)}`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ unreadByAdmin: false }),
     }).catch(() => {});
   } catch {
     // ignore
   }
-  await updateDoc(doc(db, SUPPORT_COLLECTION, threadId), {
-    unreadByAdmin: false,
-    updatedAt: serverTimestamp(),
-  }).catch(() => {});
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    await updateDoc(doc(db, SUPPORT_COLLECTION, threadId), {
+      unreadByAdmin: false,
+      updatedAt: serverTimestamp(),
+    }).catch((err) => {
+      markFirestoreQuotaExceeded(err);
+    });
+  }
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
   }
@@ -1145,15 +1255,12 @@ export async function setSupportThreadStatusAdmin(
   threadId: string,
   status: SupportThreadStatus,
 ): Promise<void> {
-  const token = await getAdminIdToken();
-
   let serverOk = false;
   try {
-    const res = await fetch(`/api/admin/support/threads/${encodeURIComponent(threadId)}`, {
+    const res = await fetchWithAdminToken(`/api/admin/support/threads/${encodeURIComponent(threadId)}`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ status, unreadByAdmin: false }),
     });
@@ -1163,15 +1270,17 @@ export async function setSupportThreadStatusAdmin(
   }
 
   let fsOk = false;
-  try {
-    await updateDoc(doc(db, SUPPORT_COLLECTION, threadId), {
-      status,
-      unreadByAdmin: false,
-      updatedAt: serverTimestamp(),
-    });
-    fsOk = true;
-  } catch {
-    // ignore if server succeeded
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      await updateDoc(doc(db, SUPPORT_COLLECTION, threadId), {
+        status,
+        unreadByAdmin: false,
+        updatedAt: serverTimestamp(),
+      });
+      fsOk = true;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
   }
 
   if (!serverOk && !fsOk) {
@@ -1184,7 +1293,7 @@ export async function sendDeveloperReply(params: {
   text: string;
   imageFile?: File | null;
 }): Promise<{ message: SupportMessage; thread: SupportThread | null }> {
-  const token = await getAdminIdToken();
+  await getAdminIdToken();
   const fbUser = auth.currentUser;
   if (!fbUser || !fbUser.emailVerified) {
     throw new Error("يجب تسجيل الدخول بحساب المطوّر عبر Google للرد.");
@@ -1208,13 +1317,12 @@ export async function sendDeveloperReply(params: {
   let returnedThread: SupportThread | null = null;
   let returnedMessage: SupportMessage | null = null;
   try {
-    const res = await fetch(
+    const res = await fetchWithAdminToken(
       `/api/admin/support/threads/${encodeURIComponent(params.threadId)}/reply`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           text: cleanText,
@@ -1237,6 +1345,7 @@ export async function sendDeveloperReply(params: {
   }
 
   const mirrorReplyToFirestore = async (includeHeavyMediaInFs: boolean): Promise<boolean> => {
+    if (!db || isFirestoreQuotaCooldownActive()) return false;
     try {
       const threadRef = doc(db, SUPPORT_COLLECTION, params.threadId);
       const msgRef = doc(db, SUPPORT_COLLECTION, params.threadId, "messages", messageId);
@@ -1266,7 +1375,8 @@ export async function sendDeveloperReply(params: {
       adminMsgsFsCache.delete(params.threadId);
       adminThreadsFsCache = null;
       return true;
-    } catch {
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
       return false;
     }
   };
@@ -1300,13 +1410,10 @@ export async function sendDeveloperReply(params: {
 }
 
 export async function deleteSupportThreadAdmin(threadId: string): Promise<void> {
-  const token = await getAdminIdToken();
-
   let serverOk = false;
   try {
-    const res = await fetch(`/api/admin/support/threads/${encodeURIComponent(threadId)}`, {
+    const res = await fetchWithAdminToken(`/api/admin/support/threads/${encodeURIComponent(threadId)}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
     });
     serverOk = res.ok;
   } catch {
@@ -1314,17 +1421,19 @@ export async function deleteSupportThreadAdmin(threadId: string): Promise<void> 
   }
 
   let fsOk = false;
-  try {
-    const msgsSnap = await getDocs(
-      query(collection(db, SUPPORT_COLLECTION, threadId, "messages"), limit(450)),
-    );
-    const batch = writeBatch(db);
-    msgsSnap.docs.forEach((d) => batch.delete(d.ref));
-    batch.delete(doc(db, SUPPORT_COLLECTION, threadId));
-    await batch.commit();
-    fsOk = true;
-  } catch {
-    // continue
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      const msgsSnap = await getDocs(
+        query(collection(db, SUPPORT_COLLECTION, threadId, "messages"), limit(450)),
+      );
+      const batch = writeBatch(db);
+      msgsSnap.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, SUPPORT_COLLECTION, threadId));
+      await batch.commit();
+      fsOk = true;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
   }
 
   if (!serverOk && !fsOk) {
@@ -1340,6 +1449,7 @@ export async function sendDirectMessageToUserAdmin(params: {
   accountType?: SupportAccountType;
   text: string;
 }): Promise<{ message: SupportMessage; thread: SupportThread | null }> {
+  await getAdminIdToken();
   const fbUser = auth.currentUser;
   if (!fbUser || !fbUser.emailVerified) {
     throw new Error("يجب تسجيل الدخول بحساب المطوّر عبر Google لإرسال رسالة.");
@@ -1353,17 +1463,6 @@ export async function sendDirectMessageToUserAdmin(params: {
   const cleanText = params.text.trim().slice(0, 2000);
   if (!cleanText) {
     throw new Error("اكتب نص الرسالة قبل الإرسال.");
-  }
-
-  const threadRef = doc(db, SUPPORT_COLLECTION, targetUid);
-  const existingSnap = await getDoc(threadRef).catch(() => null);
-  if (existingSnap && existingSnap.exists()) {
-    const res = await sendDeveloperReply({
-      threadId: targetUid,
-      text: cleanText,
-    });
-    window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
-    return res;
   }
 
   const messageId = makeMessageId();
@@ -1381,42 +1480,111 @@ export async function sendDirectMessageToUserAdmin(params: {
   const accountType: SupportAccountType =
     params.accountType ?? (QUICK_ID_RE.test(targetUid) ? "quick" : "google");
 
-  const batch = writeBatch(db);
-  batch.set(threadRef, {
-    threadId: targetUid,
-    userId: targetUid,
-    userName: safeUserName,
-    ...(safeAvatar ? { userAvatar: safeAvatar } : {}),
-    userLang: safeLang,
-    accountType,
-    status: "open",
-    lastMessagePreview: preview,
-    lastSenderRole: "admin",
-    messageCount: 1,
-    unreadByAdmin: false,
-    unreadByUser: true,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, SUPPORT_COLLECTION, targetUid, "messages", messageId), {
-    messageId,
-    threadId: targetUid,
-    senderId: fbUser.uid,
-    senderName: "المطوّر",
-    senderRole: "admin",
-    text: cleanText,
-    createdAt: serverTimestamp(),
-  });
-  await batch.commit();
+  // 1) Guaranteed Express server persistence first (0 Firestore read dependency)
+  let serverDelivered = false;
+  let returnedThread: SupportThread | null = null;
+  let returnedMessage: SupportMessage | null = null;
+  try {
+    const res = await fetchWithAdminToken(
+      `/api/admin/support/threads/${encodeURIComponent(targetUid)}/reply`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          text: cleanText,
+          messageId,
+          userName: safeUserName,
+          userAvatar: safeAvatar,
+          userLang: safeLang,
+          accountType,
+        }),
+      },
+    );
+    if (res.ok) {
+      serverDelivered = true;
+      const body = (await res.json().catch(() => ({}))) as {
+        thread?: SupportThread;
+        message?: SupportMessage;
+      };
+      if (body.thread) returnedThread = body.thread;
+      if (body.message) returnedMessage = body.message;
+    }
+  } catch {
+    // fallback to Firestore
+  }
 
-  adminMsgsFsCache.delete(targetUid);
-  adminThreadsFsCache = null;
-  myUnreadFsCache.delete(targetUid);
+  // 2) Best-effort Firestore mirror (non-blocking if Express succeeded)
+  const mirrorToFirestore = async (): Promise<boolean> => {
+    if (!db || isFirestoreQuotaCooldownActive()) return false;
+    try {
+      const threadRef = doc(db, SUPPORT_COLLECTION, targetUid);
+      const existingSnap = await getDoc(threadRef).catch(() => null);
+      const batch = writeBatch(db);
+      if (existingSnap && existingSnap.exists()) {
+        batch.update(threadRef, {
+          lastMessagePreview: preview,
+          lastSenderRole: "admin",
+          messageCount: increment(1),
+          unreadByAdmin: false,
+          unreadByUser: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(threadRef, {
+          threadId: targetUid,
+          userId: targetUid,
+          userName: safeUserName,
+          ...(safeAvatar ? { userAvatar: safeAvatar } : {}),
+          userLang: safeLang,
+          accountType,
+          status: "open",
+          lastMessagePreview: preview,
+          lastSenderRole: "admin",
+          messageCount: 1,
+          unreadByAdmin: false,
+          unreadByUser: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.set(doc(db, SUPPORT_COLLECTION, targetUid, "messages", messageId), {
+        messageId,
+        threadId: targetUid,
+        senderId: fbUser.uid,
+        senderName: "المطوّر",
+        senderRole: "admin",
+        text: cleanText,
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      adminMsgsFsCache.delete(targetUid);
+      adminThreadsFsCache = null;
+      myUnreadFsCache.delete(targetUid);
+      return true;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+      return false;
+    }
+  };
+
+  let fsDelivered = false;
+  if (serverDelivered) {
+    void mirrorToFirestore();
+  } else {
+    fsDelivered = await mirrorToFirestore();
+  }
+
+  if (!serverDelivered && !fsDelivered) {
+    throw new Error("تعذّر إرسال الرسالة للمستخدم حالياً، حاول مرة أخرى.");
+  }
+
   window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
 
   const now = Date.now();
   return {
-    message: {
+    message: returnedMessage ?? {
       messageId,
       threadId: targetUid,
       senderId: fbUser.uid,
@@ -1425,7 +1593,7 @@ export async function sendDirectMessageToUserAdmin(params: {
       text: cleanText,
       createdAt: now,
     },
-    thread: {
+    thread: returnedThread ?? {
       threadId: targetUid,
       userId: targetUid,
       userName: safeUserName,

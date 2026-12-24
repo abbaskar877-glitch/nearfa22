@@ -12,8 +12,14 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
-import { auth, db, hasFirebaseCloudAccess } from "./firebase";
-import { getAdminIdToken } from "./moderationAdmin";
+import {
+  auth,
+  db,
+  hasFirebaseCloudAccess,
+  isFirestoreQuotaCooldownActive,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
+import { fetchWithAdminToken } from "./moderationAdmin";
 import type { StoryLibraryMeta, StorySourceKind } from "./storyLibrary";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
@@ -224,21 +230,17 @@ export async function submitStoryReport(input: {
 }
 
 export async function fetchAllStoryReportsAdmin(forceFresh = false): Promise<StoryReport[]> {
-  const token = await getAdminIdToken();
   let serverList: StoryReport[] = [];
-  if (token) {
-    try {
-      const res = await fetch("/api/admin/story-reports", {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { reports?: StoryReport[] };
-        if (Array.isArray(data.reports)) serverList = data.reports;
-      }
-    } catch {
-      // ignore server fetch error
+  try {
+    const res = await fetchWithAdminToken("/api/admin/story-reports", {
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { reports?: StoryReport[] };
+      if (Array.isArray(data.reports)) serverList = data.reports;
     }
+  } catch {
+    // ignore server fetch error
   }
 
   let fsList: StoryReport[] = [];
@@ -248,6 +250,8 @@ export async function fetchAllStoryReportsAdmin(forceFresh = false): Promise<Sto
     Date.now() - adminReportsFsCache.at < REPORTS_FS_CACHE_TTL_MS
   ) {
     fsList = adminReportsFsCache.items;
+  } else if (isFirestoreQuotaCooldownActive()) {
+    fsList = adminReportsFsCache?.items ?? [];
   } else {
     try {
       const q = query(
@@ -260,7 +264,8 @@ export async function fetchAllStoryReportsAdmin(forceFresh = false): Promise<Sto
         mapReportDoc(d.id, d.data() as Record<string, unknown>),
       );
       adminReportsFsCache = { at: Date.now(), items: fsList };
-    } catch {
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
       fsList = adminReportsFsCache?.items ?? [];
     }
   }
@@ -272,40 +277,44 @@ export async function setStoryReportStatusAdmin(
   reportId: string,
   status: StoryReportStatus,
 ): Promise<void> {
-  const token = await getAdminIdToken();
-  if (token) {
-    await fetch(`/api/admin/story-reports/${encodeURIComponent(reportId)}`, {
+  try {
+    await fetchWithAdminToken(`/api/admin/story-reports/${encodeURIComponent(reportId)}`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ status }),
-    }).catch(() => {});
-  }
-  try {
-    await updateDoc(doc(db, REPORTS_COLLECTION, reportId), {
-      status,
-      updatedAt: serverTimestamp(),
     });
-    adminReportsFsCache = null;
   } catch {
-    // ignore if doc exists only on server
+    // ignore transient server failure
+  }
+  if (!isFirestoreQuotaCooldownActive()) {
+    try {
+      await updateDoc(doc(db, REPORTS_COLLECTION, reportId), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      adminReportsFsCache = null;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
   }
 }
 
 export async function deleteStoryReportAdmin(reportId: string): Promise<void> {
-  const token = await getAdminIdToken();
-  if (token) {
-    await fetch(`/api/admin/story-reports/${encodeURIComponent(reportId)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }).catch(() => {});
-  }
   try {
-    await deleteDoc(doc(db, REPORTS_COLLECTION, reportId));
-    adminReportsFsCache = null;
+    await fetchWithAdminToken(`/api/admin/story-reports/${encodeURIComponent(reportId)}`, {
+      method: "DELETE",
+    });
   } catch {
-    // ignore if doc exists only on server
+    // ignore transient server failure
+  }
+  if (!isFirestoreQuotaCooldownActive()) {
+    try {
+      await deleteDoc(doc(db, REPORTS_COLLECTION, reportId));
+      adminReportsFsCache = null;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
   }
 }

@@ -12,8 +12,14 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { getOrCreateQuickUid, useAuth, type AuthUser } from "./auth";
-import { auth, db, hasFirebaseCloudAccess } from "./firebase";
-import { getAdminIdToken } from "./moderationAdmin";
+import {
+  auth,
+  db,
+  hasFirebaseCloudAccess,
+  isFirestoreQuotaCooldownActive,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
+import { fetchWithAdminToken, getAdminIdToken } from "./moderationAdmin";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
 export type SubscriptionPlan = "free" | "monthly" | "yearly" | "lifetime";
@@ -265,12 +271,10 @@ export function useSubscription() {
 /* ---------- Developer Admin Subscription Management ---------- */
 
 export async function listSubscriptionsAdmin(): Promise<UserSubscription[]> {
-  const token = await getAdminIdToken();
   const byId = new Map<string, UserSubscription>();
 
   try {
-    const res = await fetch("/api/admin/subscriptions", {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await fetchWithAdminToken("/api/admin/subscriptions", {
       cache: "no-store",
     });
     if (res.ok) {
@@ -285,17 +289,19 @@ export async function listSubscriptionsAdmin(): Promise<UserSubscription[]> {
     // ignore transient error
   }
 
-  try {
-    const snap = await getDocs(query(collection(db, SUBSCRIPTIONS_COL), limit(200)));
-    snap.forEach((d) => {
-      const mapped = mapSubDoc(d.id, d.data() as Record<string, unknown>);
-      const prev = byId.get(mapped.userId);
-      if (!prev || mapped.updatedAt >= prev.updatedAt) {
-        byId.set(mapped.userId, mapped);
-      }
-    });
-  } catch {
-    // ignore offline/quota error
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      const snap = await getDocs(query(collection(db, SUBSCRIPTIONS_COL), limit(200)));
+      snap.forEach((d) => {
+        const mapped = mapSubDoc(d.id, d.data() as Record<string, unknown>);
+        const prev = byId.get(mapped.userId);
+        if (!prev || mapped.updatedAt >= prev.updatedAt) {
+          byId.set(mapped.userId, mapped);
+        }
+      });
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
   }
 
   return Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -308,7 +314,7 @@ export async function grantSubscriptionAdmin(params: {
   userName?: string;
   note?: string;
 }): Promise<UserSubscription> {
-  const token = await getAdminIdToken();
+  await getAdminIdToken();
   const fbUser = auth.currentUser;
   if (!fbUser || !fbUser.emailVerified) {
     throw new Error("يجب تسجيل الدخول بحساب المطوّر عبر Google أولاً.");
@@ -332,11 +338,10 @@ export async function grantSubscriptionAdmin(params: {
   let serverResult: UserSubscription | null = null;
   let serverError: string | null = null;
   try {
-    const res = await fetch("/api/admin/subscriptions/grant", {
+    const res = await fetchWithAdminToken("/api/admin/subscriptions/grant", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
         userId: cleanUid,
@@ -362,29 +367,31 @@ export async function grantSubscriptionAdmin(params: {
   }
 
   let fsOk = false;
-  try {
-    const subRef = doc(db, SUBSCRIPTIONS_COL, cleanUid);
-    const existingSnap = await getDoc(subRef);
-    const fields: Record<string, unknown> = {
-      userId: cleanUid,
-      plan: params.plan,
-      status: "active",
-      expiresAt,
-      ...(cleanName ? { userName: cleanName } : {}),
-      ...(cleanNote ? { note: cleanNote } : {}),
-      grantedBy: fbUser.uid,
-      updatedAt: serverTimestamp(),
-    };
-    if (!existingSnap.exists()) {
-      await setDoc(subRef, { ...fields, createdAt: serverTimestamp() });
-    } else {
-      const updatePayload = { ...fields };
-      delete updatePayload.userId;
-      await updateDoc(subRef, updatePayload);
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      const subRef = doc(db, SUBSCRIPTIONS_COL, cleanUid);
+      const existingSnap = await getDoc(subRef);
+      const fields: Record<string, unknown> = {
+        userId: cleanUid,
+        plan: params.plan,
+        status: "active",
+        expiresAt,
+        ...(cleanName ? { userName: cleanName } : {}),
+        ...(cleanNote ? { note: cleanNote } : {}),
+        grantedBy: fbUser.uid,
+        updatedAt: serverTimestamp(),
+      };
+      if (!existingSnap.exists()) {
+        await setDoc(subRef, { ...fields, createdAt: serverTimestamp() });
+      } else {
+        const updatePayload = { ...fields };
+        delete updatePayload.userId;
+        await updateDoc(subRef, updatePayload);
+      }
+      fsOk = true;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
     }
-    fsOk = true;
-  } catch {
-    // ignore if server succeeded
   }
 
   if (!serverResult && !fsOk) {
@@ -411,7 +418,7 @@ export async function grantSubscriptionAdmin(params: {
 }
 
 export async function revokeSubscriptionAdmin(userId: string): Promise<void> {
-  const token = await getAdminIdToken();
+  await getAdminIdToken();
   const fbUser = auth.currentUser;
   if (!fbUser || !fbUser.emailVerified) {
     throw new Error("يجب تسجيل الدخول بحساب المطوّر عبر Google أولاً.");
@@ -422,11 +429,10 @@ export async function revokeSubscriptionAdmin(userId: string): Promise<void> {
   let serverOk = false;
   let serverError: string | null = null;
   try {
-    const res = await fetch(
+    const res = await fetchWithAdminToken(
       `/api/admin/subscriptions/${encodeURIComponent(cleanUid)}/revoke`,
       {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
       },
     );
     serverOk = res.ok;
@@ -442,19 +448,21 @@ export async function revokeSubscriptionAdmin(userId: string): Promise<void> {
   }
 
   let fsOk = false;
-  try {
-    const subRef = doc(db, SUBSCRIPTIONS_COL, cleanUid);
-    const snap = await getDoc(subRef);
-    if (snap.exists()) {
-      await updateDoc(subRef, {
-        status: "revoked",
-        grantedBy: fbUser.uid,
-        updatedAt: serverTimestamp(),
-      });
+  if (db && !isFirestoreQuotaCooldownActive()) {
+    try {
+      const subRef = doc(db, SUBSCRIPTIONS_COL, cleanUid);
+      const snap = await getDoc(subRef);
+      if (snap.exists()) {
+        await updateDoc(subRef, {
+          status: "revoked",
+          grantedBy: fbUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      fsOk = true;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
     }
-    fsOk = true;
-  } catch {
-    // continue
   }
 
   if (!serverOk && !fsOk) {

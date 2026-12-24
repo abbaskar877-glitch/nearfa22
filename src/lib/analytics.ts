@@ -8,7 +8,12 @@ import {
   where,
 } from "firebase/firestore";
 import { AUTH_CHANGE_EVENT } from "./auth";
-import { auth, db } from "./firebase";
+import {
+  auth,
+  db,
+  isFirestoreQuotaCooldownActive,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
 
 const ADMIN_EMAILS = new Set(["ak44801991@gmail.com", "ab4141ai@gmail.com"]);
 
@@ -500,7 +505,7 @@ export function useAppUserStats(): AppUserStats {
     };
 
     const fetchFirestoreAdminAndPublicStats = async (force = false) => {
-      if (!db) return;
+      if (!db || isFirestoreQuotaCooldownActive()) return;
 
       const isAdminNow = isVerifiedDeveloperUser();
       if (
@@ -508,7 +513,7 @@ export function useAppUserStats(): AppUserStats {
         isAdminNow &&
         cachedAdminFsStats &&
         cachedAdminFsStats.dateKey === dateKey &&
-        Date.now() - cachedAdminFsStats.at < 60_000
+        Date.now() - cachedAdminFsStats.at < 10 * 60_000
       ) {
         if (mounted && cachedAdminFsStats.registeredUsersCount !== null) {
           setRegisteredUsersCount(cachedAdminFsStats.registeredUsersCount);
@@ -529,7 +534,10 @@ export function useAppUserStats(): AppUserStats {
       try {
         const publicTodayCountPromise = getCountFromServer(
           query(collection(db, "leaderboard_days", dateKey, "entries"), where("isPublic", "==", true)),
-        ).catch(() => null);
+        ).catch((err) => {
+          markFirestoreQuotaExceeded(err);
+          return null;
+        });
 
         if (!isAdminNow) {
           const lbSnap = await Promise.race([
@@ -568,6 +576,20 @@ export function useAppUserStats(): AppUserStats {
           ]),
           new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 4000)),
         ]);
+
+        for (const r of [
+          usersCountRes,
+          presenceCountRes,
+          lbCountRes,
+          globalAnRes,
+          dailyAnRes,
+          globalUsageRes,
+          dailyUsageRes,
+        ]) {
+          if (r && r.status === "rejected") {
+            markFirestoreQuotaExceeded(r.reason);
+          }
+        }
 
         const regCount =
           usersCountRes && usersCountRes.status === "fulfilled" && usersCountRes.value

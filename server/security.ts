@@ -121,6 +121,23 @@ function ensureCredsLoaded(): Map<string, QuickCredentialEntry> {
   return map;
 }
 
+export function listQuickCredentialUids(): Array<{
+  uid: string;
+  createdAt: number;
+  updatedAt: number;
+}> {
+  const map = ensureCredsLoaded();
+  const list: Array<{ uid: string; createdAt: number; updatedAt: number }> = [];
+  for (const [uid, entry] of map.entries()) {
+    list.push({
+      uid,
+      createdAt: entry.createdAt,
+      updatedAt: entry.updatedAt,
+    });
+  }
+  return list.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
 function scheduleCredsPersist(): void {
   if (credsFlushTimer) return;
   credsFlushTimer = setTimeout(() => {

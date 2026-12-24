@@ -106,6 +106,43 @@ export interface FirestoreErrorInfo {
   };
 }
 
+const QUOTA_COOLDOWN_KEY = "nearfa-fs-quota-until-v1";
+const QUOTA_COOLDOWN_MS = 15 * 60 * 1000;
+let quotaCooldownUntilMem = 0;
+
+export function isFirestoreQuotaCooldownActive(): boolean {
+  const now = Date.now();
+  if (quotaCooldownUntilMem > now) return true;
+  if (typeof window !== "undefined") {
+    try {
+      const stored = Number(window.localStorage.getItem(QUOTA_COOLDOWN_KEY) || "0");
+      if (Number.isFinite(stored) && stored > now) {
+        quotaCooldownUntilMem = stored;
+        return true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return false;
+}
+
+export function markFirestoreQuotaExceeded(error?: unknown): boolean {
+  if (error !== undefined && !isFirestoreQuotaExceeded(error)) {
+    return false;
+  }
+  const until = Date.now() + QUOTA_COOLDOWN_MS;
+  quotaCooldownUntilMem = Math.max(quotaCooldownUntilMem, until);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(QUOTA_COOLDOWN_KEY, String(quotaCooldownUntilMem));
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return true;
+}
+
 export function isFirestoreQuotaExceeded(error: unknown): boolean {
   const code =
     typeof error === "object" && error !== null && "code" in error
@@ -117,12 +154,16 @@ export function isFirestoreQuotaExceeded(error: unknown): boolean {
     msg.includes("Quota limit exceeded") ||
     msg.includes("Quota exceeded") ||
     msg.includes("RESOURCE_EXHAUSTED") ||
-    msg.includes("resource-exhausted")
+    msg.includes("resource-exhausted") ||
+    msg.includes("429")
   );
 }
 
 export function isFirestoreOfflineOrUnavailable(error: unknown): boolean {
-  if (isFirestoreQuotaExceeded(error)) return true;
+  if (isFirestoreQuotaExceeded(error)) {
+    markFirestoreQuotaExceeded();
+    return true;
+  }
   const code = typeof error === "object" && error !== null && "code" in error
     ? String((error as { code?: unknown }).code)
     : "";
@@ -140,6 +181,9 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null,
 ): never {
+  if (isFirestoreQuotaExceeded(error)) {
+    markFirestoreQuotaExceeded();
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -172,6 +216,10 @@ async function isConfiguredDatabaseReachable(): Promise<boolean> {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/test/connection?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, { cache: "no-store" });
     if (res.ok) return true;
+    if (res.status === 429) {
+      markFirestoreQuotaExceeded();
+      return true;
+    }
     if (res.status === 404) {
       const body = await res.text();
       return body.includes("/documents/test/connection") && !body.includes("does not exist");
@@ -188,7 +236,7 @@ let connectionTested = false;
 
 export async function testConnection(force = false): Promise<void> {
   if (!db) return;
-  if (!force && connectionTested) return;
+  if (!force && (connectionTested || isFirestoreQuotaCooldownActive())) return;
 
   if (!force && typeof window !== "undefined") {
     try {
@@ -220,6 +268,10 @@ export async function testConnection(force = false): Promise<void> {
     await getDocFromServer(doc(db, "test", "connection"));
     markOk();
   } catch (error) {
+    if (isFirestoreQuotaExceeded(error)) {
+      markFirestoreQuotaExceeded();
+      return;
+    }
     if (!isFirestoreOfflineOrUnavailable(error)) {
       return;
     }
@@ -231,6 +283,10 @@ export async function testConnection(force = false): Promise<void> {
       await getDocFromServer(doc(db, "test", "connection"));
       markOk();
     } catch (retryError) {
+      if (isFirestoreQuotaExceeded(retryError)) {
+        markFirestoreQuotaExceeded();
+        return;
+      }
       if (isFirestoreOfflineOrUnavailable(retryError) && navigator.onLine !== false) {
         const reachable = await isConfiguredDatabaseReachable();
         if (!reachable) {

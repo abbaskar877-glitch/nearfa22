@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 /**
- * Direct HTML5 <audio> TTS & Pronunciation Engine.
+ * Hybrid Direct HTML5 <audio> TTS & Pronunciation Engine.
  *
  * 1. English single-word vocabulary: fetches real human MP3 pronunciation from
  *    https://api.dictionaryapi.dev/api/v2/entries/en/{word} and plays it via new Audio().
  * 2. All other languages, missing dictionary MP3s, sentences, and stories: plays
- *    https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={lang}&q={encodedText}
- *    via new Audio(), splitting long text into short sentences played sequentially.
+ *    Google Translate TTS (proxied same-origin via /api/tts/vocab with /api/tts and
+ *    direct translate_tts fallback) via new Audio(), splitting long text into short
+ *    sentences played sequentially.
  * 3. Stops any currently playing audio before starting new playback.
  * 4. Default playbackRate: 0.92 for vocabulary, 1.0 for stories and sentences.
  * 5. Zero browser SpeechSynthesis usage or fallback anywhere.
@@ -212,6 +213,20 @@ export interface AudioEngineState {
   speed: TtsSpeedOption;
 }
 
+export interface PlayAudioOptions {
+  lang?: string;
+  rate?: number;
+  exactRate?: boolean;
+  voice?: string;
+  key?: string;
+  style?: "default" | "podcast";
+  isVocab?: boolean;
+  onStart?: () => void;
+  onEnd?: () => void;
+  onError?: () => void;
+  onElement?: (el: HTMLAudioElement) => void;
+}
+
 export interface BufferedAudioHandle {
   stop: () => void;
   pause: () => void;
@@ -274,8 +289,7 @@ function applyPitchPreservation(audio: HTMLAudioElement): void {
   }
 }
 
-function createConfiguredAudioElement(): HTMLAudioElement {
-  const audio = new Audio();
+function configureAudioElement(audio: HTMLAudioElement): HTMLAudioElement {
   audio.preload = "auto";
   audio.muted = false;
   audio.volume = 1;
@@ -287,6 +301,38 @@ function createConfiguredAudioElement(): HTMLAudioElement {
   audio.setAttribute("referrerpolicy", "no-referrer");
   applyPitchPreservation(audio);
   return audio;
+}
+
+function createConfiguredAudioElement(): HTMLAudioElement {
+  return configureAudioElement(new Audio());
+}
+
+/**
+ * Synchronously create and gesture-prime an <audio> element during a click/tap
+ * BEFORE any async fetch (e.g. dictionaryapi.dev lookup), preserving iOS/Safari
+ * and strict mobile autoplay activation for the entire playback session.
+ */
+function createPrimedAudioElement(): HTMLAudioElement | undefined {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return undefined;
+  try {
+    const audio = createConfiguredAudioElement();
+    audio.muted = true;
+    audio.volume = 0;
+    audio.src = SILENT_WAV_DATA_URI;
+    const p = audio.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        sharedAudioUnlocked = true;
+      }).catch(() => {
+        // ignore if called outside gesture
+      });
+    } else {
+      sharedAudioUnlocked = true;
+    }
+    return audio;
+  } catch {
+    return undefined;
+  }
 }
 
 export function unlockAudioPlayback(): void {
@@ -462,6 +508,25 @@ function normalizeGoogleTtsLang(rawLang?: string): string {
 
 function buildDirectGoogleTtsUrl(text: string, googleLang: string): string {
   return `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}`;
+}
+
+function buildProxiedGoogleTtsUrl(text: string, googleLang: string): string {
+  return `/api/tts/vocab?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}`;
+}
+
+function buildServerTtsFallbackUrl(text: string, googleLang: string, rate: number): string {
+  const safeRate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? rate : 1.0));
+  return `/api/tts?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}&rate=${encodeURIComponent(String(safeRate))}`;
+}
+
+function buildChunkAudioCandidateUrls(text: string, googleLang: string, rate: number): string[] {
+  const clean = (text || "").trim().slice(0, 220);
+  if (!clean) return [];
+  return [
+    buildProxiedGoogleTtsUrl(clean, googleLang),
+    buildServerTtsFallbackUrl(clean, googleLang, rate),
+    buildDirectGoogleTtsUrl(clean, googleLang),
+  ];
 }
 
 /**
@@ -764,12 +829,14 @@ export function buildOnlineTtsUrl(
   const sanitized = stripMixedArabicMeaning(text, lang);
   const effectiveLang = resolveEffectiveAudioLang(sanitized, lang);
   const gLang = normalizeGoogleTtsLang(effectiveLang);
-  return buildDirectGoogleTtsUrl(sanitized || text, gLang);
+  const firstChunk =
+    splitTextIntoAudioChunks(sanitized || text)[0] ?? (sanitized || text).slice(0, MAX_CHUNK_LENGTH);
+  return buildProxiedGoogleTtsUrl(firstChunk, gLang);
 }
 
 /**
  * Resolve a playable audio URL (real dictionary MP3 for single English words,
- * or Google Translate TTS URL otherwise).
+ * or same-origin Google Translate TTS URL otherwise).
  */
 export async function fetchAudioBlobUrl(
   text: string,
@@ -795,7 +862,7 @@ export async function fetchAudioBlobUrl(
 
   const gLang = normalizeGoogleTtsLang(effectiveLang);
   const firstChunk = splitTextIntoAudioChunks(sanitized)[0] ?? sanitized.slice(0, MAX_CHUNK_LENGTH);
-  return buildDirectGoogleTtsUrl(firstChunk, gLang);
+  return buildProxiedGoogleTtsUrl(firstChunk, gLang);
 }
 
 /**
@@ -803,7 +870,7 @@ export async function fetchAudioBlobUrl(
  */
 export function waitForAudioCanPlayThrough(
   audio: HTMLAudioElement,
-  timeoutMs = 2500,
+  timeoutMs = 4500,
   settleDelayMs = 0,
 ): Promise<void> {
   const waitSettle = () =>
@@ -813,6 +880,9 @@ export function waitForAudioCanPlayThrough(
         })
       : Promise.resolve();
 
+  if (audio.error) {
+    return Promise.reject(new Error("Audio load error"));
+  }
   if (audio.readyState >= 4) return waitSettle();
   return new Promise<void>((resolve, reject) => {
     let settled = false;
@@ -828,6 +898,10 @@ export function waitForAudioCanPlayThrough(
       if (settled) return;
       settled = true;
       cleanup();
+      if (audio.error) {
+        reject(new Error("Audio load error"));
+        return;
+      }
       resolve();
     };
     const finishWithDelay = (delayMs: number) => {
@@ -860,7 +934,7 @@ export function waitForAudioCanPlayThrough(
   });
 }
 
-function teardownAudioElement(audio: HTMLAudioElement | null) {
+function clearAudioHandlers(audio: HTMLAudioElement | null) {
   if (!audio) return;
   audio.oncanplay = null;
   audio.onplay = null;
@@ -869,6 +943,11 @@ function teardownAudioElement(audio: HTMLAudioElement | null) {
   audio.oncanplaythrough = null;
   audio.onloadedmetadata = null;
   audio.ontimeupdate = null;
+}
+
+function teardownAudioElement(audio: HTMLAudioElement | null) {
+  if (!audio) return;
+  clearAudioHandlers(audio);
   try {
     audio.pause();
     audio.removeAttribute("src");
@@ -927,20 +1006,23 @@ export function resumeAudio(): void {
 }
 
 /**
- * Play an audio URL using a fresh `new Audio()` instance with no-referrer headers,
- * buffering wait, and clean stop/pause/rate controls.
+ * Play an audio URL using a configured or gesture-primed `HTMLAudioElement`,
+ * waiting cleanly for buffering and wiring stop/pause/rate controls.
  */
 export async function playBufferedAudioUrl(
   url: string,
   opts: {
     playbackRate?: number;
     bufferDelayMs?: number;
+    audioElement?: HTMLAudioElement;
+    preserveElementOnFail?: boolean;
     onPlay?: () => void;
     onEnded?: () => void;
     onError?: () => void;
   } = {},
 ): Promise<BufferedAudioHandle> {
-  if (activeAudioEl) {
+  const reuseProvided = Boolean(opts.audioElement);
+  if (activeAudioEl && activeAudioEl !== opts.audioElement) {
     const prev = activeAudioEl;
     activeAudioEl = null;
     teardownAudioElement(prev);
@@ -948,9 +1030,23 @@ export async function playBufferedAudioUrl(
 
   const rate = Math.max(0.5, Math.min(1.8, opts.playbackRate ?? SENTENCE_PLAYBACK_RATE));
   const bufferDelayMs = Math.max(0, opts.bufferDelayMs ?? 0);
-  const audio = createConfiguredAudioElement();
+  const audio = opts.audioElement
+    ? configureAudioElement(opts.audioElement)
+    : createConfiguredAudioElement();
+
+  clearAudioHandlers(audio);
+  try {
+    audio.pause();
+  } catch {
+    // ignore
+  }
   audio.playbackRate = rate;
   audio.src = url;
+  try {
+    audio.load();
+  } catch {
+    // ignore
+  }
 
   let stopped = false;
 
@@ -990,26 +1086,34 @@ export async function playBufferedAudioUrl(
   activeHandle = handle;
 
   audio.onplay = () => {
+    if (activeHandle !== handle) return;
     sharedAudioUnlocked = true;
     if (!stopped) opts.onPlay?.();
   };
   audio.onended = () => {
-    if (activeAudioEl === audio) activeAudioEl = null;
+    if (activeAudioEl === audio && activeHandle === handle) activeAudioEl = null;
     if (activeHandle === handle) activeHandle = null;
     if (!stopped) opts.onEnded?.();
   };
-  audio.onerror = () => {
-    if (activeAudioEl === audio) activeAudioEl = null;
-    if (activeHandle === handle) activeHandle = null;
-    if (!stopped) opts.onError?.();
+
+  const cleanupFailedStart = () => {
+    if (activeHandle === handle) {
+      activeHandle = null;
+      if (!opts.preserveElementOnFail) {
+        if (activeAudioEl === audio) activeAudioEl = null;
+        teardownAudioElement(audio);
+      } else {
+        clearAudioHandlers(audio);
+      }
+    } else if (!opts.preserveElementOnFail && !reuseProvided) {
+      teardownAudioElement(audio);
+    }
   };
 
   try {
-    await waitForAudioCanPlayThrough(audio, url.startsWith("blob:") ? 1200 : 2800, bufferDelayMs);
+    await waitForAudioCanPlayThrough(audio, url.startsWith("blob:") ? 1500 : 4500, bufferDelayMs);
   } catch (err) {
-    if (activeAudioEl === audio) activeAudioEl = null;
-    if (activeHandle === handle) activeHandle = null;
-    teardownAudioElement(audio);
+    cleanupFailedStart();
     throw err;
   }
 
@@ -1030,10 +1134,19 @@ export async function playBufferedAudioUrl(
     if (err && typeof err === "object" && (err as { name?: string }).name === "NotAllowedError") {
       sharedAudioUnlocked = false;
     }
-    if (activeAudioEl === audio) activeAudioEl = null;
-    if (activeHandle === handle) activeHandle = null;
-    teardownAudioElement(audio);
+    cleanupFailedStart();
     throw err;
+  }
+
+  // Attach post-start error handler only after initial load+play succeeded so
+  // startup errors cleanly reject the returned promise once without racing.
+  if (!stopped && activeHandle === handle) {
+    audio.onerror = () => {
+      if (activeHandle !== handle) return;
+      if (activeAudioEl === audio && !reuseProvided) activeAudioEl = null;
+      activeHandle = null;
+      if (!stopped) opts.onError?.();
+    };
   }
   return handle;
 }
@@ -1077,25 +1190,79 @@ export function prefetchAudio(
   }
 }
 
-export interface PlayAudioOptions {
-  lang?: string;
-  rate?: number;
-  exactRate?: boolean;
-  isVocab?: boolean;
-  key?: string;
-  voice?: string;
-  style?: "default" | "podcast";
-  onStart?: () => void;
-  onElement?: (audio: HTMLAudioElement) => void;
-  onEnd?: () => void;
-  onError?: () => void;
+function isAudioErrorName(err: unknown, targetName: string): boolean {
+  return Boolean(err && typeof err === "object" && (err as { name?: string }).name === targetName);
+}
+
+function playUrlCandidateChain(
+  urls: string[],
+  opts: {
+    myToken: number;
+    playbackRate: number;
+    bufferDelayMs: number;
+    sessionAudioEl?: HTMLAudioElement;
+    onPlay: (el: HTMLAudioElement) => void;
+    onEnded: () => void;
+    onAllFailed: (skipOfflineToast: boolean) => void;
+  },
+): void {
+  const tryAt = async (idx: number, sawNotAllowed: boolean) => {
+    if (activeSessionToken !== opts.myToken) return;
+    if (idx >= urls.length) {
+      opts.onAllFailed(sawNotAllowed);
+      return;
+    }
+
+    const url = urls[idx];
+    let finishedOrFailed = false;
+
+    const advanceToNext = (nextNotAllowed: boolean) => {
+      if (finishedOrFailed || activeSessionToken !== opts.myToken) return;
+      finishedOrFailed = true;
+      void tryAt(idx + 1, nextNotAllowed);
+    };
+
+    try {
+      const handle = await playBufferedAudioUrl(url, {
+        playbackRate: opts.playbackRate,
+        bufferDelayMs: opts.bufferDelayMs,
+        audioElement: opts.sessionAudioEl,
+        preserveElementOnFail: Boolean(opts.sessionAudioEl),
+        onPlay: () => {
+          if (activeSessionToken !== opts.myToken) return;
+          opts.onPlay(handle.element);
+        },
+        onEnded: () => {
+          if (finishedOrFailed || activeSessionToken !== opts.myToken) return;
+          finishedOrFailed = true;
+          opts.onEnded();
+        },
+        onError: () => {
+          advanceToNext(sawNotAllowed);
+        },
+      });
+      if (activeSessionToken !== opts.myToken) {
+        handle.stop();
+        return;
+      }
+      activeHandle = handle;
+    } catch (err) {
+      if (activeSessionToken !== opts.myToken) return;
+      if (isAudioErrorName(err, "AbortError")) return;
+      const isNotAllowed = isAudioErrorName(err, "NotAllowedError");
+      advanceToNext(sawNotAllowed || isNotAllowed);
+    }
+  };
+
+  void tryAt(0, false);
 }
 
 /**
  * Primary unified playback function for vocabulary, sentences, and long stories.
  * - Stops any running audio before starting.
  * - English single-word vocabulary: fetches real human MP3 from dictionaryapi.dev and plays with new Audio().
- * - Everything else (or missing MP3): plays Google Translate TTS via new Audio() with sequential sentence chunking.
+ * - Everything else (or missing MP3): plays Google Translate TTS (/api/tts/vocab -> /api/tts -> direct translate_tts)
+ *   via new Audio() with sequential sentence chunking.
  * - Playback rate: 0.92 for vocabulary, 1.0 for stories & sentences.
  */
 export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
@@ -1106,6 +1273,7 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
   window.dispatchEvent(new CustomEvent("nearfa-learning-pulse", { detail: { kind: "speech" } }));
   stopAudio();
   unlockAudioPlayback();
+  const sessionAudioEl = createPrimedAudioElement();
 
   const myToken = activeSessionToken;
   const rawLang = opts.lang || "en";
@@ -1137,6 +1305,9 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
 
   const finishCleanly = () => {
     if (activeSessionToken !== myToken) return;
+    if (activeAudioEl === sessionAudioEl) activeAudioEl = null;
+    if (activeHandle?.element === sessionAudioEl) activeHandle = null;
+    teardownAudioElement(sessionAudioEl ?? null);
     engineState.isPlaying = false;
     engineState.isBuffering = false;
     engineState.activeKey = null;
@@ -1146,6 +1317,9 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
 
   const failCleanly = (skipOfflineToast = false) => {
     if (activeSessionToken !== myToken) return;
+    if (activeAudioEl === sessionAudioEl) activeAudioEl = null;
+    if (activeHandle?.element === sessionAudioEl) activeHandle = null;
+    teardownAudioElement(sessionAudioEl ?? null);
     engineState.isPlaying = false;
     engineState.isBuffering = false;
     engineState.activeKey = null;
@@ -1164,53 +1338,44 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
 
     const gLang = normalizeGoogleTtsLang(effectiveLang);
 
-    const playChunkAt = async (idx: number) => {
+    const playChunkAt = (idx: number) => {
       if (activeSessionToken !== myToken) return;
       if (idx >= chunks.length) {
         finishCleanly();
         return;
       }
 
-      const chunkText = chunks[idx];
-      const gttsUrl = buildDirectGoogleTtsUrl(chunkText, gLang);
-
-      try {
-        const handle = await playBufferedAudioUrl(gttsUrl, {
-          playbackRate,
-          bufferDelayMs: isVocab ? SINGLE_WORD_BUFFER_DELAY_MS : 0,
-          onPlay: () => {
-            if (activeSessionToken !== myToken) return;
-            engineState.isBuffering = false;
-            engineState.isPlaying = true;
-            emitEngineState();
-            opts.onElement?.(handle.element);
-            if (!notifiedStart) {
-              notifiedStart = true;
-              opts.onStart?.();
-            }
-          },
-          onEnded: () => {
-            if (activeSessionToken !== myToken) return;
-            void playChunkAt(idx + 1);
-          },
-          onError: () => {
-            failCleanly();
-          },
-        });
-        if (activeSessionToken !== myToken) {
-          handle.stop();
-          return;
-        }
-        activeHandle = handle;
-      } catch (err) {
-        if (activeSessionToken !== myToken) return;
-        const isNotAllowed =
-          Boolean(err && typeof err === "object" && (err as { name?: string }).name === "NotAllowedError");
-        failCleanly(isNotAllowed);
+      const candidateUrls = buildChunkAudioCandidateUrls(chunks[idx], gLang, playbackRate);
+      if (candidateUrls.length === 0) {
+        playChunkAt(idx + 1);
+        return;
       }
+
+      playUrlCandidateChain(candidateUrls, {
+        myToken,
+        playbackRate,
+        bufferDelayMs: isVocab ? SINGLE_WORD_BUFFER_DELAY_MS : 0,
+        sessionAudioEl,
+        onPlay: (el) => {
+          engineState.isBuffering = false;
+          engineState.isPlaying = true;
+          emitEngineState();
+          opts.onElement?.(el);
+          if (!notifiedStart) {
+            notifiedStart = true;
+            opts.onStart?.();
+          }
+        },
+        onEnded: () => {
+          playChunkAt(idx + 1);
+        },
+        onAllFailed: (skipToast) => {
+          failCleanly(skipToast);
+        },
+      });
     };
 
-    void playChunkAt(0);
+    playChunkAt(0);
   };
 
   const singleEnglishWord =
@@ -1219,20 +1384,25 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
   if (singleEnglishWord) {
     void (async () => {
       const mp3Url = await resolveDictionaryMp3Url(singleEnglishWord, effectiveLang);
-      if (activeSessionToken !== myToken) return;
+      if (activeSessionToken !== myToken) {
+        teardownAudioElement(sessionAudioEl ?? null);
+        return;
+      }
 
       if (mp3Url) {
-        try {
-          let fellBackToGoogle = false;
-          const fallbackToGoogleOnce = () => {
-            if (fellBackToGoogle || activeSessionToken !== myToken) return;
-            fellBackToGoogle = true;
-            playGoogleChunks();
-          };
+        let fellBack = false;
+        const fallbackToChunks = () => {
+          if (fellBack || activeSessionToken !== myToken) return;
+          fellBack = true;
+          playGoogleChunks();
+        };
 
+        try {
           const handle = await playBufferedAudioUrl(mp3Url, {
             playbackRate,
             bufferDelayMs: SINGLE_WORD_BUFFER_DELAY_MS,
+            audioElement: sessionAudioEl,
+            preserveElementOnFail: Boolean(sessionAudioEl),
             onPlay: () => {
               if (activeSessionToken !== myToken) return;
               engineState.isBuffering = false;
@@ -1245,11 +1415,11 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
               }
             },
             onEnded: () => {
-              if (activeSessionToken !== myToken || fellBackToGoogle) return;
+              if (activeSessionToken !== myToken || fellBack) return;
               finishCleanly();
             },
             onError: () => {
-              fallbackToGoogleOnce();
+              fallbackToChunks();
             },
           });
 
@@ -1257,15 +1427,14 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
             handle.stop();
             return;
           }
-          if (!fellBackToGoogle) {
+          if (!fellBack) {
             activeHandle = handle;
           }
           return;
         } catch (err) {
           if (activeSessionToken !== myToken) return;
-          const isNotAllowed =
-            Boolean(err && typeof err === "object" && (err as { name?: string }).name === "NotAllowedError");
-          if (isNotAllowed) {
+          if (isAudioErrorName(err, "AbortError")) return;
+          if (isAudioErrorName(err, "NotAllowedError")) {
             failCleanly(true);
             return;
           }
@@ -1308,6 +1477,7 @@ export function playAudioSequence(
   window.dispatchEvent(new CustomEvent("nearfa-learning-pulse", { detail: { kind: "speech" } }));
   stopAudio();
   unlockAudioPlayback();
+  const sessionAudioEl = createPrimedAudioElement();
 
   const myToken = activeSessionToken;
   const normalizedLang = normalizeExactTtsLang(lang);
@@ -1316,6 +1486,9 @@ export function playAudioSequence(
   const playItemAt = (idx: number) => {
     if (activeSessionToken !== myToken) return;
     if (idx >= cleanItems.length) {
+      if (activeAudioEl === sessionAudioEl) activeAudioEl = null;
+      if (activeHandle?.element === sessionAudioEl) activeHandle = null;
+      teardownAudioElement(sessionAudioEl ?? null);
       engineState.isPlaying = false;
       engineState.isBuffering = false;
       engineState.activeKey = null;
@@ -1355,6 +1528,9 @@ export function playAudioSequence(
 
     const failItem = (skipToast = false) => {
       if (activeSessionToken !== myToken) return;
+      if (activeAudioEl === sessionAudioEl) activeAudioEl = null;
+      if (activeHandle?.element === sessionAudioEl) activeHandle = null;
+      teardownAudioElement(sessionAudioEl ?? null);
       engineState.isPlaying = false;
       engineState.isBuffering = false;
       engineState.activeKey = null;
@@ -1367,65 +1543,64 @@ export function playAudioSequence(
       const chunks = splitTextIntoAudioChunks(currText);
       const gLang = normalizeGoogleTtsLang(currEffectiveLang);
 
-      const playChunk = async (chunkIdx: number) => {
+      const playChunk = (chunkIdx: number) => {
         if (activeSessionToken !== myToken) return;
         if (chunkIdx >= chunks.length) {
           advance();
           return;
         }
-        const url = buildDirectGoogleTtsUrl(chunks[chunkIdx], gLang);
-        try {
-          const handle = await playBufferedAudioUrl(url, {
-            playbackRate: currPlaybackRate,
-            bufferDelayMs: currIsVocab ? SINGLE_WORD_BUFFER_DELAY_MS : 0,
-            onPlay: () => {
-              if (activeSessionToken !== myToken) return;
-              engineState.isBuffering = false;
-              emitEngineState();
-            },
-            onEnded: () => {
-              if (activeSessionToken !== myToken) return;
-              void playChunk(chunkIdx + 1);
-            },
-            onError: () => {
-              failItem();
-            },
-          });
-          if (activeSessionToken !== myToken) {
-            handle.stop();
-            return;
-          }
-          activeHandle = handle;
-        } catch (err) {
-          if (activeSessionToken !== myToken) return;
-          const isNotAllowed =
-            Boolean(err && typeof err === "object" && (err as { name?: string }).name === "NotAllowedError");
-          failItem(isNotAllowed);
+        const candidateUrls = buildChunkAudioCandidateUrls(chunks[chunkIdx], gLang, currPlaybackRate);
+        if (candidateUrls.length === 0) {
+          playChunk(chunkIdx + 1);
+          return;
         }
+        playUrlCandidateChain(candidateUrls, {
+          myToken,
+          playbackRate: currPlaybackRate,
+          bufferDelayMs: currIsVocab ? SINGLE_WORD_BUFFER_DELAY_MS : 0,
+          sessionAudioEl,
+          onPlay: () => {
+            engineState.isBuffering = false;
+            engineState.isPlaying = true;
+            emitEngineState();
+          },
+          onEnded: () => {
+            playChunk(chunkIdx + 1);
+          },
+          onAllFailed: (skipToast) => {
+            failItem(skipToast);
+          },
+        });
       };
 
-      void playChunk(0);
+      playChunk(0);
     };
 
     const singleEn = extractSingleEnglishLookupWord(currText, currEffectiveLang);
     if (singleEn) {
       void (async () => {
         const mp3Url = await resolveDictionaryMp3Url(singleEn, currEffectiveLang);
-        if (activeSessionToken !== myToken) return;
+        if (activeSessionToken !== myToken) {
+          teardownAudioElement(sessionAudioEl ?? null);
+          return;
+        }
         if (mp3Url) {
+          let fellBack = false;
+          const fallbackOnce = () => {
+            if (fellBack || activeSessionToken !== myToken) return;
+            fellBack = true;
+            playCurrWithGoogle();
+          };
           try {
-            let fellBack = false;
-            const fallbackOnce = () => {
-              if (fellBack || activeSessionToken !== myToken) return;
-              fellBack = true;
-              playCurrWithGoogle();
-            };
             const handle = await playBufferedAudioUrl(mp3Url, {
               playbackRate: currPlaybackRate,
               bufferDelayMs: SINGLE_WORD_BUFFER_DELAY_MS,
+              audioElement: sessionAudioEl,
+              preserveElementOnFail: Boolean(sessionAudioEl),
               onPlay: () => {
                 if (activeSessionToken !== myToken) return;
                 engineState.isBuffering = false;
+                engineState.isPlaying = true;
                 emitEngineState();
               },
               onEnded: () => {
@@ -1444,9 +1619,8 @@ export function playAudioSequence(
             return;
           } catch (err) {
             if (activeSessionToken !== myToken) return;
-            const isNotAllowed =
-              Boolean(err && typeof err === "object" && (err as { name?: string }).name === "NotAllowedError");
-            if (isNotAllowed) {
+            if (isAudioErrorName(err, "AbortError")) return;
+            if (isAudioErrorName(err, "NotAllowedError")) {
               failItem(true);
               return;
             }

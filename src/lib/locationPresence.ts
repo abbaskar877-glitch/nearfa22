@@ -12,7 +12,14 @@ import {
 import type { AuthUser, UserProfile } from "./auth";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 import { detectBrowserCountryCode, getCountryInfo } from "./countryRegions";
-import { auth, db, hasFirebaseCloudAccess } from "./firebase";
+import {
+  auth,
+  db,
+  hasFirebaseCloudAccess,
+  isFirestoreQuotaCooldownActive,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
+import { fetchWithAdminToken } from "./moderationAdmin";
 
 function readActiveLearningLang(): string {
   try {
@@ -571,15 +578,20 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 3500);
     try {
-      const headers = await getVerifiedCallerAuthHeaders(user);
-      const res = await fetch("/api/admin/live-users", {
-        headers: {
-          Accept: "application/json",
-          ...headers,
-        },
-        cache: "no-store",
-        signal: controller.signal,
-      });
+      const res = auth.currentUser?.emailVerified
+        ? await fetchWithAdminToken("/api/admin/live-users", {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+            signal: controller.signal,
+          })
+        : await fetch("/api/admin/live-users", {
+            headers: {
+              Accept: "application/json",
+              ...(await getVerifiedCallerAuthHeaders(user)),
+            },
+            cache: "no-store",
+            signal: controller.signal,
+          });
 
       const ct = res.headers.get("content-type") || "";
       if (res.ok && ct.includes("application/json")) {
@@ -610,11 +622,13 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
   let firestoreSucceeded = false;
   let firestoreUsersCount = 0;
   try {
-    if (auth.currentUser?.emailVerified) {
+    if (auth.currentUser?.emailVerified && db && !isFirestoreQuotaCooldownActive()) {
       const [presenceRes, usersRes] = await Promise.allSettled([
         getDocs(query(collection(db, "live_presence"), limit(300))),
         getDocs(query(collection(db, "users"), limit(300))),
       ]);
+      if (presenceRes.status === "rejected") markFirestoreQuotaExceeded(presenceRes.reason);
+      if (usersRes.status === "rejected") markFirestoreQuotaExceeded(usersRes.reason);
 
       if (presenceRes.status === "fulfilled") {
         firestoreSucceeded = true;
