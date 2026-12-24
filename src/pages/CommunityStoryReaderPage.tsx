@@ -34,19 +34,20 @@ import {
   checkIsModeratorAdmin,
 } from "../lib/moderationAdmin";
 import {
-  fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
   getLocalizedLangName,
-  playVocabularyAudio,
-  speak,
+  playAudio,
+  prefetchSpeech,
+  setActiveAudioPlaybackRate,
   SPEECH_LOCALE,
   stopAllSpeech,
   type TtsVoiceId,
+  unlockAudioPlayback,
   usePrefs,
   useSpeechPlayback,
 } from "../lib/prefs";
 import { wordLookupQuery } from "../lib/queries";
-import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
+import { notifyAudioOffline } from "../utils/audioEngine";
 import { splitStorySentences } from "../lib/storyLines";
 import { toggleStoryLibraryFlag, type StoryLibraryMeta } from "../lib/storyLibrary";
 import { cn } from "../lib/utils";
@@ -132,11 +133,6 @@ function estimateWordSeconds(word: string, rate: number): number {
   return (0.16 + letters * 0.062 + pause) / rate;
 }
 
-function getNeuralFetchParams(speed: StorySpeed): { fetchRate: number; playbackRate: number } {
-  if (speed === 0.5) return { fetchRate: 0.5, playbackRate: 0.72 };
-  if (speed === 0.75) return { fetchRate: 1.0, playbackRate: 0.75 };
-  return { fetchRate: 1.0, playbackRate: 1.0 };
-}
 
 function cleanClickableWord(raw: string): string {
   return raw
@@ -157,10 +153,10 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
 
   useEffect(() => {
     rateRef.current = rate;
-    if (audioRef.current) {
-      audioRef.current.playbackRate = getNeuralFetchParams(rate).playbackRate;
+    if (playing !== null) {
+      setActiveAudioPlaybackRate(rate);
     }
-  }, [rate]);
+  }, [playing, rate]);
 
   const clearTimers = () => {
     if (timerRef.current) {
@@ -171,20 +167,7 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (audioRef.current) {
-      const a = audioRef.current;
-      audioRef.current = null;
-      a.onplay = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
-    }
+    audioRef.current = null;
   };
 
   const stop = useCallback(() => {
@@ -201,6 +184,7 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
   const startSingleLine = useCallback(
     (lineText: string, lineIdx: number) => {
       const activeSpeed = rateRef.current;
+      unlockAudioPlayback();
       runIdRef.current++;
       clearTimers();
       stopAllSpeech();
@@ -218,7 +202,6 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
       }
 
       const chunks = splitIntoChunks(tokens);
-      const { fetchRate, playbackRate } = getNeuralFetchParams(activeSpeed);
       setPlaying(lineIdx);
       setCursor({ line: lineIdx, word: 0 });
 
@@ -241,7 +224,7 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
         notifyAudioOffline();
       };
 
-      const playNeuralChunk = async (chunkIdx: number) => {
+      const playNeuralChunk = (chunkIdx: number) => {
         if (runIdRef.current !== myRun) return;
         if (chunkIdx >= chunks.length) {
           finishLine();
@@ -250,79 +233,79 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
         const [fromIdx, toIdx] = chunks[chunkIdx];
         const chunkText = lineText.slice(tokens[fromIdx].start, tokens[toIdx].end);
 
-        try {
-          const blobUrl = await fetchNeuralTtsBlobUrl(chunkText, speechLang, fetchRate, ttsVoice);
-          if (runIdRef.current !== myRun) return;
-          const audio = new Audio(blobUrl);
-          audio.playbackRate = playbackRate;
-          audioRef.current = audio;
-          setCursor({ line: lineIdx, word: fromIdx });
-
-          const weights: number[] = [];
-          let totalWeight = 0;
-          for (let i = fromIdx; i <= toIdx; i++) {
-            const w = estimateWordSeconds(tokens[i].text, activeSpeed);
-            weights.push(w);
-            totalWeight += w;
-          }
-
-          const tickCursor = () => {
-            if (runIdRef.current !== myRun || audioRef.current !== audio) return;
-            const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalWeight;
-            const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
-            const targetWeight = frac * totalWeight;
-            let acc = 0;
-            let activeWord = fromIdx;
-            for (let k = 0; k < weights.length; k++) {
-              acc += weights[k];
-              if (targetWeight <= acc) {
-                activeWord = fromIdx + k;
-                break;
-              }
-              activeWord = fromIdx + k;
-            }
-            setCursor((prev) =>
-              prev?.line === lineIdx && prev?.word === activeWord
-                ? prev
-                : { line: lineIdx, word: activeWord },
-            );
-            if (!audio.paused && !audio.ended) {
-              rafRef.current = requestAnimationFrame(tickCursor);
-            }
-          };
-
-          audio.onplay = () => {
-            if (runIdRef.current !== myRun) return;
-            rafRef.current = requestAnimationFrame(tickCursor);
-          };
-
-          audio.onended = () => {
-            if (rafRef.current !== null) {
-              cancelAnimationFrame(rafRef.current);
-              rafRef.current = null;
-            }
-            if (audioRef.current === audio) audioRef.current = null;
-            if (runIdRef.current === myRun) void playNeuralChunk(chunkIdx + 1);
-          };
-
-          audio.onerror = () => {
-            if (rafRef.current !== null) {
-              cancelAnimationFrame(rafRef.current);
-              rafRef.current = null;
-            }
-            if (audioRef.current === audio) audioRef.current = null;
-            if (runIdRef.current === myRun) handleAudioFailure();
-          };
-
-          await waitForAudioCanPlayThrough(audio);
-          if (runIdRef.current !== myRun) return;
-          await audio.play();
-        } catch {
-          if (runIdRef.current === myRun) handleAudioFailure();
+        if (chunkIdx + 1 < chunks.length) {
+          const [nextFrom, nextTo] = chunks[chunkIdx + 1];
+          const nextText = lineText.slice(tokens[nextFrom].start, tokens[nextTo].end);
+          prefetchSpeech(nextText, speechLang, 1.0, ttsVoice);
         }
+
+        setCursor({ line: lineIdx, word: fromIdx });
+
+        const weights: number[] = [];
+        let totalWeight = 0;
+        for (let i = fromIdx; i <= toIdx; i++) {
+          const w = estimateWordSeconds(tokens[i].text, activeSpeed);
+          weights.push(w);
+          totalWeight += w;
+        }
+
+        const tickCursor = () => {
+          const audio = audioRef.current;
+          if (!audio || runIdRef.current !== myRun) return;
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalWeight;
+          const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
+          const targetWeight = frac * totalWeight;
+          let acc = 0;
+          let activeWord = fromIdx;
+          for (let k = 0; k < weights.length; k++) {
+            acc += weights[k];
+            if (targetWeight <= acc) {
+              activeWord = fromIdx + k;
+              break;
+            }
+            activeWord = fromIdx + k;
+          }
+          setCursor((prev) =>
+            prev?.line === lineIdx && prev?.word === activeWord
+              ? prev
+              : { line: lineIdx, word: activeWord },
+          );
+          if (!audio.paused && !audio.ended) {
+            rafRef.current = requestAnimationFrame(tickCursor);
+          }
+        };
+
+        playAudio(chunkText, {
+          lang: speechLang,
+          rate: rateRef.current,
+          exactRate: true,
+          voice: ttsVoice,
+          key: `community-story-${lineIdx}-${chunkIdx}`,
+          onElement: (audio) => {
+            if (runIdRef.current !== myRun) return;
+            audioRef.current = audio;
+            rafRef.current = requestAnimationFrame(tickCursor);
+          },
+          onEnd: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            audioRef.current = null;
+            if (runIdRef.current === myRun) playNeuralChunk(chunkIdx + 1);
+          },
+          onError: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            audioRef.current = null;
+            if (runIdRef.current === myRun) handleAudioFailure();
+          },
+        });
       };
 
-      void playNeuralChunk(0);
+      playNeuralChunk(0);
     },
     [speechLang, ttsVoice],
   );
@@ -913,7 +896,8 @@ export function CommunityStoryReaderPage() {
                 selectedWordIdx={selectedWord?.lineIdx === idx ? selectedWord.wordIdx : -1}
                 onWordClick={(word, wordIdx) => {
                   setSelectedWord({ word, lineIdx: idx, wordIdx, context: line });
-                  playVocabularyAudio(word, story.lang, {
+                  playAudio(word, {
+                    lang: story.lang,
                     key: `community-word-${word}`,
                   });
                 }}
@@ -984,7 +968,7 @@ export function CommunityStoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === wordKey) {
                         stopAllSpeech();
                       } else {
-                        playVocabularyAudio(selectedWord.word, story.lang, { key: wordKey });
+                        playAudio(selectedWord.word, { lang: story.lang, key: wordKey });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

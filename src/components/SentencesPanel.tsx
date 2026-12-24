@@ -10,7 +10,7 @@ import {
 } from "./VocabWordRow";
 import { useCustomVocab } from "../lib/customVocab";
 import { useLearnedItems } from "../lib/niCompanion";
-import { playVocabularyAudio, speak, stopAllSpeech, usePrefs, useSpeechPlayback } from "../lib/prefs";
+import { playAudio, stopAllSpeech, usePrefs, useSpeechPlayback } from "../lib/prefs";
 import { sentencesQuery, wordLookupQuery } from "../lib/queries";
 import {
   parseSearchQuery,
@@ -131,7 +131,8 @@ export function SentencesPanel({
     const clean = cleanClickableSentenceWord(word);
     if (!clean) return;
     setSelectedWord({ word: clean, context, lang: targetLang });
-    playVocabularyAudio(clean, targetLang, {
+    playAudio(clean, {
+      lang: targetLang,
       key: `sent-word-${targetLang}-${clean}`,
     });
   };
@@ -341,7 +342,7 @@ export function SentencesPanel({
                       onClick={() =>
                         isSpeakingThis
                           ? stopAllSpeech()
-                          : speak(item.target, prefs.active, 0.9, speechKey)
+                          : playAudio(item.target, { lang: prefs.active, rate: 0.9, key: speechKey })
                       }
                       className={cn(
                         "grid size-9 shrink-0 place-items-center rounded-full transition active:scale-90",
@@ -468,7 +469,7 @@ export function SentencesPanel({
                         display &&
                         (isSpeakingThis
                           ? stopAllSpeech()
-                          : speak(display, prefs.active, 0.9, speechKey))
+                          : playAudio(display, { lang: prefs.active, rate: 0.9, key: speechKey }))
                       }
                       className={cn(
                         "grid size-9 shrink-0 place-items-center rounded-full transition active:scale-90 disabled:opacity-40",
@@ -610,7 +611,7 @@ export function SentencesPanel({
                       if (speech.isPlaying && speech.activeKey === wordKey) {
                         stopAllSpeech();
                       } else {
-                        playVocabularyAudio(selectedWord.word, selectedWord.lang, { key: wordKey });
+                        playAudio(selectedWord.word, { lang: selectedWord.lang, key: wordKey });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

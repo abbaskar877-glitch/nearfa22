@@ -27,23 +27,20 @@ import { markDailyRoutineStep } from "../lib/dailyRoutine";
 import { recordGoalActivity } from "../lib/goals";
 import { emitNiEvent } from "../lib/niCompanion";
 import {
-  fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
-  playVocabularyAudio,
+  playAudio,
+  prefetchSpeech,
   resolveEffectiveSpeechLang,
+  setActiveAudioPlaybackRate,
   SPEECH_LOCALE,
   stopAllSpeech,
   type TtsVoiceId,
+  unlockAudioPlayback,
   usePrefs,
   useSpeechPlayback,
 } from "../lib/prefs";
 import { storyQuery, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
-import {
-  buildOnlineTtsUrl,
-  notifyAudioOffline,
-  waitForAudioCanPlayThrough,
-} from "../utils/audioEngine";
 import { useStageKeys } from "../lib/stageKeys";
 import { splitStoryIntoLines } from "../lib/storyLines";
 import {
@@ -153,13 +150,6 @@ function estimateWordSeconds(word: string, rate: number): number {
   return (0.16 + letters * 0.062 + pause) / rate;
 }
 
-function getNeuralFetchParams(speed: StorySpeed): { fetchRate: number; playbackRate: number } {
-  // 0.75 and 1 share the same normal-rate cached audio and adjust playbackRate cleanly
-  if (speed === 0.5) return { fetchRate: 0.5, playbackRate: 0.72 };
-  if (speed === 0.75) return { fetchRate: 1.0, playbackRate: 0.75 };
-  return { fetchRate: 1.0, playbackRate: 1.0 };
-}
-
 function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceId) {
   const [playing, setPlaying] = useState<number | null>(null);
   const [playingGroup, setPlayingGroup] = useState<number | null>(null);
@@ -170,7 +160,6 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioBucketRef = useRef<"slow" | "norm" | null>(null);
   const lastLineRef = useRef<{ text: string; idx: number } | null>(null);
   const rateRef = useRef<StorySpeed>(rate);
   const queueRef = useRef<Array<{ text: string; idx: number }>>([]);
@@ -185,21 +174,7 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (audioRef.current) {
-      const a = audioRef.current;
-      audioRef.current = null;
-      audioBucketRef.current = null;
-      a.onplay = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
-    }
+    audioRef.current = null;
   };
 
   const stop = useCallback(() => {
@@ -220,6 +195,7 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
     queueRef.current = [];
     activeGroupRef.current = null;
     clearTimers();
+    stopAllSpeech();
     setPlaying(null);
     setPlayingGroup(null);
     setCursor(null);
@@ -229,6 +205,7 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
     (lineText: string, lineIdx: number, overrideRate?: StorySpeed) => {
       const activeSpeed = overrideRate ?? rateRef.current;
       setError("");
+      unlockAudioPlayback();
       runIdRef.current++;
       clearTimers();
       stopAllSpeech();
@@ -248,7 +225,6 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
         return;
       }
       const chunks = splitIntoChunks(tokens);
-      const { fetchRate, playbackRate } = getNeuralFetchParams(activeSpeed);
 
       lastLineRef.current = { text: lineText, idx: lineIdx };
       setLastPlayedIdx(lineIdx);
@@ -277,11 +253,10 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
         setPlaying(null);
         setPlayingGroup(null);
         setCursor(null);
-        notifyAudioOffline();
         setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
       };
 
-      const playNeuralChunk = async (chunkIdx: number) => {
+      const playNeuralChunk = (chunkIdx: number) => {
         if (runIdRef.current !== myRun) return;
         if (chunkIdx >= chunks.length) {
           finishLine();
@@ -294,118 +269,81 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
         if (chunkIdx + 1 < chunks.length) {
           const [nextFrom, nextTo] = chunks[chunkIdx + 1];
           const nextText = lineText.slice(tokens[nextFrom].start, tokens[nextTo].end);
-          void fetchNeuralTtsBlobUrl(nextText, speechLang, fetchRate, ttsVoice).catch(() => {});
+          prefetchSpeech(nextText, speechLang, 1.0, ttsVoice);
         }
 
-        try {
-          let audioSrc: string;
-          try {
-            audioSrc = await fetchNeuralTtsBlobUrl(chunkText, speechLang, fetchRate, ttsVoice);
-          } catch {
-            audioSrc = buildOnlineTtsUrl(chunkText, speechLang, ttsVoice);
-          }
-          if (runIdRef.current !== myRun) return;
+        setCursor({ line: lineIdx, word: fromIdx });
 
-          const audio = new Audio(audioSrc);
-          const curParams = getNeuralFetchParams(rateRef.current);
-          audio.playbackRate = curParams.fetchRate === fetchRate ? curParams.playbackRate : playbackRate;
-          audioRef.current = audio;
-          audioBucketRef.current = fetchRate <= 0.7 ? "slow" : "norm";
-          setCursor({ line: lineIdx, word: fromIdx });
+        const weights: number[] = [];
+        let totalWeight = 0;
+        for (let i = fromIdx; i <= toIdx; i++) {
+          const w = estimateWordSeconds(tokens[i].text, activeSpeed);
+          weights.push(w);
+          totalWeight += w;
+        }
 
-          const weights: number[] = [];
-          let totalWeight = 0;
-          for (let i = fromIdx; i <= toIdx; i++) {
-            const w = estimateWordSeconds(tokens[i].text, activeSpeed);
-            weights.push(w);
-            totalWeight += w;
-          }
-
-          const tickCursor = () => {
-            if (runIdRef.current !== myRun || audioRef.current !== audio) return;
-            const dur =
-              Number.isFinite(audio.duration) && audio.duration > 0
-                ? audio.duration
-                : totalWeight;
-            const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
-            const targetWeight = frac * totalWeight;
-            let acc = 0;
-            let activeWord = fromIdx;
-            for (let k = 0; k < weights.length; k++) {
-              acc += weights[k];
-              if (targetWeight <= acc) {
-                activeWord = fromIdx + k;
-                break;
-              }
+        const tickCursor = () => {
+          const audio = audioRef.current;
+          if (!audio || runIdRef.current !== myRun) return;
+          const dur =
+            Number.isFinite(audio.duration) && audio.duration > 0
+              ? audio.duration
+              : totalWeight;
+          const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
+          const targetWeight = frac * totalWeight;
+          let acc = 0;
+          let activeWord = fromIdx;
+          for (let k = 0; k < weights.length; k++) {
+            acc += weights[k];
+            if (targetWeight <= acc) {
               activeWord = fromIdx + k;
+              break;
             }
-            setCursor((prev) =>
-              prev?.line === lineIdx && prev?.word === activeWord
-                ? prev
-                : { line: lineIdx, word: activeWord },
-            );
-            if (!audio.paused && !audio.ended) {
-              rafRef.current = requestAnimationFrame(tickCursor);
-            }
-          };
-
-          audio.onplay = () => {
-            if (runIdRef.current !== myRun) return;
+            activeWord = fromIdx + k;
+          }
+          setCursor((prev) =>
+            prev?.line === lineIdx && prev?.word === activeWord
+              ? prev
+              : { line: lineIdx, word: activeWord },
+          );
+          if (!audio.paused && !audio.ended) {
             rafRef.current = requestAnimationFrame(tickCursor);
-          };
+          }
+        };
 
-          audio.onended = () => {
-            if (rafRef.current !== null) {
-              cancelAnimationFrame(rafRef.current);
-              rafRef.current = null;
-            }
-            if (audioRef.current === audio) {
-              audioRef.current = null;
-              audioBucketRef.current = null;
-            }
+        playAudio(chunkText, {
+          lang: speechLang,
+          rate: rateRef.current,
+          exactRate: true,
+          voice: ttsVoice,
+          key: `story-line-${lineIdx}-${chunkIdx}`,
+          onElement: (audio) => {
             if (runIdRef.current !== myRun) return;
-            void playNeuralChunk(chunkIdx + 1);
-          };
-
-          audio.onerror = () => {
+            audioRef.current = audio;
+            rafRef.current = requestAnimationFrame(tickCursor);
+          },
+          onEnd: () => {
             if (rafRef.current !== null) {
               cancelAnimationFrame(rafRef.current);
               rafRef.current = null;
             }
-            if (audioRef.current === audio) {
-              audioRef.current = null;
-              audioBucketRef.current = null;
+            audioRef.current = null;
+            if (runIdRef.current !== myRun) return;
+            playNeuralChunk(chunkIdx + 1);
+          },
+          onError: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
             }
+            audioRef.current = null;
             if (runIdRef.current !== myRun) return;
             handleAudioFailure();
-          };
-
-          await waitForAudioCanPlayThrough(audio);
-          if (runIdRef.current !== myRun) return;
-          await audio.play();
-          if (runIdRef.current !== myRun) {
-            audio.onplay = null;
-            audio.onended = null;
-            audio.onerror = null;
-            try {
-              audio.pause();
-              audio.removeAttribute("src");
-              audio.load();
-            } catch {
-              // ignore
-            }
-            if (audioRef.current === audio) {
-              audioRef.current = null;
-              audioBucketRef.current = null;
-            }
-          }
-        } catch {
-          if (runIdRef.current !== myRun) return;
-          handleAudioFailure();
-        }
+          },
+        });
       };
 
-      void playNeuralChunk(0);
+      playNeuralChunk(0);
     },
     [speechLang, ttsVoice],
   );
@@ -435,16 +373,10 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
 
   useEffect(() => {
     rateRef.current = rate;
-    const { fetchRate, playbackRate } = getNeuralFetchParams(rate);
-    const nextBucket = fetchRate <= 0.7 ? "slow" : "norm";
-    if (audioRef.current && playing !== null) {
-      if (audioBucketRef.current === nextBucket) {
-        audioRef.current.playbackRate = playbackRate;
-      } else if (lastLineRef.current && lastLineRef.current.idx === playing) {
-        startSingleLine(lastLineRef.current.text, lastLineRef.current.idx, rate);
-      }
+    if (playing !== null) {
+      setActiveAudioPlaybackRate(rate);
     }
-  }, [rate, playing, startSingleLine]);
+  }, [rate, playing]);
 
   const toggle = useCallback(
     (lineText: string, lineIdx: number) => {
@@ -666,7 +598,8 @@ export function StoryReaderPage() {
         return;
       }
       setSelectedWord({ word: clean, lineIdx, wordIdx, context });
-      playVocabularyAudio(clean, snap.active, {
+      playAudio(clean, {
+        lang: snap.active,
         key: `story-word-${lineIdx}-${wordIdx}-${clean}`,
       });
     },
@@ -1317,7 +1250,7 @@ export function StoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === wordKey) {
                         stopAllSpeech();
                       } else {
-                        playVocabularyAudio(selectedWord.word, prefs.active, { key: wordKey });
+                        playAudio(selectedWord.word, { lang: prefs.active, key: wordKey });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

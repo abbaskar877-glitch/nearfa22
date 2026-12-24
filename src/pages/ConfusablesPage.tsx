@@ -20,8 +20,7 @@ import { Button } from "../components/ui/button";
 import {
   getLangInfo,
   getLocalizedLangName,
-  playVocabularyAudio,
-  speak,
+  playAudio,
   stopAllSpeech,
   usePrefs,
 } from "../lib/prefs";
@@ -227,7 +226,7 @@ export function ConfusablesPage() {
       setQuizCorrect((c) => c + 1);
       setQuizStreak((s) => s + 1);
       const completed = currentQuizItem.quiz.sentence.replace("___", currentQuizItem.quiz.answer);
-      speak(completed, activeLang, 0.9);
+      playAudio(completed, { lang: activeLang, rate: 0.9 });
     } else {
       setQuizStreak(0);
     }
@@ -484,7 +483,7 @@ export function ConfusablesPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  playVocabularyAudio(stripParens(side.word), activeLang)
+                                  playAudio(stripParens(side.word), { lang: activeLang })
                                 }
                                 aria-label={`نطق ${side.word}`}
                                 className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-foreground transition hover:border-primary/50 hover:text-primary active:scale-95"
@@ -500,7 +499,7 @@ export function ConfusablesPage() {
 
                           <button
                             type="button"
-                            onClick={() => speak(side.example, activeLang, 0.9)}
+                            onClick={() => playAudio(side.example, { lang: activeLang, rate: 0.9 })}
                             className="mt-2.5 w-full rounded-lg border border-border/60 bg-card/80 px-2.5 py-2 text-start transition hover:border-primary/40 active:scale-[0.99]"
                           >
                             <div className="flex items-start justify-between gap-2">
@@ -532,7 +531,7 @@ export function ConfusablesPage() {
                         {entry.correctEx && (
                           <button
                             type="button"
-                            onClick={() => speak(entry.correctEx || "", activeLang, 0.9)}
+                            onClick={() => playAudio(entry.correctEx || "", { lang: activeLang, rate: 0.9 })}
                             className="flex items-center gap-1.5 font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
                           >
                             <CheckCircle2 className="size-3.5 shrink-0" />
@@ -666,10 +665,9 @@ export function ConfusablesPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        speak(
+                        playAudio(
                           currentQuizItem.quiz!.sentence.replace("___", currentQuizItem.quiz!.answer),
-                          activeLang,
-                          0.9,
+                          { lang: activeLang, rate: 0.9 },
                         )
                       }
                       className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold hover:text-primary"

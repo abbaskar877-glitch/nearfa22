@@ -30,7 +30,7 @@ import {
   type OxfordUnitSummary,
 } from "../lib/oxfordData";
 import { getLocalizedCefrLevel } from "../lib/path";
-import { getLangInfo, getLocalizedLangName, playVocabularyAudio, usePrefs } from "../lib/prefs";
+import { getLangInfo, getLocalizedLangName, playAudio, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 
 const LEVEL_CODES = ["A1", "A2", "B1", "B2"];
@@ -1037,7 +1037,7 @@ function OxfordStagePreviewSheet({
               >
                 <button
                   type="button"
-                  onClick={() => playVocabularyAudio(w.target, lang, { key: `ox-prev-${w.id}` })}
+                  onClick={() => playAudio(w.target, { lang, key: `ox-prev-${w.id}` })}
                   aria-label={`استمع إلى ${w.target}`}
                   className="text-primary hover:opacity-80"
                 >
@@ -1154,7 +1154,7 @@ function OxfordGroupReviewSheet({
               <button
                 key={w.id}
                 type="button"
-                onClick={() => playVocabularyAudio(w.target, lang, { key: `ox-revprev-${w.id}` })}
+                onClick={() => playAudio(w.target, { lang, key: `ox-revprev-${w.id}` })}
                 className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-[11px] transition active:scale-95"
               >
                 <Volume2 className="size-3 text-primary" />
@@ -1267,7 +1267,7 @@ function OxfordGroupStorySheet({
                   key={w.id}
                   type="button"
                   onClick={() =>
-                    playVocabularyAudio(w.target, lang, { key: `ox-storyprev-${w.id}` })
+                    playAudio(w.target, { lang, key: `ox-storyprev-${w.id}` })
                   }
                   className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-[11px] transition active:scale-95"
                 >

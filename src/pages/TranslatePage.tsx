@@ -34,7 +34,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   LANGUAGES,
-  speak,
+  playAudio,
   stopAllSpeech,
   useSpeechPlayback,
 } from "../lib/prefs";
@@ -1308,14 +1308,14 @@ function TranslatePageInner() {
     }
   };
 
-  const handleSpeakText = (text: string, langCode = targetLang) => {
+  const handleSpeakText = (text: string, langCode = targetLang, key = "translate-full") => {
     if (!text.trim()) return;
-    if (speech.isPlaying) {
+    if (speech.isPlaying && speech.activeKey === key) {
       stopAllSpeech();
       return;
     }
     const ttsLang = langCode === "auto" ? "en" : langCode;
-    void speak(text.slice(0, 1500), ttsLang, 1);
+    void playAudio(text.slice(0, 1500), { lang: ttsLang, rate: 1, key });
   };
 
   const triggerDownload = (content: string, filename: string, mime = "text/plain;charset=utf-8") => {
@@ -2345,15 +2345,17 @@ function TranslatePageInner() {
 
                   <button
                     type="button"
-                    onClick={() => handleSpeakText(result.translatedText, targetLang)}
+                    onClick={() => handleSpeakText(result.translatedText, targetLang, "translate-full")}
                     className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground transition hover:bg-secondary active:scale-95"
                   >
-                    {speech.isPlaying ? (
+                    {speech.isPlaying && speech.activeKey === "translate-full" ? (
                       <VolumeX className="h-3.5 w-3.5 text-destructive" />
                     ) : (
                       <Volume2 className="h-3.5 w-3.5" />
                     )}
-                    <span>{speech.isPlaying ? "إيقاف" : "استماع"}</span>
+                    <span>
+                      {speech.isPlaying && speech.activeKey === "translate-full" ? "إيقاف" : "استماع"}
+                    </span>
                   </button>
 
                   {canDownloadSrt && (
@@ -2467,7 +2469,7 @@ function TranslatePageInner() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleSpeakText(seg.translation, targetLang)}
+                              onClick={() => handleSpeakText(seg.translation, targetLang, segId)}
                               aria-label="الاستماع للمقطع"
                               className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground"
                             >

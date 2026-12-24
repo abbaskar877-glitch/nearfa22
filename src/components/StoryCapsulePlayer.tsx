@@ -13,12 +13,13 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
-  fetchNeuralTtsBlobUrl,
+  playAudio,
+  prefetchSpeech,
   SPEECH_LOCALE,
   stopAllSpeech,
+  unlockAudioPlayback,
 } from "../lib/prefs";
 import { storyQuery, type StoryFull, type StorySummary } from "../lib/queries";
-import { buildOnlineTtsUrl } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
 const STORY_CAPSULE_SELECTION_PREFIX = "lugha-capsule-story-v1";
@@ -202,7 +203,6 @@ export function StoryCapsulePlayer({
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playerAudioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const runIdRef = useRef(0);
   const isPlayingRef = useRef(false);
@@ -234,18 +234,7 @@ export function StoryCapsulePlayer({
       timerRef.current = null;
     }
     if (audioRef.current) {
-      const a = audioRef.current;
-      a.onplay = null;
-      a.ontimeupdate = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
+      audioRef.current.ontimeupdate = null;
       audioRef.current = null;
     }
     stopAllSpeech();
@@ -382,13 +371,13 @@ export function StoryCapsulePlayer({
         return;
       }
 
-      const playLine = async (lineIdx: number) => {
+      const playLine = (lineIdx: number) => {
         if (runIdRef.current !== myRun || !isPlayingRef.current || !loaded) return;
         if (lineIdx >= lines.length) {
           if (repeatRef.current) {
             currentLineIdxRef.current = 0;
             setElapsedSec(0);
-            void playLine(0);
+            playLine(0);
             return;
           }
           const next = pickNextStory("next");
@@ -415,72 +404,57 @@ export function StoryCapsulePlayer({
 
         const nextText = lines[lineIdx + 1];
         if (nextText) {
-          void fetchNeuralTtsBlobUrl(nextText, speechLang, 0.96, "f1", "default").catch(() => {});
+          prefetchSpeech(nextText, speechLang, 1.0, "f1", "default");
         }
 
         setIsBuffering(true);
-        let playSrc: string | null = null;
-        try {
-          playSrc = await fetchNeuralTtsBlobUrl(text, speechLang, 0.96, "f1", "default");
-        } catch {
-          playSrc = buildOnlineTtsUrl(text, speechLang, "f1", "default");
-        }
-
-        if (runIdRef.current !== myRun || !isPlayingRef.current) return;
-        setIsBuffering(false);
-
-        if (!playSrc) {
-          stopEngine(false);
-          setAudioError("تعذر تشغيل صوت القصة الآن. افتح القصة أو أعد المحاولة.");
-          return;
-        }
-
-        const audio = playerAudioRef.current ?? new Audio();
-        playerAudioRef.current = audio;
-        audio.onplay = null;
-        audio.ontimeupdate = null;
-        audio.onended = null;
-        audio.onerror = null;
-        audio.preload = "auto";
-        audio.muted = false;
-        audio.src = playSrc;
-        audioRef.current = audio;
-
-        audio.ontimeupdate = () => {
-          if (runIdRef.current !== myRun || audioRef.current !== audio) return;
-          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : spanSec;
-          const frac = Math.min(1, Math.max(0, audio.currentTime / Math.max(0.25, dur)));
-          setElapsedSec(Math.min(loaded.totalSec, lineStart + spanSec * frac));
-        };
-
-        audio.onended = () => {
-          if (audioRef.current === audio) audioRef.current = null;
-          if (runIdRef.current !== myRun || !isPlayingRef.current) return;
-          timerRef.current = window.setTimeout(() => {
-            if (runIdRef.current === myRun && isPlayingRef.current) {
-              void playLine(lineIdx + 1);
+        playAudio(text, {
+          lang: speechLang,
+          rate: 0.96,
+          exactRate: true,
+          voice: "f1",
+          style: "default",
+          key: `capsule-story-${loaded.story.id}-${lineIdx}`,
+          onStart: () => {
+            if (runIdRef.current !== myRun) return;
+            setIsBuffering(false);
+          },
+          onElement: (audio) => {
+            if (runIdRef.current !== myRun) return;
+            audioRef.current = audio;
+            audio.ontimeupdate = () => {
+              if (runIdRef.current !== myRun || audioRef.current !== audio) return;
+              const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : spanSec;
+              const frac = Math.min(1, Math.max(0, audio.currentTime / Math.max(0.25, dur)));
+              setElapsedSec(Math.min(loaded.totalSec, lineStart + spanSec * frac));
+            };
+          },
+          onEnd: () => {
+            if (audioRef.current) {
+              audioRef.current.ontimeupdate = null;
+              audioRef.current = null;
             }
-          }, 220);
-        };
-
-        audio.onerror = () => {
-          if (audioRef.current === audio) audioRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          stopEngine(false);
-          setAudioError("توقف الصوت مؤقتاً. اضغط تشغيل للمتابعة.");
-        };
-
-        try {
-          await audio.play();
-        } catch {
-          if (runIdRef.current !== myRun) return;
-          stopEngine(false);
-          setAudioError("اضغط تشغيل لبدء الاستماع للقصة.");
-        }
+            if (runIdRef.current !== myRun || !isPlayingRef.current) return;
+            timerRef.current = window.setTimeout(() => {
+              if (runIdRef.current === myRun && isPlayingRef.current) {
+                playLine(lineIdx + 1);
+              }
+            }, 220);
+          },
+          onError: () => {
+            if (audioRef.current) {
+              audioRef.current.ontimeupdate = null;
+              audioRef.current = null;
+            }
+            if (runIdRef.current !== myRun) return;
+            stopEngine(false);
+            setAudioError("توقف الصوت مؤقتاً. اضغط تشغيل للمتابعة.");
+          },
+        });
       };
 
       const clamped = Math.max(0, Math.min(lines.length - 1, startLineIdx));
-      void playLine(clamped);
+      playLine(clamped);
     },
     [ensureStoryLoaded, lang, pickNextStory, speechLang, stopEngine, userLevel],
   );
@@ -490,20 +464,7 @@ export function StoryCapsulePlayer({
     if (isPlaying) {
       stopEngine();
     } else {
-      // Unlock HTMLAudioElement synchronously inside the user gesture for mobile/iframe autoplay
-      try {
-        if (!playerAudioRef.current) {
-          playerAudioRef.current = new Audio();
-        }
-        const el = playerAudioRef.current;
-        el.muted = true;
-        el.src =
-          "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-        const p = el.play();
-        if (p && typeof p.catch === "function") p.catch(() => {});
-      } catch {
-        // ignore unlock failure
-      }
+      unlockAudioPlayback();
       void playStoryFromLine(activeStory, currentLineIdxRef.current);
     }
   };
@@ -519,6 +480,7 @@ export function StoryCapsulePlayer({
     activeStoryRef.current = null;
     setElapsedSec(0);
     if (wasPlaying) {
+      unlockAudioPlayback();
       void playStoryFromLine(next, 0);
     }
   };
@@ -534,12 +496,14 @@ export function StoryCapsulePlayer({
       }
       currentLineIdxRef.current = targetIdx;
       if (isPlaying && activeStory) {
+        unlockAudioPlayback();
         void playStoryFromLine(activeStory, targetIdx);
       }
     } else if (activeStory) {
       const approx = Math.floor((clamped / durationSec) * 6);
       currentLineIdxRef.current = approx;
       if (isPlaying) {
+        unlockAudioPlayback();
         void playStoryFromLine(activeStory, approx);
       }
     }

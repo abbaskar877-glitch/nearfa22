@@ -21,7 +21,6 @@ import { Button } from "../components/ui/button";
 import {
   getLangInfo,
   getLocalizedLangName,
-  playVocabularyAudio,
   usePrefs,
 } from "../lib/prefs";
 import { HelpCircle } from "lucide-react";
@@ -375,12 +374,8 @@ export function StoryQuizPage() {
 
   const currentQ = questions[qIdx];
 
-  const speakPrompt = (text: string, isSentence?: boolean, key?: string) => {
-    if (isSentence) {
-      playAudio(text, { lang, key });
-    } else {
-      playVocabularyAudio(text, lang, { key });
-    }
+  const speakPrompt = (text: string, _isSentence?: boolean, key?: string) => {
+    playAudio(text, { lang, key });
   };
 
   const submitAnswer = (correct: boolean, choice?: string) => {
@@ -582,7 +577,7 @@ export function StoryQuizPage() {
                         type="button"
                         aria-label={`استمع إلى ${card.word}`}
                         onClick={() =>
-                          playVocabularyAudio(card.word, lang, { key: `sv-${card.word}` })
+                          playAudio(card.word, { lang, key: `sv-${card.word}` })
                         }
                         className="grid size-9 place-items-center rounded-full bg-secondary text-foreground transition hover:bg-primary hover:text-primary-foreground"
                       >

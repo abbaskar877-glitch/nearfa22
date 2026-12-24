@@ -27,7 +27,13 @@ import {
   RealCartoonEpisodeSummary,
   saveMusicIsolationPref,
 } from "../lib/cartoons";
-import { fetchNeuralTtsBlobUrl, getCurrentUiLang, playVocabularyAudio, speak } from "../lib/prefs";
+import {
+  fetchNeuralTtsBlobUrl,
+  getCurrentUiLang,
+  playAudio,
+  stopAllSpeech,
+  unlockAudioPlayback,
+} from "../lib/prefs";
 import { createVocalIsolatorGraph, VocalIsolatorGraph } from "../lib/vocalIsolator";
 import { cn } from "../lib/utils";
 import { CartoonTheaterSvg, CartoonThumbnailSvg } from "./CartoonSceneArt";
@@ -1029,19 +1035,8 @@ function AnimatedCartoonVideoPlayer({
   const stopAudioNow = useCallback(() => {
     runTokenRef.current += 1;
     wantPlayRef.current = false;
-    if (audioRef.current) {
-      const a = audioRef.current;
-      audioRef.current = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
-    }
+    audioRef.current = null;
+    stopAllSpeech();
     setIsPlaying(false);
     setIsBuffering(false);
   }, []);
@@ -1087,78 +1082,70 @@ function AnimatedCartoonVideoPlayer({
           }
 
           setIsBuffering(true);
-          let blobUrl: string | null = null;
-          try {
-            blobUrl = await fetchNeuralTtsBlobUrl(cue.en, lang, 0.92, voiceSlot);
-          } catch {
-            blobUrl = null;
-          }
-          if (runTokenRef.current !== myToken || !wantPlayRef.current) return;
-          setIsBuffering(false);
-
           const cueSpan = Math.max(0.8, cue.endSec - cue.startSec);
 
-          if (blobUrl) {
-            await new Promise<void>((resolve) => {
-              const audio = new Audio(blobUrl);
-              audio.preservesPitch = true;
-              audio.playbackRate = speedRef.current;
-              audio.muted = !audioEnabledRef.current;
-              audioRef.current = audio;
+          await new Promise<void>((resolve) => {
+            let settled = false;
+            let rafId = 0;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              cancelAnimationFrame(rafId);
+              audioRef.current = null;
+              resolve();
+            };
 
-              let rafId = 0;
-              const updateProgress = () => {
+            const updateProgress = () => {
+              const audio = audioRef.current;
+              if (!audio || runTokenRef.current !== myToken || !wantPlayRef.current) {
+                finish();
+                return;
+              }
+              const dur =
+                Number.isFinite(audio.duration) && audio.duration > 0.2
+                  ? audio.duration
+                  : cueSpan;
+              const ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
+              setAbsTime(cue.startSec + ratio * cueSpan);
+              if (!audio.paused && !audio.ended) {
+                rafId = requestAnimationFrame(updateProgress);
+              }
+            };
+
+            playAudio(cue.en, {
+              lang,
+              rate: speedRef.current,
+              exactRate: true,
+              voice: voiceSlot,
+              key: `cartoon-cue-${idKey}-${i}`,
+              onStart: () => {
                 if (runTokenRef.current !== myToken) {
-                  cancelAnimationFrame(rafId);
-                  resolve();
+                  finish();
                   return;
                 }
-                const dur =
-                  Number.isFinite(audio.duration) && audio.duration > 0.2
-                    ? audio.duration
-                    : cueSpan;
-                const ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
-                setAbsTime(cue.startSec + ratio * cueSpan);
-                if (!audio.paused && !audio.ended) {
-                  rafId = requestAnimationFrame(updateProgress);
+                setIsBuffering(false);
+              },
+              onElement: (audio) => {
+                if (runTokenRef.current !== myToken || !wantPlayRef.current) {
+                  finish();
+                  return;
                 }
-              };
-
-              audio.onended = () => {
-                cancelAnimationFrame(rafId);
-                if (audioRef.current === audio) audioRef.current = null;
-                setAbsTime(cue.endSec);
-                resolve();
-              };
-              audio.onerror = () => {
-                cancelAnimationFrame(rafId);
-                if (audioRef.current === audio) audioRef.current = null;
-                resolve();
-              };
-
-              audio
-                .play()
-                .then(() => {
-                  rafId = requestAnimationFrame(updateProgress);
-                })
-                .catch(() => {
-                  cancelAnimationFrame(rafId);
-                  if (audioRef.current === audio) audioRef.current = null;
-                  resolve();
-                });
+                audio.muted = !audioEnabledRef.current;
+                audioRef.current = audio;
+                rafId = requestAnimationFrame(updateProgress);
+              },
+              onEnd: () => {
+                if (runTokenRef.current === myToken) {
+                  setAbsTime(cue.endSec);
+                }
+                finish();
+              },
+              onError: () => {
+                setIsBuffering(false);
+                finish();
+              },
             });
-          } else {
-            if (audioEnabledRef.current) {
-              speak(cue.en, lang, 0.92);
-            }
-            const steps = 14;
-            const stepMs = (cueSpan * 1000) / speedRef.current / steps;
-            for (let s = 1; s <= steps; s++) {
-              if (runTokenRef.current !== myToken || !wantPlayRef.current) return;
-              await new Promise((r) => setTimeout(r, stepMs));
-              setAbsTime(cue.startSec + (s / steps) * cueSpan);
-            }
-          }
+          });
         }
 
         if (runTokenRef.current !== myToken || !wantPlayRef.current) return;
@@ -1235,6 +1222,7 @@ function AnimatedCartoonVideoPlayer({
       stopAudioNow();
       return;
     }
+    unlockAudioPlayback();
     const startIdx = isFinished || absTime >= endSec - 0.15 ? 0 : activeLineIndex;
     void runSequenceFrom(startIdx);
   };
@@ -1280,7 +1268,7 @@ function AnimatedCartoonVideoPlayer({
           // ignore
         }
       }
-      playVocabularyAudio(wordText, lang, { key: `cartoon-word-${lineIdx}-${tokenIdx}` });
+      playAudio(wordText, { lang, key: `cartoon-word-${lineIdx}-${tokenIdx}` });
     },
     [lang],
   );
@@ -1577,19 +1565,8 @@ function VideoCartoonPlayerImpl({
   const stopTtsSequence = useCallback(() => {
     ttsRunTokenRef.current += 1;
     ttsWantPlayRef.current = false;
-    if (ttsAudioRef.current) {
-      const a = ttsAudioRef.current;
-      ttsAudioRef.current = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
-    }
+    ttsAudioRef.current = null;
+    stopAllSpeech();
   }, []);
 
   // --- TTS Voiceover Sequencer (plays target-lang Neural TTS synced with muted visual video/stage) ---
@@ -1652,78 +1629,70 @@ function VideoCartoonPlayerImpl({
           }
 
           setIsBuffering(true);
-          let blobUrl: string | null = null;
-          try {
-            blobUrl = await fetchNeuralTtsBlobUrl(cue.en, lang, 0.92, voiceSlot);
-          } catch {
-            blobUrl = null;
-          }
-          if (ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) return;
-          setIsBuffering(false);
-
           const cueSpan = Math.max(0.8, cue.endSec - cue.startSec);
 
-          if (blobUrl) {
-            await new Promise<void>((resolve) => {
-              const audio = new Audio(blobUrl);
-              audio.preservesPitch = true;
-              audio.playbackRate = speedRef.current;
-              audio.muted = !audioEnabledRef.current;
-              ttsAudioRef.current = audio;
+          await new Promise<void>((resolve) => {
+            let settled = false;
+            let rafId = 0;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              cancelAnimationFrame(rafId);
+              ttsAudioRef.current = null;
+              resolve();
+            };
 
-              let rafId = 0;
-              const updateProgress = () => {
+            const updateProgress = () => {
+              const audio = ttsAudioRef.current;
+              if (!audio || ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) {
+                finish();
+                return;
+              }
+              const dur =
+                Number.isFinite(audio.duration) && audio.duration > 0.2
+                  ? audio.duration
+                  : cueSpan;
+              const ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
+              setAbsTime(cue.startSec + ratio * cueSpan);
+              if (!audio.paused && !audio.ended) {
+                rafId = requestAnimationFrame(updateProgress);
+              }
+            };
+
+            playAudio(cue.en, {
+              lang,
+              rate: speedRef.current,
+              exactRate: true,
+              voice: voiceSlot,
+              key: `cartoon-dub-${idKey}-${i}`,
+              onStart: () => {
                 if (ttsRunTokenRef.current !== myToken) {
-                  cancelAnimationFrame(rafId);
-                  resolve();
+                  finish();
                   return;
                 }
-                const dur =
-                  Number.isFinite(audio.duration) && audio.duration > 0.2
-                    ? audio.duration
-                    : cueSpan;
-                const ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
-                setAbsTime(cue.startSec + ratio * cueSpan);
-                if (!audio.paused && !audio.ended) {
-                  rafId = requestAnimationFrame(updateProgress);
+                setIsBuffering(false);
+              },
+              onElement: (audio) => {
+                if (ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) {
+                  finish();
+                  return;
                 }
-              };
-
-              audio.onended = () => {
-                cancelAnimationFrame(rafId);
-                if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-                setAbsTime(cue.endSec);
-                resolve();
-              };
-              audio.onerror = () => {
-                cancelAnimationFrame(rafId);
-                if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-                resolve();
-              };
-
-              audio
-                .play()
-                .then(() => {
-                  rafId = requestAnimationFrame(updateProgress);
-                })
-                .catch(() => {
-                  cancelAnimationFrame(rafId);
-                  if (ttsAudioRef.current === audio) ttsAudioRef.current = null;
-                  resolve();
-                });
+                audio.muted = !audioEnabledRef.current;
+                ttsAudioRef.current = audio;
+                rafId = requestAnimationFrame(updateProgress);
+              },
+              onEnd: () => {
+                if (ttsRunTokenRef.current === myToken) {
+                  setAbsTime(cue.endSec);
+                }
+                finish();
+              },
+              onError: () => {
+                setIsBuffering(false);
+                finish();
+              },
             });
-          } else {
-            if (audioEnabledRef.current) {
-              speak(cue.en, lang, 0.92);
-            }
-            const steps = 14;
-            const stepMs = (cueSpan * 1000) / speedRef.current / steps;
-            for (let s = 1; s <= steps; s++) {
-              if (ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) return;
-              await new Promise((r) => setTimeout(r, stepMs));
-              setAbsTime(cue.startSec + (s / steps) * cueSpan);
-            }
-          }
+          });
         }
 
         if (ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) return;
@@ -2120,6 +2089,7 @@ function VideoCartoonPlayerImpl({
       if (isPlaying || isBuffering || ttsWantPlayRef.current) {
         pausePlayback();
       } else {
+        unlockAudioPlayback();
         const startIdx = absTime >= durationSec - 0.2 ? 0 : activeLineIndex;
         void runTtsDubFrom(startIdx);
       }
@@ -2132,6 +2102,7 @@ function VideoCartoonPlayerImpl({
       pausePlayback();
       return;
     }
+    unlockAudioPlayback();
     ensureAudioGraph(musicIsolation);
     const startFrom = absTime >= durationSec - 0.2 ? 0 : absTime;
     void seekAndPlay(startFrom, true);
@@ -2202,7 +2173,7 @@ function VideoCartoonPlayerImpl({
           // ignore
         }
       }
-      playVocabularyAudio(wordText, lang, { key: `cartoon-word-${lineIdx}-${tokenIdx}` });
+      playAudio(wordText, { lang, key: `cartoon-word-${lineIdx}-${tokenIdx}` });
     },
     [lang],
   );

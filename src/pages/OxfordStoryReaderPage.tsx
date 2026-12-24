@@ -30,21 +30,20 @@ import {
   useOxfordProgress,
 } from "../lib/oxfordData";
 import {
-  type DecodedSpeechHandle,
-  fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
-  playDecodedSpeechUrl,
-  playVocabularyAudio,
+  playAudio,
+  prefetchSpeech,
   resolveEffectiveSpeechLang,
+  setActiveAudioPlaybackRate,
   SPEECH_LOCALE,
   stopAllSpeech,
   type TtsVoiceId,
+  unlockAudioPlayback,
   usePrefs,
   useSpeechPlayback,
 } from "../lib/prefs";
 import { type StoryFull, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
-import { notifyAudioOffline } from "../utils/audioEngine";
 import { splitStoryIntoLines } from "../lib/storyLines";
 import { cn } from "../lib/utils";
 
@@ -152,12 +151,6 @@ function estimateWordSeconds(word: string, rate: number): number {
   return (0.16 + letters * 0.062 + pause) / rate;
 }
 
-function getNeuralFetchParams(speed: StorySpeed): { fetchRate: number; playbackRate: number } {
-  if (speed === 0.5) return { fetchRate: 0.5, playbackRate: 0.72 };
-  if (speed === 0.75) return { fetchRate: 1.0, playbackRate: 0.75 };
-  return { fetchRate: 1.0, playbackRate: 1.0 };
-}
-
 function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceId) {
   const [playing, setPlaying] = useState<number | null>(null);
   const [playingAll, setPlayingAll] = useState(false);
@@ -167,8 +160,7 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
   const runIdRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rafRef = useRef<number | null>(null);
-  const audioRef = useRef<DecodedSpeechHandle | null>(null);
-  const audioBucketRef = useRef<"slow" | "norm" | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastLineRef = useRef<{ text: string; idx: number } | null>(null);
   const rateRef = useRef<StorySpeed>(rate);
   const queueRef = useRef<Array<{ text: string; idx: number }>>([]);
@@ -183,16 +175,7 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (audioRef.current) {
-      const a = audioRef.current;
-      audioRef.current = null;
-      audioBucketRef.current = null;
-      try {
-        a.stop();
-      } catch {
-        // ignore
-      }
-    }
+    audioRef.current = null;
   };
 
   const stop = useCallback(() => {
@@ -213,6 +196,7 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
     queueRef.current = [];
     allModeRef.current = false;
     clearTimers();
+    stopAllSpeech();
     setPlaying(null);
     setPlayingAll(false);
     setCursor(null);
@@ -222,6 +206,7 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
     (lineText: string, lineIdx: number, overrideRate?: StorySpeed) => {
       const activeSpeed = overrideRate ?? rateRef.current;
       setError("");
+      unlockAudioPlayback();
       runIdRef.current++;
       clearTimers();
       stopAllSpeech();
@@ -241,7 +226,6 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
         return;
       }
       const chunks = splitIntoChunks(tokens);
-      const { fetchRate, playbackRate } = getNeuralFetchParams(activeSpeed);
 
       lastLineRef.current = { text: lineText, idx: lineIdx };
       setLastPlayedIdx(lineIdx);
@@ -270,11 +254,10 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
         setPlaying(null);
         setPlayingAll(false);
         setCursor(null);
-        notifyAudioOffline();
         setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
       };
 
-      const playNeuralChunk = async (chunkIdx: number) => {
+      const playNeuralChunk = (chunkIdx: number) => {
         if (runIdRef.current !== myRun) return;
         if (chunkIdx >= chunks.length) {
           finishLine();
@@ -286,101 +269,79 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
         if (chunkIdx + 1 < chunks.length) {
           const [nextFrom, nextTo] = chunks[chunkIdx + 1];
           const nextText = lineText.slice(tokens[nextFrom].start, tokens[nextTo].end);
-          void fetchNeuralTtsBlobUrl(nextText, speechLang, fetchRate, ttsVoice).catch(() => {});
+          prefetchSpeech(nextText, speechLang, 1.0, ttsVoice);
         }
 
-        try {
-          const blobUrl = await fetchNeuralTtsBlobUrl(chunkText, speechLang, fetchRate, ttsVoice);
-          if (runIdRef.current !== myRun) return;
+        setCursor({ line: lineIdx, word: fromIdx });
 
-          const curParams = getNeuralFetchParams(rateRef.current);
-          const effectivePlaybackRate =
-            curParams.fetchRate === fetchRate ? curParams.playbackRate : playbackRate;
-          audioBucketRef.current = fetchRate <= 0.7 ? "slow" : "norm";
-          setCursor({ line: lineIdx, word: fromIdx });
+        const weights: number[] = [];
+        let totalWeight = 0;
+        for (let i = fromIdx; i <= toIdx; i++) {
+          const w = estimateWordSeconds(tokens[i].text, activeSpeed);
+          weights.push(w);
+          totalWeight += w;
+        }
 
-          const weights: number[] = [];
-          let totalWeight = 0;
-          for (let i = fromIdx; i <= toIdx; i++) {
-            const w = estimateWordSeconds(tokens[i].text, activeSpeed);
-            weights.push(w);
-            totalWeight += w;
-          }
-
-          let handleRef: DecodedSpeechHandle | null = null;
-          const tickCursor = () => {
-            if (runIdRef.current !== myRun || !handleRef || audioRef.current !== handleRef) return;
-            const rawDur = handleRef.getDuration();
-            const dur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : totalWeight;
-            const frac = dur > 0 ? Math.min(0.999, Math.max(0, handleRef.getCurrentTime() / dur)) : 0;
-            const targetWeight = frac * totalWeight;
-            let acc = 0;
-            let activeWord = fromIdx;
-            for (let k = 0; k < weights.length; k++) {
-              acc += weights[k];
-              if (targetWeight <= acc) {
-                activeWord = fromIdx + k;
-                break;
-              }
+        const tickCursor = () => {
+          const audio = audioRef.current;
+          if (!audio || runIdRef.current !== myRun) return;
+          const dur =
+            Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalWeight;
+          const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
+          const targetWeight = frac * totalWeight;
+          let acc = 0;
+          let activeWord = fromIdx;
+          for (let k = 0; k < weights.length; k++) {
+            acc += weights[k];
+            if (targetWeight <= acc) {
               activeWord = fromIdx + k;
+              break;
             }
-            setCursor((prev) =>
-              prev?.line === lineIdx && prev?.word === activeWord
-                ? prev
-                : { line: lineIdx, word: activeWord },
-            );
-            if (!handleRef.isEnded()) {
-              rafRef.current = requestAnimationFrame(tickCursor);
-            }
-          };
-
-          const handle = await playDecodedSpeechUrl(blobUrl, {
-            playbackRate: effectivePlaybackRate,
-            onPlay: () => {
-              if (runIdRef.current !== myRun) return;
-              rafRef.current = requestAnimationFrame(tickCursor);
-            },
-            onEnded: () => {
-              if (rafRef.current !== null) {
-                cancelAnimationFrame(rafRef.current);
-                rafRef.current = null;
-              }
-              if (audioRef.current === handle) {
-                audioRef.current = null;
-                audioBucketRef.current = null;
-              }
-              if (runIdRef.current !== myRun) return;
-              void playNeuralChunk(chunkIdx + 1);
-            },
-            onError: () => {
-              if (rafRef.current !== null) {
-                cancelAnimationFrame(rafRef.current);
-                rafRef.current = null;
-              }
-              if (audioRef.current === handle) {
-                audioRef.current = null;
-                audioBucketRef.current = null;
-              }
-              if (runIdRef.current !== myRun) return;
-              handleAudioFailure();
-            },
-          });
-          if (runIdRef.current !== myRun) {
-            handle.stop();
-            return;
+            activeWord = fromIdx + k;
           }
-          handleRef = handle;
-          audioRef.current = handle;
-          if (rafRef.current === null && !handle.isEnded()) {
+          setCursor((prev) =>
+            prev?.line === lineIdx && prev?.word === activeWord
+              ? prev
+              : { line: lineIdx, word: activeWord },
+          );
+          if (!audio.paused && !audio.ended) {
             rafRef.current = requestAnimationFrame(tickCursor);
           }
-        } catch {
-          if (runIdRef.current !== myRun) return;
-          handleAudioFailure();
-        }
+        };
+
+        playAudio(chunkText, {
+          lang: speechLang,
+          rate: rateRef.current,
+          exactRate: true,
+          voice: ttsVoice,
+          key: `ox-story-line-${lineIdx}-${chunkIdx}`,
+          onElement: (audio) => {
+            if (runIdRef.current !== myRun) return;
+            audioRef.current = audio;
+            rafRef.current = requestAnimationFrame(tickCursor);
+          },
+          onEnd: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            audioRef.current = null;
+            if (runIdRef.current !== myRun) return;
+            playNeuralChunk(chunkIdx + 1);
+          },
+          onError: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            audioRef.current = null;
+            if (runIdRef.current !== myRun) return;
+            handleAudioFailure();
+          },
+        });
       };
 
-      void playNeuralChunk(0);
+      playNeuralChunk(0);
     },
     [speechLang, ttsVoice],
   );
@@ -410,16 +371,10 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
 
   useEffect(() => {
     rateRef.current = rate;
-    const { fetchRate, playbackRate } = getNeuralFetchParams(rate);
-    const nextBucket = fetchRate <= 0.7 ? "slow" : "norm";
-    if (audioRef.current && playing !== null) {
-      if (audioBucketRef.current === nextBucket) {
-        audioRef.current.setPlaybackRate(playbackRate);
-      } else if (lastLineRef.current && lastLineRef.current.idx === playing) {
-        startSingleLine(lastLineRef.current.text, lastLineRef.current.idx, rate);
-      }
+    if (playing !== null) {
+      setActiveAudioPlaybackRate(rate);
     }
-  }, [rate, playing, startSingleLine]);
+  }, [rate, playing]);
 
   const toggle = useCallback(
     (lineText: string, lineIdx: number) => {
@@ -599,7 +554,8 @@ export function OxfordStoryReaderPage() {
         return;
       }
       setSelectedWord({ word: clean, lineIdx, wordIdx, context });
-      playVocabularyAudio(clean, snap.active, {
+      playAudio(clean, {
+        lang: snap.active,
         key: `ox-story-word-${lineIdx}-${wordIdx}-${clean}`,
       });
     },
@@ -738,7 +694,8 @@ export function OxfordStoryReaderPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        playVocabularyAudio(w.target, prefs.active, {
+                        playAudio(w.target, {
+                          lang: prefs.active,
                           key: `ox-unit-vocab-${idx}`,
                         })
                       }
@@ -765,7 +722,8 @@ export function OxfordStoryReaderPage() {
                         type="button"
                         aria-label={`استمع لكلمة ${w.target}`}
                         onClick={() =>
-                          playVocabularyAudio(w.target, prefs.active, {
+                          playAudio(w.target, {
+                            lang: prefs.active,
                             key: `ox-unit-vocab-${idx}`,
                           })
                         }
@@ -1170,7 +1128,7 @@ export function OxfordStoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === wordKey) {
                         stopAllSpeech();
                       } else {
-                        playVocabularyAudio(selectedWord.word, prefs.active, { key: wordKey });
+                        playAudio(selectedWord.word, { lang: prefs.active, key: wordKey });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

@@ -5,13 +5,16 @@ import {
   playAudio,
   playAudioSequence,
   playBufferedAudioUrl,
-  playVocabularyAudio,
+  playVocabularyAudio as playVocabularyAudioEngine,
   prefetchAudio,
   replayAudio,
   resolveEffectiveAudioLang,
+  setActiveAudioPlaybackRate,
   stopAudio,
+  unlockAudioPlayback,
   useAudioEngine,
   type BufferedAudioHandle,
+  type PlayAudioOptions,
   type VocabularyAudioOptions,
 } from "../utils/audioEngine";
 import { isRtlUiLang, normalizeUiLangCode } from "./uiLanguages";
@@ -545,7 +548,22 @@ export function replaySpeech(text?: string, lang?: string, rate?: number, key?: 
   replayAudio(text, lang, rate, key);
 }
 
-export { playVocabularyAudio, type VocabularyAudioOptions };
+export {
+  playAudio,
+  setActiveAudioPlaybackRate,
+  unlockAudioPlayback,
+  type PlayAudioOptions,
+  type VocabularyAudioOptions,
+};
+
+export function playVocabularyAudio(
+  word: string,
+  langCode = "en",
+  opts: VocabularyAudioOptions = {},
+): void {
+  const voiceId = opts.voice ?? getActiveTtsVoiceId();
+  playVocabularyAudioEngine(word, langCode, { ...opts, voice: voiceId });
+}
 
 export function speakSequence(
   items: { key: string; text: string }[],

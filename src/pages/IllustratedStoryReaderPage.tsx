@@ -40,20 +40,20 @@ import {
   useNotebookEntries,
 } from "../lib/notebookStore";
 import {
-  fetchNeuralTtsBlobUrl,
   getAiVoiceInfo,
-  playVocabularyAudio,
+  playAudio,
+  prefetchSpeech,
   resolveEffectiveSpeechLang,
-  speak,
+  setActiveAudioPlaybackRate,
   SPEECH_LOCALE,
   stopAllSpeech,
   type TtsVoiceId,
+  unlockAudioPlayback,
   usePrefs,
   useSpeechPlayback,
 } from "../lib/prefs";
 import { wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
-import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -105,25 +105,21 @@ function useSceneAudio(
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
+  const speedRef = useRef<StorySpeed>(speed);
+
+  useEffect(() => {
+    speedRef.current = speed;
+    if (playingIdx !== null) {
+      setActiveAudioPlaybackRate(speed);
+    }
+  }, [speed, playingIdx]);
+
   const cleanupCurrentMedia = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (audioRef.current) {
-      const a = audioRef.current;
-      audioRef.current = null;
-      a.onplay = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
-    }
+    audioRef.current = null;
     stopAllSpeech();
   }, []);
 
@@ -150,55 +146,48 @@ function useSceneAudio(
         setActiveWordIdx(0);
         onSceneFocus?.(idx);
 
-        const fetchRate = speed === 0.5 ? 0.5 : 1.0;
-        const playbackRate = speed === 0.5 ? 0.72 : speed;
-
-        const handleAudioFailure = () => {
-          if (runIdRef.current === myRun) notifyAudioOffline();
-          resolve(false);
+        const tick = () => {
+          const audio = audioRef.current;
+          if (!audio || runIdRef.current !== myRun) return;
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 3;
+          const frac = Math.min(0.999, Math.max(0, audio.currentTime / dur));
+          const wordIdx = Math.min(tokens.length - 1, Math.floor(frac * tokens.length));
+          setActiveWordIdx(wordIdx);
+          if (!audio.paused && !audio.ended) {
+            rafRef.current = requestAnimationFrame(tick);
+          }
         };
 
-        void (async () => {
-          try {
-            const blobUrl = await fetchNeuralTtsBlobUrl(text, speechLang, fetchRate, ttsVoice);
-            if (runIdRef.current !== myRun) {
-              resolve(false);
-              return;
-            }
-            const audio = new Audio(blobUrl);
-            audio.preload = "auto";
-            audio.preservesPitch = true;
-            audio.playbackRate = playbackRate;
+        playAudio(text, {
+          lang: speechLang,
+          rate: speedRef.current,
+          exactRate: true,
+          voice: ttsVoice,
+          key: `ill-scene-${idx}`,
+          onElement: (audio) => {
+            if (runIdRef.current !== myRun) return;
             audioRef.current = audio;
-
-            const tick = () => {
-              if (runIdRef.current !== myRun || audioRef.current !== audio) return;
-              const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 3;
-              const frac = Math.min(0.999, Math.max(0, audio.currentTime / dur));
-              const wordIdx = Math.min(tokens.length - 1, Math.floor(frac * tokens.length));
-              setActiveWordIdx(wordIdx);
-              if (!audio.paused && !audio.ended) {
-                rafRef.current = requestAnimationFrame(tick);
-              }
-            };
-
-            audio.onplay = () => {
-              if (runIdRef.current === myRun) rafRef.current = requestAnimationFrame(tick);
-            };
-            audio.onended = () => resolve(runIdRef.current === myRun);
-            audio.onerror = () => handleAudioFailure();
-            await waitForAudioCanPlayThrough(audio);
-            if (runIdRef.current !== myRun) {
-              resolve(false);
-              return;
+            rafRef.current = requestAnimationFrame(tick);
+          },
+          onEnd: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
             }
-            await audio.play();
-          } catch {
-            handleAudioFailure();
-          }
-        })();
+            audioRef.current = null;
+            resolve(runIdRef.current === myRun);
+          },
+          onError: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            audioRef.current = null;
+            resolve(false);
+          },
+        });
       }),
-    [cleanupCurrentMedia, onSceneFocus, speed, speechLang, ttsVoice],
+    [cleanupCurrentMedia, onSceneFocus, speechLang, ttsVoice],
   );
 
   const playScene = useCallback(
@@ -207,20 +196,20 @@ function useSceneAudio(
         stop();
         return;
       }
+      unlockAudioPlayback();
       stop();
       const myRun = ++runIdRef.current;
       // Pre-warm next scene audio while this scene plays
       const nextScene = scenes[idx + 1];
       if (nextScene) {
-        const fetchRate = speed === 0.5 ? 0.5 : 1.0;
-        void fetchNeuralTtsBlobUrl(nextScene.text, speechLang, fetchRate, ttsVoice).catch(() => {});
+        prefetchSpeech(nextScene.text, speechLang, 1.0, ttsVoice);
       }
       const completed = await playSingleInternal(text, idx, myRun);
       if (completed && runIdRef.current === myRun) {
         stop();
       }
     },
-    [isPlayingAll, playSingleInternal, playingIdx, scenes, speed, speechLang, stop, ttsVoice],
+    [isPlayingAll, playSingleInternal, playingIdx, scenes, speechLang, stop, ttsVoice],
   );
 
   const playAllScenes = useCallback(
@@ -230,16 +219,16 @@ function useSceneAudio(
         return;
       }
       if (!scenes.length) return;
+      unlockAudioPlayback();
       stop();
       const myRun = ++runIdRef.current;
       setIsPlayingAll(true);
-      const fetchRate = speed === 0.5 ? 0.5 : 1.0;
 
       for (let idx = startIdx; idx < scenes.length; idx++) {
         if (runIdRef.current !== myRun) break;
         const upcoming = scenes[idx + 1];
         if (upcoming) {
-          void fetchNeuralTtsBlobUrl(upcoming.text, speechLang, fetchRate, ttsVoice).catch(() => {});
+          prefetchSpeech(upcoming.text, speechLang, 1.0, ttsVoice);
         }
         const ok = await playSingleInternal(scenes[idx].text, idx, myRun);
         if (!ok || runIdRef.current !== myRun) break;
@@ -252,7 +241,7 @@ function useSceneAudio(
         stop();
       }
     },
-    [isPlayingAll, playSingleInternal, scenes, speed, speechLang, stop, ttsVoice],
+    [isPlayingAll, playSingleInternal, scenes, speechLang, stop, ttsVoice],
   );
 
   return { playingIdx, isPlayingAll, activeWordIdx, playScene, playAllScenes, stop };
@@ -506,16 +495,15 @@ export function IllustratedStoryReaderPage() {
         .fetchQuery(illustratedStoryQuery(prefs.active, uiLang, nextStoryId))
         .catch(() => {});
     }
-    if (prefs.sound && story.scenes[0]?.text) {
-      const fetchRate = speed === 0.5 ? 0.5 : 1.0;
-      void fetchNeuralTtsBlobUrl(
+    if (story.scenes[0]?.text) {
+      prefetchSpeech(
         story.scenes[0].text,
         SPEECH_LOCALE[prefs.active] ?? prefs.active,
-        fetchRate,
+        1.0,
         prefs.ttsVoice,
-      ).catch(() => {});
+      );
     }
-  }, [story, nextStoryId, prefs.active, prefs.sound, prefs.ttsVoice, queryClient, speed, uiLang]);
+  }, [story, nextStoryId, prefs.active, prefs.ttsVoice, queryClient, uiLang]);
 
   const quizQuestions = useMemo(() => (story ? buildStoryQuiz(story) : []), [story]);
   const quizCompleted =
@@ -541,7 +529,8 @@ export function IllustratedStoryReaderPage() {
       return;
     }
     setSelectedWord({ word: clean, sceneIdx, wordIdx, context });
-    playVocabularyAudio(clean, prefs.active, {
+    playAudio(clean, {
+      lang: prefs.active,
       key: `ill-word-${sceneIdx}-${wordIdx}-${clean}`,
     });
   };
@@ -811,7 +800,7 @@ export function IllustratedStoryReaderPage() {
                       <button
                         type="button"
                         onClick={() =>
-                          playVocabularyAudio(v.word, prefs.active, { key: `ill-vocab-${v.word}` })
+                          playAudio(v.word, { lang: prefs.active, key: `ill-vocab-${v.word}` })
                         }
                         className="min-w-0 flex-1 text-start"
                       >
@@ -1132,12 +1121,11 @@ export function IllustratedStoryReaderPage() {
                         variant="secondary"
                         size="sm"
                         onClick={() =>
-                          speak(
-                            currentVocabCard.word,
-                            prefs.active,
-                            speed,
-                            `ill-fc-${currentVocabCard.word}`,
-                          )
+                          playAudio(currentVocabCard.word, {
+                            lang: prefs.active,
+                            rate: speed,
+                            key: `ill-fc-${currentVocabCard.word}`,
+                          })
                         }
                         className="h-8 gap-1.5 text-xs"
                       >
@@ -1348,7 +1336,7 @@ export function IllustratedStoryReaderPage() {
                       if (speech.isPlaying && speech.activeKey === k) {
                         stopAllSpeech();
                       } else {
-                        playVocabularyAudio(selectedWord.word, prefs.active, { key: k });
+                        playAudio(selectedWord.word, { lang: prefs.active, key: k });
                       }
                     }}
                     className="h-7 gap-1 rounded-lg px-2 text-[11px]"

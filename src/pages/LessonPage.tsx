@@ -43,8 +43,7 @@ import {
 import {
   getLangInfo,
   getLocalizedLangName,
-  playVocabularyAudio,
-  speak,
+  playAudio,
   stopAllSpeech,
   usePrefs,
 } from "../lib/prefs";
@@ -1000,7 +999,7 @@ function LearnWordsView({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => playVocabularyAudio(word.target, lang, { key: `path-teach-${word.key}` })}
+                onClick={() => playAudio(word.target, { lang, key: `path-teach-${word.key}` })}
                 className="flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95"
               >
                 <Volume2 className="size-4" />
@@ -1009,7 +1008,8 @@ function LearnWordsView({
               <button
                 type="button"
                 onClick={() =>
-                  playVocabularyAudio(word.target, lang, {
+                  playAudio(word.target, {
+                    lang,
                     rate: 0.78,
                     key: `path-teach-slow-${word.key}`,
                   })
@@ -1045,7 +1045,7 @@ function LearnWordsView({
                     </div>
                     <button
                       type="button"
-                      onClick={() => speak(ex.target, lang, 0.88, `path-ex-${word.key}-${i}`)}
+                      onClick={() => playAudio(ex.target, { lang, rate: 0.88, key: `path-ex-${word.key}-${i}` })}
                       aria-label={`استمع للمثال ${i + 1}`}
                       className="grid size-9 shrink-0 place-items-center rounded-xl bg-card text-primary transition hover:bg-muted active:scale-95"
                     >

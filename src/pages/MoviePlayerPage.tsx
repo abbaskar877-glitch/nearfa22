@@ -35,8 +35,9 @@ import {
 } from "../lib/movies";
 import { emitNiEvent } from "../lib/niCompanion";
 import {
-  fetchNeuralTtsBlobUrl,
+  playAudio,
   stopAllSpeech,
+  unlockAudioPlayback,
   usePrefs,
   type TtsVoiceId,
 } from "../lib/prefs";
@@ -195,19 +196,7 @@ export function MoviePlayerPage() {
 
   const stopTtsAudio = useCallback(() => {
     playTokenRef.current++;
-    if (audioRef.current) {
-      const a = audioRef.current;
-      audioRef.current = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
-    }
+    audioRef.current = null;
     stopAllSpeech();
     setTtsLineIdx(null);
     setTtsWordIdx(-1);
@@ -459,50 +448,44 @@ export function MoviePlayerPage() {
       const tokens = tokenizeLineWords(line.en);
       setTtsLineIdx(idx);
       setTtsWordIdx(0);
-      try {
-        const blobUrl = await fetchNeuralTtsBlobUrl(line.en, "en", 0.9, preferredVoice);
-        if (playTokenRef.current !== token) return false;
 
-        return await new Promise<boolean>((resolve) => {
-          const audio = new Audio(blobUrl);
-          audio.preservesPitch = true;
-          audio.playbackRate = rate;
-          audioRef.current = audio;
-
-          let raf = 0;
-          const syncWord = () => {
-            if (playTokenRef.current !== token || audioRef.current !== audio) return;
-            const dur = audio.duration;
-            if (Number.isFinite(dur) && dur > 0) {
-              setTtsWordIdx(computeWeightedWordIndex(tokens, audio.currentTime / dur));
-            }
-            if (!audio.paused && !audio.ended) {
-              raf = requestAnimationFrame(syncWord);
-            }
-          };
-
-          audio.onplay = () => {
+      return await new Promise<boolean>((resolve) => {
+        let raf = 0;
+        const syncWord = () => {
+          const audio = audioRef.current;
+          if (!audio || playTokenRef.current !== token) return;
+          const dur = audio.duration;
+          if (Number.isFinite(dur) && dur > 0) {
+            setTtsWordIdx(computeWeightedWordIndex(tokens, audio.currentTime / dur));
+          }
+          if (!audio.paused && !audio.ended) {
             raf = requestAnimationFrame(syncWord);
-          };
-          audio.onended = () => {
+          }
+        };
+
+        playAudio(line.en, {
+          lang: "en",
+          rate,
+          exactRate: true,
+          voice: preferredVoice,
+          key: `movie-line-${idx}`,
+          onElement: (audio) => {
+            if (playTokenRef.current !== token) return;
+            audioRef.current = audio;
+            raf = requestAnimationFrame(syncWord);
+          },
+          onEnd: () => {
             cancelAnimationFrame(raf);
-            if (audioRef.current === audio) audioRef.current = null;
+            audioRef.current = null;
             resolve(playTokenRef.current === token);
-          };
-          audio.onerror = () => {
+          },
+          onError: () => {
             cancelAnimationFrame(raf);
-            if (audioRef.current === audio) audioRef.current = null;
+            audioRef.current = null;
             resolve(false);
-          };
-          audio.play().catch(() => {
-            cancelAnimationFrame(raf);
-            if (audioRef.current === audio) audioRef.current = null;
-            resolve(false);
-          });
+          },
         });
-      } catch {
-        return false;
-      }
+      });
     },
     [preferredVoice],
   );
@@ -511,6 +494,7 @@ export function MoviePlayerPage() {
     if (!clip) return;
     const line = clip.lines[idx];
     if (!line) return;
+    unlockAudioPlayback();
     if (videoRef.current && !videoRef.current.paused) {
       videoRef.current.pause();
       setIsVideoPlaying(false);

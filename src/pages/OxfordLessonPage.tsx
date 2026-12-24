@@ -34,8 +34,7 @@ import {
 import {
   getLangInfo,
   getLocalizedLangName,
-  playVocabularyAudio,
-  speak,
+  playAudio,
   stopAllSpeech,
   usePrefs,
 } from "../lib/prefs";
@@ -448,7 +447,8 @@ export function OxfordLessonPage() {
   useEffect(() => {
     if (phase === "play" && activeQuestion?.kind === "listening" && isCorrectAnswer === null) {
       const timer = setTimeout(() => {
-        playVocabularyAudio(activeQuestion.word.target, lang, {
+        playAudio(activeQuestion.word.target, {
+          lang,
           key: `ox-listen-${activeQuestion.id}`,
         });
       }, 220);
@@ -475,7 +475,7 @@ export function OxfordLessonPage() {
       setMicroStatus("correct");
       setUnderstoodIndices((prev) => new Set(prev).add(activeWordIdx));
       sfx.correct(prefs.sound, prefs.haptics);
-      playVocabularyAudio(activeWord.target, lang, { key: `ox-mc-${activeWord.id}` });
+      playAudio(activeWord.target, { lang, key: `ox-mc-${activeWord.id}` });
     } else {
       setMicroStatus("wrong");
       sfx.wrong(prefs.sound, prefs.haptics);
@@ -531,7 +531,7 @@ export function OxfordLessonPage() {
     if (ok) {
       sfx.correct(prefs.sound, prefs.haptics);
       emitNiEvent("correct", activeQuestion.word.target);
-      playVocabularyAudio(activeQuestion.word.target, lang, { key: `ox-ans-${activeQuestion.id}` });
+      playAudio(activeQuestion.word.target, { lang, key: `ox-ans-${activeQuestion.id}` });
     } else {
       sfx.wrong(prefs.sound, prefs.haptics);
       emitNiEvent("wrong", activeQuestion.word.target);
@@ -794,7 +794,7 @@ export function OxfordLessonPage() {
               <button
                 type="button"
                 onClick={() =>
-                  playVocabularyAudio(activeWord.target, lang, { key: `ox-teach-${activeWord.id}` })
+                  playAudio(activeWord.target, { lang, key: `ox-teach-${activeWord.id}` })
                 }
                 className="flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95"
               >
@@ -804,7 +804,8 @@ export function OxfordLessonPage() {
               <button
                 type="button"
                 onClick={() =>
-                  playVocabularyAudio(activeWord.target, lang, {
+                  playAudio(activeWord.target, {
+                    lang,
                     rate: 0.78,
                     key: `ox-teach-slow-${activeWord.id}`,
                   })
@@ -853,7 +854,7 @@ export function OxfordLessonPage() {
                   <button
                     key={`${col.en}-${idx}`}
                     type="button"
-                    onClick={() => speak(col.en, lang, 0.88, `ox-col-${activeWord.id}-${idx}`)}
+                    onClick={() => playAudio(col.en, { lang, rate: 0.88, key: `ox-col-${activeWord.id}-${idx}` })}
                     className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 text-start transition hover:border-primary/50 active:scale-[0.98]"
                   >
                     <div className="min-w-0">
@@ -883,7 +884,7 @@ export function OxfordLessonPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    speak(activeWord.exampleEn, lang, 0.88, `ox-ex1-${activeWord.id}`)
+                    playAudio(activeWord.exampleEn, { lang, rate: 0.88, key: `ox-ex1-${activeWord.id}` })
                   }
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary"
                 >
@@ -910,7 +911,7 @@ export function OxfordLessonPage() {
                     <button
                       type="button"
                       onClick={() =>
-                        speak(activeWord.example2En!, lang, 0.88, `ox-ex2-${activeWord.id}`)
+                        playAudio(activeWord.example2En!, { lang, rate: 0.88, key: `ox-ex2-${activeWord.id}` })
                       }
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary"
                     >
@@ -1139,7 +1140,7 @@ export function OxfordLessonPage() {
                     />
                     <button
                       type="button"
-                      onClick={() => playVocabularyAudio(w.target, lang, { key: `ox-done-${w.id}` })}
+                      onClick={() => playAudio(w.target, { lang, key: `ox-done-${w.id}` })}
                       className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-foreground"
                       aria-label={`استمع إلى ${w.target}`}
                     >
@@ -1310,7 +1311,8 @@ export function OxfordLessonPage() {
               <button
                 type="button"
                 onClick={() =>
-                  playVocabularyAudio(activeQuestion.word.target, lang, {
+                  playAudio(activeQuestion.word.target, {
+                    lang,
                     key: `ox-lq-${activeQuestion.id}`,
                   })
                 }
@@ -1322,7 +1324,8 @@ export function OxfordLessonPage() {
               <button
                 type="button"
                 onClick={() =>
-                  playVocabularyAudio(activeQuestion.word.target, lang, {
+                  playAudio(activeQuestion.word.target, {
+                    lang,
                     rate: 0.78,
                     key: `ox-lq-slow-${activeQuestion.id}`,
                   })
@@ -1473,7 +1476,8 @@ export function OxfordLessonPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    playVocabularyAudio(activeQuestion.word.target, lang, {
+                    playAudio(activeQuestion.word.target, {
+                      lang,
                       key: `ox-fb-${activeQuestion.id}`,
                     })
                   }

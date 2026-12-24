@@ -31,21 +31,21 @@ import {
   type PodcastVoicePresetId,
 } from "../lib/podcasts";
 import {
-  fetchNeuralTtsBlobUrl,
-  playVocabularyAudio,
+  playAudio,
+  prefetchSpeech,
   scopedStorageKey,
+  setActiveAudioPlaybackRate,
   SPEECH_LOCALE,
   stopAllSpeech,
+  unlockAudioPlayback,
   usePrefs,
   useSpeechPlayback,
 } from "../lib/prefs";
 import { podcastEpisodeQuery, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
 import {
-  buildOnlineTtsUrl,
   notifyAudioOffline,
   stopAudio,
-  waitForAudioCanPlayThrough,
 } from "../utils/audioEngine";
 import { recordStudyActivity } from "../lib/studyActivity";
 import { cn } from "../lib/utils";
@@ -157,13 +157,6 @@ function resolveLineVoice(line: PodcastLine, preset: PodcastVoicePresetId) {
   return line.speaker === "a" ? "m1" : "f1";
 }
 
-function getNeuralRates(speed: PodcastSpeed): { fetchRate: number; playbackRate: number } {
-  if (speed <= 0.75) return { fetchRate: 0.75, playbackRate: 0.96 };
-  if (speed <= 0.85) return { fetchRate: 0.78, playbackRate: 1.05 };
-  if (speed >= 1.15) return { fetchRate: 1.15, playbackRate: speed === 1.25 ? 1.08 : 1.0 };
-  return { fetchRate: 1.0, playbackRate: 1.0 };
-}
-
 export function PodcastPlayerPage() {
   return <PodcastPlayerPageInner />;
 }
@@ -213,7 +206,6 @@ function PodcastPlayerPageInner() {
 
   // Playback engine refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
   const gapTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
@@ -227,20 +219,11 @@ function PodcastPlayerPageInner() {
   const activeWordElRef = useRef<HTMLButtonElement | null>(null);
   const autoPlayedIdRef = useRef<string | null>(null);
 
-  const ensureSharedAudio = useCallback(() => {
-    if (typeof Audio === "undefined") return null;
-    if (!sharedAudioRef.current) {
-      const a = new Audio();
-      a.preload = "auto";
-      sharedAudioRef.current = a;
-    }
-    return sharedAudioRef.current;
-  }, []);
-
   useEffect(() => {
     speedRef.current = speed;
+    setActiveAudioPlaybackRate(speed);
     if (audioRef.current) {
-      audioRef.current.playbackRate = getNeuralRates(speed).playbackRate;
+      audioRef.current.playbackRate = speed;
     }
   }, [speed]);
 
@@ -386,7 +369,6 @@ function PodcastPlayerPageInner() {
     (fromIdx: number) => {
       const ep = episodeRef.current;
       if (!ep) return;
-      const { fetchRate } = getNeuralRates(speedRef.current);
       const preset = presetRef.current;
       for (let offset = 1; offset <= 3; offset++) {
         const nextLine = ep.lines[fromIdx + offset];
@@ -399,13 +381,7 @@ function PodcastPlayerPageInner() {
           ? nextLine.text.slice(tokens[firstRange[0]].start, tokens[firstRange[1]].end)
           : nextLine.text;
         if (firstText.trim()) {
-          void fetchNeuralTtsBlobUrl(
-            firstText,
-            speechLang,
-            fetchRate,
-            voiceSlot,
-            "podcast",
-          ).catch(() => {});
+          prefetchSpeech(firstText, speechLang, 1.0, voiceSlot, "podcast");
         }
       }
     },
@@ -449,33 +425,15 @@ function PodcastPlayerPageInner() {
         audioRef.current = null;
       }
 
-      // Prime reusable audio element synchronously within the user tap gesture (fixes iOS/Android autoplay blocks)
-      const sharedEl = ensureSharedAudio();
-      if (sharedEl) {
-        try {
-          sharedEl.muted = true;
-          const p = sharedEl.play();
-          if (p && typeof p.then === "function") {
-            p.then(() => {
-              sharedEl.pause();
-              sharedEl.muted = false;
-            }).catch(() => {
-              sharedEl.muted = false;
-            });
-          } else {
-            sharedEl.muted = false;
-          }
-        } catch {
-          sharedEl.muted = false;
-        }
-      }
+      // Unlock shared audio element synchronously inside the user tap gesture
+      unlockAudioPlayback();
 
       const myRun = ++runIdRef.current;
       isPlayingRef.current = true;
       setIsPlaying(true);
       setAudioError(null);
 
-      const playTurn = async (lineIdx: number, chunkIdx = 0) => {
+      const playTurn = (lineIdx: number, chunkIdx = 0) => {
         if (runIdRef.current !== myRun || !isPlayingRef.current) return;
         const currentEp = episodeRef.current;
         if (!currentEp) return;
@@ -507,7 +465,7 @@ function PodcastPlayerPageInner() {
           const pauseMs = switchSpeaker ? 210 : 90;
           gapTimerRef.current = window.setTimeout(() => {
             if (runIdRef.current === myRun && isPlayingRef.current) {
-              void playTurn(nextIdx, 0);
+              playTurn(nextIdx, 0);
             }
           }, pauseMs);
           return;
@@ -516,51 +474,13 @@ function PodcastPlayerPageInner() {
         const [fromIdx, toIdx] = chunks[chunkIdx];
         const chunkText = line.text.slice(tokens[fromIdx].start, tokens[toIdx].end);
         const voiceSlot = resolveLineVoice(line, presetRef.current);
-        const { fetchRate, playbackRate } = getNeuralRates(speedRef.current);
+        const playbackRate = speedRef.current;
 
         // Prefetch the next chunk within this same turn for seamless playback
         if (chunkIdx + 1 < chunks.length) {
           const [nFrom, nTo] = chunks[chunkIdx + 1];
           const nextChunkText = line.text.slice(tokens[nFrom].start, tokens[nTo].end);
-          void fetchNeuralTtsBlobUrl(
-            nextChunkText,
-            speechLang,
-            fetchRate,
-            voiceSlot,
-            "podcast",
-          ).catch(() => {});
-        }
-
-        setIsBuffering(true);
-
-        let blobUrl: string | null = null;
-        try {
-          blobUrl = await fetchNeuralTtsBlobUrl(
-            chunkText,
-            speechLang,
-            fetchRate,
-            voiceSlot,
-            "podcast",
-          );
-        } catch {
-          try {
-            blobUrl = await fetchNeuralTtsBlobUrl(
-              chunkText,
-              speechLang,
-              fetchRate,
-              voiceSlot,
-              "default",
-            );
-          } catch {
-            blobUrl = null;
-          }
-        }
-
-        if (runIdRef.current !== myRun || !isPlayingRef.current) return;
-        setIsBuffering(false);
-
-        if (!blobUrl) {
-          blobUrl = buildOnlineTtsUrl(chunkText, speechLang, voiceSlot, "default");
+          prefetchSpeech(nextChunkText, speechLang, 1.0, voiceSlot, "podcast");
         }
 
         if (pollTimerRef.current !== null) {
@@ -583,16 +503,12 @@ function PodcastPlayerPageInner() {
         const chunkTokenSpan = Math.max(1, toIdx - fromIdx + 1);
         const totalLineTokens = Math.max(1, tokens.length);
 
-        const audio = ensureSharedAudio() ?? new Audio();
-        audio.muted = false;
-        audio.src = blobUrl;
-        audio.preload = "auto";
-        audio.playbackRate = playbackRate;
-        audioRef.current = audio;
+        setIsBuffering(true);
         setActiveWordIdx(fromIdx);
 
         const syncWordPosition = () => {
-          if (runIdRef.current !== myRun || audioRef.current !== audio) return;
+          const audio = audioRef.current;
+          if (!audio || runIdRef.current !== myRun) return;
           const dur =
             Number.isFinite(audio.duration) && audio.duration > 0
               ? audio.duration
@@ -617,70 +533,70 @@ function PodcastPlayerPageInner() {
         };
 
         const tickRaf = () => {
-          if (runIdRef.current !== myRun || audioRef.current !== audio) return;
+          const audio = audioRef.current;
+          if (!audio || runIdRef.current !== myRun) return;
           syncWordPosition();
           if (!audio.paused && !audio.ended) {
             rafRef.current = requestAnimationFrame(tickRaf);
           }
         };
 
-        audio.ontimeupdate = syncWordPosition;
-        audio.onloadedmetadata = syncWordPosition;
-        audio.onplay = () => {
-          if (runIdRef.current !== myRun) return;
-          syncWordPosition();
-          rafRef.current = requestAnimationFrame(tickRaf);
-          if (pollTimerRef.current !== null) window.clearInterval(pollTimerRef.current);
-          pollTimerRef.current = window.setInterval(syncWordPosition, 75);
-        };
-
-        audio.onended = () => {
-          if (rafRef.current !== null) {
-            cancelAnimationFrame(rafRef.current);
-            rafRef.current = null;
-          }
-          if (pollTimerRef.current !== null) {
-            window.clearInterval(pollTimerRef.current);
-            pollTimerRef.current = null;
-          }
-          if (audioRef.current === audio) audioRef.current = null;
-          if (runIdRef.current !== myRun || !isPlayingRef.current) return;
-          void playTurn(lineIdx, chunkIdx + 1);
-        };
-
-        audio.onerror = () => {
-          if (rafRef.current !== null) {
-            cancelAnimationFrame(rafRef.current);
-            rafRef.current = null;
-          }
-          if (pollTimerRef.current !== null) {
-            window.clearInterval(pollTimerRef.current);
-            pollTimerRef.current = null;
-          }
-          if (audioRef.current === audio) audioRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          stopAudioEngine();
-          notifyAudioOffline();
-          setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
-        };
-
-        try {
-          await waitForAudioCanPlayThrough(audio);
-          if (runIdRef.current !== myRun || !isPlayingRef.current) return;
-          await audio.play();
-        } catch {
-          if (runIdRef.current !== myRun) return;
-          stopAudioEngine();
-          notifyAudioOffline();
-          setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
-        }
+        playAudio(chunkText, {
+          lang: speechLang,
+          rate: playbackRate,
+          exactRate: true,
+          voice: voiceSlot,
+          style: "podcast",
+          key: `podcast-${currentEp.id}-${lineIdx}-${chunkIdx}`,
+          onStart: () => {
+            if (runIdRef.current !== myRun) return;
+            setIsBuffering(false);
+          },
+          onElement: (audio) => {
+            if (runIdRef.current !== myRun || !isPlayingRef.current) return;
+            audioRef.current = audio;
+            audio.ontimeupdate = syncWordPosition;
+            audio.onloadedmetadata = syncWordPosition;
+            syncWordPosition();
+            rafRef.current = requestAnimationFrame(tickRaf);
+            if (pollTimerRef.current !== null) window.clearInterval(pollTimerRef.current);
+            pollTimerRef.current = window.setInterval(syncWordPosition, 75);
+          },
+          onEnd: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            if (pollTimerRef.current !== null) {
+              window.clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            audioRef.current = null;
+            if (runIdRef.current !== myRun || !isPlayingRef.current) return;
+            playTurn(lineIdx, chunkIdx + 1);
+          },
+          onError: () => {
+            if (rafRef.current !== null) {
+              cancelAnimationFrame(rafRef.current);
+              rafRef.current = null;
+            }
+            if (pollTimerRef.current !== null) {
+              window.clearInterval(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            audioRef.current = null;
+            if (runIdRef.current !== myRun) return;
+            stopAudioEngine();
+            notifyAudioOffline();
+            setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
+          },
+        });
       };
 
-      void playTurn(clampedIdx, 0);
+      playTurn(clampedIdx, 0);
     },
     [
       autoAdvance,
-      ensureSharedAudio,
       isCompleted,
       lang,
       markEpisodeCompleted,
@@ -699,7 +615,6 @@ function PodcastPlayerPageInner() {
     const line = episode.lines[startIdx];
     if (!line) return;
     const voiceSlot = resolveLineVoice(line, presetRef.current);
-    const { fetchRate } = getNeuralRates(speedRef.current);
     const tokens = tokenizePodcastWords(line.text, lang);
     const chunks = splitPodcastChunks(tokens);
     const firstRange = chunks[0];
@@ -707,9 +622,7 @@ function PodcastPlayerPageInner() {
       ? line.text.slice(tokens[firstRange[0]].start, tokens[firstRange[1]].end)
       : line.text;
     if (firstText.trim()) {
-      void fetchNeuralTtsBlobUrl(firstText, speechLang, fetchRate, voiceSlot, "podcast").catch(
-        () => {},
-      );
+      prefetchSpeech(firstText, speechLang, 1.0, voiceSlot, "podcast");
     }
     prefetchUpcomingTurns(startIdx);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -800,9 +713,7 @@ function PodcastPlayerPageInner() {
       stopAudioEngine();
     }
     setSelectedWord({ word: clean, lineIdx, wordIdx, context });
-    if (prefs.sound) {
-      playVocabularyAudio(clean, lang, { key: `pod-word-${lineIdx}-${wordIdx}` });
-    }
+    playAudio(clean, { lang, key: `pod-word-${lineIdx}-${wordIdx}` });
   };
 
   if (query.isPending) {
@@ -1367,7 +1278,7 @@ function PodcastPlayerPageInner() {
                     <button
                       type="button"
                       aria-label={`استمع إلى ${v.term}`}
-                      onClick={() => playVocabularyAudio(v.term, lang, { key: `pod-hl-${i}` })}
+                      onClick={() => playAudio(v.term, { lang, key: `pod-hl-${i}` })}
                       className="grid size-8 place-items-center rounded-xl bg-secondary text-foreground"
                     >
                       <Volume2 className="size-3.5" />
@@ -1426,7 +1337,7 @@ function PodcastPlayerPageInner() {
                     onClick={() => {
                       const wKey = `pod-popup-${selectedWord.word}`;
                       if (speech.isPlaying && speech.activeKey === wKey) stopAllSpeech();
-                      else playVocabularyAudio(selectedWord.word, lang, { key: wKey });
+                      else playAudio(selectedWord.word, { lang, key: wKey });
                     }}
                     className="h-8 gap-1 rounded-lg px-2.5 text-[11px] whitespace-nowrap"
                   >

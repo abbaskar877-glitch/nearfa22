@@ -21,7 +21,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { isWordInNotebook, saveWordToNotebook } from "../lib/notebookStore";
-import { getLangInfo, getLocalizedLangName, playVocabularyAudio, speak, usePrefs } from "../lib/prefs";
+import { getLangInfo, getLocalizedLangName, playAudio, usePrefs } from "../lib/prefs";
 import { RTL_LANGS } from "../lib/questions";
 import { cn } from "../lib/utils";
 
@@ -1029,7 +1029,7 @@ export function VisionVocabPage() {
               </div>
               <button
                 type="button"
-                onClick={() => speak(result.sceneTitleTarget, lang)}
+                onClick={() => playAudio(result.sceneTitleTarget, { lang })}
                 aria-label="استماع للعنوان"
                 className="grid size-11 shrink-0 place-items-center rounded-2xl bg-muted text-foreground transition active:scale-90"
               >
@@ -1092,7 +1092,7 @@ export function VisionVocabPage() {
                     >
                       <button
                         type="button"
-                        onClick={() => playVocabularyAudio(item.word, lang)}
+                        onClick={() => playAudio(item.word, { lang })}
                         aria-label={`استماع: ${item.word}`}
                         className="grid size-10 place-items-center rounded-xl bg-muted text-foreground transition active:scale-90"
                       >
@@ -1183,7 +1183,7 @@ export function VisionVocabPage() {
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => playVocabularyAudio(rw.word, lang)}
+                                onClick={() => playAudio(rw.word, { lang })}
                                 aria-label={`استماع: ${rw.word}`}
                                 className="grid size-8 place-items-center rounded-lg bg-background text-foreground transition active:scale-90"
                               >
@@ -1237,7 +1237,7 @@ export function VisionVocabPage() {
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => speak(sent.text, lang)}
+                                onClick={() => playAudio(sent.text, { lang })}
                                 aria-label="استماع للجملة"
                                 className="grid size-9 place-items-center rounded-xl bg-background text-foreground transition active:scale-90"
                               >
@@ -1297,7 +1297,7 @@ export function VisionVocabPage() {
                     <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => speak(sent.text, lang)}
+                        onClick={() => playAudio(sent.text, { lang })}
                         aria-label="استماع للجملة"
                         className="grid size-9 place-items-center rounded-xl bg-muted text-foreground transition active:scale-90"
                       >

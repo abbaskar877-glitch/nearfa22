@@ -28,16 +28,18 @@ import {
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../components/ui/button";
 import {
-  fetchNeuralTtsBlobUrl,
   getLangInfo,
   getLocalizedLangName,
   normalizeSpeechLangKey,
+  playAudio,
+  prefetchSpeech,
   SPEECH_LOCALE,
   stopAllSpeech,
+  unlockAudioPlayback,
   usePrefs,
 } from "../lib/prefs";
 import { sfx } from "../lib/questions";
-import { notifyAudioOffline, waitForAudioCanPlayThrough } from "../utils/audioEngine";
+import { notifyAudioOffline } from "../utils/audioEngine";
 import {
   speakingVideoDetailQuery,
   speakingVideosCatalogQuery,
@@ -202,19 +204,7 @@ export function SpeakingVideoPlayerPage() {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    if (audioRef.current) {
-      const audio = audioRef.current;
-      audioRef.current = null;
-      audio.onended = null;
-      audio.onerror = null;
-      try {
-        audio.pause();
-        audio.removeAttribute("src");
-        audio.load();
-      } catch {
-        // ignore
-      }
-    }
+    audioRef.current = null;
     stopAllSpeech();
     setIsPlayingScene(false);
     setSpeakingSpeaker(null);
@@ -279,46 +269,31 @@ export function SpeakingVideoPlayerPage() {
       setSpeakingSpeaker(line.speaker);
       setCurrentPlayingRate(rate);
 
-      try {
-        const speakerVoice = line.speaker === "B" ? "f1" : "m1";
-        const ttsRate = rate <= 0.68 ? 0.65 : rate <= 0.8 ? 0.78 : 0.9;
-        const blobUrl = await fetchNeuralTtsBlobUrl(line.text, lang, ttsRate, speakerVoice);
-        if (playTokenRef.current !== token) return false;
+      const speakerVoice = line.speaker === "B" ? "f1" : "m1";
+      const safeRate = Math.min(1.6, Math.max(0.55, rate));
 
-        return await new Promise<boolean>((resolve) => {
-          const audio = new Audio(blobUrl);
-          audio.preload = "auto";
-          audio.preservesPitch = true;
-          audio.playbackRate = Math.min(1.6, Math.max(0.55, rate));
-          audioRef.current = audio;
-
-          audio.onended = () => {
-            if (audioRef.current === audio) audioRef.current = null;
+      return await new Promise<boolean>((resolve) => {
+        playAudio(line.text, {
+          lang,
+          rate: safeRate,
+          exactRate: true,
+          voice: speakerVoice,
+          key: `sv-line-${line.speaker}-${line.text.slice(0, 24)}`,
+          onElement: (audio) => {
+            if (playTokenRef.current !== token) return;
+            audioRef.current = audio;
+          },
+          onEnd: () => {
+            audioRef.current = null;
             resolve(playTokenRef.current === token);
-          };
-          audio.onerror = () => {
-            if (audioRef.current === audio) audioRef.current = null;
-            notifyAudioOffline();
+          },
+          onError: () => {
+            audioRef.current = null;
+            if (playTokenRef.current === token) notifyAudioOffline();
             resolve(false);
-          };
-          void waitForAudioCanPlayThrough(audio)
-            .then(() => {
-              if (playTokenRef.current !== token) {
-                resolve(false);
-                return;
-              }
-              return audio.play();
-            })
-            .catch(() => {
-              if (audioRef.current === audio) audioRef.current = null;
-              notifyAudioOffline();
-              resolve(false);
-            });
+          },
         });
-      } catch {
-        if (playTokenRef.current === token) notifyAudioOffline();
-        return false;
-      }
+      });
     },
     [lang],
   );
@@ -330,6 +305,7 @@ export function SpeakingVideoPlayerPage() {
       const line = lesson.lines[idx];
       if (!line) return;
 
+      unlockAudioPlayback();
       stopStagePlayback();
       const myToken = ++playTokenRef.current;
       setActiveLineIdx(idx);
@@ -365,6 +341,7 @@ export function SpeakingVideoPlayerPage() {
   const playFullScene = useCallback(
     async (startIdx = 0) => {
       if (!lesson || lesson.lines.length === 0) return;
+      unlockAudioPlayback();
       stopStagePlayback();
       const myToken = ++playTokenRef.current;
       setIsPlayingScene(true);
@@ -372,7 +349,7 @@ export function SpeakingVideoPlayerPage() {
       // Prefetch first lines for smooth playback
       for (const l of lesson.lines.slice(startIdx, startIdx + 3)) {
         const spVoice = l.speaker === "B" ? "f1" : "m1";
-        void fetchNeuralTtsBlobUrl(l.text, lang, 0.9, spVoice).catch(() => {});
+        prefetchSpeech(l.text, lang, 1.0, spVoice);
       }
 
       for (let i = startIdx; i < lesson.lines.length; i++) {
@@ -383,7 +360,7 @@ export function SpeakingVideoPlayerPage() {
         if (i + 1 < lesson.lines.length) {
           const nextLine = lesson.lines[i + 1];
           const spVoice = nextLine.speaker === "B" ? "f1" : "m1";
-          void fetchNeuralTtsBlobUrl(nextLine.text, lang, 0.9, spVoice).catch(() => {});
+          prefetchSpeech(nextLine.text, lang, 1.0, spVoice);
         }
 
         if (progressiveMode) {

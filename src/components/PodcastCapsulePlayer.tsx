@@ -22,12 +22,13 @@ import {
   type PodcastEpisodeSummary,
 } from "../lib/podcasts";
 import {
-  fetchNeuralTtsBlobUrl,
+  playAudio,
+  prefetchSpeech,
   SPEECH_LOCALE,
   stopAllSpeech,
+  unlockAudioPlayback,
 } from "../lib/prefs";
 import { podcastEpisodeQuery } from "../lib/queries";
-import { buildOnlineTtsUrl } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
 const CAPSULE_SELECTION_PREFIX = "lugha-capsule-podcast-v1";
@@ -218,7 +219,6 @@ export function PodcastCapsulePlayer({
   const [audioError, setAudioError] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const playerAudioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const runIdRef = useRef(0);
   const isPlayingRef = useRef(false);
@@ -251,17 +251,7 @@ export function PodcastCapsulePlayer({
     }
     if (audioRef.current) {
       const a = audioRef.current;
-      a.onplay = null;
       a.ontimeupdate = null;
-      a.onended = null;
-      a.onerror = null;
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch {
-        // ignore
-      }
       audioRef.current = null;
     }
     stopAllSpeech();
@@ -418,94 +408,51 @@ export function PodcastCapsulePlayer({
         const nextLine = fullEp.lines[lineIdx + 1];
         if (nextLine && nextLine.text.trim()) {
           const nextSlot = nextLine.speaker === "a" ? "m1" : "f1";
-          void fetchNeuralTtsBlobUrl(
-            nextLine.text,
-            speechLang,
-            1.0,
-            nextSlot,
-            "podcast",
-          ).catch(() => {});
+          prefetchSpeech(nextLine.text, speechLang, 1.0, nextSlot, "podcast");
         }
 
         const voiceSlot = line.speaker === "a" ? "m1" : "f1";
         setIsBuffering(true);
-        let playSrc: string | null = null;
-        try {
-          playSrc = await fetchNeuralTtsBlobUrl(
-            line.text,
-            speechLang,
-            1.0,
-            voiceSlot,
-            "podcast",
-          );
-        } catch {
-          try {
-            playSrc = await fetchNeuralTtsBlobUrl(
-              line.text,
-              speechLang,
-              1.0,
-              voiceSlot,
-              "default",
-            );
-          } catch {
-            // Direct streaming fallback via same-origin /api/tts
-            playSrc = buildOnlineTtsUrl(line.text, speechLang, voiceSlot, "podcast");
-          }
-        }
-
-        if (runIdRef.current !== myRun || !isPlayingRef.current) return;
-        setIsBuffering(false);
-
-        if (!playSrc) {
-          stopEngine(false);
-          setAudioError("تعذر تشغيل الصوت الآن. افتح الحلقة أو أعد المحاولة.");
-          return;
-        }
-
-        const audio = playerAudioRef.current ?? new Audio();
-        playerAudioRef.current = audio;
-        audio.onplay = null;
-        audio.ontimeupdate = null;
-        audio.onended = null;
-        audio.onerror = null;
-        audio.preload = "auto";
-        audio.muted = false;
-        audio.src = playSrc;
-        audioRef.current = audio;
-
         const spanSec = Math.max(1, line.endSec - line.startSec);
-        audio.ontimeupdate = () => {
-          if (runIdRef.current !== myRun || audioRef.current !== audio) return;
-          const dur =
-            Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : spanSec;
-          const frac = Math.min(1, Math.max(0, audio.currentTime / Math.max(0.25, dur)));
-          setElapsedSec(Math.min(fullEp.durationSec, line.startSec + spanSec * frac));
-        };
 
-        audio.onended = () => {
-          if (audioRef.current === audio) audioRef.current = null;
-          if (runIdRef.current !== myRun || !isPlayingRef.current) return;
-          timerRef.current = window.setTimeout(() => {
-            if (runIdRef.current === myRun && isPlayingRef.current) {
-              void playLine(lineIdx + 1);
-            }
-          }, 180);
-        };
-
-        audio.onerror = () => {
-          if (audioRef.current === audio) audioRef.current = null;
-          if (runIdRef.current !== myRun) return;
-          stopEngine(false);
-          setAudioError("توقف الصوت مؤقتاً. اضغط تشغيل للمتابعة.");
-        };
-
-        try {
-          await audio.play();
-        } catch {
-          if (runIdRef.current !== myRun) return;
-          stopEngine(false);
-          setAudioError("اضغط تشغيل لبدء الصوت في المتصفح.");
-        }
+        playAudio(line.text, {
+          lang: speechLang,
+          rate: 1.0,
+          exactRate: true,
+          voice: voiceSlot,
+          style: "podcast",
+          key: `capsule-podcast-${fullEp.id}-${lineIdx}`,
+          onStart: () => {
+            if (runIdRef.current !== myRun) return;
+            setIsBuffering(false);
+          },
+          onElement: (audio) => {
+            if (runIdRef.current !== myRun || !isPlayingRef.current) return;
+            audioRef.current = audio;
+            audio.ontimeupdate = () => {
+              if (runIdRef.current !== myRun || audioRef.current !== audio) return;
+              const dur =
+                Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : spanSec;
+              const frac = Math.min(1, Math.max(0, audio.currentTime / Math.max(0.25, dur)));
+              setElapsedSec(Math.min(fullEp.durationSec, line.startSec + spanSec * frac));
+            };
+          },
+          onEnd: () => {
+            if (audioRef.current) audioRef.current = null;
+            if (runIdRef.current !== myRun || !isPlayingRef.current) return;
+            timerRef.current = window.setTimeout(() => {
+              if (runIdRef.current === myRun && isPlayingRef.current) {
+                void playLine(lineIdx + 1);
+              }
+            }, 180);
+          },
+          onError: () => {
+            if (audioRef.current) audioRef.current = null;
+            if (runIdRef.current !== myRun) return;
+            stopEngine(false);
+            setAudioError("توقف الصوت مؤقتاً. اضغط تشغيل للمتابعة.");
+          },
+        });
       };
 
       const clamped = Math.max(0, Math.min(fullEp.lines.length - 1, startLineIdx));
@@ -519,20 +466,7 @@ export function PodcastCapsulePlayer({
     if (isPlaying) {
       stopEngine();
     } else {
-      // Unlock HTMLAudioElement synchronously inside the user gesture for mobile/iframe autoplay
-      try {
-        if (!playerAudioRef.current) {
-          playerAudioRef.current = new Audio();
-        }
-        const el = playerAudioRef.current;
-        el.muted = true;
-        el.src =
-          "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-        const p = el.play();
-        if (p && typeof p.catch === "function") p.catch(() => {});
-      } catch {
-        // ignore unlock failure
-      }
+      unlockAudioPlayback();
       void playEpisodeFromLine(activeEpisode, currentLineIdxRef.current);
     }
   };
@@ -548,6 +482,7 @@ export function PodcastCapsulePlayer({
     activeEpisodeRef.current = null;
     setElapsedSec(0);
     if (wasPlaying) {
+      unlockAudioPlayback();
       void playEpisodeFromLine(next, 0);
     }
   };
@@ -565,6 +500,7 @@ export function PodcastCapsulePlayer({
       }
       currentLineIdxRef.current = targetIdx;
       if (isPlaying && activeEpisode) {
+        unlockAudioPlayback();
         void playEpisodeFromLine(activeEpisode, targetIdx);
       }
     } else if (activeEpisode) {
@@ -574,6 +510,7 @@ export function PodcastCapsulePlayer({
       );
       currentLineIdxRef.current = approx;
       if (isPlaying) {
+        unlockAudioPlayback();
         void playEpisodeFromLine(activeEpisode, approx);
       }
     }

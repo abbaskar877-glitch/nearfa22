@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Eye, RotateCcw, Snail, Sparkles, Square, Volume2 } from "lucide-react";
-import { speak, stopAllSpeech, useSpeechPlayback } from "../lib/prefs";
+import { playAudio, stopAllSpeech, useSpeechPlayback } from "../lib/prefs";
 import {
   createSeededRng,
   RTL_LANGS,
@@ -35,7 +35,7 @@ export function SpeakButton({
     <button
       type="button"
       aria-label={active ? "إيقاف" : label}
-      onClick={() => (active ? stopAllSpeech() : speak(text, lang, 0.9, key))}
+      onClick={() => (active ? stopAllSpeech() : playAudio(text, { lang, rate: 0.9, key }))}
       className={cn(
         "grid shrink-0 place-items-center rounded-full transition active:scale-90",
         active
@@ -318,7 +318,7 @@ function MatchView({
       if (side === "a") {
         setSelLeft(item);
         setSelRight(null);
-        speak(item.target, lang);
+        playAudio(item.target, { lang });
       } else {
         setSelLeft(null);
         setSelRight(item);
@@ -327,7 +327,7 @@ function MatchView({
     }
 
     if (side === "a") {
-      speak(item.target, lang);
+      playAudio(item.target, { lang });
       if (selRight) {
         checkPair(item, selRight);
       } else {
@@ -418,7 +418,7 @@ export function QuestionView({
   useEffect(() => {
     if (!autoSpeakTarget) return;
     const key = `qv-${autoSpeakTarget.slice(0, 80)}`;
-    const timer = setTimeout(() => speak(autoSpeakTarget, lang, 0.9, key), 250);
+    const timer = setTimeout(() => playAudio(autoSpeakTarget, { lang, rate: 0.9, key }), 250);
     return () => clearTimeout(timer);
   }, [seed, q.kind, autoSpeakTarget, lang]);
 
@@ -522,7 +522,7 @@ export function QuestionView({
               type="button"
               aria-label="ببطء"
               title="ببطء"
-              onClick={() => speak(q.item.target, lang, 0.5, `qv-slow-${q.item.target.slice(0, 60)}`)}
+              onClick={() => playAudio(q.item.target, { lang, rate: 0.5, key: `qv-slow-${q.item.target.slice(0, 60)}` })}
               className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground transition active:scale-90"
             >
               <Snail className="size-5" />
@@ -540,7 +540,7 @@ export function QuestionView({
               type="button"
               aria-label="إعادة"
               title="إعادة"
-              onClick={() => speak(q.item.target, lang, 0.9, `qv-${q.item.target.slice(0, 80)}`)}
+              onClick={() => playAudio(q.item.target, { lang, rate: 0.9, key: `qv-${q.item.target.slice(0, 80)}` })}
               className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground transition active:scale-90"
             >
               <RotateCcw className="size-4" />
