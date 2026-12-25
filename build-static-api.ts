@@ -853,24 +853,32 @@ async function main() {
         storyTitles: boolean;
         stories: string[];
         illustratedStories: string[];
+        pathStories: string[];
+        oxfordStories: string[];
       }
     > = {};
     const looseLangCacheDir = path.join(DATA_DIR, 'lang-cache');
+    const loosePathStoriesDir = path.join(DATA_DIR, 'path-stories');
+    const looseOxfordStoriesDir = path.join(DATA_DIR, 'oxford-stories');
     const allLangs = new Set<string>(langFiles.keys());
-    if (fs.existsSync(looseLangCacheDir)) {
-      for (const name of fs.readdirSync(looseLangCacheDir)) {
+    const addSubdirLangs = (baseDir: string) => {
+      if (!fs.existsSync(baseDir)) return;
+      for (const name of fs.readdirSync(baseDir)) {
         if (!name || name.includes('.') || name === 'cartoon-glosses' || name === 'cartoon-glosses-v2' || name === 'en') {
           continue;
         }
         try {
-          if (fs.statSync(path.join(looseLangCacheDir, name)).isDirectory()) {
+          if (fs.statSync(path.join(baseDir, name)).isDirectory()) {
             allLangs.add(name);
           }
         } catch {
           // ignore
         }
       }
-    }
+    };
+    addSubdirLangs(looseLangCacheDir);
+    addSubdirLangs(loosePathStoriesDir);
+    addSubdirLangs(looseOxfordStoriesDir);
 
     const readJsonOrBrFile = (basePathNoExt: string): Buffer | null => {
       try {
@@ -910,6 +918,8 @@ async function main() {
         storyTitles: false,
         stories: [] as string[],
         illustratedStories: [] as string[],
+        pathStories: [] as string[],
+        oxfordStories: [] as string[],
       };
 
       const wordsKey = `lang-cache/${lang}/words.json.br`;
@@ -1012,12 +1022,86 @@ async function main() {
         }
       }
 
+      const psLangDir = path.join(loosePathStoriesDir, lang);
+      if (fs.existsSync(psLangDir)) {
+        const psMap: Record<string, Record<string, unknown>> = {};
+        for (const fname of fs.readdirSync(psLangDir).sort()) {
+          if (!/^unit-\d+\.json(\.br)?$/i.test(fname)) continue;
+          const baseNoExt = path.join(psLangDir, fname.replace(/\.br$/i, ''));
+          const rawBuf = readJsonOrBrFile(baseNoExt);
+          if (!rawBuf) continue;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(rawBuf.toString('utf8')) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          const unitId = parsed?.unitId;
+          const lines = parsed?.lines;
+          if ((typeof unitId === 'number' || typeof unitId === 'string') && Array.isArray(lines) && lines.length > 0) {
+            const key = String(unitId);
+            const rawProns = Array.isArray(parsed.baseProns) ? (parsed.baseProns as string[]) : [];
+            psMap[key] = {
+              ...parsed,
+              baseProns: lines.map((line, idx) =>
+                ensureStaticDefaultPron(lang, String(line ?? ''), String(rawProns[idx] ?? '')),
+              ),
+            };
+            entry.pathStories.push(key);
+          }
+        }
+        if (entry.pathStories.length > 0) {
+          track(writeGzJson(`langs/${lang}/path-stories.gzbin`, psMap));
+        }
+      }
+
+      const oxLangDir = path.join(looseOxfordStoriesDir, lang);
+      if (fs.existsSync(oxLangDir)) {
+        const oxMap: Record<string, Record<string, unknown>> = {};
+        for (const fname of fs.readdirSync(oxLangDir).sort()) {
+          if (!/^ox-[a-z0-9]+-g\d+\.json(\.br)?$/i.test(fname)) continue;
+          const baseNoExt = path.join(oxLangDir, fname.replace(/\.br$/i, ''));
+          const rawBuf = readJsonOrBrFile(baseNoExt);
+          if (!rawBuf) continue;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(rawBuf.toString('utf8')) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          const levelId = parsed?.levelId;
+          const groupIdx = parsed?.groupIdx;
+          const lines = parsed?.lines;
+          if (
+            typeof levelId === 'string' &&
+            (typeof groupIdx === 'number' || typeof groupIdx === 'string') &&
+            Array.isArray(lines) &&
+            lines.length > 0
+          ) {
+            const key = `${levelId}:${groupIdx}`;
+            const rawProns = Array.isArray(parsed.baseProns) ? (parsed.baseProns as string[]) : [];
+            oxMap[key] = {
+              ...parsed,
+              baseProns: lines.map((line, idx) =>
+                ensureStaticDefaultPron(lang, String(line ?? ''), String(rawProns[idx] ?? '')),
+              ),
+            };
+            entry.oxfordStories.push(key);
+          }
+        }
+        if (entry.oxfordStories.length > 0) {
+          track(writeGzJson(`langs/${lang}/oxford-stories.gzbin`, oxMap));
+        }
+      }
+
       if (
         entry.words ||
         entry.translations ||
         entry.storyTitles ||
         entry.stories.length > 0 ||
-        entry.illustratedStories.length > 0
+        entry.illustratedStories.length > 0 ||
+        entry.pathStories.length > 0 ||
+        entry.oxfordStories.length > 0
       ) {
         manifest[lang] = entry;
       }

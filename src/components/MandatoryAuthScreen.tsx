@@ -6,19 +6,25 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   LoaderCircle,
   Lock,
   Mail,
+  Search,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NiRobot } from "./NiRobot";
+import { prefetchUiLanguageBundle } from "./UiTranslator";
 import {
   detectInAppBrowser,
   REDIRECT_ERROR_SESSION_KEY,
   useAuth,
 } from "../lib/auth";
 import type { NiMood } from "../lib/niCompanion";
+import { usePrefs } from "../lib/prefs";
+import { getUiLangInfo, searchUiLanguages, UI_LANGUAGES } from "../lib/uiLanguages";
 import { cn } from "../lib/utils";
 
 interface TopRoamerState {
@@ -49,6 +55,24 @@ function pickTopStageX(stageW: number, side: "left" | "right" | "any"): number {
 
 export function MandatoryAuthScreen() {
   const { signInWithGoogle, signInWithEmail, sendPasswordReset } = useAuth();
+  const [prefs, updatePrefs] = usePrefs();
+
+  const activeUiCode = (prefs.uiLang || "ar").trim().toLowerCase();
+  const activeUiInfo = getUiLangInfo(activeUiCode);
+  const isEn = activeUiCode === "en" || activeUiCode.startsWith("en-");
+  const isRtl = activeUiInfo.dir === "rtl";
+  const isOtherSelected = activeUiCode !== "ar" && !isEn;
+
+  const [showLangModal, setShowLangModal] = useState(false);
+  const [langQuery, setLangQuery] = useState("");
+  const filteredLanguages = searchUiLanguages(langQuery);
+
+  const handleSelectUiLang = (code: string) => {
+    updatePrefs({ uiLang: code });
+    void prefetchUiLanguageBundle(code);
+    setShowLangModal(false);
+    setLangQuery("");
+  };
 
   const [showLegacyEmail, setShowLegacyEmail] = useState(false);
   const [email, setEmail] = useState("");
@@ -353,7 +377,7 @@ export function MandatoryAuthScreen() {
 
   return (
     <div
-      dir="rtl"
+      dir={activeUiInfo.dir}
       className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-x-hidden bg-[#FAF6EE] px-4 py-6 text-[#3B2518] selection:bg-[#9E6E46]/20"
       style={{ colorScheme: "light" }}
     >
@@ -376,13 +400,77 @@ export function MandatoryAuthScreen() {
       </div>
 
       <div className="relative z-10 w-full max-w-[430px]">
+        {/* Top App Language Selector */}
+        <div
+          aria-label={isEn ? "Choose language" : "اختيار اللغة"}
+          className="mb-3 flex flex-wrap items-center justify-center gap-1.5"
+        >
+          <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3]/95 p-1 shadow-[0_8px_22px_-16px_rgba(59,37,24,0.45)] backdrop-blur-xs">
+            <button
+              type="button"
+              data-no-ui-translate="true"
+              onClick={() => handleSelectUiLang("ar")}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition active:scale-95",
+                activeUiCode === "ar"
+                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
+                  : "text-[#5B4030] hover:bg-[#EFE6D5]",
+              )}
+            >
+              <span>🇮🇶</span>
+              <span>العربية</span>
+            </button>
+            <button
+              type="button"
+              data-no-ui-translate="true"
+              onClick={() => handleSelectUiLang("en")}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition active:scale-95",
+                isEn
+                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
+                  : "text-[#5B4030] hover:bg-[#EFE6D5]",
+              )}
+            >
+              <span>🇺🇸</span>
+              <span>English</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowLangModal(true)}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition active:scale-95",
+                isOtherSelected
+                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
+                  : "text-[#5B4030] hover:bg-[#EFE6D5]",
+              )}
+            >
+              {isOtherSelected ? (
+                <span data-no-ui-translate="true" className="inline-flex items-center gap-1">
+                  <span>{activeUiInfo.flag}</span>
+                  <span className="max-w-[96px] truncate">{activeUiInfo.native}</span>
+                </span>
+              ) : (
+                <>
+                  <Globe className="size-3.5" />
+                  <span data-no-ui-translate="true">
+                    {isEn ? "More" : "المزيد"}
+                  </span>
+                </>
+              )}
+              <ChevronDown className="size-3 opacity-80" />
+            </button>
+          </div>
+        </div>
+
         <header className="mb-1 text-center">
           <div className="inline-flex items-center gap-2.5">
             <span className="font-display text-2xl font-extrabold tracking-tight text-[#3B2518]">
               nearfa
             </span>
             <span className="h-4 w-px bg-[#9E6E46]/45" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#755B4A]">تعلّم اللغات بذكاء</span>
+            <span className="text-xs font-semibold text-[#755B4A]">
+              {isEn ? "Learn languages smartly" : "تعلّم اللغات بذكاء"}
+            </span>
           </div>
         </header>
 
@@ -415,10 +503,12 @@ export function MandatoryAuthScreen() {
         <section className="rounded-[28px] border border-[#9E6E46]/40 bg-[#F7F1E3] p-5 sm:p-6 shadow-[0_24px_60px_-28px_rgba(59,37,24,0.32)]">
           <div className="mb-5 text-center">
             <h1 className="font-display text-[23px] font-extrabold leading-snug tracking-tight text-[#3B2518]">
-              الدخول بحساب Google الحقيقي
+              {isEn ? "Sign in with Google" : "الدخول بحساب Google الحقيقي"}
             </h1>
             <p className="mt-2 text-[13px] leading-relaxed text-[#755B4A]">
-              لحماية تقدّمك ومستواك ومنع الحسابات الوهمية، يتم الدخول وإنشاء الحساب حصرياً عبر حساب Google الموثّق بضغطة واحدة.
+              {isEn
+                ? "To protect your progress and prevent fake accounts, sign-in and account creation use your verified Google account in one tap."
+                : "لحماية تقدّمك ومستواك ومنع الحسابات الوهمية، يتم الدخول وإنشاء الحساب حصرياً عبر حساب Google الموثّق بضغطة واحدة."}
             </p>
           </div>
 
@@ -427,9 +517,15 @@ export function MandatoryAuthScreen() {
               <div className="flex items-start gap-2">
                 <ExternalLink className="mt-0.5 size-4 shrink-0 text-[#8C5E3A]" />
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold">افتح التطبيق في Safari أو Chrome للدخول عبر Google</p>
+                  <p className="font-bold">
+                    {isEn
+                      ? "Open in Safari or Chrome to sign in with Google"
+                      : "افتح التطبيق في Safari أو Chrome للدخول عبر Google"}
+                  </p>
                   <p className="mt-1 text-[#6E523F]">
-                    متصفح {inAppInfo.name} قد يمنع نافذة حسابات Google. انسخ الرابط وافتحه في المتصفح الأساسي لعرض حساباتك والدخول فوراً.
+                    {isEn
+                      ? `${inAppInfo.name} browser may block Google sign-in. Copy the link and open it in your main browser.`
+                      : `متصفح ${inAppInfo.name} قد يمنع نافذة حسابات Google. انسخ الرابط وافتحه في المتصفح الأساسي لعرض حساباتك والدخول فوراً.`}
                   </p>
                   <button
                     type="button"
@@ -437,7 +533,15 @@ export function MandatoryAuthScreen() {
                     className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95"
                   >
                     {copiedUrl ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                    <span>{copiedUrl ? "تم نسخ الرابط" : "نسخ الرابط لفتحه في Safari / Chrome"}</span>
+                    <span>
+                      {copiedUrl
+                        ? isEn
+                          ? "Link copied"
+                          : "تم نسخ الرابط"
+                        : isEn
+                          ? "Copy link for Safari / Chrome"
+                          : "نسخ الرابط لفتحه في Safari / Chrome"}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -467,7 +571,7 @@ export function MandatoryAuthScreen() {
                     onClick={() => void handleGoogleSignIn()}
                     className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95 disabled:opacity-60"
                   >
-                    <span>المتابعة بحساب Google</span>
+                    <span>{isEn ? "Continue with Google" : "المتابعة بحساب Google"}</span>
                   </button>
                 )}
                 {isUnauthorizedDomainError && currentHost && (
@@ -477,7 +581,7 @@ export function MandatoryAuthScreen() {
                     className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#7B2323] px-3 text-[11px] font-bold text-white transition active:scale-95"
                   >
                     {copiedHost ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    <span>{copiedHost ? "تم النسخ" : `نسخ ${currentHost}`}</span>
+                    <span>{copiedHost ? (isEn ? "Copied" : "تم النسخ") : isEn ? `Copy ${currentHost}` : `نسخ ${currentHost}`}</span>
                   </button>
                 )}
                 {inAppInfo.isInApp && (
@@ -487,7 +591,15 @@ export function MandatoryAuthScreen() {
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#7B2323]/30 bg-white/80 px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95"
                   >
                     {copiedUrl ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    <span>{copiedUrl ? "تم النسخ" : "نسخ الرابط لفتحه في Safari / Chrome"}</span>
+                    <span>
+                      {copiedUrl
+                        ? isEn
+                          ? "Copied"
+                          : "تم النسخ"
+                        : isEn
+                          ? "Copy link for Safari / Chrome"
+                          : "نسخ الرابط لفتحه في Safari / Chrome"}
+                    </span>
                   </button>
                 )}
               </div>
@@ -534,7 +646,13 @@ export function MandatoryAuthScreen() {
               </span>
             )}
             <span>
-              {busyGoogle ? "جارٍ فتح حسابات Google..." : "المتابعة بحساب Google"}
+              {busyGoogle
+                ? isEn
+                  ? "Opening Google accounts..."
+                  : "جارٍ فتح حسابات Google..."
+                : isEn
+                  ? "Continue with Google"
+                  : "المتابعة بحساب Google"}
             </span>
           </button>
 
@@ -542,11 +660,19 @@ export function MandatoryAuthScreen() {
           <div className="mt-4 grid grid-cols-1 gap-2 rounded-2xl border border-[#9E6E46]/25 bg-[#EFE6D5]/65 p-3.5 text-[11.5px] font-medium text-[#5B4030]">
             <div className="flex items-center gap-2">
               <ShieldCheck className="size-4 shrink-0 text-[#3E7B58]" />
-              <span>بريد حقيقي وموثّق من Google فقط — بدون حسابات وهمية</span>
+              <span>
+                {isEn
+                  ? "Real verified Google email only — no fake accounts"
+                  : "بريد حقيقي وموثّق من Google فقط — بدون حسابات وهمية"}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <Check className="size-4 shrink-0 text-[#3E7B58]" />
-              <span>حفظ تلقائي للمستوى والصور والتقدّم على كل أجهزتك</span>
+              <span>
+                {isEn
+                  ? "Automatic sync for your level, photos, and progress on all devices"
+                  : "حفظ تلقائي للمستوى والصور والتقدّم على كل أجهزتك"}
+              </span>
             </div>
           </div>
 
@@ -561,7 +687,11 @@ export function MandatoryAuthScreen() {
               }}
               className="flex w-full items-center justify-center gap-1.5 rounded-xl py-1.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
             >
-              <span>لديك حساب سابق بكلمة مرور؟ (دخول فقط)</span>
+              <span>
+                {isEn
+                  ? "Have an older password account? (Sign in only)"
+                  : "لديك حساب سابق بكلمة مرور؟ (دخول فقط)"}
+              </span>
               <ChevronDown
                 className={cn(
                   "size-3.5 transition-transform",
@@ -573,7 +703,9 @@ export function MandatoryAuthScreen() {
             {showLegacyEmail && (
               <form onSubmit={handleLegacyEmailSubmit} method="post" className="mt-3 space-y-3">
                 <p className="rounded-xl border border-[#9E6E46]/25 bg-[#FAF6EE] px-3 py-2 text-[11px] leading-relaxed text-[#755B4A]">
-                  مخصّص فقط لاستعادة الحسابات القديمة التي أنشئت بكلمة مرور مسبقاً. لا يمكن إنشاء حسابات جديدة بالبريد العادي.
+                  {isEn
+                    ? "Only for recovering older accounts created with a password. New accounts cannot be created with email/password."
+                    : "مخصّص فقط لاستعادة الحسابات القديمة التي أنشئت بكلمة مرور مسبقاً. لا يمكن إنشاء حسابات جديدة بالبريد العادي."}
                 </p>
 
                 <div>
@@ -581,10 +713,10 @@ export function MandatoryAuthScreen() {
                     htmlFor="nearfa-auth-email"
                     className="mb-1.5 block text-xs font-bold text-[#4A3222]"
                   >
-                    البريد الإلكتروني
+                    {isEn ? "Email address" : "البريد الإلكتروني"}
                   </label>
                   <div className="relative">
-                    <Mail className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                    <Mail className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
                     <input
                       id="nearfa-auth-email"
                       name="username"
@@ -599,7 +731,7 @@ export function MandatoryAuthScreen() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="h-11 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-10 pl-3.5 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                      className="h-11 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-3.5 pl-10 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -610,7 +742,7 @@ export function MandatoryAuthScreen() {
                       htmlFor="nearfa-auth-password"
                       className="text-xs font-bold text-[#4A3222]"
                     >
-                      كلمة المرور
+                      {isEn ? "Password" : "كلمة المرور"}
                     </label>
                     <button
                       type="button"
@@ -618,11 +750,17 @@ export function MandatoryAuthScreen() {
                       onClick={() => void handleForgotPassword()}
                       className="text-[11px] font-bold text-[#8C5E3A] hover:underline disabled:opacity-60"
                     >
-                      {busyReset ? "جارٍ الإرسال..." : "نسيت كلمة المرور؟"}
+                      {busyReset
+                        ? isEn
+                          ? "Sending..."
+                          : "جارٍ الإرسال..."
+                        : isEn
+                          ? "Forgot password?"
+                          : "نسيت كلمة المرور؟"}
                     </button>
                   </div>
                   <div className="relative">
-                    <Lock className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
+                    <Lock className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
                     <input
                       id="nearfa-auth-password"
                       name="password"
@@ -639,8 +777,16 @@ export function MandatoryAuthScreen() {
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                      className="absolute top-1/2 left-3 -translate-y-1/2 text-[#755B4A] hover:text-[#3B2518]"
+                      aria-label={
+                        showPassword
+                          ? isEn
+                            ? "Hide password"
+                            : "إخفاء كلمة المرور"
+                          : isEn
+                            ? "Show password"
+                            : "إظهار كلمة المرور"
+                      }
+                      className="absolute top-1/2 right-3 -translate-y-1/2 text-[#755B4A] hover:text-[#3B2518]"
                     >
                       {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
@@ -653,13 +799,123 @@ export function MandatoryAuthScreen() {
                   className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#4A3222]/30 bg-[#EFE6D5] px-4 text-xs font-extrabold text-[#3B2518] transition hover:bg-[#E7DAC3] active:scale-[0.985] disabled:opacity-70"
                 >
                   {busySubmit && <LoaderCircle className="size-4 animate-spin" />}
-                  <span>{busySubmit ? "جارٍ الدخول..." : "دخول إلى حسابي السابق"}</span>
+                  <span>
+                    {busySubmit
+                      ? isEn
+                        ? "Signing in..."
+                        : "جارٍ الدخول..."
+                      : isEn
+                        ? "Sign in to existing account"
+                        : "دخول إلى حسابي السابق"}
+                  </span>
                 </button>
               </form>
             )}
           </div>
         </section>
       </div>
+
+      {/* All App Languages Picker Modal */}
+      {showLangModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEn ? "Select app language" : "اختر لغة التطبيق"}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#3B2518]/45 p-3 backdrop-blur-[2px] sm:items-center"
+          onClick={() => setShowLangModal(false)}
+        >
+          <div
+            dir={activeUiInfo.dir}
+            className="flex max-h-[82dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-[26px] border border-[#9E6E46]/40 bg-[#FAF6EE] text-[#3B2518] shadow-[0_28px_70px_-24px_rgba(59,37,24,0.55)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#9E6E46]/25 bg-[#F7F1E3] px-4 py-3.5">
+              <div className="flex items-center gap-2">
+                <Globe className="size-4 text-[#8C5E3A]" />
+                <h2 className="text-sm font-extrabold">
+                  {isEn
+                    ? `App Language (${UI_LANGUAGES.length})`
+                    : `لغة التطبيق (${UI_LANGUAGES.length})`}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLangModal(false)}
+                aria-label={isEn ? "Close" : "إغلاق"}
+                className="grid size-8 place-items-center rounded-xl text-[#5B4030] transition hover:bg-[#EFE6D5]"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="border-b border-[#9E6E46]/20 px-4 py-2.5">
+              <div className="relative">
+                <Search
+                  className={cn(
+                    "pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-[#8C5E3A]",
+                    isRtl ? "right-3" : "left-3",
+                  )}
+                />
+                <input
+                  type="search"
+                  autoFocus
+                  value={langQuery}
+                  onChange={(e) => setLangQuery(e.target.value)}
+                  placeholder={isEn ? "Search language or country..." : "ابحث عن اللغة أو البلد..."}
+                  className={cn(
+                    "h-10 w-full rounded-xl border border-[#9E6E46]/35 bg-[#F7F1E3] text-xs font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none",
+                    isRtl ? "pr-9 pl-3" : "pr-3 pl-9",
+                  )}
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2">
+              {filteredLanguages.length === 0 ? (
+                <p className="py-8 text-center text-xs font-medium text-[#755B4A]">
+                  {isEn ? "No matching language found." : "لم يتم العثور على لغة مطابقة."}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-1">
+                  {filteredLanguages.map((lang) => {
+                    const selected = activeUiCode === lang.code;
+                    return (
+                      <button
+                        key={lang.code}
+                        type="button"
+                        data-no-ui-translate="true"
+                        onClick={() => handleSelectUiLang(lang.code)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-start transition active:scale-[0.99]",
+                          selected
+                            ? "bg-[#4A3222] text-[#FAF6EE]"
+                            : "text-[#3B2518] hover:bg-[#EFE6D5]",
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="shrink-0 text-lg leading-none">{lang.flag}</span>
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-extrabold">{lang.native}</p>
+                            <p
+                              className={cn(
+                                "truncate text-[11px]",
+                                selected ? "text-[#EFE6D5]/85" : "text-[#755B4A]",
+                              )}
+                            >
+                              {isEn ? `${lang.nameEn} · ${lang.nameAr}` : `${lang.nameAr} · ${lang.nameEn}`}
+                            </p>
+                          </div>
+                        </div>
+                        {selected && <Check className="size-4 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
