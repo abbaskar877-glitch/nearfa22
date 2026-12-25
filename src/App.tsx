@@ -652,6 +652,8 @@ function AppShell() {
             <Route path="/dev" element={<LazyPages.DevEventsPage />} />
             <Route path="/dev/events" element={<LazyPages.DevEventsPage />} />
             <Route path="/dev/nir-pass" element={<LazyPages.DevNirPassPage />} />
+            <Route path="/courses" element={<LazyPages.CoursesPage />} />
+            <Route path="/courses/:courseId" element={<LazyPages.CourseDetailPage />} />
             <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </FeatureLockGate>

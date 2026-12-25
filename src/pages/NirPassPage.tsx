@@ -55,7 +55,7 @@ import { cn } from "../lib/utils";
 
 type NirPassPageTab = "track" | "missions";
 
-const GEM_IMG = assetUrl("/assets/aistudio/1798115625759_cd0aa159.png");
+const GEM_IMG = assetUrl("/assets/aistudio/1798115625759_cd0aa159.webp");
 
 function getChestAsset(mysteryTier?: string) {
   if (mysteryTier === "golden" || mysteryTier === "legend_vault") {

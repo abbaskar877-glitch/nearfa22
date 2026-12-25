@@ -57,7 +57,7 @@ import { getLangInfo, getLocalizedLangName, speak, usePrefs } from "../lib/prefs
 import { addOrUpdateReviewItem } from "../lib/reviewStore";
 import { cn } from "../lib/utils";
 
-const ARENA_BANNER_SRC = assetUrl("/src/assets/images/duel_arena_banner_1795861984276.jpg");
+const ARENA_BANNER_SRC = assetUrl("/src/assets/images/duel_arena_banner_1795861984276.webp");
 const AVATAR_CHALLENGER_SRC = assetUrl("/src/assets/images/duel_avatar_challenger_1795861984273.jpg");
 const AVATAR_BOT_SRC = assetUrl("/src/assets/images/duel_avatar_bot_1795861984756.jpg");
 const AVATAR_RIVAL_SRC = assetUrl("/src/assets/images/duel_avatar_rival_1795861985711.jpg");

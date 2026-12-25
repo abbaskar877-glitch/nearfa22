@@ -968,7 +968,7 @@ service cloud.firestore {
     }
 
     match /app_config/{docId} {
-      allow get: if docId == 'nir_pass' || docId == 'daily_missions';
+      allow get: if docId == 'nir_pass' || docId == 'daily_missions' || docId == 'sync_signals';
       allow list: if false;
       allow create, update: if isPrimaryAdmin()
         && (
@@ -1006,6 +1006,19 @@ service cloud.firestore {
             && incoming().uniformMilestones.size() <= 5
             && incoming().weeklyDays is list
             && incoming().weeklyDays.size() <= 7
+            && (!('updatedAtMs' in incoming()) || (incoming().updatedAtMs is int && incoming().updatedAtMs >= 0))
+            && incoming().updatedBy == request.auth.uid
+            && incoming().updatedAt == request.time)
+          ||
+          (docId == 'sync_signals'
+            && incoming().keys().hasOnly([
+              'broadcastsVersion', 'giftsVersion', 'supportVersion', 'eventsVersion',
+              'updatedAtMs', 'updatedBy', 'updatedAt'
+            ])
+            && (!('broadcastsVersion' in incoming()) || (incoming().broadcastsVersion is int && incoming().broadcastsVersion >= 0))
+            && (!('giftsVersion' in incoming()) || (incoming().giftsVersion is int && incoming().giftsVersion >= 0))
+            && (!('supportVersion' in incoming()) || (incoming().supportVersion is int && incoming().supportVersion >= 0))
+            && (!('eventsVersion' in incoming()) || (incoming().eventsVersion is int && incoming().eventsVersion >= 0))
             && (!('updatedAtMs' in incoming()) || (incoming().updatedAtMs is int && incoming().updatedAtMs >= 0))
             && incoming().updatedBy == request.auth.uid
             && incoming().updatedAt == request.time)

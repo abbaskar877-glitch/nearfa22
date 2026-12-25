@@ -822,26 +822,47 @@ async function main() {
       return cleanRaw || cleanTarget;
     };
 
-    const packs = fs.readdirSync(DATA_DIR).filter((n) => n.startsWith('lang-cache.pack')).sort();
-    const langFiles = new Map<string, string[]>();
+    const packs = fs.readdirSync(DATA_DIR).filter((n) => /\.pack(\.\d+)?$/i.test(n)).sort();
+    const langFiles = new Map<string, Set<string>>();
+    const pathStoryFiles = new Map<string, Set<string>>();
+    const oxfordStoryFiles = new Map<string, Set<string>>();
+    const SKIP_LANG_DIRS = new Set(['cartoon-glosses', 'cartoon-glosses-v2', 'en']);
+
     for (const packName of packs) {
       const full = path.join(DATA_DIR, packName);
       const fd = fs.openSync(full, 'r');
-      const head = Buffer.alloc(8);
-      fs.readSync(fd, head, 0, 8, 0);
-      const hlen = head.readUInt32LE(4);
-      const hb = Buffer.alloc(hlen);
-      fs.readSync(fd, hb, 0, hlen, 8);
-      fs.closeSync(fd);
-      const parsed = JSON.parse(hb.toString('utf8')) as { entries?: Record<string, [number, number]> };
-      for (const k of Object.keys(parsed.entries || {})) {
-        const parts = k.split('/');
-        if (parts[0] !== 'lang-cache' || !parts[1] || parts[1].includes('.') || parts[1] === 'cartoon-glosses' || parts[1] === 'en') {
-          continue;
+      try {
+        const head = Buffer.alloc(8);
+        if (fs.readSync(fd, head, 0, 8, 0) !== 8) continue;
+        if (head.subarray(0, 4).toString('ascii') !== 'NFPK') continue;
+        const hlen = head.readUInt32LE(4);
+        const hb = Buffer.alloc(hlen);
+        fs.readSync(fd, hb, 0, hlen, 8);
+        const parsed = JSON.parse(hb.toString('utf8')) as { entries?: Record<string, [number, number]> };
+        for (const rawKey of Object.keys(parsed.entries || {})) {
+          const k = rawKey.replace(/\\/g, '/').replace(/^\/+/, '');
+          const parts = k.split('/');
+          if (parts.length < 3) continue;
+          const bucket = parts[0];
+          const langDir = parts[1];
+          if (!langDir || langDir.includes('.') || SKIP_LANG_DIRS.has(langDir)) continue;
+
+          if (bucket === 'lang-cache') {
+            const set = langFiles.get(langDir) ?? new Set<string>();
+            set.add(k);
+            langFiles.set(langDir, set);
+          } else if (bucket === 'path-stories' && /^unit-\d+\.json(\.br)?$/i.test(parts[2])) {
+            const set = pathStoryFiles.get(langDir) ?? new Set<string>();
+            set.add(k);
+            pathStoryFiles.set(langDir, set);
+          } else if (bucket === 'oxford-stories' && /^ox-[a-z0-9]+-g\d+\.json(\.br)?$/i.test(parts[2])) {
+            const set = oxfordStoryFiles.get(langDir) ?? new Set<string>();
+            set.add(k);
+            oxfordStoryFiles.set(langDir, set);
+          }
         }
-        const list = langFiles.get(parts[1]) ?? [];
-        list.push(k);
-        langFiles.set(parts[1], list);
+      } finally {
+        fs.closeSync(fd);
       }
     }
 
@@ -860,11 +881,15 @@ async function main() {
     const looseLangCacheDir = path.join(DATA_DIR, 'lang-cache');
     const loosePathStoriesDir = path.join(DATA_DIR, 'path-stories');
     const looseOxfordStoriesDir = path.join(DATA_DIR, 'oxford-stories');
-    const allLangs = new Set<string>(langFiles.keys());
+    const allLangs = new Set<string>([
+      ...langFiles.keys(),
+      ...pathStoryFiles.keys(),
+      ...oxfordStoryFiles.keys(),
+    ]);
     const addSubdirLangs = (baseDir: string) => {
       if (!fs.existsSync(baseDir)) return;
       for (const name of fs.readdirSync(baseDir)) {
-        if (!name || name.includes('.') || name === 'cartoon-glosses' || name === 'cartoon-glosses-v2' || name === 'en') {
+        if (!name || name.includes('.') || SKIP_LANG_DIRS.has(name)) {
           continue;
         }
         try {
@@ -898,10 +923,10 @@ async function main() {
       const looseBase = path.join(DATA_DIR, relKey.replace(/\.br$/i, ''));
       const looseBuf = readJsonOrBrFile(looseBase);
       if (looseBuf) return looseBuf;
-      const packed = readPackedBuffer(relKey);
+      const packed = readPackedBuffer(relKey) ?? (relKey.endsWith('.br') ? readPackedBuffer(relKey.slice(0, -3)) : null);
       if (packed) {
         try {
-          return zlib.brotliDecompressSync(packed);
+          return relKey.endsWith('.br') ? zlib.brotliDecompressSync(packed) : packed;
         } catch {
           return null;
         }
@@ -911,7 +936,7 @@ async function main() {
 
     const sortedLangs = [...allLangs].sort();
     for (const lang of sortedLangs) {
-      const keys = langFiles.get(lang) ?? [];
+      const keys = [...(langFiles.get(lang) ?? [])];
       const entry = {
         words: false,
         translations: false,
@@ -1022,13 +1047,22 @@ async function main() {
         }
       }
 
+      const psKeySet = new Set<string>(pathStoryFiles.get(lang) ?? []);
       const psLangDir = path.join(loosePathStoriesDir, lang);
       if (fs.existsSync(psLangDir)) {
-        const psMap: Record<string, Record<string, unknown>> = {};
         for (const fname of fs.readdirSync(psLangDir).sort()) {
           if (!/^unit-\d+\.json(\.br)?$/i.test(fname)) continue;
-          const baseNoExt = path.join(psLangDir, fname.replace(/\.br$/i, ''));
-          const rawBuf = readJsonOrBrFile(baseNoExt);
+          psKeySet.add(
+            fname.endsWith('.br')
+              ? `path-stories/${lang}/${fname}`
+              : `path-stories/${lang}/${fname}.br`,
+          );
+        }
+      }
+      if (psKeySet.size > 0) {
+        const psMap: Record<string, Record<string, unknown>> = {};
+        for (const psKey of [...psKeySet].sort()) {
+          const rawBuf = readLangEntryBuffer(psKey);
           if (!rawBuf) continue;
           let parsed: Record<string, unknown>;
           try {
@@ -1055,13 +1089,22 @@ async function main() {
         }
       }
 
+      const oxKeySet = new Set<string>(oxfordStoryFiles.get(lang) ?? []);
       const oxLangDir = path.join(looseOxfordStoriesDir, lang);
       if (fs.existsSync(oxLangDir)) {
-        const oxMap: Record<string, Record<string, unknown>> = {};
         for (const fname of fs.readdirSync(oxLangDir).sort()) {
           if (!/^ox-[a-z0-9]+-g\d+\.json(\.br)?$/i.test(fname)) continue;
-          const baseNoExt = path.join(oxLangDir, fname.replace(/\.br$/i, ''));
-          const rawBuf = readJsonOrBrFile(baseNoExt);
+          oxKeySet.add(
+            fname.endsWith('.br')
+              ? `oxford-stories/${lang}/${fname}`
+              : `oxford-stories/${lang}/${fname}.br`,
+          );
+        }
+      }
+      if (oxKeySet.size > 0) {
+        const oxMap: Record<string, Record<string, unknown>> = {};
+        for (const oxKey of [...oxKeySet].sort()) {
+          const rawBuf = readLangEntryBuffer(oxKey);
           if (!rawBuf) continue;
           let parsed: Record<string, unknown>;
           try {

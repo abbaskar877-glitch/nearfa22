@@ -166,7 +166,7 @@ export function DevEventsPage() {
     if (!isDev) return;
     setLoading(true);
     try {
-      const { events: list, source } = await listAppEvents(user, true);
+      const { events: list, source } = await listAppEvents(user, true, true);
       setEvents(list);
       setSourceInfo(source);
     } finally {

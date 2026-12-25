@@ -82,7 +82,7 @@ export const AI_STORY_IMAGES: Record<AiIllustrationId, { src: string; altAr: str
     altAr: "قطة برتقالية ناعمة تجلس قرب نافذة مشمسة مع كوب حليب ونبتة خضراء",
   },
   zero_garden_rabbit: {
-    src: assetUrl("/src/assets/images/story_zero_garden_rabbit_1796713969140.jpg"),
+    src: assetUrl("/src/assets/images/story_zero_garden_rabbit_1796713969140.webp"),
     altAr: "أرنب صغير لطيف وعصفور أصفر في مرج أخضر هادئ تحت شجرة",
   },
   a1_bakery_bicycle: {
@@ -106,7 +106,7 @@ export const AI_STORY_IMAGES: Record<AiIllustrationId, { src: string; altAr: str
     altAr: "كوب شاي دافئ بجانب كتاب قصص مفتوح على طاولة خشبية قرب نافذة مشمسة",
   },
   calm_sailboat_sea: {
-    src: assetUrl("/src/assets/images/story_calm_sailboat_sea_1796720318875.jpg"),
+    src: assetUrl("/src/assets/images/story_calm_sailboat_sea_1796720318875.webp"),
     altAr: "قارب شراعي أبيض صغير يبحر بهدوء على ماء فيروزي لطيف تحت غيمتين",
   },
   park_bench_bird: {
@@ -122,7 +122,7 @@ export const AI_STORY_IMAGES: Record<AiIllustrationId, { src: string; altAr: str
     altAr: "سلة قش فيها ثلاث تفاحات حمراء على العشب مع ورقتي خريف",
   },
   night_moon_window: {
-    src: assetUrl("/src/assets/images/story_night_moon_window_1796720320313.jpg"),
+    src: assetUrl("/src/assets/images/story_night_moon_window_1796720320313.webp"),
     altAr: "نافذة غرفة هادئة تطل على هلالٍ مضيء وثلاث نجوم في سماء الليل",
   },
   sunny_dog_meadow: {

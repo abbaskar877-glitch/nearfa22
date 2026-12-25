@@ -29,13 +29,26 @@ import {
   addVouchers,
   readAndSyncStageKeys,
 } from "./stageKeys";
+import {
+  acknowledgeSignalVersion,
+  bumpSyncSignal,
+  fetchSyncSignals,
+  getChannelVersion,
+  hasSignalAdvanced,
+} from "./syncSignals";
 
 export const APP_EVENTS_COLLECTION = "app_events";
 export const APP_EVENTS_CHANGE_EVENT = "nearfa-app-events-change";
 
 const EVENTS_CACHE_KEY = "nearfa-app-events-cache-v1";
+const EVENTS_SYNC_AT_KEY = "nearfa-app-events-sync-at-v1";
+const EVENTS_SYNC_TTL_MS = 60 * 60_000;
 const EVENTS_PROGRESS_CACHE_KEY = "nearfa-app-events-progress-v1";
-const GEM_ASSET = "/assets/aistudio/1798115625759_cd0aa159.png";
+const EVENTS_PROGRESS_SYNC_AT_KEY = "nearfa-app-events-progress-sync-at-v1";
+const EVENTS_PROGRESS_SYNC_TTL_MS = 15 * 60_000;
+const COLLECTIVE_STATS_CACHE_PREFIX = "nearfa-collective-stats-v1:";
+const COLLECTIVE_STATS_TTL_MS = 30 * 60_000;
+const GEM_ASSET = "/assets/aistudio/1798115625759_cd0aa159.webp";
 
 export type EventCategory =
   | "daily"
@@ -1121,9 +1134,47 @@ function formatCloudErrorAr(err: unknown): string {
   return msg ? `تعذرت المزامنة السحابية: ${msg.slice(0, 120)}` : "تعذرت المزامنة السحابية.";
 }
 
+function readEventsLastSyncMs(): number {
+  try {
+    return Math.max(0, Number(localStorage.getItem(EVENTS_SYNC_AT_KEY)) || 0);
+  } catch {
+    return 0;
+  }
+}
+
+function writeEventsLastSyncMs(ts = Date.now()): void {
+  try {
+    localStorage.setItem(EVENTS_SYNC_AT_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+}
+
+function readProgressSyncAtMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(EVENTS_PROGRESS_SYNC_AT_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeProgressSyncAt(key: string, ts = Date.now()): void {
+  try {
+    const map = readProgressSyncAtMap();
+    map[key] = ts;
+    localStorage.setItem(EVENTS_PROGRESS_SYNC_AT_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
 export async function listAppEvents(
   user: AuthUser | null,
   adminMode = false,
+  forceCloud = false,
 ): Promise<{ events: AppEventConfig[]; source: "cloud" | "local" }> {
   const isDev = adminMode && isDeveloperAdmin(user);
   const cached = getCachedAppEvents(isDev, user);
@@ -1132,8 +1183,23 @@ export async function listAppEvents(
     return { events: cached, source: "local" };
   }
 
+  const signals = !forceCloud ? await fetchSyncSignals(false).catch(() => null) : null;
+  const signalAdvanced = signals ? hasSignalAdvanced(signals, "events") : false;
+  const lastSync = readEventsLastSyncMs();
+
+  if (
+    !forceCloud &&
+    !signalAdvanced &&
+    lastSync > 0 &&
+    Date.now() - lastSync < EVENTS_SYNC_TTL_MS
+  ) {
+    return { events: cached, source: "local" };
+  }
+
   try {
-    const snap = await getDocs(collection(db, APP_EVENTS_COLLECTION));
+    const snap = await getDocs(
+      query(collection(db, APP_EVENTS_COLLECTION), limit(30)),
+    );
     const cloudList: AppEventConfig[] = [];
     const cloudIds = new Set<string>();
     snap.forEach((d) => {
@@ -1157,6 +1223,10 @@ export async function listAppEvents(
 
     cloudList.sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
     writeCachedEvents(cloudList);
+    writeEventsLastSyncMs(Date.now());
+    if (signals && signalAdvanced) {
+      acknowledgeSignalVersion("events", getChannelVersion(signals, "events"));
+    }
     return { events: cloudList, source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) {
@@ -1226,11 +1296,17 @@ export async function saveAppEvent(
       ].sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
       writeCachedEvents(updatedLocal);
       emitEventsChange();
+      if (mergedEv.status === "published" && mergedEv.visibility === "all") {
+        void bumpSyncSignal("events");
+      }
       return { event: mergedEv, source: "cloud" };
     }
 
     await setDoc(ref, toFirestoreEventDoc(normalized, true), { merge: false });
     setEventUnsynced(normalized.id, false);
+    if (normalized.status === "published" && normalized.visibility === "all") {
+      void bumpSyncSignal("events");
+    }
     return { event: normalized, source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) {
@@ -1271,13 +1347,21 @@ export async function deleteAppEvent(
 export async function loadUserEventProgress(
   user: AuthUser | null,
   eventId: string,
+  forceCloud = false,
 ): Promise<UserEventProgress> {
   const cached = getCachedEventProgress(eventId, user);
   const uid = auth?.currentUser?.uid;
   if (!canUseFirestore() || !uid) return cached;
 
+  const syncKey = `${uid}:${eventId}`;
+  const lastSync = readProgressSyncAtMap()[syncKey] ?? 0;
+  if (!forceCloud && lastSync > 0 && Date.now() - lastSync < EVENTS_PROGRESS_SYNC_TTL_MS) {
+    return cached;
+  }
+
   try {
     const snap = await getDoc(doc(db, APP_EVENTS_COLLECTION, eventId, "progress", uid));
+    writeProgressSyncAt(syncKey, Date.now());
     if (!snap.exists()) return cached;
     const data = snap.data() as Partial<UserEventProgress>;
     const merged: UserEventProgress = {
@@ -1419,11 +1503,39 @@ export async function syncAndLoadCollectiveStats(
     void persistUserEventProgress(updated);
   }
 
-  let total = myValue;
-  let participantsCount = myValue > 0 ? 1 : 0;
-  let qualifiedCount = myQualified ? 1 : 0;
+  let cachedStats: {
+    at: number;
+    total: number;
+    participantsCount: number;
+    qualifiedCount: number;
+  } | null = null;
+  try {
+    const raw = localStorage.getItem(`${COLLECTIVE_STATS_CACHE_PREFIX}${ev.id}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        at?: unknown;
+        total?: unknown;
+        participantsCount?: unknown;
+        qualifiedCount?: unknown;
+      };
+      if (typeof parsed.at === "number" && Date.now() - parsed.at < COLLECTIVE_STATS_TTL_MS) {
+        cachedStats = {
+          at: parsed.at,
+          total: Math.max(0, Number(parsed.total) || 0),
+          participantsCount: Math.max(0, Number(parsed.participantsCount) || 0),
+          qualifiedCount: Math.max(0, Number(parsed.qualifiedCount) || 0),
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
 
-  if (canUseFirestore()) {
+  let total = Math.max(myValue, cachedStats?.total ?? 0);
+  let participantsCount = Math.max(myValue > 0 ? 1 : 0, cachedStats?.participantsCount ?? 0);
+  let qualifiedCount = Math.max(myQualified ? 1 : 0, cachedStats?.qualifiedCount ?? 0);
+
+  if (canUseFirestore() && !cachedStats) {
     try {
       const snap = await getDocs(
         query(collection(db, APP_EVENTS_COLLECTION, ev.id, "progress"), limit(300)),
@@ -1456,6 +1568,14 @@ export async function syncAndLoadCollectiveStats(
       total = aggTotal;
       participantsCount = aggParticipants;
       qualifiedCount = aggQualified;
+      try {
+        localStorage.setItem(
+          `${COLLECTIVE_STATS_CACHE_PREFIX}${ev.id}`,
+          JSON.stringify({ at: Date.now(), total, participantsCount, qualifiedCount }),
+        );
+      } catch {
+        // ignore storage errors
+      }
     } catch (err) {
       if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
     }

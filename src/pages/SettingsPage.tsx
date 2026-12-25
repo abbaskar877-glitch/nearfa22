@@ -14,6 +14,7 @@ import {
   Flag,
   Gift,
   Globe,
+  GraduationCap,
   Heart,
   Languages,
   Laptop,
@@ -73,7 +74,10 @@ import {
 } from "../components/WhatsNewModal";
 import { Button } from "../components/ui/button";
 import { useAchievements } from "../lib/achievements";
-import { flushUsageTime, useAppUserStats } from "../lib/analytics";
+import {
+  refreshAdminFirestoreStatsNow,
+  useAppUserStats,
+} from "../lib/analytics";
 import { useAuth } from "../lib/auth";
 import {
   getCloudSyncState,
@@ -93,13 +97,13 @@ import {
   useNirPassVisibility,
 } from "../lib/communityStories";
 import {
-  getAdminSupportUnreadCount,
+  DEVELOPER_CHAT_PAUSED_FOR_USERS,
+  DEVELOPER_CHAT_PAUSED_MESSAGE,
+  getCachedAdminSupportUnreadCount,
   getMySupportUnreadStatus,
 } from "../lib/developerChat";
 import { useGoals } from "../lib/goals";
 import {
-  fetchAdminLiveUsers,
-  pingCurrentUserPresenceNow,
   requestUserLocationPermission,
   useUserLocation,
 } from "../lib/locationPresence";
@@ -168,7 +172,6 @@ export function SettingsPage() {
     if (open === "ui-lang") return "ui-lang";
     if (open === "goals") return "goals";
     if (open === "customize") return "customize";
-    if (open === "developer-chat") return "developer-chat";
     return null;
   });
   const [customizeInitialTab, setCustomizeInitialTab] = useState<CustomizeTab>(() =>
@@ -218,30 +221,16 @@ export function SettingsPage() {
     void refreshModChatUnread();
   }, [refreshModChatUnread]);
 
-  const refreshLiveOnlineCount = React.useCallback(async () => {
-    if (!isPrimaryDev) {
-      setLiveOnlineCount(null);
-      return;
-    }
-    try {
-      await pingCurrentUserPresenceNow(user, profile, "/settings");
-      const res = await fetchAdminLiveUsers(user);
-      setLiveOnlineCount(res.onlineNowCount);
-    } catch {
-      // keep previous count if transient
-    }
-  }, [isPrimaryDev, user, profile]);
-
   const refreshSupportIndicators = React.useCallback(async () => {
     const admin = await checkIsModeratorAdmin(user);
     setIsSupportAdmin(admin);
     if (admin) {
       setUserHasUnreadReply(false);
-      const count = await getAdminSupportUnreadCount(user).catch(() => 0);
-      setAdminUnreadCount(count);
+      // 0 Firestore reads: only show cached unread count until developer opens & refreshes inbox
+      setAdminUnreadCount(getCachedAdminSupportUnreadCount());
     } else {
       setAdminUnreadCount(0);
-      const unread = await getMySupportUnreadStatus(user).catch(() => false);
+      const unread = await getMySupportUnreadStatus(user, false).catch(() => false);
       setUserHasUnreadReply(unread);
     }
   }, [user]);
@@ -249,10 +238,6 @@ export function SettingsPage() {
   useEffect(() => {
     void refreshSupportIndicators();
   }, [refreshSupportIndicators]);
-
-  useEffect(() => {
-    void refreshLiveOnlineCount();
-  }, [refreshLiveOnlineCount]);
 
   useEffect(() => {
     const open = searchParams.get("open");
@@ -266,12 +251,21 @@ export function SettingsPage() {
       if (open === "customize") {
         setCustomizeInitialTab("layout");
       }
-      setSheet(open);
+      if (
+        open === "developer-chat" &&
+        !isSupportAdmin &&
+        !isPrimaryDev &&
+        DEVELOPER_CHAT_PAUSED_FOR_USERS
+      ) {
+        toast(DEVELOPER_CHAT_PAUSED_MESSAGE);
+      } else {
+        setSheet(open);
+      }
       const next = new URLSearchParams(searchParams);
       next.delete("open");
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, isSupportAdmin, isPrimaryDev]);
 
   const activeLangName = getLocalizedLangName(prefs.active, prefs.uiLang);
   const filteredLangs = LANGUAGES.filter((l) => {
@@ -310,7 +304,13 @@ export function SettingsPage() {
       <section aria-label="التواصل مع المطور" className="mt-4 space-y-2">
         <button
           type="button"
-          onClick={() => setSheet("developer-chat")}
+          onClick={() => {
+            if (!isSupportAdmin && DEVELOPER_CHAT_PAUSED_FOR_USERS) {
+              toast(DEVELOPER_CHAT_PAUSED_MESSAGE);
+              return;
+            }
+            setSheet("developer-chat");
+          }}
           className="surface flex min-h-[54px] w-full items-center gap-3 rounded-2xl border border-primary/35 bg-primary/8 px-3.5 py-2.5 text-right transition hover:bg-primary/14 active:scale-[0.99]"
         >
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-xs">
@@ -391,6 +391,21 @@ export function SettingsPage() {
             </span>
             <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
           </Link>
+          {isPrimaryDev && (
+            <Link
+              to="/courses"
+              className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+            >
+              <IconBox>
+                <GraduationCap className="text-primary" />
+              </IconBox>
+              <span className="flex-1 text-[13px] font-medium">منصة الكورسات (للمطوّر فقط)</span>
+              <span className="max-w-[40%] truncate text-[11px] text-muted-foreground">
+                فيديو خارجي · محلي
+              </span>
+              <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+            </Link>
+          )}
           <SettingsRow
             icon={<Radio className="text-emerald-500" />}
             label="المتصلون الآن وبيانات المواقع"
@@ -1256,7 +1271,13 @@ export function SettingsPage() {
           onRefresh={() => {
             void refreshSubscription();
           }}
-          onOpenDeveloperChat={() => setSheet("developer-chat")}
+          onOpenDeveloperChat={() => {
+            if (!isSupportAdmin && DEVELOPER_CHAT_PAUSED_FOR_USERS) {
+              toast(DEVELOPER_CHAT_PAUSED_MESSAGE);
+              return;
+            }
+            setSheet("developer-chat");
+          }}
           onClose={() => setSheet(null)}
         />
       )}
@@ -1436,7 +1457,6 @@ export function SettingsPage() {
         <AdminLiveUsersSheet
           onClose={() => {
             setSheet(null);
-            void refreshLiveOnlineCount();
           }}
         />
       )}
@@ -1641,14 +1661,21 @@ function AppStatsSection({
     loading,
     error,
   } = useAppUserStats();
+  const [refreshingStats, setRefreshingStats] = useState(false);
   const displayTotalUsers = Math.max(
     totalUsers ?? 0,
     dailyUsers ?? 0,
   );
 
-  useEffect(() => {
-    void flushUsageTime(1).catch(() => {});
-  }, []);
+  const handleRefreshStats = async () => {
+    if (!isAdmin || refreshingStats) return;
+    setRefreshingStats(true);
+    try {
+      await refreshAdminFirestoreStatsNow();
+    } finally {
+      setRefreshingStats(false);
+    }
+  };
 
   const formatStat = (value: number | null) => {
     if (loading && value === null) return "…";
@@ -1658,9 +1685,22 @@ function AppStatsSection({
 
   return (
     <section aria-label="إحصائيات المستخدمين المباشرة" className="mt-4">
-      <h2 className="mb-1 px-1 text-[11px] font-semibold text-muted-foreground">
-        إحصائيات التطبيق المباشرة
-      </h2>
+      <div className="mb-1 flex items-center justify-between px-1">
+        <h2 className="text-[11px] font-semibold text-muted-foreground">
+          إحصائيات التطبيق (للمطوّر فقط)
+        </h2>
+        {isAdmin && (
+          <button
+            type="button"
+            disabled={refreshingStats}
+            onClick={() => void handleRefreshStats()}
+            className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-0.5 text-[10px] font-bold text-foreground transition hover:bg-muted/80 active:scale-95 disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3", refreshingStats && "animate-spin")} />
+            <span>تحديث الإحصائيات</span>
+          </button>
+        )}
+      </div>
       <div className="surface overflow-hidden rounded-2xl">
         <div className="grid grid-cols-2">
           {isAdmin ? (

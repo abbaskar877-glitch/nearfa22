@@ -19,6 +19,7 @@ import {
   createBroadcastAdminClient,
   deleteBroadcastAdminClient,
   listBroadcastsAdminClient,
+  pushBroadcastsSyncNow,
   toggleBroadcastActiveAdminClient,
   type AdminBroadcastItem,
   type BroadcastTargetMode,
@@ -72,6 +73,8 @@ export function AdminBroadcastSheet({
   const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
   const [compressingImg, setCompressingImg] = useState(false);
 
+  const [notifyUsersNow, setNotifyUsersNow] = useState(true);
+  const [pushingSync, setPushingSync] = useState(false);
   const [sending, setSending] = useState(false);
   const [history, setHistory] = useState<AdminBroadcastItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -157,6 +160,7 @@ export function AdminBroadcastSheet({
             : [],
         pollQuestion: withPoll ? pollQuestion.trim() : undefined,
         pollOptions: withPoll ? cleanOptions : undefined,
+        notifyUsers: notifyUsersNow,
       });
       setHistory((prev) => [created, ...prev]);
       setTitle("");
@@ -541,6 +545,23 @@ export function AdminBroadcastSheet({
               )}
             </div>
 
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#9E6E46]/35 bg-[#FAF6EE]/60 px-3.5 py-2.5 dark:bg-muted/25">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-foreground">
+                  تحديث الإشعارات عند المستخدمين عند الإرسال
+                </p>
+                <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+                  لن يستهلك تطبيق المستخدمين أي قراءة إلا عند تفعيل هذا الخيار
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notifyUsersNow}
+                onChange={(e) => setNotifyUsersNow(e.target.checked)}
+                className="size-4 shrink-0 accent-[#4A3222]"
+              />
+            </label>
+
             <Button
               type="submit"
               disabled={sending}
@@ -553,9 +574,30 @@ export function AdminBroadcastSheet({
 
           {/* Sent History */}
           <section className="border-t border-border/60 pt-3">
-            <h3 className="mb-2 text-xs font-bold text-foreground">
-              الإشعارات السابقة ({history.length})
-            </h3>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-foreground">
+                الإشعارات السابقة ({history.length})
+              </h3>
+              <button
+                type="button"
+                disabled={pushingSync}
+                onClick={async () => {
+                  setPushingSync(true);
+                  try {
+                    await pushBroadcastsSyncNow();
+                    toast.success("تم إرسال إشارة تحديث الإشعارات للمستخدمين");
+                  } catch {
+                    toast.error("تعذّر إرسال إشارة التحديث");
+                  } finally {
+                    setPushingSync(false);
+                  }
+                }}
+                className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#4A3222]/12 px-2.5 text-[10.5px] font-bold text-[#4A3222] transition hover:bg-[#4A3222]/20 dark:bg-primary/15 dark:text-primary disabled:opacity-60"
+              >
+                {pushingSync ? <LoaderCircle className="size-3 animate-spin" /> : <BellRing className="size-3" />}
+                <span>تحديث عند المستخدمين الآن</span>
+              </button>
+            </div>
             {loadingHistory ? (
               <div className="grid h-16 place-items-center">
                 <LoaderCircle className="size-4 animate-spin text-primary" />

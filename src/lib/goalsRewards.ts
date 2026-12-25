@@ -22,6 +22,8 @@ const DAILY_CLAIMS_KEY = "nearfa-daily-mission-claims-v1";
 const DAILY_CLAIMS_EVENT = "nearfa-daily-mission-claims-change";
 export const DAILY_MISSIONS_CONFIG_CACHE_KEY = "nearfa-daily-missions-config-v1";
 export const DAILY_MISSIONS_CONFIG_EVENT = "nearfa-daily-missions-config-change";
+const DAILY_MISSIONS_SYNC_AT_KEY = "nearfa-daily-missions-sync-at-v1";
+const DAILY_MISSIONS_SYNC_TTL_MS = 60 * 60_000;
 
 export type DailyGoalRewardKey = "stages" | "stories" | "podcasts" | "words" | "sentences";
 export type DailyScheduleMode = "uniform" | "weekly_7_days";
@@ -318,6 +320,26 @@ function writeCachedDailyMissionsConfig(cfg: DailyMissionsGlobalConfig): void {
   }
 }
 
+function readLastDailySyncAt(): number {
+  if (lastSyncMs > 0) return lastSyncMs;
+  try {
+    const raw = Number(localStorage.getItem(DAILY_MISSIONS_SYNC_AT_KEY) || "0");
+    if (raw > 0) lastSyncMs = raw;
+  } catch {
+    // ignore
+  }
+  return lastSyncMs;
+}
+
+function writeLastDailySyncAt(ts = Date.now()): void {
+  lastSyncMs = ts;
+  try {
+    localStorage.setItem(DAILY_MISSIONS_SYNC_AT_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+}
+
 export async function syncDailyMissionsConfigFromCloud(
   force = false,
 ): Promise<DailyMissionsGlobalConfig> {
@@ -326,7 +348,8 @@ export async function syncDailyMissionsConfigFromCloud(
     return cached;
   }
   const now = Date.now();
-  if (!force && now - lastSyncMs < 5 * 60_000 && lastSyncMs > 0) {
+  const prevSync = readLastDailySyncAt();
+  if (!force && prevSync > 0 && now - prevSync < DAILY_MISSIONS_SYNC_TTL_MS) {
     return cached;
   }
   if (!force && inFlightSync) return inFlightSync;
@@ -334,7 +357,7 @@ export async function syncDailyMissionsConfigFromCloud(
   const task = (async () => {
     try {
       const snap = await getDoc(doc(db, "app_config", "daily_missions"));
-      lastSyncMs = Date.now();
+      writeLastDailySyncAt(Date.now());
       if (!snap.exists()) {
         return cached;
       }
@@ -383,7 +406,7 @@ export async function saveDailyMissionsConfig(
       updatedBy: auth.currentUser.uid,
       updatedAt: serverTimestamp(),
     });
-    lastSyncMs = Date.now();
+    writeLastDailySyncAt(Date.now());
     return { config: prepared, source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();

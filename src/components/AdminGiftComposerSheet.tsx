@@ -19,6 +19,7 @@ import {
   formatGiftProLabelAr,
   GIFTABLE_COSMETICS,
   listDeveloperGiftsAdmin,
+  pushGiftsSyncNow,
   searchUsersForGiftAdmin,
   sendDeveloperGiftAdmin,
   type DeveloperGiftRecord,
@@ -76,6 +77,8 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
   const [cosmeticTab, setCosmeticTab] = useState<GiftCosmeticGroup>("hats");
   const [title, setTitle] = useState("هدية خاصة من مطوّر التطبيق!");
   const [message, setMessage] = useState("شكراً لاستخدامك التطبيق — استمتع بهذه الهدية!");
+  const [notifyUsersNow, setNotifyUsersNow] = useState(true);
+  const [pushingSync, setPushingSync] = useState(false);
   const [sending, setSending] = useState(false);
 
   const toggleCosmetic = (id: string) => {
@@ -180,6 +183,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
           cosmeticIds: selectedCosmetics,
           title: title.trim(),
           message: message.trim(),
+          notifyUsers: notifyUsersNow,
         }
       : selectedCandidate
         ? {
@@ -195,6 +199,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
             cosmeticIds: selectedCosmetics,
             title: title.trim(),
             message: message.trim(),
+            notifyUsers: notifyUsersNow,
           }
         : {
             ...parsedManual,
@@ -207,6 +212,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
             cosmeticIds: selectedCosmetics,
             title: title.trim(),
             message: message.trim(),
+            notifyUsers: notifyUsersNow,
           };
 
     setSending(true);
@@ -455,7 +461,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
               <div className="rounded-xl border border-border/70 bg-muted/30 p-2">
                 <label className="mb-1 flex items-center gap-1 text-[10.5px] font-bold text-foreground">
                   <img
-                    src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                    src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.webp")}
                     alt="جواهر"
                     className="size-3.5 object-contain"
                   />
@@ -588,6 +594,23 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
               />
             </div>
 
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-foreground">
+                  تحديث الهدايا عند المستخدمين عند الإرسال
+                </p>
+                <p className="mt-0.5 text-[10.5px] text-muted-foreground">
+                  لن يتحقق تطبيق المستخدمين من الهدايا إلا عند تفعيل هذا الخيار
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notifyUsersNow}
+                onChange={(e) => setNotifyUsersNow(e.target.checked)}
+                className="size-4 shrink-0 accent-primary"
+              />
+            </label>
+
             <Button
               type="submit"
               disabled={sending || (!sendToAll && !targetInput.trim())}
@@ -603,9 +626,30 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
           </form>
 
           <section className="border-t border-border/60 pt-3">
-            <h3 className="mb-2 text-xs font-bold text-foreground">
-              سجل الهدايا المُرسلة ({sentGifts.length})
-            </h3>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-foreground">
+                سجل الهدايا المُرسلة ({sentGifts.length})
+              </h3>
+              <button
+                type="button"
+                disabled={pushingSync}
+                onClick={async () => {
+                  setPushingSync(true);
+                  try {
+                    await pushGiftsSyncNow();
+                    toast.success("تم إرسال إشارة استلام الهدايا للمستخدمين");
+                  } catch {
+                    toast.error("تعذّر إرسال إشارة التحديث");
+                  } finally {
+                    setPushingSync(false);
+                  }
+                }}
+                className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary/12 px-2.5 text-[10.5px] font-bold text-primary transition hover:bg-primary/20 disabled:opacity-60"
+              >
+                {pushingSync ? <LoaderCircle className="size-3 animate-spin" /> : <Gift className="size-3" />}
+                <span>تحديث عند المستخدمين الآن</span>
+              </button>
+            </div>
             {loadingGifts ? (
               <div className="grid h-16 place-items-center">
                 <LoaderCircle className="size-4 animate-spin text-primary" />
@@ -663,7 +707,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                       {g.bonusGems > 0 && (
                         <span className="inline-flex items-center gap-0.5 font-bold text-sky-600 dark:text-sky-300">
                           <img
-                            src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                            src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.webp")}
                             alt="جواهر"
                             className="size-3.5 object-contain"
                           />

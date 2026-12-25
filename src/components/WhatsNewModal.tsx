@@ -14,7 +14,7 @@ import whatsnewRussianImg from "../assets/images/whatsnew_russian_story_17952524
 import whatsnewGermanImg from "../assets/images/whatsnew_german_story_1795252405846.jpg";
 import whatsnewTurkishImg from "../assets/images/whatsnew_turkish_story_1795252405802.jpg";
 import whatsnewItalianImg from "../assets/images/whatsnew_italian_story_1795252406189.jpg";
-import whatsnewAiCoachImg from "../assets/images/whatsnew_ai_coach_story_1795252406724.jpg";
+import whatsnewAiCoachImg from "../assets/images/whatsnew_ai_coach_story_1795252406724.webp";
 import { usePrefs, type DeviceMode } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import { NiRobot } from "./NiRobot";

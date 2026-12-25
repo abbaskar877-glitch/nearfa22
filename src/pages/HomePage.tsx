@@ -2330,6 +2330,16 @@ export function HomePage() {
             <Trophy className="size-3.5" strokeWidth={2.1} />
             <span>الفعاليات</span>
           </Link>
+          {isDev && (
+            <Link
+              to="/courses"
+              onMouseEnter={() => prefetchRoute("/courses")}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
+            >
+              <GraduationCap className="size-3.5" strokeWidth={2.1} />
+              <span>الكورسات (للمطوّر)</span>
+            </Link>
+          )}
           <Link
             to="/guide"
             onMouseEnter={() => prefetchRoute("/guide")}

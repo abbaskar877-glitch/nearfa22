@@ -65,19 +65,63 @@ function makeMessageId(): string {
   return `m_${Date.now()}_${rand}`;
 }
 
-export async function fetchModChatUnreadCount(): Promise<number> {
+const MOD_CHAT_UNREAD_CACHE_KEY = "nearfa-mod-chat-unread-v1";
+const MOD_CHAT_UNREAD_TTL_MS = 60 * 60 * 1000;
+
+function readModUnreadCache(email: string): { at: number; email: string; count: number } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(MOD_CHAT_UNREAD_CACHE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as { at?: unknown; email?: unknown; count?: unknown };
+    if (typeof p?.at === "number" && p.email === email && typeof p.count === "number") {
+      return { at: p.at, email: p.email, count: p.count };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function writeModUnreadCache(email: string, count: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(
+      MOD_CHAT_UNREAD_CACHE_KEY,
+      JSON.stringify({ at: Date.now(), email, count }),
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchModChatUnreadCount(force = false): Promise<number> {
   const identity = resolveVerifiedChatIdentity();
   if (!identity) return 0;
+  if (!force) {
+    const cached = readModUnreadCache(identity.email);
+    if (cached && Date.now() - cached.at < MOD_CHAT_UNREAD_TTL_MS) {
+      return cached.count;
+    }
+  }
   try {
     const metaSnap = await getDoc(CHAT_META_DOC());
-    if (!metaSnap.exists()) return 0;
+    if (!metaSnap.exists()) {
+      writeModUnreadCache(identity.email, 0);
+      return 0;
+    }
     const data = metaSnap.data() as Record<string, unknown>;
     const lastMessageAt = toEpochMs(data.lastMessageAt);
     const lastSenderRole = data.lastSenderRole === "mod" ? "mod" : data.lastSenderRole === "dev" ? "dev" : null;
-    if (!lastSenderRole || lastSenderRole === identity.role || lastMessageAt <= 0) return 0;
+    if (!lastSenderRole || lastSenderRole === identity.role || lastMessageAt <= 0) {
+      writeModUnreadCache(identity.email, 0);
+      return 0;
+    }
     const myLastReadAt =
       identity.role === "dev" ? toEpochMs(data.devLastReadAt) : toEpochMs(data.modLastReadAt);
-    return lastMessageAt > myLastReadAt ? 1 : 0;
+    const count = lastMessageAt > myLastReadAt ? 1 : 0;
+    writeModUnreadCache(identity.email, count);
+    return count;
   } catch {
     return 0;
   }
@@ -146,6 +190,7 @@ export async function fetchModChatMessages(): Promise<ModChatSnapshot> {
 export async function markModChatAsRead(): Promise<void> {
   const identity = resolveVerifiedChatIdentity();
   if (!identity) return;
+  writeModUnreadCache(identity.email, 0);
   try {
     await setDoc(
       CHAT_META_DOC(),

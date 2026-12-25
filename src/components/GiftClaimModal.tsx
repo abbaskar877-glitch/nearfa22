@@ -7,16 +7,15 @@ import { notifyLessonOrMilestoneCompleted } from "../lib/cloudSync";
 import { unlockCustomRewards } from "../lib/companionAppearance";
 import {
   claimDeveloperGift,
-  fetchPendingDeveloperGifts,
   formatGiftProLabelAr,
+  getCachedPendingGifts,
+  syncPendingGiftsIfSignaled,
   type DeveloperGiftRecord,
 } from "../lib/developerGifts";
 import { addAccountBonusXp } from "../lib/levelSystem";
 import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { addBonusNormalKeys, addGems, addGoldenKeys } from "../lib/stageKeys";
-
-const CHECK_COOLDOWN_MS = 3 * 60 * 1000;
-const checkedAtByUid = new Map<string, number>();
+import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
 
 export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
   const { user, profile, ready } = useAuth();
@@ -30,14 +29,12 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
       return;
     }
 
-    const runCheck = (force = false) => {
-      if (inFlightRef.current) return;
-      const lastAt = checkedAtByUid.get(user.id) ?? 0;
-      if (!force && Date.now() - lastAt < CHECK_COOLDOWN_MS) return;
+    setQueue(getCachedPendingGifts(user.id));
 
+    const runCheck = () => {
+      if (inFlightRef.current) return;
       inFlightRef.current = true;
-      checkedAtByUid.set(user.id, Date.now());
-      void fetchPendingDeveloperGifts(user, profile?.name)
+      void syncPendingGiftsIfSignaled(user, profile?.name, false)
         .then((pending) => {
           setQueue(pending);
         })
@@ -49,10 +46,9 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
         });
     };
 
-    runCheck(false);
-    const onFocus = () => runCheck(false);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    runCheck();
+    window.addEventListener(SYNC_SIGNALS_UPDATED_EVENT, runCheck);
+    return () => window.removeEventListener(SYNC_SIGNALS_UPDATED_EVENT, runCheck);
   }, [ready, user, profile?.name]);
 
   const currentGift = !blocked ? queue[0] ?? null : null;
@@ -144,7 +140,7 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
           {currentGift.bonusGems > 0 && (
             <div className="rounded-2xl border border-[#0E5A8A]/25 bg-[#EFF7FC] p-3">
               <img
-                src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.webp")}
                 alt="جواهر"
                 className="mx-auto size-8 object-contain"
               />

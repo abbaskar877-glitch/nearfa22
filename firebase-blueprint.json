@@ -1180,7 +1180,7 @@
     },
     "AppConfig": {
       "title": "AppConfig",
-      "description": "Publicly readable developer-managed global configurations for Nir Pass ('nir_pass') and Daily Missions Rewards ('daily_missions').",
+      "description": "Publicly readable developer-managed global configurations for Nir Pass ('nir_pass'), Daily Missions Rewards ('daily_missions'), and lightweight sync signals ('sync_signals').",
       "type": "object",
       "properties": {
         "scheduleMode": { "type": "string", "enum": ["uniform", "weekly_7_days"] },
@@ -1189,6 +1189,10 @@
         "uniformMilestones": { "type": "array" },
         "weeklyDays": { "type": "array" },
         "publishedForAll": { "type": "boolean" },
+        "broadcastsVersion": { "type": "integer" },
+        "giftsVersion": { "type": "integer" },
+        "supportVersion": { "type": "integer" },
+        "eventsVersion": { "type": "integer" },
         "updatedAtMs": { "type": "integer" },
         "updatedBy": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -1315,7 +1319,7 @@
     },
     "/app_config/{docId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Publicly readable global app configs ('nir_pass' and 'daily_missions') writable exclusively by the primary developer admin."
+      "description": "Publicly readable global app configs ('nir_pass', 'daily_missions', and 'sync_signals') writable exclusively by the primary developer admin."
     }
   }
 }

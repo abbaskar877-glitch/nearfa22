@@ -58,8 +58,41 @@ export const STORY_REPORT_REASON_LABELS: Record<StoryReportReason, string> = {
 };
 
 const REPORTS_COLLECTION = "story_reports";
-const REPORTS_FS_CACHE_TTL_MS = 3 * 60 * 1000;
+const REPORTS_FS_CACHE_TTL_MS = 60 * 60 * 1000;
+const REPORTS_LOCAL_STORAGE_KEY = "nearfa-admin-story-reports-v1";
 let adminReportsFsCache: { at: number; items: StoryReport[] } | null = null;
+
+export function getCachedStoryReportsAdmin(): StoryReport[] {
+  if (adminReportsFsCache) return adminReportsFsCache.items;
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(REPORTS_LOCAL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { at?: unknown; items?: unknown };
+    if (Array.isArray(parsed?.items)) {
+      const items = parsed.items as StoryReport[];
+      adminReportsFsCache = {
+        at: typeof parsed.at === "number" ? parsed.at : 0,
+        items,
+      };
+      return items;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function saveAdminReportsCache(items: StoryReport[]): void {
+  const entry = { at: Date.now(), items };
+  adminReportsFsCache = entry;
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(REPORTS_LOCAL_STORAGE_KEY, JSON.stringify(entry));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 function toEpochMs(val: unknown): number {
   if (typeof val === "number" && Number.isFinite(val)) return val;
@@ -246,12 +279,13 @@ export async function fetchAllStoryReportsAdmin(forceFresh = false): Promise<Sto
   let fsList: StoryReport[] = [];
   if (
     !forceFresh &&
+    (adminReportsFsCache || getCachedStoryReportsAdmin().length > 0) &&
     adminReportsFsCache &&
     Date.now() - adminReportsFsCache.at < REPORTS_FS_CACHE_TTL_MS
   ) {
     fsList = adminReportsFsCache.items;
   } else if (isFirestoreQuotaCooldownActive()) {
-    fsList = adminReportsFsCache?.items ?? [];
+    fsList = getCachedStoryReportsAdmin();
   } else {
     try {
       const q = query(
@@ -263,14 +297,16 @@ export async function fetchAllStoryReportsAdmin(forceFresh = false): Promise<Sto
       fsList = snap.docs.map((d) =>
         mapReportDoc(d.id, d.data() as Record<string, unknown>),
       );
-      adminReportsFsCache = { at: Date.now(), items: fsList };
+      saveAdminReportsCache(fsList);
     } catch (err) {
       markFirestoreQuotaExceeded(err);
-      fsList = adminReportsFsCache?.items ?? [];
+      fsList = getCachedStoryReportsAdmin();
     }
   }
 
-  return mergeReports(serverList, fsList);
+  const merged = mergeReports(serverList, fsList);
+  if (merged.length > 0) saveAdminReportsCache(merged);
+  return merged;
 }
 
 export async function setStoryReportStatusAdmin(
@@ -294,7 +330,13 @@ export async function setStoryReportStatusAdmin(
         status,
         updatedAt: serverTimestamp(),
       });
-      adminReportsFsCache = null;
+      if (adminReportsFsCache) {
+        saveAdminReportsCache(
+          adminReportsFsCache.items.map((r) =>
+            r.reportId === reportId ? { ...r, status, updatedAt: Date.now() } : r,
+          ),
+        );
+      }
     } catch (err) {
       markFirestoreQuotaExceeded(err);
     }
@@ -312,7 +354,11 @@ export async function deleteStoryReportAdmin(reportId: string): Promise<void> {
   if (!isFirestoreQuotaCooldownActive()) {
     try {
       await deleteDoc(doc(db, REPORTS_COLLECTION, reportId));
-      adminReportsFsCache = null;
+      if (adminReportsFsCache) {
+        saveAdminReportsCache(
+          adminReportsFsCache.items.filter((r) => r.reportId !== reportId),
+        );
+      }
     } catch (err) {
       markFirestoreQuotaExceeded(err);
     }

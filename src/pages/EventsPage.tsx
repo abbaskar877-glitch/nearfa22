@@ -71,7 +71,7 @@ function ChestRevealModal({
 
   const rewardSrc =
     loot.primaryKind === "gems"
-      ? "/assets/aistudio/1798115625759_cd0aa159.png"
+      ? "/assets/aistudio/1798115625759_cd0aa159.webp"
       : loot.primaryKind === "golden_keys"
         ? REWARD_ASSETS.keyGolden
         : loot.primaryKind === "normal_keys"

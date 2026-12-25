@@ -145,19 +145,22 @@ export function Top300Page() {
 
   const loadLeaderboard = useCallback(
     async (isManual = false, targetPeriod: LeaderboardPeriod = period) => {
+      if (isManual && !isDev) return;
       if (isManual) {
         pulseLearningActivity();
         setRefreshing(true);
       }
       try {
         if (targetPeriod === "daily") {
-          const res = await fetchTodayTop300();
+          const res = await fetchTodayTop300({ forceCloud: isManual && isDev });
           setEntries(res.entries);
           setMyEntry(res.myEntry);
           setDateKey(res.dateKey);
           settleClosedDayRewards();
         } else {
-          const res = await fetchTop300ForPeriod(targetPeriod);
+          const res = await fetchTop300ForPeriod(targetPeriod, {
+            forceCloud: isManual && isDev,
+          });
           setEntries(res.entries);
           setMyEntry(res.myEntry);
           setDateKey(res.dateKey);
@@ -169,7 +172,7 @@ export function Top300Page() {
         setRefreshing(false);
       }
     },
-    [period, settleClosedDayRewards],
+    [period, settleClosedDayRewards, isDev],
   );
 
   useEffect(() => {
@@ -671,15 +674,21 @@ export function Top300Page() {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadLeaderboard(true, period)}
-          disabled={refreshing}
-          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-[#C9A27C]/60 bg-[#F7F1E3] px-2.5 text-[11px] font-bold text-[#3B2518] transition hover:bg-[#EFE2CB] active:scale-95 disabled:opacity-60"
-        >
-          <RefreshCw className={cn("size-3.5 text-[#9E6E46]", refreshing && "animate-spin")} />
-          <span>تحديث</span>
-        </button>
+        {isDev ? (
+          <button
+            type="button"
+            onClick={() => void loadLeaderboard(true, period)}
+            disabled={refreshing}
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl border border-[#C9A27C]/60 bg-[#F7F1E3] px-2.5 text-[11px] font-bold text-[#3B2518] transition hover:bg-[#EFE2CB] active:scale-95 disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3.5 text-[#9E6E46]", refreshing && "animate-spin")} />
+            <span>تحديث</span>
+          </button>
+        ) : (
+          <span className="text-[10.5px] font-semibold text-[#755B4A]">
+            تحديث تلقائي كل ساعة
+          </span>
+        )}
       </section>
 
       {availableLangFilters.length > 1 && (

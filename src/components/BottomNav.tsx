@@ -65,6 +65,7 @@ export const hasBottomNav = (pathname: string) =>
   !pathname.startsWith("/placement") &&
   !pathname.startsWith("/anatomy") &&
   !pathname.startsWith("/kids") &&
+  !pathname.startsWith("/courses/") &&
   !/^\/(medical|specialties)\/[^/]+\/lesson/.test(pathname);
 
 function NavIcon({ kind, active, locked }: { kind: NavKind; active: boolean; locked?: boolean }) {

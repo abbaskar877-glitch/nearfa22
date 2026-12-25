@@ -15,9 +15,29 @@ import {
 import { isAudioEnginePlaying } from "../utils/audioEngine";
 import { getTodayDateKey } from "./analytics";
 import { AUTH_CHANGE_EVENT, getOrCreateQuickUid, type AuthUser, type UserProfile } from "./auth";
-import { auth, db, hasFirebaseCloudAccess } from "./firebase";
+import {
+  auth,
+  db,
+  hasFirebaseCloudAccess,
+  isFirestoreQuotaCooldownActive,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
 import { getSpeechPlaybackState } from "./prefs";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
+
+const TOP300_DEV_EMAILS = new Set(["ak44801991@gmail.com", "ab4141ai@gmail.com"]);
+const LB_FS_WRITE_META_KEY = "nearfa-fs-lb-write-meta-v1";
+const LB_FS_WRITE_INTERVAL_MS = 60 * 60 * 1000;
+const LB_FS_READ_TODAY_TTL_MS = 60 * 60 * 1000;
+const LB_FS_READ_PAST_TTL_MS = 24 * 60 * 60 * 1000;
+const LB_FS_CACHE_PREFIX = "nearfa-top300-fs-raw-v1:";
+const LB_PERIOD_CACHE_PREFIX = "nearfa-top300-period-v1:";
+
+function isVerifiedDevNow(): boolean {
+  const fb = auth?.currentUser;
+  if (!fb || !fb.emailVerified || !fb.email) return false;
+  return TOP300_DEV_EMAILS.has(fb.email.trim().toLowerCase());
+}
 
 const AUTH_STORAGE_KEY = "lugha-local-auth";
 const QUICK_UID_KEY = "nearfa-quick-uid";
@@ -981,6 +1001,47 @@ let lastFsLbSyncState: { key: string; seconds: number; at: number; metaHash: str
 const knownFsLbCreatedKeys = new Set<string>();
 let inFlightFsLbSync: Promise<boolean> | null = null;
 
+function readPersistedLbWriteMeta(
+  entryKey: string,
+): { key: string; seconds: number; at: number; metaHash: string } | null {
+  if (lastFsLbSyncState && lastFsLbSyncState.key === entryKey) return lastFsLbSyncState;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(LB_FS_WRITE_META_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<{ key: string; seconds: number; at: number; metaHash: string }>;
+    if (p.key === entryKey && typeof p.at === "number" && typeof p.seconds === "number") {
+      const entry = {
+        key: p.key,
+        seconds: p.seconds,
+        at: p.at,
+        metaHash: typeof p.metaHash === "string" ? p.metaHash : "",
+      };
+      lastFsLbSyncState = entry;
+      knownFsLbCreatedKeys.add(entryKey);
+      return entry;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePersistedLbWriteMeta(state: {
+  key: string;
+  seconds: number;
+  at: number;
+  metaHash: string;
+}): void {
+  lastFsLbSyncState = state;
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(LB_FS_WRITE_META_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function toValidSafeLang(raw: string): string {
   const clean = (raw || "").trim().toLowerCase();
   return VALID_LANG_PATTERN.test(clean) ? clean : "en";
@@ -1000,7 +1061,13 @@ export async function syncUserLeaderboardToFirestore(opts?: {
 
   const task = (async (): Promise<boolean> => {
     const fb = auth?.currentUser;
-    if (!fb || !db || !hasFirebaseCloudAccess(fb) || !VALID_UID_PATTERN.test(fb.uid)) {
+    if (
+      !fb ||
+      !db ||
+      !hasFirebaseCloudAccess(fb) ||
+      !VALID_UID_PATTERN.test(fb.uid) ||
+      isFirestoreQuotaCooldownActive()
+    ) {
       return false;
     }
 
@@ -1016,7 +1083,8 @@ export async function syncUserLeaderboardToFirestore(opts?: {
         knownFsLbCreatedKeys.delete(entryKey);
         lastFsLbSyncState = null;
         return true;
-      } catch {
+      } catch (err) {
+        markFirestoreQuotaExceeded(err);
         return false;
       }
     }
@@ -1034,13 +1102,12 @@ export async function syncUserLeaderboardToFirestore(opts?: {
         : undefined;
     const metaHash = `${displayName}|${learningLang}|${safeAvatar?.length ?? 0}`;
 
+    const prevMeta = readPersistedLbWriteMeta(entryKey);
     if (
       !opts?.force &&
-      lastFsLbSyncState &&
-      lastFsLbSyncState.key === entryKey &&
-      Date.now() - lastFsLbSyncState.at < 60_000 &&
-      localSec - lastFsLbSyncState.seconds < 60 &&
-      lastFsLbSyncState.metaHash === metaHash
+      prevMeta &&
+      Date.now() - prevMeta.at < LB_FS_WRITE_INTERVAL_MS &&
+      prevMeta.metaHash === metaHash
     ) {
       return true;
     }
@@ -1105,10 +1172,11 @@ export async function syncUserLeaderboardToFirestore(opts?: {
       }
 
       knownFsLbCreatedKeys.add(entryKey);
-      lastFsLbSyncState = { key: entryKey, seconds: finalSeconds, at: Date.now(), metaHash };
+      writePersistedLbWriteMeta({ key: entryKey, seconds: finalSeconds, at: Date.now(), metaHash });
       lastSyncedAtGlobal = Date.now();
       return true;
-    } catch {
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
       return false;
     }
   })().finally(() => {
@@ -1588,8 +1656,65 @@ function docUpdatedAtMs(val: unknown): number {
   return 0;
 }
 
-async function fetchFirestoreLeaderboardEntries(dateKey: string): Promise<RawMergedEntry[]> {
-  if (!db) return [];
+const rawFsDayCache = new Map<string, { at: number; entries: RawMergedEntry[] }>();
+
+function readRawFsDayCache(dateKey: string): { at: number; entries: RawMergedEntry[] } | null {
+  const mem = rawFsDayCache.get(dateKey);
+  if (mem) return mem;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(`${LB_FS_CACHE_PREFIX}${dateKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: unknown; entries?: RawMergedEntry[] };
+    if (typeof parsed?.at === "number" && Array.isArray(parsed.entries)) {
+      const item = { at: parsed.at, entries: parsed.entries };
+      rawFsDayCache.set(dateKey, item);
+      return item;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeRawFsDayCache(dateKey: string, entries: RawMergedEntry[]): void {
+  const item = { at: Date.now(), entries };
+  rawFsDayCache.set(dateKey, item);
+  if (typeof window === "undefined") return;
+  try {
+    // Persist compact copy sorted by activeSeconds (omit heavy data-URL avatars if needed to fit comfortably)
+    const compact = entries
+      .slice()
+      .sort((a, b) => b.activeSeconds - a.activeSeconds)
+      .slice(0, 120)
+      .map((e) =>
+        e.avatarUrl && e.avatarUrl.startsWith("data:")
+          ? { ...e, avatarUrl: undefined }
+          : e,
+      );
+    localStorage.setItem(
+      `${LB_FS_CACHE_PREFIX}${dateKey}`,
+      JSON.stringify({ at: item.at, entries: compact }),
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+async function fetchFirestoreLeaderboardEntries(
+  dateKey: string,
+  allowForceCloud = false,
+): Promise<RawMergedEntry[]> {
+  const isToday = dateKey === getTodayDateKey();
+  const ttlMs = isToday ? LB_FS_READ_TODAY_TTL_MS : LB_FS_READ_PAST_TTL_MS;
+  const cached = readRawFsDayCache(dateKey);
+  const canForce = allowForceCloud && isVerifiedDevNow();
+  if (!canForce && cached && Date.now() - cached.at < ttlMs) {
+    return cached.entries;
+  }
+  if (!db || isFirestoreQuotaCooldownActive()) {
+    return cached?.entries ?? [];
+  }
   try {
     const daysQ = query(
       collection(db, "leaderboard_days", dateKey, "entries"),
@@ -1620,6 +1745,9 @@ async function fetchFirestoreLeaderboardEntries(dateKey: string): Promise<RawMer
         ),
       ),
     ]);
+
+    if (daysRes.status === "rejected") markFirestoreQuotaExceeded(daysRes.reason);
+    if (quickRes.status === "rejected") markFirestoreQuotaExceeded(quickRes.reason);
 
     const out: RawMergedEntry[] = [];
     const appendSnap = (snap: Awaited<ReturnType<typeof getDocs>> | null | undefined) => {
@@ -1655,9 +1783,13 @@ async function fetchFirestoreLeaderboardEntries(dateKey: string): Promise<RawMer
 
     if (daysRes.status === "fulfilled") appendSnap(daysRes.value);
     if (quickRes.status === "fulfilled") appendSnap(quickRes.value);
-    return out;
-  } catch {
-    return [];
+    if (daysRes.status === "fulfilled" || quickRes.status === "fulfilled") {
+      writeRawFsDayCache(dateKey, out);
+    }
+    return out.length > 0 ? out : (cached?.entries ?? []);
+  } catch (err) {
+    markFirestoreQuotaExceeded(err);
+    return cached?.entries ?? [];
   }
 }
 
@@ -1681,28 +1813,26 @@ const top300ResultCache = new Map<string, { at: number; data: Top300FetchResult 
 const top300InFlight = new Map<string, Promise<Top300FetchResult>>();
 const periodResultCache = new Map<string, { at: number; data: Top300FetchResult }>();
 
-export async function fetchTop300ForDate(dateKey: string): Promise<Top300FetchResult> {
+export async function fetchTop300ForDate(
+  dateKey: string,
+  opts?: { forceCloud?: boolean },
+): Promise<Top300FetchResult> {
   const isToday = dateKey === getTodayDateKey();
-  const cacheTtlMs = isToday ? 20_000 : 10 * 60 * 1000;
+  const cacheTtlMs = isToday ? LB_FS_READ_TODAY_TTL_MS : LB_FS_READ_PAST_TTL_MS;
+  const allowForce = Boolean(opts?.forceCloud && isVerifiedDevNow());
+
   const cached = top300ResultCache.get(dateKey);
-  if (cached && Date.now() - cached.at < cacheTtlMs) {
+  if (!allowForce && cached && Date.now() - cached.at < cacheTtlMs) {
     return cached.data;
   }
 
-  const existing = top300InFlight.get(dateKey);
+  const existing = !allowForce ? top300InFlight.get(dateKey) : undefined;
   if (existing) return existing;
 
   const task = (async (): Promise<Top300FetchResult> => {
-    if (isToday) {
-      await Promise.race([
-        syncUserLeaderboardToFirestore({ force: true }),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500)),
-      ]).catch(() => {});
-    }
-
     const [serverRes, fsRes] = await Promise.allSettled([
       fetchServerLeaderboardEntries(dateKey),
-      fetchFirestoreLeaderboardEntries(dateKey),
+      fetchFirestoreLeaderboardEntries(dateKey, allowForce),
     ]);
 
     const serverEntries = serverRes.status === "fulfilled" ? serverRes.value : [];
@@ -1717,19 +1847,23 @@ export async function fetchTop300ForDate(dateKey: string): Promise<Top300FetchRe
     top300ResultCache.set(dateKey, { at: Date.now(), data: result });
     return result;
   })().finally(() => {
-    top300InFlight.delete(dateKey);
+    if (top300InFlight.get(dateKey) === task) {
+      top300InFlight.delete(dateKey);
+    }
   });
 
   top300InFlight.set(dateKey, task);
   return task;
 }
 
-export async function fetchTodayTop300(): Promise<{
+export async function fetchTodayTop300(opts?: {
+  forceCloud?: boolean;
+}): Promise<{
   dateKey: string;
   entries: LeaderboardEntry[];
   myEntry: LeaderboardEntry | null;
 }> {
-  return fetchTop300ForDate(getTodayDateKey());
+  return fetchTop300ForDate(getTodayDateKey(), opts);
 }
 
 export type LeaderboardPeriod = "daily" | "weekly" | "monthly";
@@ -1744,18 +1878,60 @@ function buildRecentDateKeys(anchorDateKey: string, days: number): string[] {
   return keys;
 }
 
+function readPersistedPeriodCache(cacheKey: string): Top300FetchResult | null {
+  const mem = periodResultCache.get(cacheKey);
+  if (mem && Date.now() - mem.at < LB_FS_READ_TODAY_TTL_MS) return mem.data;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(`${LB_PERIOD_CACHE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: unknown; data?: Top300FetchResult };
+    if (
+      typeof parsed?.at === "number" &&
+      Date.now() - parsed.at < LB_FS_READ_TODAY_TTL_MS &&
+      parsed.data
+    ) {
+      periodResultCache.set(cacheKey, { at: parsed.at, data: parsed.data });
+      return parsed.data;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writePersistedPeriodCache(cacheKey: string, data: Top300FetchResult): void {
+  const at = Date.now();
+  periodResultCache.set(cacheKey, { at, data });
+  if (typeof window === "undefined") return;
+  try {
+    const compactEntries = data.entries.map((e) =>
+      e.avatarUrl && e.avatarUrl.startsWith("data:") ? { ...e, avatarUrl: undefined } : e,
+    );
+    localStorage.setItem(
+      `${LB_PERIOD_CACHE_PREFIX}${cacheKey}`,
+      JSON.stringify({ at, data: { ...data, entries: compactEntries } }),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function fetchTop300ForPeriod(
   period: LeaderboardPeriod,
+  opts?: { forceCloud?: boolean },
 ): Promise<Top300FetchResult> {
   if (period === "daily") {
-    return fetchTodayTop300();
+    return fetchTodayTop300(opts);
   }
   const days = period === "monthly" ? 30 : 7;
   const dateKey = getTodayDateKey();
   const cacheKey = `${period}:${dateKey}`;
-  const cached = periodResultCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < 2 * 60 * 1000) {
-    return cached.data;
+  const allowForce = Boolean(opts?.forceCloud && isVerifiedDevNow());
+
+  if (!allowForce) {
+    const cached = readPersistedPeriodCache(cacheKey);
+    if (cached) return cached;
   }
 
   const recentKeys = buildRecentDateKeys(dateKey, days);
@@ -1806,7 +1982,9 @@ export async function fetchTop300ForPeriod(
     for (let i = 0; i < recentKeys.length; i += chunkSize) {
       const slice = recentKeys.slice(i, i + chunkSize);
       const settled = await Promise.allSettled(
-        slice.map((dk) => fetchFirestoreLeaderboardEntries(dk)),
+        slice.map((dk) =>
+          fetchFirestoreLeaderboardEntries(dk, allowForce && dk === dateKey),
+        ),
       );
       for (const s of settled) {
         if (s.status !== "fulfilled") continue;
@@ -1928,7 +2106,7 @@ export async function fetchTop300ForPeriod(
     ? (ranked.find((e) => e.userId === effectiveUid) ?? null)
     : null;
   const result = { dateKey, entries: ranked, myEntry };
-  periodResultCache.set(cacheKey, { at: Date.now(), data: result });
+  writePersistedPeriodCache(cacheKey, result);
   return result;
 }
 
@@ -1943,8 +2121,9 @@ export function subscribeTodayTop300(
 
   const dateKey = getTodayDateKey();
   let disposed = false;
+  const initialCached = readRawFsDayCache(dateKey);
   let latestServerEntries: RawMergedEntry[] = [];
-  let latestFsEntries: RawMergedEntry[] = [];
+  let latestFsEntries: RawMergedEntry[] = initialCached?.entries ?? [];
   let emitCounter = 0;
 
   const emitMerged = async () => {
@@ -1959,35 +2138,27 @@ export function subscribeTodayTop300(
     }
   };
 
-  const refreshAll = async () => {
-    await Promise.race([
-      syncUserLeaderboardToFirestore({ force: true }),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2500)),
-    ]).catch(() => {});
-
+  const loadOnceRespectingHourlyCache = async () => {
     const [serverRes, fsRes] = await Promise.allSettled([
       fetchServerLeaderboardEntries(dateKey),
-      fetchFirestoreLeaderboardEntries(dateKey),
+      fetchFirestoreLeaderboardEntries(dateKey, false),
     ]);
     if (serverRes.status === "fulfilled") latestServerEntries = serverRes.value;
     if (fsRes.status === "fulfilled") latestFsEntries = fsRes.value;
     await emitMerged();
   };
 
-  // Emit local snapshot right away so the UI NEVER hangs on loading skeleton
+  // Emit cached/local snapshot right away so the UI NEVER hangs or waits on network
   void emitMerged();
 
-  // Fetch cloud + Express rankings immediately in parallel without blocking on hydration
-  void refreshAll();
-  void hydrateRegisteredUserStudyToday(false)
-    .then(() => flushRealStudyTime(1))
-    .catch(() => {});
-
-  const serverPoll = setInterval(() => {
-    if (document.visibilityState === "visible") {
-      void refreshAll();
-    }
-  }, 25_000);
+  // Only read Firestore if the 60-minute localStorage cache is missing or expired (zero 25s polling, zero forced writes)
+  const fsCacheFresh = Boolean(
+    initialCached && Date.now() - initialCached.at < LB_FS_READ_TODAY_TTL_MS,
+  );
+  if (!fsCacheFresh) {
+    void loadOnceRespectingHourlyCache();
+  }
+  void hydrateRegisteredUserStudyToday(false).catch(() => {});
 
   const onSyncOrLocalTick = () => {
     void emitMerged();
@@ -1999,7 +2170,6 @@ export function subscribeTodayTop300(
 
   return () => {
     disposed = true;
-    clearInterval(serverPoll);
     window.removeEventListener(SYNC_EVENT, onSyncOrLocalTick);
     window.removeEventListener(AUTH_CHANGE_EVENT, onSyncOrLocalTick);
     window.removeEventListener(TRACKER_EVENT, onSyncOrLocalTick);

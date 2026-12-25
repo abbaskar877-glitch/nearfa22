@@ -13,6 +13,8 @@ import {
 export const NIR_PASS_CONFIG_CACHE_KEY = "nearfa-nir-pass-config-v1";
 export const NIR_PASS_CONFIG_EVENT = "nearfa-nir-pass-config-change";
 const NIR_PASS_PUBLIC_CACHE_KEY = "nearfa-nir-pass-public-v1";
+const NIR_PASS_SYNC_AT_KEY = "nearfa-nir-pass-sync-at-v1";
+const NIR_PASS_SYNC_TTL_MS = 60 * 60_000;
 
 export type NirPassEditableRewardKind =
   | "xp"
@@ -265,9 +267,30 @@ function writeCachedNirPassConfig(cfg: NirPassEditableConfig): void {
   window.dispatchEvent(new Event("nearfa-nir-visibility-change"));
 }
 
+function readLastNirSyncAt(): number {
+  if (lastSyncMs > 0) return lastSyncMs;
+  try {
+    const raw = Number(localStorage.getItem(NIR_PASS_SYNC_AT_KEY) || "0");
+    if (raw > 0) lastSyncMs = raw;
+  } catch {
+    // ignore
+  }
+  return lastSyncMs;
+}
+
+function writeLastNirSyncAt(ts = Date.now()): void {
+  lastSyncMs = ts;
+  try {
+    localStorage.setItem(NIR_PASS_SYNC_AT_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+}
+
 export async function syncNirPassConfigFromCloud(force = false): Promise<NirPassEditableConfig> {
   const now = Date.now();
-  if (!force && lastSyncMs > 0 && now - lastSyncMs < 60_000) {
+  const prevSync = readLastNirSyncAt();
+  if (!force && prevSync > 0 && now - prevSync < NIR_PASS_SYNC_TTL_MS) {
     return readCachedNirPassConfig();
   }
   if (!db || isFirestoreQuotaCooldownActive()) {
@@ -278,9 +301,9 @@ export async function syncNirPassConfigFromCloud(force = false): Promise<NirPass
   inFlightSync = (async () => {
     try {
       const snap = await getDoc(doc(db, "app_config", "nir_pass"));
+      writeLastNirSyncAt(Date.now());
       if (snap.exists()) {
         const normalized = normalizeNirPassConfig(snap.data());
-        lastSyncMs = Date.now();
         writeCachedNirPassConfig(normalized);
         return normalized;
       }
@@ -342,7 +365,7 @@ export async function saveNirPassConfigAdmin(
       },
       { merge: false },
     );
-    lastSyncMs = Date.now();
+    writeLastNirSyncAt(Date.now());
     return { config: normalized, source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) {

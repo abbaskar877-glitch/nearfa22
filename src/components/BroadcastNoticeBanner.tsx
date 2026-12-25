@@ -6,11 +6,13 @@ import { useAuth } from "../lib/auth";
 import {
   BROADCASTS_UPDATED_EVENT,
   dismissBroadcast,
-  fetchActiveBroadcasts,
+  getCachedActiveBroadcasts,
+  syncActiveBroadcastsIfSignaled,
   voteOnBroadcast,
   type PublicBroadcastItem,
 } from "../lib/broadcasts";
 import { usePrefs } from "../lib/prefs";
+import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
 import { getUiLangInfo } from "../lib/uiLanguages";
 import { cn } from "../lib/utils";
 import { AppleEmojiText } from "./AppleEmojiText";
@@ -22,14 +24,18 @@ export function BroadcastNoticeBanner({ className }: { className?: string }) {
   const uiLangInfo = getUiLangInfo(uiLang);
   const isAr = uiLang.split("-")[0] === "ar";
 
-  const [items, setItems] = useState<PublicBroadcastItem[]>([]);
+  const [items, setItems] = useState<PublicBroadcastItem[]>(() =>
+    getCachedActiveBroadcasts(false),
+  );
   const [votingKey, setVotingKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const next = await fetchActiveBroadcasts({
+    const next = await syncActiveBroadcastsIfSignaled({
       user,
       uiLang,
       uiLangName: uiLangInfo.nameEn || uiLangInfo.native,
+      includeDismissed: false,
+      force: false,
     });
     setItems(next);
   }, [user, uiLang, uiLangInfo.nameEn, uiLangInfo.native]);
@@ -38,7 +44,11 @@ export function BroadcastNoticeBanner({ className }: { className?: string }) {
     void load();
     const onUpdated = () => void load();
     window.addEventListener(BROADCASTS_UPDATED_EVENT, onUpdated);
-    return () => window.removeEventListener(BROADCASTS_UPDATED_EVENT, onUpdated);
+    window.addEventListener(SYNC_SIGNALS_UPDATED_EVENT, onUpdated);
+    return () => {
+      window.removeEventListener(BROADCASTS_UPDATED_EVENT, onUpdated);
+      window.removeEventListener(SYNC_SIGNALS_UPDATED_EVENT, onUpdated);
+    };
   }, [load]);
 
   if (items.length === 0) return null;

@@ -124,6 +124,13 @@ export function LearnPracticeHub({
               sub: "مهام أسبوعية وشهرية وتعاونية بجوائز وتصاميم نا وني",
               icon: Trophy,
             },
+            {
+              id: "courses-dev",
+              to: "/courses",
+              title: "الكورسات التعليمية (للمطوّر فقط)",
+              sub: "تجربة الكورسات ومشغّل الفيديو الخارجي",
+              icon: GraduationCap,
+            },
           ]
         : []),
       {

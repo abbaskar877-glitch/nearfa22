@@ -15,6 +15,13 @@ import {
 import type { AuthUser } from "./auth";
 import { isPrimaryAdminEmail } from "./communityStories";
 import { auth, db, hasFirebaseCloudAccess } from "./firebase";
+import {
+  acknowledgeSignalVersion,
+  bumpSyncSignal,
+  fetchSyncSignals,
+  getChannelVersion,
+  hasSignalAdvanced,
+} from "./syncSignals";
 
 export type GiftProPlan = "none" | "monthly" | "yearly" | "lifetime";
 
@@ -110,6 +117,9 @@ const MAX_GIFT_KEYS = 500;
 const MAX_GIFT_GOLDEN_KEYS = 200;
 const MAX_GIFT_GEMS = 9999;
 const CLAIMED_GLOBAL_GIFTS_KEY = "nearfa-claimed-global-gifts-v1";
+const PENDING_GIFTS_CACHE_PREFIX = "nearfa-pending-gifts-cache-v1:";
+const GIFT_SEARCH_CACHE_TTL_MS = 10 * 60_000;
+let cachedGiftSearchPool: { at: number; items: GiftSearchCandidate[] } | null = null;
 
 function readLocalClaimedGlobalGifts(uid: string): Set<string> {
   try {
@@ -132,6 +142,34 @@ function saveLocalClaimedGlobalGift(uid: string, giftId: string): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export function getCachedPendingGifts(uid: string): DeveloperGiftRecord[] {
+  if (!uid || uid === "guest") return [];
+  try {
+    const raw = localStorage.getItem(`${PENDING_GIFTS_CACHE_PREFIX}${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as DeveloperGiftRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCachedPendingGifts(uid: string, list: DeveloperGiftRecord[]): void {
+  if (!uid || uid === "guest") return;
+  try {
+    localStorage.setItem(
+      `${PENDING_GIFTS_CACHE_PREFIX}${uid}`,
+      JSON.stringify(list.slice(0, 30)),
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function pushGiftsSyncNow(): Promise<void> {
+  await bumpSyncSignal("gifts");
 }
 
 function toEpochMs(val: unknown): number {
@@ -206,9 +244,28 @@ export function formatGiftProLabelAr(plan: GiftProPlan): string {
   }
 }
 
-export async function searchUsersForGiftAdmin(queryText: string): Promise<GiftSearchCandidate[]> {
+export async function searchUsersForGiftAdmin(
+  queryText: string,
+  forceRefresh = false,
+): Promise<GiftSearchCandidate[]> {
   if (!getVerifiedDevUser()) throw new Error("يجب تسجيل الدخول بحساب المطوّر الموثّق.");
   const qNorm = queryText.trim().toLowerCase();
+
+  if (
+    !forceRefresh &&
+    cachedGiftSearchPool &&
+    Date.now() - cachedGiftSearchPool.at < GIFT_SEARCH_CACHE_TTL_MS
+  ) {
+    const all = cachedGiftSearchPool.items;
+    if (!qNorm) return all.slice(0, 20);
+    return all
+      .filter((u) => {
+        const hay = `${u.displayName} ${u.email || ""} ${u.userId}`.toLowerCase();
+        return hay.includes(qNorm);
+      })
+      .slice(0, 20);
+  }
+
   const byId = new Map<string, GiftSearchCandidate>();
 
   const [presenceRes, threadsRes, subsRes] = await Promise.allSettled([
@@ -281,6 +338,7 @@ export async function searchUsersForGiftAdmin(queryText: string): Promise<GiftSe
   }
 
   const all = Array.from(byId.values()).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
+  cachedGiftSearchPool = { at: Date.now(), items: all };
   if (!qNorm) return all.slice(0, 20);
   return all
     .filter((u) => {
@@ -316,6 +374,7 @@ export async function sendDeveloperGiftAdmin(input: {
   cosmeticIds?: string[];
   title: string;
   message: string;
+  notifyUsers?: boolean;
 }): Promise<DeveloperGiftRecord> {
   const dev = getVerifiedDevUser();
   if (!dev) throw new Error("يجب تسجيل الدخول بحساب المطوّر الموثّق.");
@@ -387,6 +446,9 @@ export async function sendDeveloperGiftAdmin(input: {
 
   try {
     await setDoc(doc(db, GIFTS_COL, giftId), payload);
+    if (input.notifyUsers) {
+      void bumpSyncSignal("gifts");
+    }
     return {
       giftId,
       targetAll,
@@ -491,7 +553,32 @@ export async function fetchPendingDeveloperGifts(
   }
 
   await Promise.all(tasks);
-  return Array.from(found.values()).sort((a, b) => b.createdAt - a.createdAt);
+  const result = Array.from(found.values()).sort((a, b) => b.createdAt - a.createdAt);
+  saveCachedPendingGifts(fb.uid, result);
+  return result;
+}
+
+export async function syncPendingGiftsIfSignaled(
+  user: AuthUser | null,
+  profileName?: string,
+  force = false,
+): Promise<DeveloperGiftRecord[]> {
+  if (!user || user.id === "guest") return [];
+  if (!force) {
+    const signals = await fetchSyncSignals(false).catch(() => null);
+    if (!signals || !hasSignalAdvanced(signals, "gifts")) {
+      return getCachedPendingGifts(user.id);
+    }
+    const fetched = await fetchPendingDeveloperGifts(user, profileName);
+    acknowledgeSignalVersion("gifts", getChannelVersion(signals, "gifts"));
+    return fetched;
+  }
+  const fetched = await fetchPendingDeveloperGifts(user, profileName);
+  const signals = await fetchSyncSignals(false).catch(() => null);
+  if (signals) {
+    acknowledgeSignalVersion("gifts", getChannelVersion(signals, "gifts"));
+  }
+  return fetched;
 }
 
 export async function claimDeveloperGift(
@@ -530,6 +617,10 @@ export async function claimDeveloperGift(
         claimedAt: serverTimestamp(),
       });
       saveLocalClaimedGlobalGift(fb.uid, cleanId);
+      saveCachedPendingGifts(
+        fb.uid,
+        getCachedPendingGifts(fb.uid).filter((g) => g.giftId !== cleanId),
+      );
       return {
         gift: {
           ...gift,
@@ -543,6 +634,10 @@ export async function claimDeveloperGift(
     }
 
     if (gift.status === "claimed") {
+      saveCachedPendingGifts(
+        fb.uid,
+        getCachedPendingGifts(fb.uid).filter((g) => g.giftId !== cleanId),
+      );
       throw new Error("تم استلام هذه الهدية مسبقاً.");
     }
 
@@ -560,6 +655,10 @@ export async function claimDeveloperGift(
       claimedByUid: fb.uid,
       claimedByName: cleanName,
     });
+    saveCachedPendingGifts(
+      fb.uid,
+      getCachedPendingGifts(fb.uid).filter((g) => g.giftId !== cleanId),
+    );
 
     return {
       gift: {

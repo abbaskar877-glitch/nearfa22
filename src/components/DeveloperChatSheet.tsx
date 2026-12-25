@@ -26,8 +26,13 @@ import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
 import {
   areSupportAlertsEnabled,
+  DEVELOPER_CHAT_PAUSED_FOR_USERS,
+  DEVELOPER_CHAT_PAUSED_MESSAGE,
   deleteSupportThreadAdmin,
   fetchAllSupportThreadsAdminNow,
+  fetchMySupportThreadNow,
+  fetchThreadMessagesAdminNow,
+  getCachedMySupportThread,
   markSupportThreadReadByAdmin,
   markSupportThreadReadByUser,
   sendDeveloperReply,
@@ -49,6 +54,7 @@ import { STORY_SOURCE_LABELS } from "../lib/storyLibrary";
 import {
   deleteStoryReportAdmin,
   fetchAllStoryReportsAdmin,
+  getCachedStoryReportsAdmin,
   setStoryReportStatusAdmin,
   STORY_REPORT_REASON_LABELS,
   type StoryReport,
@@ -217,6 +223,25 @@ export function DeveloperChatSheet({
             onStatusSync={onStatusSync}
             onPreviewImage={setPreviewImage}
           />
+        ) : DEVELOPER_CHAT_PAUSED_FOR_USERS ? (
+          <div className="flex flex-1 flex-col">
+            <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-5 pb-3.5 pt-[calc(1rem+env(safe-area-inset-top))]">
+              <h2 className="text-base font-bold">راسل المطور</h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="إغلاق"
+                className="grid size-10 place-items-center rounded-full bg-muted transition active:scale-95"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="grid flex-1 place-items-center p-6 text-center">
+              <div className="rounded-2xl border border-border bg-muted/40 p-5">
+                <p className="text-sm font-bold text-foreground">{DEVELOPER_CHAT_PAUSED_MESSAGE}</p>
+              </div>
+            </div>
+          </div>
         ) : (
           <UserSupportChatView
             user={user}
@@ -277,9 +302,11 @@ function UserSupportChatView({
   onStatusSync?: () => void;
   onPreviewImage: (src: string) => void;
 }) {
-  const [thread, setThread] = useState<SupportThread | null>(null);
-  const [messages, setMessages] = useState<SupportMessage[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialCachedChat = useMemo(() => getCachedMySupportThread(user), [user]);
+  const [thread, setThread] = useState<SupportThread | null>(() => initialCachedChat?.thread ?? null);
+  const [messages, setMessages] = useState<SupportMessage[]>(() => initialCachedChat?.messages ?? []);
+  const [loading, setLoading] = useState(() => !initialCachedChat);
+  const [refreshingChat, setRefreshingChat] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
@@ -416,6 +443,28 @@ function UserSupportChatView({
     }
   };
 
+  const handleRefreshUserChat = async () => {
+    if (refreshingChat) return;
+    setRefreshingChat(true);
+    setLoadError(null);
+    try {
+      const { thread: latestThread, messages: latestMsgs } = await fetchMySupportThreadNow(user, true);
+      setThread(latestThread);
+      setMessages(mergeUniqueMessages(latestMsgs, sentLocalRef.current));
+      setLoading(false);
+      if (latestThread?.unreadByUser) {
+        void markSupportThreadReadByUser(latestThread.threadId, user).then(() => {
+          setThread((prev) => (prev ? { ...prev, unreadByUser: false } : prev));
+          onStatusSyncRef.current?.();
+        });
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تحديث المحادثة حالياً");
+    } finally {
+      setRefreshingChat(false);
+    }
+  };
+
   return (
     <>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))]">
@@ -432,6 +481,16 @@ function UserSupportChatView({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <ChatAlertsToggleButton />
+          <button
+            type="button"
+            disabled={refreshingChat}
+            onClick={() => void handleRefreshUserChat()}
+            aria-label="تحديث المحادثة"
+            title="تحديث المحادثة"
+            className="grid size-10 shrink-0 place-items-center rounded-full bg-muted transition active:scale-95 disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-4", refreshingChat && "animate-spin")} />
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -544,12 +603,13 @@ function AdminSupportInboxView({
   const [activeTab, setActiveTab] = useState<"arab" | "foreign" | "reports">("arab");
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(initialThreadId);
 
-  const [reports, setReports] = useState<StoryReport[]>([]);
-  const [loadingReports, setLoadingReports] = useState(true);
+  const [reports, setReports] = useState<StoryReport[]>(() => getCachedStoryReportsAdmin());
+  const [loadingReports, setLoadingReports] = useState(false);
   const [reportBusyId, setReportBusyId] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<SupportMessage[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [refreshingThread, setRefreshingThread] = useState(false);
   const [replyText, setReplyText] = useState("");
   const [replyImageFile, setReplyImageFile] = useState<File | null>(null);
   const [replyImagePreview, setReplyImagePreview] = useState<string | null>(null);
@@ -578,7 +638,6 @@ function AdminSupportInboxView({
   }, [onStatusSync]);
 
   useEffect(() => {
-    setLoadingThreads(true);
     setInboxError(null);
     const unsub = subscribeAllSupportThreadsAdmin({
       onThreads: (items) => {
@@ -593,21 +652,6 @@ function AdminSupportInboxView({
     return () => unsub();
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    setLoadingReports(true);
-    void fetchAllStoryReportsAdmin()
-      .then((items) => {
-        if (active) setReports(items);
-      })
-      .finally(() => {
-        if (active) setLoadingReports(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const selectedThread = useMemo(
     () => threads.find((t) => t.threadId === selectedThreadId) ?? null,
     [threads, selectedThreadId],
@@ -619,7 +663,6 @@ function AdminSupportInboxView({
       setConfirmAction(null);
       return;
     }
-    setLoadingMsgs(true);
     const unsub = subscribeThreadMessagesAdmin(selectedThreadId, {
       onMessages: (msgs) => {
         const localSent = sentLocalByThreadRef.current.get(selectedThreadId) ?? [];
@@ -756,6 +799,8 @@ function AdminSupportInboxView({
   const handleRefreshInbox = async () => {
     if (refreshingInbox) return;
     setRefreshingInbox(true);
+    setLoadingReports(true);
+    setInboxError(null);
     try {
       const [latestThreads, latestReports] = await Promise.all([
         fetchAllSupportThreadsAdminNow(),
@@ -764,8 +809,27 @@ function AdminSupportInboxView({
       setThreads(latestThreads);
       setReports(latestReports);
       onStatusSync?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تحديث الصندوق");
     } finally {
+      setLoadingReports(false);
       setRefreshingInbox(false);
+    }
+  };
+
+  const handleRefreshThread = async () => {
+    if (!selectedThreadId || refreshingThread) return;
+    setRefreshingThread(true);
+    setLoadingMsgs(true);
+    try {
+      const latest = await fetchThreadMessagesAdminNow(selectedThreadId);
+      const localSent = sentLocalByThreadRef.current.get(selectedThreadId) ?? [];
+      setMessages(mergeUniqueMessages(latest, localSent));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر تحميل رسائل المحادثة");
+    } finally {
+      setLoadingMsgs(false);
+      setRefreshingThread(false);
     }
   };
 
@@ -997,9 +1061,18 @@ function AdminSupportInboxView({
                 <LoaderCircle className="size-6 animate-spin text-primary" />
               </div>
             ) : reports.length === 0 ? (
-              <div className="py-16 text-center">
-                <Flag className="mx-auto mb-2 size-7 text-muted-foreground/45" />
-                <p className="text-xs text-muted-foreground">لا توجد إبلاغات على القصص حالياً</p>
+              <div className="space-y-3 py-14 text-center">
+                <Flag className="mx-auto size-7 text-muted-foreground/45" />
+                <p className="text-xs text-muted-foreground">اضغط تحديث لجلب الإبلاغات الحالية</p>
+                <button
+                  type="button"
+                  disabled={refreshingInbox}
+                  onClick={handleRefreshInbox}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-xs transition active:scale-95 disabled:opacity-60"
+                >
+                  <RefreshCw className={cn("size-3.5", refreshingInbox && "animate-spin")} />
+                  <span>تحديث وجلب الإبلاغات</span>
+                </button>
               </div>
             ) : (
               <ul className="space-y-2">
@@ -1096,10 +1169,21 @@ function AdminSupportInboxView({
               {inboxError}
             </div>
           ) : visibleThreads.length === 0 ? (
-            <div className="py-16 text-center text-xs text-muted-foreground">
-              {activeTab === "arab"
-                ? "لا توجد رسائل باللغة العربية حالياً"
-                : "لا توجد رسائل بلغات أجنبية حالياً"}
+            <div className="space-y-3 py-14 text-center text-xs text-muted-foreground">
+              <p>
+                {activeTab === "arab"
+                  ? "لا توجد رسائل محفوظة في هذا التبويب حالياً"
+                  : "لا توجد رسائل محفوظة بلغات أجنبية حالياً"}
+              </p>
+              <button
+                type="button"
+                disabled={refreshingInbox}
+                onClick={handleRefreshInbox}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-xs transition active:scale-95 disabled:opacity-60"
+              >
+                <RefreshCw className={cn("size-3.5", refreshingInbox && "animate-spin")} />
+                <span>تحديث الصندوق وجلب الرسائل</span>
+              </button>
             </div>
           ) : (
             <ul className="space-y-1.5">
@@ -1229,6 +1313,16 @@ function AdminSupportInboxView({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            disabled={refreshingThread}
+            onClick={() => void handleRefreshThread()}
+            aria-label="تحديث الرسائل"
+            title="تحديث الرسائل"
+            className="grid size-8 place-items-center rounded-xl bg-muted text-foreground transition hover:bg-muted/80 disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3.5", refreshingThread && "animate-spin")} />
+          </button>
           <button
             type="button"
             onClick={() =>
@@ -1419,6 +1513,21 @@ function AdminSupportInboxView({
         {loadingMsgs ? (
           <div className="grid h-48 place-items-center text-muted-foreground">
             <LoaderCircle className="size-6 animate-spin text-primary" />
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="my-10 space-y-3 rounded-2xl border border-dashed border-border/80 bg-muted/25 p-5 text-center">
+            <p className="text-xs font-medium text-muted-foreground">
+              اضغط للتحديث وعرض رسائل هذه المحادثة
+            </p>
+            <button
+              type="button"
+              disabled={refreshingThread}
+              onClick={() => void handleRefreshThread()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-xs transition active:scale-95 disabled:opacity-60"
+            >
+              <RefreshCw className={cn("size-3.5", refreshingThread && "animate-spin")} />
+              <span>تحديث وجلب الرسائل</span>
+            </button>
           </div>
         ) : (
           <div className="space-y-3">

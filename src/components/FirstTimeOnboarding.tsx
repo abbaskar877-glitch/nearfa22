@@ -80,12 +80,12 @@ export function resetOnboardingProfile(uid: string) {
 }
 
 const STEP_IMAGES = [
-  assetUrl("/src/assets/images/onboarding_welcome_girl_1797338043709.jpg"),
-  assetUrl("/src/assets/images/onboarding_native_lang_girl_1797338041398.jpg"),
-  assetUrl("/src/assets/images/onboarding_target_lang_girl_1797338043647.jpg"),
-  assetUrl("/src/assets/images/onboarding_goal_girl_1797338046023.jpg"),
-  assetUrl("/src/assets/images/onboarding_specialty_girl_1797338048540.jpg"),
-  assetUrl("/src/assets/images/onboarding_ready_girl_1797338049894.jpg"),
+  assetUrl("/src/assets/images/onboarding_welcome_girl_1797338043709.webp"),
+  assetUrl("/src/assets/images/onboarding_native_lang_girl_1797338041398.webp"),
+  assetUrl("/src/assets/images/onboarding_target_lang_girl_1797338043647.webp"),
+  assetUrl("/src/assets/images/onboarding_goal_girl_1797338046023.webp"),
+  assetUrl("/src/assets/images/onboarding_specialty_girl_1797338048540.webp"),
+  assetUrl("/src/assets/images/onboarding_ready_girl_1797338049894.webp"),
 ] as const;
 
 const FEATURED_UI_CODES = [

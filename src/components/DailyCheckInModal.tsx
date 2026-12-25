@@ -28,7 +28,7 @@ function RewardArtwork({ type, claimed }: { type: DailyRewardType; claimed?: boo
       : type === "xp"
         ? REWARD_ASSETS.xpBadge
         : type === "gem"
-          ? assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")
+          ? assetUrl("/assets/aistudio/1798115625759_cd0aa159.webp")
           : type === "voucher"
             ? REWARD_ASSETS.cardRed
             : REWARD_ASSETS.keyNormal;
@@ -245,7 +245,7 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
                 <img
-                  src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                  src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.webp")}
                   alt="جواهر"
                   className="size-4 object-contain"
                 />

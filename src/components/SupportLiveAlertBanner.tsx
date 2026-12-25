@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { MessageCircle, ShieldCheck, X } from "lucide-react";
 import { useAuth } from "../lib/auth";
+import { toast } from "sonner";
 import {
   areSupportAlertsEnabled,
+  DEVELOPER_CHAT_PAUSED_FOR_USERS,
+  DEVELOPER_CHAT_PAUSED_MESSAGE,
   fetchLatestSupportAlert,
   isSupportChatOpen,
   onSupportChatOpenChange,
@@ -10,6 +13,7 @@ import {
   type SupportLiveAlert,
 } from "../lib/developerChat";
 import { checkIsModeratorAdmin } from "../lib/moderationAdmin";
+import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
 import { DeveloperChatSheet } from "./DeveloperChatSheet";
 
 const DISMISSED_ALERT_STORAGE_KEY = "nearfa-dismissed-support-alerts-v2";
@@ -105,10 +109,6 @@ export function SupportLiveAlertBanner({ blocked = false }: { blocked?: boolean 
       if (document.visibilityState === "visible") void refreshAlert();
     }, 2200);
 
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") void refreshAlert();
-    }, 15_000);
-
     const onEvent = () => {
       if (!areSupportAlertsEnabled()) {
         setAlert(null);
@@ -117,18 +117,13 @@ export function SupportLiveAlertBanner({ blocked = false }: { blocked?: boolean 
       void refreshAlert();
     };
 
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void refreshAlert();
-    };
-
     window.addEventListener(SUPPORT_UPDATED_EVENT, onEvent);
-    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(SYNC_SIGNALS_UPDATED_EVENT, onEvent);
 
     return () => {
       clearTimeout(firstDelay);
-      clearInterval(interval);
       window.removeEventListener(SUPPORT_UPDATED_EVENT, onEvent);
-      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(SYNC_SIGNALS_UPDATED_EVENT, onEvent);
     };
   }, [blocked, roleReady, user, refreshAlert]);
 
@@ -141,6 +136,10 @@ export function SupportLiveAlertBanner({ blocked = false }: { blocked?: boolean 
 
   const handleOpen = () => {
     if (!alert) return;
+    if (!isAdmin && DEVELOPER_CHAT_PAUSED_FOR_USERS) {
+      toast(DEVELOPER_CHAT_PAUSED_MESSAGE);
+      return;
+    }
     setDismissedAlertKey(alert.key);
     setOpenThreadId(alert.role === "admin" ? alert.threadId : null);
     setAlert(null);

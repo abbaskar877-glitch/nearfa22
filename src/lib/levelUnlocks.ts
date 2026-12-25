@@ -16,6 +16,8 @@ const DEV_UNLOCK_BYPASS_KEY = "nearfa-dev-unlock-bypass-v1";
 export const USER_OVERRIDES_STORAGE_KEY = "nearfa-user-overrides-v1";
 export const USER_OVERRIDES_EVENT = "nearfa-user-overrides-change";
 const USER_OVERRIDES_SYNC_SESSION_KEY = "nearfa-user-overrides-synced-uid";
+const USER_OVERRIDES_SYNC_META_KEY = "nearfa-user-overrides-sync-meta-v1";
+const USER_OVERRIDES_SYNC_TTL_MS = 6 * 60 * 60_000;
 
 export interface UserFeatureOverrides {
   userId?: string;
@@ -98,12 +100,32 @@ export async function syncMyUserOverrides(uid: string | null | undefined): Promi
     if (sessionStorage.getItem(USER_OVERRIDES_SYNC_SESSION_KEY) === uid) {
       return;
     }
+    const rawMeta = localStorage.getItem(USER_OVERRIDES_SYNC_META_KEY);
+    if (rawMeta) {
+      const parsed = JSON.parse(rawMeta) as { uid?: unknown; at?: unknown };
+      if (
+        parsed.uid === uid &&
+        typeof parsed.at === "number" &&
+        Date.now() - parsed.at < USER_OVERRIDES_SYNC_TTL_MS
+      ) {
+        sessionStorage.setItem(USER_OVERRIDES_SYNC_SESSION_KEY, uid);
+        return;
+      }
+    }
     sessionStorage.setItem(USER_OVERRIDES_SYNC_SESSION_KEY, uid);
   } catch {
     // continue
   }
   try {
     const snap = await getDoc(doc(db, "user_overrides", uid));
+    try {
+      localStorage.setItem(
+        USER_OVERRIDES_SYNC_META_KEY,
+        JSON.stringify({ uid, at: Date.now() }),
+      );
+    } catch {
+      // ignore storage errors
+    }
     if (snap.exists()) {
       const data = snap.data() as Record<string, unknown>;
       writeCachedUserOverrides({

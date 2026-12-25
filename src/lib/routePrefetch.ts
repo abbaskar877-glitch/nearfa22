@@ -117,6 +117,8 @@ export const ROUTE_LOADERS = {
   "/events": makeNamedLoader(() => import("../pages/EventsPage"), "EventsPage"),
   "/dev/events": makeNamedLoader(() => import("../pages/DevEventsPage"), "DevEventsPage"),
   "/dev/nir-pass": makeNamedLoader(() => import("../pages/DevNirPassPage"), "DevNirPassPage"),
+  "/courses": makeNamedLoader(() => import("../pages/CoursesPage"), "CoursesPage"),
+  "/courses/detail": makeNamedLoader(() => import("../pages/CourseDetailPage"), "CourseDetailPage"),
   "/goals": makeNamedLoader(() => import("../pages/GoalsPage"), "GoalsPage"),
   "/movies": makeNamedLoader(() => import("../pages/MoviesPage"), "MoviesPage"),
   "/movies/detail": makeNamedLoader(() => import("../pages/MoviePlayerPage"), "MoviePlayerPage"),
@@ -194,6 +196,8 @@ export const LazyPages = {
   EventsPage: lazyWithRetry(ROUTE_LOADERS["/events"]),
   DevEventsPage: lazyWithRetry(ROUTE_LOADERS["/dev/events"]),
   DevNirPassPage: lazyWithRetry(ROUTE_LOADERS["/dev/nir-pass"]),
+  CoursesPage: lazyWithRetry(ROUTE_LOADERS["/courses"]),
+  CourseDetailPage: lazyWithRetry(ROUTE_LOADERS["/courses/detail"]),
   GoalsPage: lazyWithRetry(ROUTE_LOADERS["/goals"]),
   MoviesPage: lazyWithRetry(ROUTE_LOADERS["/movies"]),
   MoviePlayerPage: lazyWithRetry(ROUTE_LOADERS["/movies/detail"]),
@@ -215,6 +219,7 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
   if (clean.startsWith("/places/")) return "/places/detail";
   if (clean.startsWith("/movies/")) return "/movies/detail";
   if (clean.startsWith("/events/")) return "/events";
+  if (clean.startsWith("/courses/")) return "/courses/detail";
   if (clean.startsWith("/speaking-videos/")) return "/speaking-videos/detail";
   return null;
 }

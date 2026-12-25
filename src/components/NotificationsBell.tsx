@@ -1,29 +1,34 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Bell,
   ArrowLeft,
   BarChart3,
-  Bell,
   LoaderCircle,
   MessageCircle,
+  RefreshCw,
   Trash2,
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { AUTH_CHANGE_EVENT, useAuth } from "../lib/auth";
+import { useAuth } from "../lib/auth";
 import {
   BROADCASTS_UPDATED_EVENT,
   deleteBroadcastAdminClient,
-  fetchActiveBroadcasts,
+  getCachedActiveBroadcasts,
+  syncActiveBroadcastsIfSignaled,
   voteOnBroadcast,
   type PublicBroadcastItem,
 } from "../lib/broadcasts";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import {
+  DEVELOPER_CHAT_PAUSED_FOR_USERS,
+  DEVELOPER_CHAT_PAUSED_MESSAGE,
   getMySupportUnreadStatus,
   invalidateMySupportUnreadCache,
   SUPPORT_UPDATED_EVENT,
 } from "../lib/developerChat";
+import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
 import { cn } from "../lib/utils";
 import { AppleEmojiText } from "./AppleEmojiText";
 import { DeveloperChatSheet } from "./DeveloperChatSheet";
@@ -77,7 +82,9 @@ export function NotificationsBell({
 
   const [open, setOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [broadcasts, setBroadcasts] = useState<PublicBroadcastItem[]>([]);
+  const [broadcasts, setBroadcasts] = useState<PublicBroadcastItem[]>(() =>
+    getCachedActiveBroadcasts(true),
+  );
   const [hasUnreadDevMessage, setHasUnreadDevMessage] = useState(false);
   const [seenIds, setSeenIds] = useState<Set<string>>(() => readSeenBroadcastIds());
   const [loading, setLoading] = useState(false);
@@ -85,17 +92,18 @@ export function NotificationsBell({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const refresh = useCallback(
-    async (forceSupport = false) => {
+    async (forceCloud = false) => {
       try {
         const [items, devUnread] = await Promise.all([
-          fetchActiveBroadcasts({
+          syncActiveBroadcastsIfSignaled({
             user,
             uiLang,
             uiLangName,
             includeDismissed: true,
-          }).catch(() => [] as PublicBroadcastItem[]),
+            force: forceCloud,
+          }).catch(() => getCachedActiveBroadcasts(true)),
           user
-            ? getMySupportUnreadStatus(user, forceSupport).catch(() => false)
+            ? getMySupportUnreadStatus(user, forceCloud).catch(() => false)
             : Promise.resolve(false),
         ]);
         setBroadcasts(items);
@@ -108,30 +116,21 @@ export function NotificationsBell({
   );
 
   useEffect(() => {
-    void refresh(true);
+    void refresh(false);
     const onBroadcastUpdate = () => void refresh(false);
     const onSupportUpdate = () => {
       invalidateMySupportUnreadCache(user?.id);
-      void refresh(true);
+      void refresh(false);
     };
-    const onAuthChange = () => void refresh(true);
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void refresh(true);
-    };
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh(true);
-    }, 60_000);
+    const onSignalUpdate = () => void refresh(false);
 
     window.addEventListener(BROADCASTS_UPDATED_EVENT, onBroadcastUpdate);
     window.addEventListener(SUPPORT_UPDATED_EVENT, onSupportUpdate);
-    window.addEventListener(AUTH_CHANGE_EVENT, onAuthChange);
-    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(SYNC_SIGNALS_UPDATED_EVENT, onSignalUpdate);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener(BROADCASTS_UPDATED_EVENT, onBroadcastUpdate);
       window.removeEventListener(SUPPORT_UPDATED_EVENT, onSupportUpdate);
-      window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChange);
-      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(SYNC_SIGNALS_UPDATED_EVENT, onSignalUpdate);
     };
   }, [refresh, user?.id]);
 
@@ -144,14 +143,18 @@ export function NotificationsBell({
 
   const handleOpen = () => {
     setOpen(true);
-    setLoading(true);
-    void refresh(true).finally(() => setLoading(false));
     if (broadcasts.length > 0) {
       const next = new Set(seenIds);
       broadcasts.forEach((b) => next.add(b.id));
       setSeenIds(next);
       saveSeenBroadcastIds(next);
     }
+  };
+
+  const handleManualRefresh = () => {
+    if (loading) return;
+    setLoading(true);
+    void refresh(true).finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -204,6 +207,10 @@ export function NotificationsBell({
   };
 
   const handleOpenDevChat = () => {
+    if (!isDev && DEVELOPER_CHAT_PAUSED_FOR_USERS) {
+      toast(DEVELOPER_CHAT_PAUSED_MESSAGE);
+      return;
+    }
     setOpen(false);
     setChatOpen(true);
   };
@@ -261,14 +268,26 @@ export function NotificationsBell({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="إغلاق الإشعارات"
-                className="grid size-9 place-items-center rounded-full bg-[#EFE6D5] text-[#3B2518] transition active:scale-95"
-              >
-                <X className="size-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={handleManualRefresh}
+                  aria-label="تحديث الإشعارات"
+                  title="تحديث الإشعارات"
+                  className="grid size-9 place-items-center rounded-full bg-[#EFE6D5] text-[#3B2518] transition active:scale-95 disabled:opacity-60"
+                >
+                  <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="إغلاق الإشعارات"
+                  className="grid size-9 place-items-center rounded-full bg-[#EFE6D5] text-[#3B2518] transition active:scale-95"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 space-y-3 overflow-y-auto p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
@@ -438,11 +457,11 @@ export function NotificationsBell({
           onClose={() => {
             setChatOpen(false);
             invalidateMySupportUnreadCache(user?.id);
-            void refresh(true);
+            void refresh(false);
           }}
           onStatusSync={() => {
             invalidateMySupportUnreadCache(user?.id);
-            void refresh(true);
+            void refresh(false);
           }}
         />
       )}

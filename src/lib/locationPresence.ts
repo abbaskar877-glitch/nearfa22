@@ -318,11 +318,41 @@ export async function requestUserLocationPermission(
 }
 
 const ONLINE_WINDOW_MS = 5 * 60_000;
-const FIRESTORE_PRESENCE_INTERVAL_MS = 90_000;
-const FIRESTORE_ROUTE_MIN_GAP_MS = 20_000;
+const FIRESTORE_PRESENCE_INTERVAL_MS = 60 * 60_000;
+const FIRESTORE_PRESENCE_META_KEY = "nearfa-fs-presence-write-v1";
 let lastFirestoreSyncAt = 0;
 let lastFirestoreSyncUid = "";
-let lastFirestoreSyncPath = "";
+
+function readLastPresenceMeta(): { uid: string; at: number } | null {
+  if (lastFirestoreSyncUid && lastFirestoreSyncAt > 0) {
+    return { uid: lastFirestoreSyncUid, at: lastFirestoreSyncAt };
+  }
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(FIRESTORE_PRESENCE_META_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as { uid?: unknown; at?: unknown };
+    if (typeof p.uid === "string" && typeof p.at === "number") {
+      lastFirestoreSyncUid = p.uid;
+      lastFirestoreSyncAt = p.at;
+      return { uid: p.uid, at: p.at };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function writeLastPresenceMeta(uid: string, at: number): void {
+  lastFirestoreSyncUid = uid;
+  lastFirestoreSyncAt = at;
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(FIRESTORE_PRESENCE_META_KEY, JSON.stringify({ uid, at }));
+  } catch {
+    // ignore
+  }
+}
 
 function getUtcDateKey(): string {
   return new Date().toISOString().slice(0, 10);
@@ -338,22 +368,19 @@ async function syncPresenceToFirestoreIfVerified(params: {
   force?: boolean;
 }): Promise<void> {
   const fb = auth.currentUser;
-  if (!fb || fb.uid !== params.user.id || !hasFirebaseCloudAccess(fb)) return;
+  if (!fb || fb.uid !== params.user.id || !hasFirebaseCloudAccess(fb) || isFirestoreQuotaCooldownActive()) return;
 
   const now = Date.now();
   const cleanPath = (params.currentPath || "/").slice(0, 80) || "/";
-  const sameUser = lastFirestoreSyncUid === fb.uid;
-  const elapsed = now - lastFirestoreSyncAt;
+  const prevMeta = readLastPresenceMeta();
+  const sameUser = prevMeta?.uid === fb.uid;
+  const elapsed = prevMeta ? now - prevMeta.at : Number.POSITIVE_INFINITY;
 
-  if (!params.force && sameUser) {
-    const pathChanged = lastFirestoreSyncPath !== cleanPath;
-    if (pathChanged && elapsed < FIRESTORE_ROUTE_MIN_GAP_MS) return;
-    if (!pathChanged && elapsed < FIRESTORE_PRESENCE_INTERVAL_MS) return;
+  if (!params.force && sameUser && elapsed < FIRESTORE_PRESENCE_INTERVAL_MS) {
+    return;
   }
 
-  lastFirestoreSyncAt = now;
-  lastFirestoreSyncUid = fb.uid;
-  lastFirestoreSyncPath = cleanPath;
+  writeLastPresenceMeta(fb.uid, now);
 
   const cleanCode = /^[A-Z]{2}$/.test(params.location.countryCode)
     ? params.location.countryCode
@@ -516,7 +543,7 @@ export function useLivePresenceTracker(
     }
   }, [user]);
 
-  // Immediate heartbeat on login / location update / route change + 45s interval
+  // Send lightweight Express heartbeat without triggering forced Firestore presence writes on routes/GPS
   useEffect(() => {
     if (!user) return;
 
@@ -525,7 +552,7 @@ export function useLivePresenceTracker(
       profile,
       location,
       currentPath,
-      forceFirestore: location.source === "gps",
+      forceFirestore: false,
     });
 
     const intervalId = window.setInterval(() => {
@@ -538,25 +565,10 @@ export function useLivePresenceTracker(
         location: cur.location,
         currentPath: cur.currentPath,
       });
-    }, 45_000);
+    }, 5 * 60_000);
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        const cur = latestRef.current;
-        if (!cur.user) return;
-        void pushPresenceHeartbeat({
-          user: cur.user,
-          profile: cur.profile,
-          location: cur.location,
-          currentPath: cur.currentPath,
-        });
-      }
-    };
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [user?.id, profile?.name, location.countryCode, location.city, location.permissionState, location.source, currentPath]);
 }

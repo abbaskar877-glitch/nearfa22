@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import {
   BarChart3,
   ChevronLeft,
@@ -18,16 +18,19 @@ import {
 } from "lucide-react";
 import { AdminUserInspectorSheet } from "./AdminUserInspectorSheet";
 import { UserAvatar } from "./UserAvatar";
-import { useAppUserStats } from "../lib/analytics";
+import { refreshAdminFirestoreStatsNow, useAppUserStats } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
+import { isDeveloperAdmin } from "../lib/communityStories";
 import { getCountryInfo } from "../lib/countryRegions";
 import {
   fetchAdminLiveUsers,
-  pingCurrentUserPresenceNow,
   type AdminLiveUserEntry,
   type AdminLiveUsersData,
 } from "../lib/locationPresence";
 import { cn } from "../lib/utils";
+
+let cachedManualLiveData: AdminLiveUsersData | null = null;
+let cachedManualLiveAt = 0;
 
 type RadarTab = "online" | "today" | "countries";
 
@@ -101,10 +104,12 @@ function deviceLabelAr(type: AdminLiveUserEntry["deviceType"]): string {
 }
 
 export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
+  const isDev = isDeveloperAdmin(user);
   const appStats = useAppUserStats();
-  const [data, setData] = useState<AdminLiveUsersData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AdminLiveUsersData | null>(() => cachedManualLiveData);
+  const [lastFetchedAt, setLastFetchedAt] = useState<number>(() => cachedManualLiveAt);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<RadarTab>("today");
   const [search, setSearch] = useState("");
@@ -127,33 +132,26 @@ export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
     data?.activeTodayCount ?? 0,
   );
 
-  const loadData = useCallback(
-    async (silent = false) => {
-      if (!silent) setLoading(true);
-      if (!silent) setError(null);
-      try {
-        await pingCurrentUserPresenceNow(user, profile, "/settings");
-        const res = await fetchAdminLiveUsers(user);
-        setData(res);
-        setError(null);
-      } catch (err) {
-        if (!silent) {
-          setError(err instanceof Error ? err.message : "تعذّر تحميل بيانات المتصلين الآن.");
-        }
-      } finally {
-        if (!silent) setLoading(false);
-      }
-    },
-    [user, profile],
-  );
-
-  useEffect(() => {
-    void loadData(false);
-    const id = window.setInterval(() => {
-      void loadData(true);
-    }, 20_000);
-    return () => window.clearInterval(id);
-  }, [loadData]);
+  const loadData = useCallback(async () => {
+    if (!isDev || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [res] = await Promise.all([
+        fetchAdminLiveUsers(user),
+        refreshAdminFirestoreStatsNow().catch(() => null),
+      ]);
+      cachedManualLiveData = res;
+      cachedManualLiveAt = Date.now();
+      setData(res);
+      setLastFetchedAt(cachedManualLiveAt);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذّر تحميل بيانات المتصلين الآن.");
+    } finally {
+      setLoading(false);
+    }
+  }, [user, isDev, loading]);
 
   const filteredUsers = useMemo(() => {
     if (!data) return [];
@@ -177,6 +175,8 @@ export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
       return hay.includes(q);
     });
   }, [data, tab, search, countryFilter]);
+
+  if (!isDev) return null;
 
   return (
     <div
@@ -204,18 +204,22 @@ export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
                 المتصلون الآن وبيانات المواقع
               </h2>
               <p className="truncate text-[11px] text-muted-foreground">
-                لوحة خاصة بالمطوّر فقط · تحديث تلقائي كل ٢٠ ثانية
+                {lastFetchedAt > 0
+                  ? `للمطوّر فقط · آخر تحديث يدوي ${formatRelativeTimeAr(lastFetchedAt)}`
+                  : "للمطوّر فقط · التحديث عند الضغط على زر التحديث فقط"}
               </p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => void loadData(false)}
+              onClick={() => void loadData()}
+              disabled={loading}
               aria-label="تحديث البيانات"
-              className="grid size-8.5 place-items-center rounded-xl bg-muted text-foreground transition hover:bg-muted/80 active:scale-95"
+              className="inline-flex h-8.5 items-center gap-1.5 rounded-xl bg-primary px-2.5 text-[11px] font-bold text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-60"
             >
-              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+              <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+              <span>تحديث</span>
             </button>
             <button
               type="button"
@@ -339,6 +343,24 @@ export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
             <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
               <LoaderCircle className="size-6 animate-spin text-primary" />
               <p className="mt-2 text-xs font-medium">جارٍ تحميل بيانات المتصلين والمواقع...</p>
+            </div>
+          ) : !data && !error ? (
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-muted/20 px-4 py-10 text-center">
+              <Radio className="size-8 text-emerald-500" />
+              <p className="mt-2.5 text-xs font-bold text-foreground">
+                التحديث اليدوي للمتصلين والدول
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                لا يتم سحب أي قراءات تلقائياً حفاظاً على الحد اليومي. اضغط زر التحديث لعرض المتصلين والداخلين للتطبيق الآن.
+              </p>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-xs transition hover:bg-primary/90 active:scale-95"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>تحديث وعرض المتصلين الآن</span>
+              </button>
             </div>
           ) : error ? (
             <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-center text-xs font-semibold text-destructive">

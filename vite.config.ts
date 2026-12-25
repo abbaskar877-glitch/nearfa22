@@ -225,7 +225,13 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir)) {
             extractPackToDist(path.join(dataDir, 'public-images.pack'), distDir, false);
             extractPackToDist(path.join(dataDir, 'public-assets.pack'), distDir, false);
-            extractPackToDist(path.join(dataDir, 'ui-i18n.pack'), path.join(distDir, 'ui-i18n'), true, 'ui-i18n/');
+            extractPackToDist(
+              path.join(dataDir, 'ui-i18n.pack'),
+              path.join(distDir, 'ui-i18n'),
+              true,
+              'ui-i18n/',
+              (rel) => !rel.startsWith('specialties-meta-') && !rel.startsWith('specialty-labs/'),
+            );
             extractPackToDist(path.join(dataDir, 'public-static.pack'), distDir, true);
             extractPackToDist(path.join(dataDir, 'curriculum-packs.pack'), distDir, true);
             for (let i = 0; i <= 8; i++) {

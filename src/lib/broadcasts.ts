@@ -18,6 +18,13 @@ import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 import { isPrimaryAdminEmail } from "./communityStories";
 import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 import { getAdminIdToken } from "./moderationAdmin";
+import {
+  acknowledgeSignalVersion,
+  bumpSyncSignal,
+  fetchSyncSignals,
+  getChannelVersion,
+  hasSignalAdvanced,
+} from "./syncSignals";
 
 export type BroadcastTargetMode = "all" | "users";
 
@@ -62,6 +69,7 @@ export interface AdminBroadcastItem {
 
 const GUEST_DISMISSED_KEY = "nearfa-dismissed-broadcasts-v1";
 const MY_VOTES_KEY = "nearfa-broadcast-votes-v1";
+const CACHED_BROADCASTS_KEY = "nearfa-cached-broadcasts-v1";
 export const BROADCASTS_UPDATED_EVENT = "nearfa-broadcasts-updated";
 const BROADCASTS_COL = () => collection(db, "broadcasts");
 
@@ -135,6 +143,36 @@ function saveLocalVote(broadcastId: string, optionId: string): void {
   } catch {
     // ignore
   }
+}
+
+function readCachedBroadcastsRaw(): PublicBroadcastItem[] {
+  try {
+    const raw = localStorage.getItem(CACHED_BROADCASTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as PublicBroadcastItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedBroadcastsRaw(list: PublicBroadcastItem[]): void {
+  try {
+    localStorage.setItem(CACHED_BROADCASTS_KEY, JSON.stringify(list.slice(0, 30)));
+  } catch {
+    // ignore
+  }
+}
+
+export function getCachedActiveBroadcasts(includeDismissed = true): PublicBroadcastItem[] {
+  const list = readCachedBroadcastsRaw();
+  if (includeDismissed) return list;
+  const dismissed = new Set(readGuestDismissed());
+  return list.filter((b) => !dismissed.has(b.id));
+}
+
+export async function pushBroadcastsSyncNow(): Promise<void> {
+  await bumpSyncSignal("broadcasts");
 }
 
 function mapBroadcastDocToPublic(
@@ -246,6 +284,7 @@ export async function fetchActiveBroadcasts(params: {
     const results: PublicBroadcastItem[] = [];
     for (const [id, data] of activeEntries) {
       let myVote: string | null = localVotes[id] ?? null;
+      const hasPollOptions = Array.isArray(data.pollOptions) && data.pollOptions.length > 0;
       if (fbUser) {
         try {
           if (!includeDismissed) {
@@ -255,7 +294,7 @@ export async function fetchActiveBroadcasts(params: {
               continue;
             }
           }
-          if (!myVote) {
+          if (!myVote && hasPollOptions) {
             const voteSnap = await getDoc(doc(db, "broadcasts", id, "votes", fbUser.uid));
             if (voteSnap.exists()) {
               const optId = (voteSnap.data() as { optionId?: unknown }).optionId;
@@ -272,7 +311,11 @@ export async function fetchActiveBroadcasts(params: {
       results.push(mapBroadcastDocToPublic(id, data, myVote));
     }
 
+    if (includeDismissed) {
+      saveCachedBroadcastsRaw(results);
+    }
     if (results.length > 0) return results;
+    if (includeDismissed) saveCachedBroadcastsRaw([]);
   } catch {
     // Fallback to Express backend if Firestore query fails
   }
@@ -287,13 +330,39 @@ export async function fetchActiveBroadcasts(params: {
       headers,
       cache: "no-store",
     });
-    if (!res.ok) return [];
+    if (!res.ok) return getCachedActiveBroadcasts(includeDismissed);
     const data = (await res.json()) as { broadcasts?: PublicBroadcastItem[] };
     const list = Array.isArray(data.broadcasts) ? data.broadcasts : [];
+    saveCachedBroadcastsRaw(list);
     return includeDismissed ? list : list.filter((b) => !dismissedLocal.has(b.id));
   } catch {
-    return [];
+    return getCachedActiveBroadcasts(includeDismissed);
   }
+}
+
+export async function syncActiveBroadcastsIfSignaled(params: {
+  user: AuthUser | null;
+  uiLang: string;
+  uiLangName?: string;
+  includeDismissed?: boolean;
+  force?: boolean;
+}): Promise<PublicBroadcastItem[]> {
+  const includeDismissed = Boolean(params.includeDismissed);
+  if (!params.force) {
+    const signals = await fetchSyncSignals(false).catch(() => null);
+    if (!signals || !hasSignalAdvanced(signals, "broadcasts")) {
+      return getCachedActiveBroadcasts(includeDismissed);
+    }
+    const fetched = await fetchActiveBroadcasts(params);
+    acknowledgeSignalVersion("broadcasts", getChannelVersion(signals, "broadcasts"));
+    return fetched;
+  }
+  const fetched = await fetchActiveBroadcasts(params);
+  const signals = await fetchSyncSignals(false).catch(() => null);
+  if (signals) {
+    acknowledgeSignalVersion("broadcasts", getChannelVersion(signals, "broadcasts"));
+  }
+  return fetched;
 }
 
 export async function dismissBroadcast(user: AuthUser | null, broadcastId: string): Promise<void> {
@@ -385,14 +454,15 @@ export async function listBroadcastsAdminClient(): Promise<AdminBroadcastItem[]>
     const q = query(BROADCASTS_COL(), orderBy("createdAt", "desc"), limit(50));
     const snap = await getDocs(q);
     const items: AdminBroadcastItem[] = [];
-    for (const d of snap.docs) {
+    for (let idx = 0; idx < snap.docs.length; idx += 1) {
+      const d = snap.docs[idx];
       const data = d.data() as Record<string, unknown>;
       const rawOpts = Array.isArray(data.pollOptions) ? data.pollOptions : [];
       const pollOptions = rawOpts
-        .map((opt, idx) => {
+        .map((opt, optIdx) => {
           if (!opt || typeof opt !== "object") return null;
           const rec = opt as Record<string, unknown>;
-          const id = typeof rec.id === "string" && rec.id ? rec.id : `opt_${idx + 1}`;
+          const id = typeof rec.id === "string" && rec.id ? rec.id : `opt_${optIdx + 1}`;
           const label = typeof rec.label === "string" ? rec.label.trim() : "";
           return label ? { id, label } : null;
         })
@@ -402,7 +472,7 @@ export async function listBroadcastsAdminClient(): Promise<AdminBroadcastItem[]>
       let totalVotes = 0;
       let dismissCount = 0;
 
-      if (pollOptions.length > 0) {
+      if (idx < 8 && pollOptions.length > 0) {
         const votesSnap = await getDocs(query(collection(db, "broadcasts", d.id, "votes"), limit(200))).catch(() => null);
         votesSnap?.forEach((vDoc) => {
           const optId = (vDoc.data() as { optionId?: unknown }).optionId;
@@ -412,8 +482,10 @@ export async function listBroadcastsAdminClient(): Promise<AdminBroadcastItem[]>
           }
         });
       }
-      const dismissSnap = await getDocs(query(collection(db, "broadcasts", d.id, "dismissals"), limit(200))).catch(() => null);
-      if (dismissSnap) dismissCount = dismissSnap.size;
+      if (idx < 8) {
+        const dismissSnap = await getDocs(query(collection(db, "broadcasts", d.id, "dismissals"), limit(200))).catch(() => null);
+        if (dismissSnap) dismissCount = dismissSnap.size;
+      }
 
       items.push({
         id: d.id,
@@ -468,6 +540,7 @@ export async function createBroadcastAdminClient(payload: {
   targetEmails?: string[];
   pollQuestion?: string;
   pollOptions?: string[];
+  notifyUsers?: boolean;
 }): Promise<AdminBroadcastItem> {
   const admin = requirePrimaryAdminFirebase();
   const title = payload.title.trim().slice(0, 200);
@@ -520,6 +593,9 @@ export async function createBroadcastAdminClient(payload: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (payload.notifyUsers) {
+      void bumpSyncSignal("broadcasts");
+    }
     window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
     return {
       id,
@@ -553,6 +629,9 @@ export async function createBroadcastAdminClient(payload: {
           error?: string;
         };
         if (res.ok && data.broadcast) {
+          if (payload.notifyUsers) {
+            void bumpSyncSignal("broadcasts");
+          }
           window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
           return data.broadcast;
         }
@@ -613,6 +692,7 @@ export async function deleteBroadcastAdminClient(id: string): Promise<void> {
   requirePrimaryAdminFirebase();
   try {
     await deleteDoc(doc(db, "broadcasts", id));
+    saveCachedBroadcastsRaw(readCachedBroadcastsRaw().filter((b) => b.id !== id));
     window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
   } catch (err) {
     throw new Error(friendlyFirestoreBroadcastError(err, "تعذّر حذف الإشعار."));
