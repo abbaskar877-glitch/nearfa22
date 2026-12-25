@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  KeyRound,
   Languages,
   LoaderCircle,
   Lock,
@@ -41,6 +40,7 @@ import {
 } from "../lib/prefs";
 import { storyQuery, wordLookupQuery } from "../lib/queries";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { useStageKeys } from "../lib/stageKeys";
 import { splitStoryIntoLines } from "../lib/storyLines";
 import {
@@ -653,7 +653,7 @@ export function StoryReaderPage() {
               }}
               className="h-11 w-full gap-2 rounded-xl font-bold"
             >
-              <KeyRound className="size-4" />
+              <img src={REWARD_ASSETS.keyNormal} alt="" className="size-4 object-contain" />
               <span>فتح القصة ومسارها ({STORY_PATH_KEY_COST} مفاتيح)</span>
             </Button>
             <Button asChild variant="secondary" className="h-10 w-full rounded-xl text-xs font-semibold">

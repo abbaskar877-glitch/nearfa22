@@ -5,7 +5,6 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronRight,
-  KeyRound,
   Lock,
   PlayCircle,
   Search,
@@ -17,6 +16,7 @@ import { StoryCover } from "../components/StoryCover";
 import { Button } from "../components/ui/button";
 import { getLangInfo, getLocalizedLangName, usePrefs } from "../lib/prefs";
 import { storiesQuery, type StorySummary } from "../lib/queries";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { useStageKeys } from "../lib/stageKeys";
 import {
   MAX_UNCOMPLETED_STORIES,
@@ -143,7 +143,7 @@ export function StoryPathPage() {
         </div>
 
         <div className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-reward/40 bg-reward/12 px-3 py-1.5 text-xs font-extrabold text-reward tabular-nums">
-          <KeyRound className="size-3.5" />
+          <img src={REWARD_ASSETS.keyNormal} alt="المفاتيح" className="size-4 object-contain" />
           <span>{stageKeys.keys}</span>
         </div>
       </header>
@@ -328,7 +328,7 @@ export function StoryPathPage() {
                                 </div>
 
                                 <div className="relative z-10 inline-flex items-center gap-1 rounded-full border border-[#D4A373]/45 bg-[#2A170C]/80 px-2 py-0.5 text-[10px] font-extrabold text-[#F8DCB8] tabular-nums shadow">
-                                  <KeyRound className="size-2.5 text-[#F2B84B]" />
+                                  <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3 object-contain" />
                                   <span>{STORY_PATH_KEY_COST} مفاتيح</span>
                                 </div>
                               </div>
@@ -483,7 +483,7 @@ export function StoryPathPage() {
                 background: "linear-gradient(155deg, #7B4E2D 0%, #3E2413 100%)",
               }}
             >
-              <KeyRound className="size-6 text-[#F2B84B]" />
+              <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-8 object-contain drop-shadow" />
             </div>
             <h2 className="mt-3 text-center text-base font-extrabold text-foreground">
               فتح القصة بـ {STORY_PATH_KEY_COST} مفاتيح

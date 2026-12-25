@@ -14,7 +14,7 @@ export type NaClipStyle = "star" | "heart" | "moon" | "bow" | "crown";
 
 export type NaHatStyle = "none" | "season1";
 
-export type NiNecklaceStyle = "none" | "yellow-flowers";
+export type NiNecklaceStyle = "none" | "yellow-flowers" | "rose-flowers";
 
 export type CompanionAuraStyle =
   | "none"
@@ -108,9 +108,11 @@ export interface CompanionAppearanceConfig {
   naHairPresetId: string;
   naClipStyle: NaClipStyle;
   naHatStyle: NaHatStyle;
+  naOutfitId?: string;
   niHatStyle: NiHatStyle;
   niHatColorId: string;
   niNecklaceStyle: NiNecklaceStyle;
+  niOutfitId?: string;
   outfitId: string;
   visorId: string;
   auraStyle: CompanionAuraStyle;
@@ -179,12 +181,12 @@ export const NA_HAIR_PRESETS: HairPreset[] = [
   },
   {
     id: "na-hair-rose",
-    labelAr: "وردي كرزي",
+    labelAr: "شعر نا الوردي",
     top: "#FB7185",
     mid: "#E11D48",
     deep: "#881337",
     sheen: "#FFE4E6",
-    requiredBadgeId: "tasks-15",
+    requiredBadgeId: "nir-pass-s1-t30",
   },
   {
     id: "na-hair-amber",
@@ -239,8 +241,8 @@ export const NA_HAT_STYLES: Array<{
   {
     id: "season1",
     rewardId: "na-hat-season1",
-    labelAr: "قبعة نا الموسمية (الموسم ١)",
-    requiredBadgeId: "nir-pass-s1-finale",
+    labelAr: "قبعة نا الياقوتية (مستوى ٥)",
+    requiredBadgeId: "nir-pass-s1-t5",
   },
 ];
 
@@ -252,10 +254,66 @@ export const NI_NECKLACE_STYLES: Array<{
 }> = [
   { id: "none", rewardId: "ni-necklace-none", labelAr: "بدون قلادة (الافتراضي)" },
   {
+    id: "rose-flowers",
+    rewardId: "ni-necklace-rose",
+    labelAr: "قلادة الزهور الزهرية (مستوى ٣٠)",
+    requiredBadgeId: "nir-pass-s1-t30",
+  },
+  {
     id: "yellow-flowers",
     rewardId: "ni-necklace-flowers",
     labelAr: "قلادة الزهور الصفراء (الموسم ١)",
     requiredBadgeId: "nir-pass-s1-finale",
+  },
+];
+
+export const NA_BODY_ACCESSORIES: Array<{
+  id: "default" | "rose";
+  rewardId: string;
+  outfitId: string;
+  labelAr: string;
+  color: string;
+  requiredBadgeId?: string;
+}> = [
+  {
+    id: "default",
+    rewardId: "na-accessories-default",
+    outfitId: "",
+    labelAr: "الأصلية (الافتراضية)",
+    color: "#14B8A6",
+  },
+  {
+    id: "rose",
+    rewardId: "na-accessories-rose",
+    outfitId: "outfit-crimson",
+    labelAr: "إكسسوارات نا الوردية (مستوى ١٥)",
+    color: "#F43F5E",
+    requiredBadgeId: "nir-pass-s1-t15",
+  },
+];
+
+export const NI_BODY_ACCESSORIES: Array<{
+  id: "default" | "rose";
+  rewardId: string;
+  outfitId: string;
+  labelAr: string;
+  color: string;
+  requiredBadgeId?: string;
+}> = [
+  {
+    id: "default",
+    rewardId: "ni-accessories-default",
+    outfitId: "",
+    labelAr: "الأصلية (الافتراضية)",
+    color: "#14B8A6",
+  },
+  {
+    id: "rose",
+    rewardId: "ni-accessories-rose",
+    outfitId: "outfit-crimson",
+    labelAr: "إكسسوارات ني الوردية (مستوى ١٥)",
+    color: "#F43F5E",
+    requiredBadgeId: "nir-pass-s1-t15",
   },
 ];
 
@@ -303,12 +361,12 @@ export const NI_HAT_COLORS: HatColorPreset[] = [
   },
   {
     id: "crimson-flame",
-    labelAr: "أحمر ياقوتي",
+    labelAr: "قبعة ني الياقوتية (مستوى ٥)",
     crownTop: "#FFE4E6",
     crownMid: "#F43F5E",
     crownDeep: "#9F1239",
     bandHex: "#FDE047",
-    requiredBadgeId: "streak-14",
+    requiredBadgeId: "nir-pass-s1-t5",
   },
   {
     id: "obsidian-royal",
@@ -461,6 +519,11 @@ export function readCompanionAppearance(): CompanionAppearanceConfig {
         NA_HAT_STYLES.some((p) => p.id === parsed.naHatStyle)
           ? (parsed.naHatStyle as NaHatStyle)
           : "none",
+      naOutfitId:
+        typeof parsed.naOutfitId === "string" &&
+        OUTFIT_PRESETS.some((p) => p.id === parsed.naOutfitId)
+          ? parsed.naOutfitId
+          : undefined,
       niHatStyle:
         typeof parsed.niHatStyle === "string" &&
         NI_HAT_STYLES.some((p) => p.id === parsed.niHatStyle)
@@ -476,6 +539,11 @@ export function readCompanionAppearance(): CompanionAppearanceConfig {
         NI_NECKLACE_STYLES.some((p) => p.id === parsed.niNecklaceStyle)
           ? (parsed.niNecklaceStyle as NiNecklaceStyle)
           : "none",
+      niOutfitId:
+        typeof parsed.niOutfitId === "string" &&
+        OUTFIT_PRESETS.some((p) => p.id === parsed.niOutfitId)
+          ? parsed.niOutfitId
+          : undefined,
       outfitId:
         typeof parsed.outfitId === "string" &&
         OUTFIT_PRESETS.some((p) => p.id === parsed.outfitId)

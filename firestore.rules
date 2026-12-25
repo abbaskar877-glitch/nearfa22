@@ -980,6 +980,8 @@ service cloud.firestore {
         && (!('bonusGoldenKeys' in incoming()) || (incoming().bonusGoldenKeys is int && incoming().bonusGoldenKeys >= 0 && incoming().bonusGoldenKeys <= 200))
         && (!('bonusGems' in incoming()) || (incoming().bonusGems is int && incoming().bonusGems >= 0 && incoming().bonusGems <= 9999))
         && (!('targetAll' in incoming()) || incoming().targetAll is bool)
+        && (!('cosmeticIds' in incoming()) || (incoming().cosmeticIds is list && incoming().cosmeticIds.size() <= 12))
+        && (!('cosmeticLabels' in incoming()) || (incoming().cosmeticLabels is list && incoming().cosmeticLabels.size() <= 12))
         && incoming().proPlan in ['none', 'monthly', 'yearly', 'lifetime']
         && incoming().status == 'pending'
         && incoming().createdByUid == request.auth.uid

@@ -35,7 +35,12 @@ import {
 import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import { sendDirectMessageToUserAdmin } from "../lib/developerChat";
-import { sendDeveloperGiftAdmin, type GiftProPlan } from "../lib/developerGifts";
+import {
+  GIFTABLE_COSMETICS,
+  sendDeveloperGiftAdmin,
+  type GiftCosmeticGroup,
+  type GiftProPlan,
+} from "../lib/developerGifts";
 import { FEATURE_UNLOCK_RULES } from "../lib/levelUnlocks";
 import { banAuthorAndCleanupAdmin, unbanAuthorAdmin } from "../lib/moderationAdmin";
 import { getLangInfo } from "../lib/prefs";
@@ -98,6 +103,8 @@ export function AdminUserInspectorSheet({
   const [banReason, setBanReason] = useState("مخالفة معايير التطبيق أو إساءة الاستخدام.");
   const [giftXp, setGiftXp] = useState("250");
   const [giftProPlan, setGiftProPlan] = useState<GiftProPlan>("none");
+  const [giftCosmeticIds, setGiftCosmeticIds] = useState<string[]>([]);
+  const [giftCosmeticTab, setGiftCosmeticTab] = useState<GiftCosmeticGroup>("hats");
   const [giftTitle, setGiftTitle] = useState("هدية خاصة من المطوّر");
   const [giftMessage, setGiftMessage] = useState("");
   const [directMsgText, setDirectMsgText] = useState("");
@@ -249,8 +256,8 @@ export function AdminUserInspectorSheet({
   const handleSendGift = async () => {
     if (!inspected || actionBusy || !isPrimaryDev) return;
     const parsedXp = Math.max(0, Math.min(50000, Math.floor(Number(giftXp) || 0)));
-    if (parsedXp <= 0 && giftProPlan === "none") {
-      toast.error("أدخل نقاط XP أو اختر اشتراك Pro للهدية.");
+    if (parsedXp <= 0 && giftProPlan === "none" && giftCosmeticIds.length === 0) {
+      toast.error("أدخل نقاط XP أو اختر اشتراك Pro أو شكلاً للهدية.");
       return;
     }
     setActionBusy(true);
@@ -261,11 +268,13 @@ export function AdminUserInspectorSheet({
         targetDisplayLabel: inspected.displayName,
         bonusXp: parsedXp,
         proPlan: giftProPlan,
+        cosmeticIds: giftCosmeticIds,
         title: giftTitle.trim() || "هدية خاصة من المطوّر",
         message: giftMessage.trim(),
       });
       setActionPanel(null);
       setGiftMessage("");
+      setGiftCosmeticIds([]);
       toast.success(`تم إرسال الهدية إلى «${inspected.displayName}»`);
       if (giftProPlan !== "none") {
         await loadInspectedUser(inspected.userId, selectedHint);
@@ -1179,6 +1188,81 @@ export function AdminUserInspectorSheet({
                             </select>
                           </div>
                         </div>
+
+                        {/* Compact Cosmetic Gift Picker */}
+                        <div className="space-y-1.5 rounded-lg border border-border/60 bg-background/70 p-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-bold text-foreground">
+                              أشكال نا وني (اختياري)
+                            </span>
+                            {giftCosmeticIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setGiftCosmeticIds([])}
+                                className="text-[10px] font-bold text-rose-600 dark:text-rose-400"
+                              >
+                                مسح ({giftCosmeticIds.length})
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+                            {(
+                              [
+                                { id: "hats", label: "قبعات" },
+                                { id: "hair", label: "شعر" },
+                                { id: "accessories", label: "إكسسوارات" },
+                                { id: "outfits", label: "أطقم" },
+                                { id: "style", label: "هالات" },
+                              ] as const
+                            ).map((g) => (
+                              <button
+                                key={g.id}
+                                type="button"
+                                onClick={() => setGiftCosmeticTab(g.id)}
+                                className={cn(
+                                  "shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold transition",
+                                  giftCosmeticTab === g.id
+                                    ? "bg-primary text-primary-foreground"
+                                    : "bg-muted text-muted-foreground",
+                                )}
+                              >
+                                {g.label}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                            {GIFTABLE_COSMETICS.filter((c) => c.group === giftCosmeticTab).map(
+                              (item) => {
+                                const active = giftCosmeticIds.includes(item.id);
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setGiftCosmeticIds((prev) =>
+                                        prev.includes(item.id)
+                                          ? prev.filter((x) => x !== item.id)
+                                          : prev.length >= 12
+                                            ? prev
+                                            : [...prev, item.id],
+                                      )
+                                    }
+                                    className={cn(
+                                      "rounded-lg border px-2 py-0.5 text-[10px] font-bold transition",
+                                      active
+                                        ? "border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                        : "border-border bg-background text-foreground",
+                                    )}
+                                  >
+                                    {active ? "✓ " : ""}
+                                    {item.labelAr}
+                                  </button>
+                                );
+                              },
+                            )}
+                          </div>
+                        </div>
+
                         <input
                           type="text"
                           value={giftTitle}

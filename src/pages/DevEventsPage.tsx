@@ -8,7 +8,6 @@ import {
   Eye,
   FileEdit,
   Gift,
-  KeyRound,
   LoaderCircle,
   Pause,
   Pencil,
@@ -22,7 +21,6 @@ import {
   Trash2,
   Users,
   X,
-  Zap,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -42,6 +40,7 @@ import {
   type AppEventType,
   type ClientAppEvent,
 } from "../lib/eventsClient";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { cn } from "../lib/utils";
 
 const TYPE_OPTIONS: Array<{ id: AppEventType; label: string; accentClass: string }> = [
@@ -278,17 +277,17 @@ function EventUserPreviewCard({
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             {data.reward.xp ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2 py-1 text-primary">
-                <Zap className="size-3" />+{data.reward.xp} XP
+                <img src={REWARD_ASSETS.xpBadge} alt="" className="size-3.5 object-contain" />+{data.reward.xp} XP
               </span>
             ) : null}
             {data.reward.normalKeys ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 px-2 py-1 text-amber-600 dark:text-amber-300">
-                <KeyRound className="size-3" />+{data.reward.normalKeys} مفتاح
+                <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" />+{data.reward.normalKeys} مفتاح
               </span>
             ) : null}
             {data.reward.goldenKeys ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-yellow-500/15 px-2 py-1 text-yellow-600 dark:text-yellow-300">
-                <Sparkles className="size-3" />+{data.reward.goldenKeys} ذهبي
+                <img src={REWARD_ASSETS.keyGolden} alt="" className="size-3.5 object-contain" />+{data.reward.goldenKeys} ذهبي
               </span>
             ) : null}
             {data.reward.badgeTitleAr ? (

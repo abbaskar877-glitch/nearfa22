@@ -3,8 +3,6 @@ import {
   ArrowRight,
   ChevronDown,
   Clock,
-  Crown,
-  KeyRound,
   Link2,
   LoaderCircle,
   Lock,
@@ -45,6 +43,7 @@ import {
   type StudyCategoryKey,
 } from "../lib/realStudyTracker";
 import { FREE_KEYS_CAP, MAX_KEYS, syncTop300RankRewards, useStageKeys } from "../lib/stageKeys";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { cn } from "../lib/utils";
 
 const PERIOD_TABS: Array<{ id: LeaderboardPeriod; label: string; heading: string; subtitle: string; emptyTitle: string; usageLabel: string }> = [
@@ -364,11 +363,11 @@ export function Top300Page() {
 
           <div className="flex shrink-0 items-center gap-2 text-[10.5px] font-bold tabular-nums">
             <span className="inline-flex items-center gap-1 rounded-lg border border-[#C9A27C]/45 bg-[#FAF6EE] px-2 py-0.5 text-[#9E6E46]">
-              <Crown className="size-3" />
+              <img src={REWARD_ASSETS.keyGolden} alt="ذهبي" className="size-3.5 object-contain" />
               <span>{stageKeys.goldenKeys}</span>
             </span>
             <span className="inline-flex items-center gap-1 rounded-lg border border-[#C9A27C]/45 bg-[#FAF6EE] px-2 py-0.5 text-[#4A3222]">
-              <KeyRound className="size-3" />
+              <img src={REWARD_ASSETS.keyNormal} alt="عادي" className="size-3.5 object-contain" />
               <span>
                 {stageKeys.keys}/{stageKeys.keys > FREE_KEYS_CAP ? MAX_KEYS : FREE_KEYS_CAP}
               </span>
@@ -557,16 +556,16 @@ export function Top300Page() {
         <div className="rounded-2xl border border-[#C9A27C]/55 bg-[#F7F1E3] p-3.5 shadow-[0_8px_18px_-14px_rgba(59,37,24,0.3)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-[#3B2518]">
-              <Crown className="size-4 text-[#9E6E46]" />
+              <img src={REWARD_ASSETS.keyGolden} alt="" className="size-4.5 object-contain" />
               <span>جوائز المفاتيح لأوائل التوب ١٠٠</span>
             </div>
             <div className="flex items-center gap-2.5 text-[11px] font-bold">
               <span className="inline-flex items-center gap-1 text-[#9E6E46]">
-                <Crown className="size-3.5" />
+                <img src={REWARD_ASSETS.keyGolden} alt="ذهبي" className="size-4 object-contain" />
                 <span className="font-display tabular-nums">{stageKeys.goldenKeys}</span> ذهبي
               </span>
               <span className="inline-flex items-center gap-1 text-[#4A3222]">
-                <KeyRound className="size-3.5" />
+                <img src={REWARD_ASSETS.keyNormal} alt="عادي" className="size-4 object-contain" />
                 <span className="font-display tabular-nums">
                   {stageKeys.keys}/{stageKeys.keys > FREE_KEYS_CAP ? MAX_KEYS : FREE_KEYS_CAP}
                 </span>

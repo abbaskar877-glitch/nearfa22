@@ -37,7 +37,6 @@ import {
   SpellCheck,
   Star,
   Target,
-  Ticket,
   Trophy,
   UserRound,
   Volume2,
@@ -48,6 +47,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Suspense } from "react";
 import { assetUrl } from "../lib/assetUrl";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { lazyWithRetry } from "../lib/lazyRetry";
 import { FeaturedSpotlightCard } from "../components/FeaturedSpotlightCard";
 import { LearnPracticeHub } from "../components/LearnPracticeHub";
@@ -1473,7 +1473,11 @@ export function HomePage() {
                 aria-label="القسائم"
                 className="keep-cream-ink inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 text-[10.5px] font-extrabold tabular-nums text-[#3B2518] transition hover:border-[#9E6E46]"
               >
-                <Ticket className="size-3 text-[#9E6E46]" strokeWidth={2.2} />
+                <img
+                  src={REWARD_ASSETS.cardRed}
+                  alt="القسائم"
+                  className="h-3.5 w-auto object-contain"
+                />
                 <span>{stageKeys.vouchers ?? 0}</span>
               </Link>
             )}

@@ -1,5 +1,6 @@
 import React from "react";
-import { AlertTriangle, Clock, Crown, KeyRound, Lock } from "lucide-react";
+import { AlertTriangle, Clock, Lock } from "lucide-react";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import {
   FREE_KEYS_CAP,
   MAX_KEYS,
@@ -48,7 +49,7 @@ export function KeysHeaderStrip({
             className="flex items-center gap-1.5 font-bold text-foreground"
             title={`المفاتيح العادية (${keys} · الحد المجاني ${freeKeysCap})`}
           >
-            <KeyRound className="size-3.5 shrink-0 text-primary" />
+            <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-4 shrink-0 object-contain" />
             <span className="font-display tabular-nums">
               {keys}/{displayCap}
             </span>
@@ -71,7 +72,7 @@ export function KeysHeaderStrip({
             )}
             title="المفاتيح الذهبية (كل مفتاح يفتح مرحلة مباشرة)"
           >
-            <Crown className="size-3.5 shrink-0" />
+            <img src={REWARD_ASSETS.keyGolden} alt="مفتاح ذهبي" className="size-4 shrink-0 object-contain" />
             <span>ذهبي</span>
             <span className="font-display tabular-nums">{goldenKeys}</span>
           </div>
@@ -183,7 +184,7 @@ export function UnlockStagePanel({
             onClick={onUnlockNormal}
             className="h-12 w-full rounded-2xl text-sm font-bold"
           >
-            <KeyRound className="size-4" />
+            <img src={REWARD_ASSETS.keyNormal} alt="مفتاح" className="size-5 object-contain" />
             افتح المرحلة ({STAGE_UNLOCK_COST} مفاتيح)
           </Button>
         )}
@@ -199,7 +200,7 @@ export function UnlockStagePanel({
               !hasEnoughKeys && "bg-reward text-white hover:bg-reward/90",
             )}
           >
-            <Crown className="size-4" />
+            <img src={REWARD_ASSETS.keyGolden} alt="مفتاح ذهبي" className="size-5 object-contain" />
             افتح بمفتاح ذهبي (1 من {goldenKeys})
           </Button>
         )}

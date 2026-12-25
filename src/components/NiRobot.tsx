@@ -186,8 +186,12 @@ export const NiRobot = React.memo(function NiRobot({
   const hatColor =
     NI_HAT_COLORS.find((c) => c.id === activeAppearance.niHatColorId) ?? NI_HAT_COLORS[0];
   const niNecklaceStyle: NiNecklaceStyle = activeAppearance.niNecklaceStyle ?? "none";
+  const charOutfitId =
+    character === "na"
+      ? (activeAppearance.naOutfitId || activeAppearance.outfitId)
+      : (activeAppearance.niOutfitId || activeAppearance.outfitId);
   const outfitPreset =
-    OUTFIT_PRESETS.find((o) => o.id === activeAppearance.outfitId) ?? OUTFIT_PRESETS[0];
+    OUTFIT_PRESETS.find((o) => o.id === charOutfitId) ?? OUTFIT_PRESETS[0];
   const visorPreset =
     VISOR_PRESETS.find((v) => v.id === activeAppearance.visorId) ?? VISOR_PRESETS[0];
   const auraPreset =
@@ -513,35 +517,42 @@ export const NiRobot = React.memo(function NiRobot({
     );
   };
 
-  // Season 1 Grand Finale Reward 1: Stylish Hat for Na
+  // Season 1 Reward (Tier 5): Hat for Na matching Ni's crimson-rose hat color from screenshot
   const renderNaHat = (isBack = false) => {
     if (naHatStyle !== "season1") return null;
     return (
       <g className={`nr-hat-${uid}`}>
         {!isBack && (
-          <ellipse cx="62" cy="28" rx="31" ry="4" fill="#0D1E3B" opacity="0.22" />
+          <ellipse cx="62" cy="28" rx="31" ry="4" fill="#4C0519" opacity="0.22" />
         )}
-        {/* Wide sculpted warm cream sun-beret brim */}
+        {/* Wide sculpted crimson-rose sun-beret brim matching Ni's hat */}
         <ellipse
           cx="62"
           cy="24.5"
           rx="36"
           ry="7.5"
-          fill="#F5E4C3"
-          stroke="#7B4E24"
+          fill="#F43F5E"
+          stroke="#9F1239"
           strokeWidth="1.25"
         />
-        {/* Crown dome */}
+        {/* Crown dome with rose highlight gradient */}
         <path
           d="M38 24 C38 11.5 47.5 6 62 6 C76.5 6 86 11.5 86 24 Z"
-          fill="#FAF0DC"
-          stroke="#7B4E24"
+          fill="#FB7185"
+          stroke="#9F1239"
           strokeWidth="1.25"
         />
-        {/* Warm caramel ribbon band */}
+        <path
+          d="M41 21 C41 12.5 49 7.5 62 7.5 C71 7.5 78 10 81 15 C74 11 61 10 49 14 C44 16 42 18.5 41 21 Z"
+          fill="#FFE4E6"
+          opacity="0.72"
+        />
+        {/* Golden ribbon band matching Ni's hat band */}
         <path
           d="M38.3 20 Q62 25 85.7 20 L86 24 Q62 29 38 24 Z"
-          fill="#9E6E46"
+          fill="#FDE047"
+          stroke="#B45309"
+          strokeWidth="0.6"
         />
         {!isBack && (
           <>
@@ -550,16 +561,16 @@ export const NiRobot = React.memo(function NiRobot({
               stroke="#FFFFFF"
               strokeWidth="2"
               strokeLinecap="round"
-              opacity="0.8"
+              opacity="0.85"
             />
-            {/* Delicate golden blossom emblem on the ribbon */}
+            {/* Delicate rose & gold blossom emblem on the ribbon */}
             <g transform="translate(80, 21)">
-              <circle cx="0" cy="-2.6" r="2.1" fill="#FDE047" />
-              <circle cx="2.5" cy="-0.6" r="2.1" fill="#FDE047" />
-              <circle cx="1.6" cy="2.2" r="2.1" fill="#FDE047" />
-              <circle cx="-1.6" cy="2.2" r="2.1" fill="#FDE047" />
-              <circle cx="-2.5" cy="-0.6" r="2.1" fill="#FDE047" />
-              <circle cx="0" cy="0" r="1.4" fill="#B45309" />
+              <circle cx="0" cy="-2.6" r="2.1" fill="#FFE4E6" stroke="#BE123C" strokeWidth="0.35" />
+              <circle cx="2.5" cy="-0.6" r="2.1" fill="#FFE4E6" stroke="#BE123C" strokeWidth="0.35" />
+              <circle cx="1.6" cy="2.2" r="2.1" fill="#FECDD3" stroke="#BE123C" strokeWidth="0.35" />
+              <circle cx="-1.6" cy="2.2" r="2.1" fill="#FECDD3" stroke="#BE123C" strokeWidth="0.35" />
+              <circle cx="-2.5" cy="-0.6" r="2.1" fill="#FFE4E6" stroke="#BE123C" strokeWidth="0.35" />
+              <circle cx="0" cy="0" r="1.45" fill="#FDE047" />
             </g>
           </>
         )}
@@ -567,9 +578,18 @@ export const NiRobot = React.memo(function NiRobot({
     );
   };
 
-  // Season 1 Grand Finale Reward 2: Yellow Flower Garland Necklace around Ni's Neck
+  // Season 1 Finale Reward: Rose Flower Necklace (Tier 30) or Yellow Flower Garland around Ni's Neck
   const renderNiFlowerNecklace = (isBack = false) => {
-    if (niNecklaceStyle !== "yellow-flowers") return null;
+    if (niNecklaceStyle !== "yellow-flowers" && niNecklaceStyle !== "rose-flowers") return null;
+    const isRose = niNecklaceStyle === "rose-flowers";
+    const petalTop = isRose ? "#FFE4E6" : "#FEF08A";
+    const petalMid = isRose ? "#FB7185" : "#FDE047";
+    const petalDeep = isRose ? "#F43F5E" : "#FACC15";
+    const petalStroke = isRose ? "#BE123C" : "#CA8A04";
+    const centerFill = isRose ? "#FDE047" : "#B45309";
+    const vineStroke = isRose ? "#9F1239" : "#15803D";
+    const leafFill = isRose ? "#FDA4AF" : "#22C55E";
+
     const blossoms = isBack
       ? [
           { x: 46, y: 78.5, s: 0.78 },
@@ -579,41 +599,51 @@ export const NiRobot = React.memo(function NiRobot({
           { x: 78, y: 78.5, s: 0.78 },
         ]
       : [
-          { x: 44, y: 77.5, s: 0.82 },
-          { x: 50.5, y: 81.2, s: 0.9 },
-          { x: 56.8, y: 83.4, s: 0.96 },
-          { x: 62, y: 84.2, s: 1.05 },
-          { x: 67.2, y: 83.4, s: 0.96 },
-          { x: 73.5, y: 81.2, s: 0.9 },
-          { x: 80, y: 77.5, s: 0.82 },
+          { x: 44, y: 77.5, s: 0.84 },
+          { x: 50.5, y: 81.2, s: 0.92 },
+          { x: 56.8, y: 83.4, s: 0.98 },
+          { x: 62, y: 84.2, s: 1.08 },
+          { x: 67.2, y: 83.4, s: 0.98 },
+          { x: 73.5, y: 81.2, s: 0.92 },
+          { x: 80, y: 77.5, s: 0.84 },
         ];
     return (
       <g>
-        {/* Woven leafy vine garland */}
+        {/* Woven garland cord */}
         <path
           d={isBack ? "M44 77.5 Q62 83 80 77.5" : "M42 76.5 Q62 87 82 76.5"}
           fill="none"
-          stroke="#15803D"
+          stroke={vineStroke}
           strokeWidth="2.8"
           strokeLinecap="round"
         />
         {!isBack && (
           <>
-            <ellipse cx="47" cy="79.5" rx="3.2" ry="1.6" transform="rotate(24 47 79.5)" fill="#22C55E" />
-            <ellipse cx="59" cy="84" rx="3.2" ry="1.6" transform="rotate(-12 59 84)" fill="#22C55E" />
-            <ellipse cx="77" cy="79.5" rx="3.2" ry="1.6" transform="rotate(-24 77 79.5)" fill="#22C55E" />
+            <ellipse cx="47" cy="79.5" rx="3.2" ry="1.6" transform="rotate(24 47 79.5)" fill={leafFill} />
+            <ellipse cx="59" cy="84" rx="3.2" ry="1.6" transform="rotate(-12 59 84)" fill={leafFill} />
+            <ellipse cx="77" cy="79.5" rx="3.2" ry="1.6" transform="rotate(-24 77 79.5)" fill={leafFill} />
           </>
         )}
         {blossoms.map((b, i) => (
           <g key={i} transform={`translate(${b.x}, ${b.y}) scale(${b.s})`}>
-            <circle cx="0" cy="-2.7" r="2.1" fill="#FEF08A" stroke="#CA8A04" strokeWidth="0.45" />
-            <circle cx="2.6" cy="-0.8" r="2.1" fill="#FDE047" stroke="#CA8A04" strokeWidth="0.45" />
-            <circle cx="1.6" cy="2.2" r="2.1" fill="#FACC15" stroke="#CA8A04" strokeWidth="0.45" />
-            <circle cx="-1.6" cy="2.2" r="2.1" fill="#FACC15" stroke="#CA8A04" strokeWidth="0.45" />
-            <circle cx="-2.6" cy="-0.8" r="2.1" fill="#FDE047" stroke="#CA8A04" strokeWidth="0.45" />
-            <circle cx="0" cy="0" r="1.45" fill="#B45309" />
+            <circle cx="0" cy="-2.7" r="2.1" fill={petalTop} stroke={petalStroke} strokeWidth="0.45" />
+            <circle cx="2.6" cy="-0.8" r="2.1" fill={petalMid} stroke={petalStroke} strokeWidth="0.45" />
+            <circle cx="1.6" cy="2.2" r="2.1" fill={petalDeep} stroke={petalStroke} strokeWidth="0.45" />
+            <circle cx="-1.6" cy="2.2" r="2.1" fill={petalDeep} stroke={petalStroke} strokeWidth="0.45" />
+            <circle cx="-2.6" cy="-0.8" r="2.1" fill={petalMid} stroke={petalStroke} strokeWidth="0.45" />
+            <circle cx="0" cy="0" r="1.45" fill={centerFill} />
           </g>
         ))}
+        {isRose && !isBack && (
+          <g transform="translate(62, 89.2)">
+            <path
+              d="M0 3.2 C-3.2 1.2 -3.6 -1.8 -1.6 -2.4 C-0.6 -2.7 0 -1.8 0 -1.2 C0 -1.8 0.6 -2.7 1.6 -2.4 C3.6 -1.8 3.2 1.2 0 3.2 Z"
+              fill="#F43F5E"
+              stroke="#FFE4E6"
+              strokeWidth="0.7"
+            />
+          </g>
+        )}
       </g>
     );
   };

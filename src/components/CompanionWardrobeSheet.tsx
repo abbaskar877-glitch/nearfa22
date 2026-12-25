@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   Crown,
+  Eye,
   Lock,
   RotateCcw,
   RotateCw,
@@ -14,9 +15,11 @@ import { useAchievements, type AchievementBadge } from "../lib/achievements";
 import { useAuth } from "../lib/auth";
 import {
   AURA_PRESETS,
+  NA_BODY_ACCESSORIES,
   NA_CLIP_PRESETS,
   NA_HAIR_PRESETS,
   NA_HAT_STYLES,
+  NI_BODY_ACCESSORIES,
   NI_HAT_COLORS,
   NI_HAT_STYLES,
   NI_NECKLACE_STYLES,
@@ -45,8 +48,14 @@ const PREVIEW_MOODS: Array<{ id: NiMood; label: string }> = [
 
 function findBadgeTitle(badges: AchievementBadge[], badgeId?: string): string {
   if (!badgeId) return "";
-  if (badgeId === "nir-pass-s1-finale") {
-    return "جائزة المحطة 30 الكبرى في نير باس (الموسم 1)";
+  if (badgeId === "nir-pass-s1-t5") {
+    return "جائزة مستوى ٥ في نير باس";
+  }
+  if (badgeId === "nir-pass-s1-t15") {
+    return "جائزة مستوى ١٥ في نير باس";
+  }
+  if (badgeId === "nir-pass-s1-t30" || badgeId === "nir-pass-s1-finale") {
+    return "جائزة مستوى ٣٠ في نير باس";
   }
   const b = badges.find((item) => item.id === badgeId);
   return b ? `يتطلب وسام: ${b.titleAr} (المستوى ${b.tier})` : "يُفتح من الأوسمة أو الفعاليات";
@@ -69,7 +78,9 @@ export function CompanionWardrobeSheet({
   const [mood, setMood] = useState<NiMood>("happy");
   const [spinBack, setSpinBack] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [previewAsUser, setPreviewAsUser] = useState(false);
   const [previewPatch, setPreviewPatch] = useState<Partial<CompanionAppearanceConfig> | null>(null);
+  const effectiveAdmin = isAdmin && !previewAsUser;
 
   useEffect(() => {
     if (!open) return;
@@ -138,11 +149,29 @@ export function CompanionWardrobeSheet({
           <div>
             <h2 className="text-base font-extrabold text-foreground">خزانة تخصيص نا وني</h2>
             <p className="text-[11px] text-muted-foreground tabular-nums">
-              أوسمتك المفتوحة: {unlockedCount}/{totalCount}
-              {isAdmin ? " · صلاحية المطوّر مفعّلة للمعاينة الكاملة" : " · كل وسام يفتح تخصيصاً جديداً"}
+              {previewAsUser
+                ? "معاينة المستخدم: تظهر الأقفال حسب المحصّل فعلياً"
+                : `أوسمتك المفتوحة: ${unlockedCount}/${totalCount} · صلاحية المطوّر مفعّلة`}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewPatch(null);
+                setPreviewAsUser((v) => !v);
+              }}
+              aria-label="معاينة كمستخدم"
+              className={cn(
+                "inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition active:scale-95",
+                previewAsUser
+                  ? "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                  : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Eye className="size-3.5" />
+              <span>{previewAsUser ? "وضع المطوّر" : "كمستخدم"}</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -267,7 +296,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       hair.id,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.naHairPresetId === hair.id;
                     const reason = findBadgeTitle(badges, hair.requiredBadgeId);
@@ -321,7 +350,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       clip.rewardId,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.naClipStyle === clip.id;
                     const reason = findBadgeTitle(badges, clip.requiredBadgeId);
@@ -375,7 +404,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       hat.rewardId,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.naHatStyle === hat.id;
                     const reason = findBadgeTitle(badges, hat.requiredBadgeId);
@@ -416,6 +445,63 @@ export function CompanionWardrobeSheet({
                   })}
                 </div>
               </section>
+
+              <section>
+                <h3 className="mb-2 text-xs font-bold text-foreground">إكسسوارات جسم نا (وردي)</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {NA_BODY_ACCESSORIES.map((acc) => {
+                    const unlocked = isPresetUnlocked(
+                      acc.requiredBadgeId,
+                      badges,
+                      appearance.unlockedRewardIds,
+                      acc.rewardId,
+                      effectiveAdmin,
+                    );
+                    const active = (appearance.naOutfitId || "") === acc.outfitId;
+                    const reason = findBadgeTitle(badges, acc.requiredBadgeId);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() =>
+                          tryEquip(
+                            unlocked,
+                            { naOutfitId: acc.outfitId || undefined },
+                            acc.labelAr,
+                            reason,
+                          )
+                        }
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-2xl border p-2.5 text-right transition active:scale-[0.98]",
+                          active
+                            ? "border-primary bg-primary/10"
+                            : unlocked
+                              ? "border-border bg-background/60 hover:bg-muted/40"
+                              : "border-border/60 bg-muted/30 opacity-80",
+                        )}
+                      >
+                        <span
+                          className="size-8 shrink-0 rounded-xl border border-black/10"
+                          style={{ backgroundColor: acc.color }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-foreground">
+                            {acc.labelAr}
+                          </span>
+                          <span className="block truncate text-[10px] text-muted-foreground">
+                            {unlocked ? (active ? "مستخدم حالياً" : "متاح") : reason}
+                          </span>
+                        </span>
+                        {active ? (
+                          <Check className="size-4 shrink-0 text-primary" />
+                        ) : !unlocked ? (
+                          <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
           )}
 
@@ -430,7 +516,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       hat.rewardId,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.niHatStyle === hat.id;
                     const reason = findBadgeTitle(badges, hat.requiredBadgeId);
@@ -481,7 +567,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       col.id,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.niHatColorId === col.id;
                     const reason = findBadgeTitle(badges, col.requiredBadgeId);
@@ -535,7 +621,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       neck.rewardId,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.niNecklaceStyle === neck.id;
                     const reason = findBadgeTitle(badges, neck.requiredBadgeId);
@@ -576,6 +662,63 @@ export function CompanionWardrobeSheet({
                   })}
                 </div>
               </section>
+
+              <section>
+                <h3 className="mb-2 text-xs font-bold text-foreground">إكسسوارات جسم ني (وردي)</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {NI_BODY_ACCESSORIES.map((acc) => {
+                    const unlocked = isPresetUnlocked(
+                      acc.requiredBadgeId,
+                      badges,
+                      appearance.unlockedRewardIds,
+                      acc.rewardId,
+                      effectiveAdmin,
+                    );
+                    const active = (appearance.niOutfitId || "") === acc.outfitId;
+                    const reason = findBadgeTitle(badges, acc.requiredBadgeId);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() =>
+                          tryEquip(
+                            unlocked,
+                            { niOutfitId: acc.outfitId || undefined },
+                            acc.labelAr,
+                            reason,
+                          )
+                        }
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-2xl border p-2.5 text-right transition active:scale-[0.98]",
+                          active
+                            ? "border-primary bg-primary/10"
+                            : unlocked
+                              ? "border-border bg-background/60 hover:bg-muted/40"
+                              : "border-border/60 bg-muted/30 opacity-80",
+                        )}
+                      >
+                        <span
+                          className="size-8 shrink-0 rounded-xl border border-black/10"
+                          style={{ backgroundColor: acc.color }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-foreground">
+                            {acc.labelAr}
+                          </span>
+                          <span className="block truncate text-[10px] text-muted-foreground">
+                            {unlocked ? (active ? "مستخدم حالياً" : "متاح") : reason}
+                          </span>
+                        </span>
+                        {active ? (
+                          <Check className="size-4 shrink-0 text-primary" />
+                        ) : !unlocked ? (
+                          <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             </div>
           )}
 
@@ -590,7 +733,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       outfit.id,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.outfitId === outfit.id;
                     const reason = findBadgeTitle(badges, outfit.requiredBadgeId);
@@ -644,7 +787,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       visor.id,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.visorId === visor.id;
                     const reason = findBadgeTitle(badges, visor.requiredBadgeId);
@@ -698,7 +841,7 @@ export function CompanionWardrobeSheet({
                       badges,
                       appearance.unlockedRewardIds,
                       aura.rewardId,
-                      isAdmin,
+                      effectiveAdmin,
                     );
                     const active = appearance.auraStyle === aura.id;
                     const reason = findBadgeTitle(badges, aura.requiredBadgeId);
@@ -761,7 +904,7 @@ export function CompanionWardrobeSheet({
               ) : (
                 customItems.map((item) => {
                   const unlocked =
-                    isAdmin ||
+                    effectiveAdmin ||
                     item.unlockSource === "free" ||
                     appearance.unlockedRewardIds.includes(item.id) ||
                     (item.unlockBadgeId

@@ -6,15 +6,12 @@ import {
   Clock,
   Crown,
   Gift,
-  KeyRound,
   LoaderCircle,
   Palette,
   RefreshCw,
   Shield,
-  Sparkles,
   Trophy,
   Users,
-  Zap,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -34,6 +31,7 @@ import { addAccountBonusXp, useLevelProgress } from "../lib/levelSystem";
 import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
 import { usePrefs } from "../lib/prefs";
 import { addGoldenKeys, addNormalKeys, useStageKeys } from "../lib/stageKeys";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { cn } from "../lib/utils";
 
 const LazyWardrobeSheet = lazy(() =>
@@ -393,17 +391,17 @@ export function EventsPage() {
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
                     {ev.reward.xp ? (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2 py-1 text-primary">
-                        <Zap className="size-3" />+{ev.reward.xp} XP
+                        <img src={REWARD_ASSETS.xpBadge} alt="" className="size-3.5 object-contain" />+{ev.reward.xp} XP
                       </span>
                     ) : null}
                     {ev.reward.normalKeys ? (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 px-2 py-1 text-amber-600 dark:text-amber-300">
-                        <KeyRound className="size-3" />+{ev.reward.normalKeys} مفتاح
+                        <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" />+{ev.reward.normalKeys} مفتاح
                       </span>
                     ) : null}
                     {ev.reward.goldenKeys ? (
                       <span className="inline-flex items-center gap-1 rounded-lg bg-yellow-500/15 px-2 py-1 text-yellow-600 dark:text-yellow-300">
-                        <Sparkles className="size-3" />+{ev.reward.goldenKeys} ذهبي
+                        <img src={REWARD_ASSETS.keyGolden} alt="" className="size-3.5 object-contain" />+{ev.reward.goldenKeys} ذهبي
                       </span>
                     ) : null}
                     {ev.reward.badgeTitleAr ? (

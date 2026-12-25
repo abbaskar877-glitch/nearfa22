@@ -1,6 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Crown, KeyRound } from "lucide-react";
 import { HashRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { BottomNav, hasBottomNav } from "./components/BottomNav";
@@ -27,6 +26,7 @@ import {
   getPreviousDateKey,
   startRealStudyTracking,
 } from "./lib/realStudyTracker";
+import { REWARD_ASSETS } from "./lib/rewardAssets";
 import { LazyPages, prewarmCoreRoutes } from "./lib/routePrefetch";
 import {
   grantCompensationGiftIfEligible,
@@ -656,7 +656,7 @@ function AppShell() {
         >
           <div className="w-full max-w-sm rounded-[28px] border border-[#C99B63]/55 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)] animate-pop">
             <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-[#6B462B] to-[#362014] text-[#F1CFA0] shadow-md">
-              <KeyRound className="size-7" />
+              <img src={REWARD_ASSETS.keyNormal} alt="مفتاح" className="size-9 object-contain drop-shadow" />
             </div>
             <h2 id="comp-gift-title" className="font-display text-xl font-extrabold">
               هدية التحديث الجديد!
@@ -670,7 +670,7 @@ function AppShell() {
               }
             >
               <div className="rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] p-4">
-                <KeyRound className="mx-auto size-7 text-[#9E6E46]" />
+                <img src={REWARD_ASSETS.keyNormal} alt="مفتاح عادي" className="mx-auto size-9 object-contain" />
                 <p className="font-display mt-1.5 text-3xl font-extrabold tabular-nums text-[#3B2518]">
                   +{compGift.normalAdded}
                 </p>
@@ -678,7 +678,7 @@ function AppShell() {
               </div>
               {compGift.goldenAdded > 0 && (
                 <div className="rounded-2xl border border-[#C99B63]/50 bg-[#F6E9CE] p-4">
-                  <Crown className="mx-auto size-7 text-[#B67A28]" />
+                  <img src={REWARD_ASSETS.keyGolden} alt="مفتاح ذهبي" className="mx-auto size-9 object-contain" />
                   <p className="font-display mt-1.5 text-3xl font-extrabold tabular-nums text-[#3B2518]">
                     +{compGift.goldenAdded}
                   </p>

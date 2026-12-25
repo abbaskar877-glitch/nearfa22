@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Check, Crown, Flame, Gem, KeyRound, Lock, Sparkles, Ticket, X } from "lucide-react";
+import { Check, Flame, Lock, X } from "lucide-react";
 import { toast } from "sonner";
+import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import {
@@ -11,6 +12,7 @@ import {
 } from "../lib/dailyCheckIn";
 import { useLevelProgress } from "../lib/levelSystem";
 import { usePrefs } from "../lib/prefs";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { useStageKeys } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
 
@@ -20,72 +22,31 @@ interface DailyCheckInModalProps {
 }
 
 function RewardArtwork({ type, claimed }: { type: DailyRewardType; claimed?: boolean }) {
-  if (type === "goldenKey") {
-    return (
-      <div
-        className={cn(
-          "relative grid size-11 shrink-0 place-items-center rounded-2xl border shadow-sm",
-          claimed
-            ? "border-[#9E6E46]/25 bg-[#EFE6D4] text-[#9E6E46]"
-            : "border-[#C99B63] bg-gradient-to-br from-[#FBE8B8] via-[#E9BF6A] to-[#C0862D] text-[#3B2518]",
-        )}
-      >
-        <Crown className="size-5.5" strokeWidth={2.2} />
-      </div>
-    );
-  }
-  if (type === "xp") {
-    return (
-      <div
-        className={cn(
-          "relative grid size-11 shrink-0 place-items-center rounded-2xl border shadow-sm",
-          claimed
-            ? "border-[#9E6E46]/20 bg-[#EFE6D4] text-[#8E6F55]"
-            : "border-[#1E6B47]/40 bg-gradient-to-br from-[#E2F5EB] via-[#A9E0C4] to-[#5BB689] text-[#11422C]",
-        )}
-      >
-        <Sparkles className="size-5.5" strokeWidth={2.2} />
-      </div>
-    );
-  }
-  if (type === "gem") {
-    return (
-      <div
-        className={cn(
-          "relative grid size-11 shrink-0 place-items-center rounded-2xl border shadow-sm",
-          claimed
-            ? "border-[#1E6C93]/20 bg-[#E6EFF3] text-[#5B879B]"
-            : "border-[#2D88B5]/45 bg-gradient-to-br from-[#DDF3FF] via-[#8FD1EE] to-[#3A94BF] text-[#0D3C55]",
-        )}
-      >
-        <Gem className="size-5.5" strokeWidth={2.2} />
-      </div>
-    );
-  }
-  if (type === "voucher") {
-    return (
-      <div
-        className={cn(
-          "relative grid size-11 shrink-0 place-items-center rounded-2xl border shadow-sm",
-          claimed
-            ? "border-[#9E6E46]/20 bg-[#EFE6D4] text-[#8E6F55]"
-            : "border-[#9E6E46]/55 bg-gradient-to-br from-[#F5E3C8] via-[#E0BC8B] to-[#BA8752] text-[#3B2518]",
-        )}
-      >
-        <Ticket className="size-5.5" strokeWidth={2.2} />
-      </div>
-    );
-  }
+  const imgSrc =
+    type === "goldenKey"
+      ? REWARD_ASSETS.keyGolden
+      : type === "xp"
+        ? REWARD_ASSETS.xpBadge
+        : type === "gem"
+          ? assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")
+          : type === "voucher"
+            ? REWARD_ASSETS.cardRed
+            : REWARD_ASSETS.keyNormal;
+
   return (
     <div
       className={cn(
         "relative grid size-11 shrink-0 place-items-center rounded-2xl border shadow-sm",
         claimed
-          ? "border-[#9E6E46]/20 bg-[#EFE6D4] text-[#8E6F55]"
-          : "border-[#9E6E46]/50 bg-gradient-to-br from-[#FFF4DC] via-[#EED1A1] to-[#CCA066] text-[#3B2518]",
+          ? "border-[#9E6E46]/20 bg-[#EFE6D4]"
+          : "border-[#C99B63]/45 bg-[#FCF8EF]",
       )}
     >
-      <KeyRound className="size-5.5" strokeWidth={2.2} />
+      <img
+        src={imgSrc}
+        alt={type}
+        className={cn("size-9 object-contain", claimed && "opacity-55")}
+      />
     </div>
   );
 }
@@ -265,7 +226,7 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
           <div className="grid grid-cols-4 gap-1 border-t border-[#9E6E46]/18 bg-[#F4ECDC] px-4 py-3 text-center">
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-                <KeyRound className="size-3.5 text-[#9E6E46]" />
+                <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-4 object-contain" />
                 {stageKeys.keys}
               </p>
               <p className="text-[9.5px] font-bold text-[#755B4A]">
@@ -274,7 +235,7 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
             </div>
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-                <Crown className="size-3.5 text-[#B67A28]" />
+                <img src={REWARD_ASSETS.keyGolden} alt="ذهبية" className="size-4 object-contain" />
                 {stageKeys.goldenKeys}
               </p>
               <p className="text-[9.5px] font-bold text-[#755B4A]">
@@ -283,7 +244,11 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
             </div>
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-                <Gem className="size-3.5 text-[#1E6C93]" />
+                <img
+                  src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
+                  alt="جواهر"
+                  className="size-4 object-contain"
+                />
                 {stageKeys.gems}
               </p>
               <p className="text-[9.5px] font-bold text-[#755B4A]">
@@ -292,7 +257,7 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
             </div>
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-                <Ticket className="size-3.5 text-[#8A5630]" />
+                <img src={REWARD_ASSETS.cardRed} alt="قسائم" className="size-4 object-contain" />
                 {stageKeys.vouchers ?? 0}
               </p>
               <p className="text-[9.5px] font-bold text-[#755B4A]">
@@ -313,14 +278,14 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
             </div>
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-                <Sparkles className="size-3.5 text-[#1E6B47]" />
+                <img src={REWARD_ASSETS.xpBadge} alt="XP" className="size-4 object-contain" />
                 {totalXp.toLocaleString("en-US")}
               </p>
               <p className="text-[9.5px] font-bold text-[#755B4A]">XP</p>
             </div>
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-                <KeyRound className="size-3.5 text-[#9E6E46]" />
+                <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-4 object-contain" />
                 {stageKeys.keys}
               </p>
               <p className="text-[9.5px] font-bold text-[#755B4A]">
@@ -329,7 +294,7 @@ export function DailyCheckInModal({ open, onClose }: DailyCheckInModalProps) {
             </div>
             <div>
               <p className="inline-flex items-center justify-center gap-1 font-display text-sm font-black tabular-nums text-[#3B2518]">
-                <Crown className="size-3.5 text-[#B67A28]" />
+                <img src={REWARD_ASSETS.keyGolden} alt="ذهبية" className="size-4 object-contain" />
                 {stageKeys.goldenKeys}
               </p>
               <p className="text-[9.5px] font-bold text-[#755B4A]">

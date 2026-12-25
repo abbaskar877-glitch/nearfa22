@@ -4,7 +4,6 @@ import {
   Clock,
   Crown,
   Gift,
-  KeyRound,
   LoaderCircle,
   Search,
   Send,
@@ -15,12 +14,15 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { assetUrl } from "../lib/assetUrl";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import {
   formatGiftProLabelAr,
+  GIFTABLE_COSMETICS,
   listDeveloperGiftsAdmin,
   searchUsersForGiftAdmin,
   sendDeveloperGiftAdmin,
   type DeveloperGiftRecord,
+  type GiftCosmeticGroup,
   type GiftProPlan,
   type GiftSearchCandidate,
 } from "../lib/developerGifts";
@@ -70,9 +72,21 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
   const [bonusGoldenKeys, setBonusGoldenKeys] = useState("0");
   const [bonusGems, setBonusGems] = useState("0");
   const [proPlan, setProPlan] = useState<GiftProPlan>("none");
+  const [selectedCosmetics, setSelectedCosmetics] = useState<string[]>([]);
+  const [cosmeticTab, setCosmeticTab] = useState<GiftCosmeticGroup>("hats");
   const [title, setTitle] = useState("هدية خاصة من مطوّر التطبيق!");
   const [message, setMessage] = useState("شكراً لاستخدامك التطبيق — استمتع بهذه الهدية!");
   const [sending, setSending] = useState(false);
+
+  const toggleCosmetic = (id: string) => {
+    setSelectedCosmetics((prev) =>
+      prev.includes(id)
+        ? prev.filter((x) => x !== id)
+        : prev.length >= 12
+          ? prev
+          : [...prev, id],
+    );
+  };
 
   const [sentGifts, setSentGifts] = useState<DeveloperGiftRecord[]>([]);
   const [loadingGifts, setLoadingGifts] = useState(true);
@@ -130,8 +144,15 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
     const keysNum = Math.max(0, Math.floor(Number(bonusKeys) || 0));
     const goldenNum = Math.max(0, Math.floor(Number(bonusGoldenKeys) || 0));
     const gemsNum = Math.max(0, Math.floor(Number(bonusGems) || 0));
-    if (xpNum === 0 && keysNum === 0 && goldenNum === 0 && gemsNum === 0 && proPlan === "none") {
-      toast.error("أضف XP أو مفاتيح أو جواهر أو باقة Pro أولاً.");
+    if (
+      xpNum === 0 &&
+      keysNum === 0 &&
+      goldenNum === 0 &&
+      gemsNum === 0 &&
+      proPlan === "none" &&
+      selectedCosmetics.length === 0
+    ) {
+      toast.error("أضف XP أو مفاتيح أو جواهر أو باقة Pro أو زينة أولاً.");
       return;
     }
 
@@ -156,6 +177,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
           bonusGoldenKeys: goldenNum,
           bonusGems: gemsNum,
           proPlan,
+          cosmeticIds: selectedCosmetics,
           title: title.trim(),
           message: message.trim(),
         }
@@ -170,6 +192,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
             bonusGoldenKeys: goldenNum,
             bonusGems: gemsNum,
             proPlan,
+            cosmeticIds: selectedCosmetics,
             title: title.trim(),
             message: message.trim(),
           }
@@ -181,6 +204,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
             bonusGoldenKeys: goldenNum,
             bonusGems: gemsNum,
             proPlan,
+            cosmeticIds: selectedCosmetics,
             title: title.trim(),
             message: message.trim(),
           };
@@ -190,6 +214,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
       const created = await sendDeveloperGiftAdmin(payload);
       setSentGifts((prev) => [created, ...prev]);
       toast.success(`تم إرسال الهدية إلى «${created.targetDisplayLabel}» بنجاح!`);
+      setSelectedCosmetics([]);
       if (!sendToAll) {
         setSelectedCandidate(null);
         setTargetInput("");
@@ -399,7 +424,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-xl border border-border/70 bg-muted/30 p-2">
                 <label className="mb-1 flex items-center gap-1 text-[10.5px] font-bold text-foreground">
-                  <KeyRound className="size-3 text-amber-600" />
+                  <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-4 object-contain" />
                   <span>مفاتيح</span>
                 </label>
                 <input
@@ -414,7 +439,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
               </div>
               <div className="rounded-xl border border-border/70 bg-muted/30 p-2">
                 <label className="mb-1 flex items-center gap-1 text-[10.5px] font-bold text-foreground">
-                  <Crown className="size-3 text-amber-500" />
+                  <img src={REWARD_ASSETS.keyGolden} alt="ذهبية" className="size-4 object-contain" />
                   <span>ذهبية</span>
                 </label>
                 <input
@@ -475,6 +500,72 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                     {opt.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Na & Ni Cosmetic Gift Picker */}
+            <div className="space-y-2 rounded-2xl border border-border/70 bg-muted/25 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-foreground">
+                  إهداء أشكال نا وني (اختياري)
+                </label>
+                {selectedCosmetics.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCosmetics([])}
+                    className="text-[10.5px] font-bold text-rose-600 dark:text-rose-400"
+                  >
+                    مسح ({selectedCosmetics.length})
+                  </button>
+                )}
+              </div>
+
+              <div className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+                {(
+                  [
+                    { id: "hats", label: "قبعات" },
+                    { id: "hair", label: "شعر نا" },
+                    { id: "accessories", label: "إكسسوارات" },
+                    { id: "outfits", label: "أطقم" },
+                    { id: "style", label: "هالات" },
+                  ] as const
+                ).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setCosmeticTab(g.id)}
+                    className={cn(
+                      "shrink-0 rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition",
+                      cosmeticTab === g.id
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-background text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                {GIFTABLE_COSMETICS.filter((c) => c.group === cosmeticTab).map((item) => {
+                  const active = selectedCosmetics.includes(item.id);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => toggleCosmetic(item.id)}
+                      className={cn(
+                        "rounded-xl border px-2.5 py-1 text-[11px] font-bold transition",
+                        active
+                          ? "border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                          : "border-border bg-background text-foreground hover:bg-muted",
+                      )}
+                    >
+                      {active ? "✓ " : ""}
+                      {item.labelAr}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -561,12 +652,12 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                       )}
                       {g.bonusKeys > 0 && (
                         <span className="inline-flex items-center gap-0.5 font-bold text-amber-700 dark:text-amber-300">
-                          <KeyRound className="size-3" /> +{g.bonusKeys} مفتاح
+                          <img src={REWARD_ASSETS.keyNormal} alt="مفتاح" className="size-3.5 object-contain" /> +{g.bonusKeys} مفتاح
                         </span>
                       )}
                       {g.bonusGoldenKeys > 0 && (
                         <span className="inline-flex items-center gap-0.5 font-bold text-amber-500">
-                          <Crown className="size-3" /> +{g.bonusGoldenKeys} ذهبي
+                          <img src={REWARD_ASSETS.keyGolden} alt="ذهبي" className="size-3.5 object-contain" /> +{g.bonusGoldenKeys} ذهبي
                         </span>
                       )}
                       {g.bonusGems > 0 && (
@@ -582,6 +673,11 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                       {g.proPlan !== "none" && (
                         <span className="inline-flex items-center gap-0.5 font-bold text-amber-600 dark:text-amber-300">
                           <Crown className="size-3" /> {formatGiftProLabelAr(g.proPlan)}
+                        </span>
+                      )}
+                      {g.cosmeticLabels && g.cosmeticLabels.length > 0 && (
+                        <span className="inline-flex items-center gap-0.5 font-bold text-rose-600 dark:text-rose-300">
+                          <Sparkles className="size-3" /> {g.cosmeticLabels.join("، ")}
                         </span>
                       )}
                       <span className="mr-auto text-[10px] tabular-nums">

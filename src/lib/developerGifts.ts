@@ -18,6 +18,56 @@ import { auth, db, hasFirebaseCloudAccess } from "./firebase";
 
 export type GiftProPlan = "none" | "monthly" | "yearly" | "lifetime";
 
+export type GiftCosmeticGroup = "hats" | "hair" | "accessories" | "outfits" | "style";
+
+export interface GiftableCosmeticOption {
+  id: string;
+  labelAr: string;
+  group: GiftCosmeticGroup;
+}
+
+export const GIFTABLE_COSMETICS: GiftableCosmeticOption[] = [
+  // Hats
+  { id: "na-hat-season1", labelAr: "قبعة نا الياقوتية", group: "hats" },
+  { id: "crimson-flame", labelAr: "قبعة ني الياقوتية", group: "hats" },
+  { id: "ni-hat-explorer", labelAr: "قبعة المستكشف", group: "hats" },
+  { id: "ni-hat-cap", labelAr: "كاب رياضي", group: "hats" },
+  { id: "ni-hat-beanie", labelAr: "قبعة صوفية", group: "hats" },
+  { id: "ni-hat-wizard", labelAr: "قبعة الساحر", group: "hats" },
+  { id: "ni-hat-crown", labelAr: "تاج البطولة", group: "hats" },
+  { id: "ni-hat-none", labelAr: "خوذة ني النقية", group: "hats" },
+  { id: "teal-ocean", labelAr: "قبعة فيروزية", group: "hats" },
+  { id: "navy-cobalt", labelAr: "قبعة كحلية", group: "hats" },
+  { id: "obsidian-royal", labelAr: "قبعة ملكية سوداء", group: "hats" },
+  // Hair
+  { id: "na-hair-rose", labelAr: "شعر نا الوردي", group: "hair" },
+  { id: "na-hair-sky", labelAr: "شعر نا السماوي", group: "hair" },
+  { id: "na-hair-amber", labelAr: "شعر نا العنبري", group: "hair" },
+  { id: "na-hair-violet", labelAr: "شعر نا البنفسجي", group: "hair" },
+  { id: "na-hair-silver", labelAr: "شعر نا الفضي", group: "hair" },
+  // Accessories & Necklaces
+  { id: "na-accessories-rose", labelAr: "إكسسوارات نا الوردية", group: "accessories" },
+  { id: "ni-accessories-rose", labelAr: "إكسسوارات ني الوردية", group: "accessories" },
+  { id: "ni-necklace-rose", labelAr: "قلادة ني الزهرية", group: "accessories" },
+  { id: "ni-necklace-flowers", labelAr: "قلادة الزهور الصفراء", group: "accessories" },
+  { id: "na-clip-heart", labelAr: "مشبك قلب وردي", group: "accessories" },
+  { id: "na-clip-moon", labelAr: "مشبك هلال فضي", group: "accessories" },
+  { id: "na-clip-bow", labelAr: "مشبك فيونكة لؤلؤية", group: "accessories" },
+  { id: "na-clip-crown", labelAr: "مشبك تاج ماسي", group: "accessories" },
+  // Outfits
+  { id: "outfit-mint", labelAr: "طقم النعناع", group: "outfits" },
+  { id: "outfit-royal", labelAr: "الطقم الملكي", group: "outfits" },
+  { id: "outfit-emerald", labelAr: "طقم الزمرد", group: "outfits" },
+  { id: "outfit-crimson", labelAr: "الطقم الياقوتي", group: "outfits" },
+  { id: "outfit-legend-gold", labelAr: "الطقم الذهبي الأسطوري", group: "outfits" },
+  // Style (Visor & Aura)
+  { id: "visor-gold", labelAr: "عيون ذهبية", group: "style" },
+  { id: "aura-teal", labelAr: "هالة تركوازية", group: "style" },
+  { id: "aura-aurora", labelAr: "هالة الشفق", group: "style" },
+  { id: "aura-starlight", labelAr: "هالة النجوم", group: "style" },
+  { id: "aura-cosmic-crown", labelAr: "الهالة الكونية", group: "style" },
+];
+
 export interface DeveloperGiftRecord {
   giftId: string;
   targetAll?: boolean;
@@ -30,6 +80,8 @@ export interface DeveloperGiftRecord {
   bonusGoldenKeys: number;
   bonusGems: number;
   proPlan: GiftProPlan;
+  cosmeticIds?: string[];
+  cosmeticLabels?: string[];
   title: string;
   message: string;
   createdByUid: string;
@@ -110,6 +162,12 @@ function makeGiftId(): string {
 function parseGiftDoc(id: string, d: Record<string, unknown>): DeveloperGiftRecord {
   const rawPlan = String(d.proPlan || "none") as GiftProPlan;
   const proPlan: GiftProPlan = ALLOWED_PRO_PLANS.has(rawPlan) ? rawPlan : "none";
+  const cosmeticIds = Array.isArray(d.cosmeticIds)
+    ? d.cosmeticIds.filter((v): v is string => typeof v === "string" && v.trim().length > 0).slice(0, 12)
+    : undefined;
+  const cosmeticLabels = Array.isArray(d.cosmeticLabels)
+    ? d.cosmeticLabels.filter((v): v is string => typeof v === "string" && v.trim().length > 0).slice(0, 12)
+    : undefined;
   return {
     giftId: id,
     targetAll: Boolean(d.targetAll),
@@ -122,6 +180,8 @@ function parseGiftDoc(id: string, d: Record<string, unknown>): DeveloperGiftReco
     bonusGoldenKeys: Math.max(0, Math.min(MAX_GIFT_GOLDEN_KEYS, Math.floor(Number(d.bonusGoldenKeys) || 0))),
     bonusGems: Math.max(0, Math.min(MAX_GIFT_GEMS, Math.floor(Number(d.bonusGems) || 0))),
     proPlan,
+    ...(cosmeticIds && cosmeticIds.length > 0 ? { cosmeticIds } : {}),
+    ...(cosmeticLabels && cosmeticLabels.length > 0 ? { cosmeticLabels } : {}),
     title: typeof d.title === "string" ? d.title.slice(0, 120) : "هدية خاصة",
     message: typeof d.message === "string" ? d.message.slice(0, 600) : "",
     createdByUid: typeof d.createdByUid === "string" ? d.createdByUid : "",
@@ -253,6 +313,7 @@ export async function sendDeveloperGiftAdmin(input: {
   bonusGoldenKeys?: number;
   bonusGems?: number;
   proPlan: GiftProPlan;
+  cosmeticIds?: string[];
   title: string;
   message: string;
 }): Promise<DeveloperGiftRecord> {
@@ -267,8 +328,26 @@ export async function sendDeveloperGiftAdmin(input: {
   );
   const bonusGems = Math.max(0, Math.min(MAX_GIFT_GEMS, Math.floor(Number(input.bonusGems) || 0)));
   const proPlan: GiftProPlan = ALLOWED_PRO_PLANS.has(input.proPlan) ? input.proPlan : "none";
-  if (bonusXp === 0 && bonusKeys === 0 && bonusGoldenKeys === 0 && bonusGems === 0 && proPlan === "none") {
-    throw new Error("أضف XP أو مفاتيح أو جواهر أو باقة Pro أولاً.");
+  const cosmeticIds = Array.from(
+    new Set(
+      (input.cosmeticIds ?? [])
+        .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+        .map((id) => id.trim()),
+    ),
+  ).slice(0, 12);
+  const cosmeticLabels = cosmeticIds.map(
+    (id) => GIFTABLE_COSMETICS.find((c) => c.id === id)?.labelAr ?? id,
+  );
+
+  if (
+    bonusXp === 0 &&
+    bonusKeys === 0 &&
+    bonusGoldenKeys === 0 &&
+    bonusGems === 0 &&
+    proPlan === "none" &&
+    cosmeticIds.length === 0
+  ) {
+    throw new Error("أضف XP أو مفاتيح أو جواهر أو باقة Pro أو زينة أولاً.");
   }
 
   const targetAll = Boolean(input.targetAll);
@@ -298,6 +377,7 @@ export async function sendDeveloperGiftAdmin(input: {
     bonusGoldenKeys,
     bonusGems,
     proPlan,
+    ...(cosmeticIds.length > 0 ? { cosmeticIds, cosmeticLabels } : {}),
     title,
     message,
     createdByUid: dev.uid,
@@ -319,6 +399,7 @@ export async function sendDeveloperGiftAdmin(input: {
       bonusGoldenKeys,
       bonusGems,
       proPlan,
+      ...(cosmeticIds.length > 0 ? { cosmeticIds, cosmeticLabels } : {}),
       title,
       message,
       createdByUid: dev.uid,

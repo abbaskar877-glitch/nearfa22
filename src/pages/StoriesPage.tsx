@@ -10,7 +10,6 @@ import {
   Feather,
   Flag,
   Heart,
-  KeyRound,
   LayoutGrid,
   List,
   LoaderCircle,
@@ -31,6 +30,7 @@ import { StoryLibraryMiniIndicators } from "../components/StoryActionBar";
 import { STORY_LEVEL_CODES, StoryCover } from "../components/StoryCover";
 import { StoryReportsOnlySheet } from "../components/StoryReportsOnlySheet";
 import { Button } from "../components/ui/button";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { useAuth } from "../lib/auth";
 import {
   clearLocalStoryDraft,
@@ -1097,7 +1097,7 @@ export function StoriesPage() {
                           <Lock className="size-4" />
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#3A2212]/90 px-2.5 py-0.5 text-[10.5px] font-bold">
-                          <KeyRound className="size-3 text-amber-300" />
+                          <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" />
                           <span>{STORY_PATH_KEY_COST} مفاتيح</span>
                         </span>
                       </div>
@@ -1179,7 +1179,7 @@ export function StoriesPage() {
                       </span>
                       {!isUnlocked ? (
                         <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 dark:text-amber-300">
-                          · <KeyRound className="size-3" /> {STORY_PATH_KEY_COST} مفاتيح
+                          · <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" /> {STORY_PATH_KEY_COST} مفاتيح
                         </span>
                       ) : (story.done || isCompletedInPath) ? (
                         <span className="inline-flex items-center gap-0.5 font-semibold text-success">
@@ -1712,7 +1712,7 @@ export function StoriesPage() {
             className="surface w-full max-w-sm space-y-4 rounded-3xl p-5 text-center shadow-2xl"
           >
             <div className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#5B3A24] text-[#FAF6EE]">
-              <KeyRound className="size-6" />
+              <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-7 object-contain drop-shadow" />
             </div>
             <div>
               <h2 className="text-base font-extrabold text-foreground">
@@ -1751,7 +1751,7 @@ export function StoriesPage() {
                 }}
                 className="h-11 w-full gap-2 rounded-xl font-bold"
               >
-                <KeyRound className="size-4" />
+                <img src={REWARD_ASSETS.keyNormal} alt="" className="size-4 object-contain" />
                 <span>فتح القصة ومسارها ({STORY_PATH_KEY_COST} مفاتيح)</span>
               </Button>
               <Button

@@ -38,6 +38,7 @@ export const GREEN_CARD_BURST_POINTS = 40;
 export const POST_30_VAULT_STEP_POINTS = 450;
 
 export type ChineseCardColor = "green" | "yellow" | "gold";
+export type MysteryChestTier = "standard" | "epic" | "golden";
 
 export type NirPassRewardKind =
   | "xp"
@@ -51,6 +52,15 @@ export type NirPassRewardKind =
   | "mystery_chest"
   | "combo";
 
+export interface NirPassChoiceOption {
+  id: string;
+  cosmeticId: string;
+  character: "na" | "ni";
+  labelAr: string;
+  shortLabelAr: string;
+  previewPatch: Record<string, string>;
+}
+
 export interface NirPassReward {
   kind: NirPassRewardKind;
   xp?: number;
@@ -61,11 +71,12 @@ export interface NirPassReward {
   cosmeticNameAr?: string;
   extraCosmeticIds?: string[];
   extraCosmeticNamesAr?: string[];
+  choiceOptions?: NirPassChoiceOption[];
   boostCharges?: number;
   goldBoostCharges?: number;
   rerollCharges?: number;
   chineseCardColor?: ChineseCardColor;
-  mysteryTier?: "standard" | "heroic";
+  mysteryTier?: MysteryChestTier;
   labelAr: string;
   shortLabelAr: string;
 }
@@ -94,6 +105,7 @@ export interface NirPassStoreState {
   passPoints: number;
   claimedTiers: number[];
   claimedAtByTier: Record<number, number>;
+  chosenOptionByTier: Record<number, string>;
   claimedMissionKeys: string[];
   boostCharges: number;
   goldBoostCharges: number;
@@ -108,6 +120,7 @@ export interface NirPassTierStatus extends NirPassTierDef {
   claimed: boolean;
   claimable: boolean;
   claimedAt?: number;
+  chosenOptionId?: string;
   progressPct: number;
   pointsRemaining: number;
 }
@@ -206,12 +219,17 @@ export interface NirPassSnapshot {
 }
 
 export interface ChestLootOutcome {
+  chestTier: MysteryChestTier | "legend_vault";
   headlineAr: string;
   items: string[];
   xpGranted: number;
   normalKeysGranted: number;
+  goldenKeysGranted: number;
+  gemsGranted: number;
   passPointsGranted: number;
   boostChargesGranted: number;
+  primaryKind: "gems" | "normal_keys" | "golden_keys" | "xp";
+  primaryAmount: number;
 }
 
 export interface ClaimTierResult {
@@ -220,6 +238,7 @@ export interface ClaimTierResult {
     | "invalid_tier"
     | "locked"
     | "already_claimed"
+    | "choice_required"
     | "keys_full"
     | "golden_keys_full";
   messageAr: string;
@@ -270,10 +289,11 @@ function buildReward(parts: {
   cosmeticNameAr?: string;
   extraCosmeticIds?: string[];
   extraCosmeticNamesAr?: string[];
+  choiceOptions?: NirPassChoiceOption[];
   boostCharges?: number;
   goldBoostCharges?: number;
   rerollCharges?: number;
-  mysteryTier?: "standard" | "heroic";
+  mysteryTier?: MysteryChestTier;
 }): NirPassReward {
   const xp = parts.xp && parts.xp > 0 ? Math.floor(parts.xp) : 0;
   const normalKeys = parts.normalKeys && parts.normalKeys > 0 ? Math.floor(parts.normalKeys) : 0;
@@ -286,6 +306,7 @@ function buildReward(parts: {
   const rerollCharges =
     parts.rerollCharges && parts.rerollCharges > 0 ? Math.floor(parts.rerollCharges) : 0;
   const hasCosmetic = Boolean(parts.cosmeticId && parts.cosmeticNameAr);
+  const hasChoices = Boolean(parts.choiceOptions && parts.choiceOptions.length > 0);
   const mysteryTier = parts.mysteryTier;
 
   const chineseCardColor: ChineseCardColor | undefined =
@@ -302,7 +323,7 @@ function buildReward(parts: {
     normalKeys > 0,
     goldenKeys > 0,
     gems > 0,
-    hasCosmetic,
+    hasCosmetic || hasChoices,
     boostCharges > 0,
     goldBoostCharges > 0,
     rerollCharges > 0,
@@ -312,7 +333,7 @@ function buildReward(parts: {
   const kind: NirPassRewardKind =
     mysteryTier
       ? "mystery_chest"
-      : hasCosmetic && activeKinds > 1
+      : (hasCosmetic || hasChoices) && activeKinds > 1
         ? "cosmetic"
         : activeKinds > 1
           ? "combo"
@@ -320,7 +341,7 @@ function buildReward(parts: {
             ? "golden_keys"
             : gems > 0
               ? "gems"
-              : hasCosmetic
+              : hasCosmetic || hasChoices
                 ? "cosmetic"
                 : goldBoostCharges > 0
                   ? "gold_card"
@@ -336,11 +357,20 @@ function buildReward(parts: {
   const shortParts: string[] = [];
 
   if (mysteryTier) {
-    const label = mysteryTier === "heroic" ? "صندوق الأبطال الغامض" : "صندوق حظ الموسم";
+    const label =
+      mysteryTier === "golden"
+        ? "الصندوق الذهبي"
+        : mysteryTier === "epic"
+          ? "الصندوق الإبك"
+          : "الصندوق العادي";
     longParts.push(label);
-    shortParts.push(mysteryTier === "heroic" ? "صندوق أبطال" : "صندوق حظ");
+    shortParts.push(label);
   }
-  if (hasCosmetic && parts.cosmeticNameAr) {
+  if (hasChoices && parts.choiceOptions) {
+    const joined = parts.choiceOptions.map((c) => c.shortLabelAr).join(" أو ");
+    longParts.push(`اختيار: ${joined}`);
+    shortParts.push(joined);
+  } else if (hasCosmetic && parts.cosmeticNameAr) {
     longParts.push(parts.cosmeticNameAr);
     shortParts.push(parts.cosmeticNameAr);
   }
@@ -383,10 +413,10 @@ function buildReward(parts: {
   if (boostCharges > 0) {
     longParts.push(
       boostCharges === 1
-        ? "بطاقة صينية صفراء (×1.5)"
-        : `${boostCharges} بطاقات صينية صفراء (×1.5)`,
+        ? "بطاقة صينية حمراء (×1.5)"
+        : `${boostCharges} بطاقات صينية حمراء (×1.5)`,
     );
-    shortParts.push(`+${boostCharges} بطاقة صفراء`);
+    shortParts.push(`+${boostCharges} بطاقة حمراء`);
   }
   if (rerollCharges > 0) {
     longParts.push(
@@ -412,6 +442,7 @@ function buildReward(parts: {
     ...(parts.cosmeticNameAr ? { cosmeticNameAr: parts.cosmeticNameAr } : {}),
     ...(parts.extraCosmeticIds ? { extraCosmeticIds: parts.extraCosmeticIds } : {}),
     ...(parts.extraCosmeticNamesAr ? { extraCosmeticNamesAr: parts.extraCosmeticNamesAr } : {}),
+    ...(parts.choiceOptions ? { choiceOptions: parts.choiceOptions } : {}),
     ...(boostCharges > 0 ? { boostCharges } : {}),
     ...(goldBoostCharges > 0 ? { goldBoostCharges } : {}),
     ...(rerollCharges > 0 ? { rerollCharges } : {}),
@@ -435,223 +466,279 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 1,
     requiredPoints: 100,
-    titleAr: "تذكرة الانطلاق",
-    subtitleAr: "أكمل مهامك الأولى لدخول المسار",
+    titleAr: "انطلاقة الموسم",
+    subtitleAr: "+100 خبرة",
     reward: buildReward({ xp: 100 }),
   },
   {
     tier: 2,
     requiredPoints: 220,
-    titleAr: "عدة العبور",
-    subtitleAr: "مفتاحان عاديان لفتح مرحلة جديدة",
+    titleAr: "مفتاحان عاديان",
+    subtitleAr: "لفتح المراحل",
     reward: buildReward({ normalKeys: 2 }),
   },
   {
     tier: 3,
     requiredPoints: 350,
-    titleAr: "البطاقة الخضراء ١",
-    subtitleAr: "بطاقة صينية خضراء لتبديل مهمة أو شحن +40 نقطة مسار",
-    reward: buildReward({ rerollCharges: 1 }),
+    titleAr: "الصندوق العادي",
+    subtitleAr: "جوهرتان · ٣ مفاتيح · 100 XP",
+    reward: buildReward({ mysteryTier: "standard" }),
   },
   {
     tier: 4,
     requiredPoints: 500,
-    titleAr: "البطاقة الصفراء ١",
-    subtitleAr: "بطاقة صينية صفراء تضاعف مكافأة المهمة القادمة ×1.5",
-    reward: buildReward({ boostCharges: 1 }),
+    titleAr: "بطاقة خضراء",
+    subtitleAr: "تبديل مهمة أو +40 ن",
+    reward: buildReward({ rerollCharges: 1 }),
   },
   {
     tier: 5,
     requiredPoints: 675,
-    titleAr: "محطة الانطلاق ٥",
-    subtitleAr: "مئتا نقطة خبرة لدعم تقدّمك الأولي",
-    reward: buildReward({ xp: 200 }),
+    titleAr: "اختيار القبعة",
+    subtitleAr: "اختر قبعة واحدة فقط",
+    reward: buildReward({
+      xp: 150,
+      choiceOptions: [
+        {
+          id: "na-hat",
+          cosmeticId: "na-hat-season1",
+          character: "na",
+          labelAr: "قبعة نا الياقوتية",
+          shortLabelAr: "قبعة نا",
+          previewPatch: { naHatStyle: "season1" },
+        },
+        {
+          id: "ni-hat",
+          cosmeticId: "crimson-flame",
+          character: "ni",
+          labelAr: "قبعة ني الياقوتية",
+          shortLabelAr: "قبعة ني",
+          previewPatch: { niHatStyle: "straw", niHatColorId: "crimson-flame" },
+        },
+      ],
+    }),
     isMilestone: true,
   },
   {
     tier: 6,
     requiredPoints: 860,
-    titleAr: "دفعة التركيز",
-    subtitleAr: "مئة وعشرون نقطة خبرة إضافية",
-    reward: buildReward({ xp: 120 }),
+    titleAr: "بطاقة حمراء",
+    subtitleAr: "مضاعفة ×1.5",
+    reward: buildReward({ boostCharges: 1 }),
   },
   {
     tier: 7,
     requiredPoints: 1060,
-    titleAr: "مفاتيح العبور",
-    subtitleAr: "مفتاحان عاديان لتسهيل التقدّم في المراحل",
-    reward: buildReward({ normalKeys: 2 }),
+    titleAr: "دفعة خبرة",
+    subtitleAr: "+150 خبرة",
+    reward: buildReward({ xp: 150 }),
   },
   {
     tier: 8,
     requiredPoints: 1275,
-    titleAr: "خطوة المثابرة",
-    subtitleAr: "مئة وخمسون نقطة خبرة لحسابك",
-    reward: buildReward({ xp: 150 }),
+    titleAr: "الصندوق الإبك",
+    subtitleAr: "٥ جواهر · ٥ مفاتيح · 500 XP",
+    reward: buildReward({ mysteryTier: "epic" }),
+    isMilestone: true,
   },
   {
     tier: 9,
     requiredPoints: 1500,
-    titleAr: "البطاقة الخضراء ٢",
-    subtitleAr: "بطاقة صينية خضراء ثانية لتبديل أو تنشيط المهام",
-    reward: buildReward({ rerollCharges: 1 }),
+    titleAr: "مفتاحان عاديان",
+    subtitleAr: "لعبور المسار",
+    reward: buildReward({ normalKeys: 2 }),
   },
   {
     tier: 10,
     requiredPoints: 1750,
     titleAr: "جواهر المحطة ١٠",
-    subtitleAr: "أول خمس جواهر في الموسم مع 200 نقطة خبرة",
+    subtitleAr: "5 جواهر + 200 خبرة",
     reward: buildReward({ gems: 5, xp: 200 }),
     isMilestone: true,
   },
   {
     tier: 11,
     requiredPoints: 1980,
-    titleAr: "إيقاع ثابت",
-    subtitleAr: "مئة وأربعون نقطة خبرة لتسريع المستوى",
-    reward: buildReward({ xp: 140 }),
+    titleAr: "بطاقة خضراء",
+    subtitleAr: "تبديل مهمة أو +40 ن",
+    reward: buildReward({ rerollCharges: 1 }),
   },
   {
     tier: 12,
     requiredPoints: 2220,
-    titleAr: "صندوق الحظ الأول",
-    subtitleAr: "صندوق موسمي بمزيج متوازن من الخبرة ونقاط المسار",
-    reward: buildReward({ mysteryTier: "standard" }),
+    titleAr: "رصيد الخبرة",
+    subtitleAr: "+180 خبرة",
+    reward: buildReward({ xp: 180 }),
   },
   {
     tier: 13,
     requiredPoints: 2470,
-    titleAr: "مفاتيح المسار",
-    subtitleAr: "مفتاحان عاديان لفتح نقطتين مغلقتين",
-    reward: buildReward({ normalKeys: 2 }),
+    titleAr: "بطاقة حمراء",
+    subtitleAr: "مضاعفة ×1.5",
+    reward: buildReward({ boostCharges: 1 }),
   },
   {
     tier: 14,
     requiredPoints: 2730,
-    titleAr: "رصيد الخبرة",
-    subtitleAr: "مئة وثمانون نقطة خبرة صافية",
-    reward: buildReward({ xp: 180 }),
+    titleAr: "مفتاحان عاديان",
+    subtitleAr: "لفتح نقطتين",
+    reward: buildReward({ normalKeys: 2 }),
   },
   {
     tier: 15,
     requiredPoints: 3000,
-    titleAr: "المفتاح الذهبي ١",
-    subtitleAr: "أول مفتاح ذهبي في الموسم (1/3) مع 250 نقطة خبرة",
-    reward: buildReward({ goldenKeys: 1, xp: 250 }),
+    titleAr: "إكسسوارات وردية",
+    subtitleAr: "اختر شخصية واحدة",
+    reward: buildReward({
+      goldenKeys: 1,
+      xp: 200,
+      choiceOptions: [
+        {
+          id: "na-acc",
+          cosmeticId: "na-accessories-rose",
+          character: "na",
+          labelAr: "إكسسوارات نا الوردية",
+          shortLabelAr: "إكسسوارات نا",
+          previewPatch: { naOutfitId: "outfit-crimson" },
+        },
+        {
+          id: "ni-acc",
+          cosmeticId: "ni-accessories-rose",
+          character: "ni",
+          labelAr: "إكسسوارات ني الوردية",
+          shortLabelAr: "إكسسوارات ني",
+          previewPatch: { niOutfitId: "outfit-crimson" },
+        },
+      ],
+    }),
     isMilestone: true,
   },
   {
     tier: 16,
     requiredPoints: 3250,
-    titleAr: "البطاقة الخضراء ٣",
-    subtitleAr: "بطاقة صينية خضراء ثالثة لتسهيل مهامك اليومية",
-    reward: buildReward({ rerollCharges: 1 }),
+    titleAr: "الصندوق العادي",
+    subtitleAr: "جوهرتان · ٣ مفاتيح · 100 XP",
+    reward: buildReward({ mysteryTier: "standard" }),
   },
   {
     tier: 17,
     requiredPoints: 3510,
-    titleAr: "البطاقة الذهبية ١",
-    subtitleAr: "بطاقة صينية ذهبية تضاعف نقاط المهمة القادمة ×2",
+    titleAr: "بطاقة ذهبية",
+    subtitleAr: "مضاعفة ×2",
     reward: buildReward({ goldBoostCharges: 1 }),
   },
   {
     tier: 18,
     requiredPoints: 3780,
-    titleAr: "تقدّم النصف الثاني",
-    subtitleAr: "مئتا نقطة خبرة لدخول الثلث الأخير",
-    reward: buildReward({ xp: 200 }),
+    titleAr: "خبرة النصف",
+    subtitleAr: "+220 خبرة",
+    reward: buildReward({ xp: 220 }),
   },
   {
     tier: 19,
     requiredPoints: 4050,
-    titleAr: "عبور المراحل",
-    subtitleAr: "مفتاحان عاديان لمتابعة مسارك",
-    reward: buildReward({ normalKeys: 2 }),
+    titleAr: "بطاقة خضراء",
+    subtitleAr: "تبديل مهمة أو +40 ن",
+    reward: buildReward({ rerollCharges: 1 }),
   },
   {
     tier: 20,
     requiredPoints: 4325,
-    titleAr: "جواهر المحطة ٢٠",
-    subtitleAr: "ثاني خمس جواهر لإكمال 10 جواهر بالموسم + 250 XP",
-    reward: buildReward({ gems: 5, xp: 250 }),
+    titleAr: "الصندوق الإبك",
+    subtitleAr: "٥ جواهر · ٥ مفاتيح · 500 XP",
+    reward: buildReward({ mysteryTier: "epic" }),
     isMilestone: true,
   },
   {
     tier: 21,
     requiredPoints: 4550,
-    titleAr: "البطاقة الصفراء ٢",
-    subtitleAr: "ثاني بطاقة صينية صفراء (×1.5) للسباق الأخير",
-    reward: buildReward({ boostCharges: 1 }),
+    titleAr: "مفتاحان عاديان",
+    subtitleAr: "للمراحل التالية",
+    reward: buildReward({ normalKeys: 2 }),
   },
   {
     tier: 22,
     requiredPoints: 4775,
     titleAr: "شحنة النخبة",
-    subtitleAr: "مئتان وعشرون نقطة خبرة حقيقية",
-    reward: buildReward({ xp: 220 }),
+    subtitleAr: "+250 خبرة",
+    reward: buildReward({ xp: 250 }),
   },
   {
     tier: 23,
     requiredPoints: 5000,
-    titleAr: "البطاقة الخضراء ٤",
-    subtitleAr: "رابع بطاقة صينية خضراء في الموسم",
-    reward: buildReward({ rerollCharges: 1 }),
+    titleAr: "بطاقة حمراء",
+    subtitleAr: "مضاعفة ×1.5",
+    reward: buildReward({ boostCharges: 1 }),
   },
   {
     tier: 24,
     requiredPoints: 5225,
-    titleAr: "صندوق الحظ الثاني",
-    subtitleAr: "صندوق موسمي بمكافآت النصف الأخير",
-    reward: buildReward({ mysteryTier: "standard" }),
+    titleAr: "بطاقة خضراء",
+    subtitleAr: "تبديل مهمة أو +40 ن",
+    reward: buildReward({ rerollCharges: 1 }),
   },
   {
     tier: 25,
     requiredPoints: 5450,
-    titleAr: "المفتاح الذهبي ٢",
-    subtitleAr: "ثاني مفتاح ذهبي (2/3) مع 300 نقطة خبرة",
-    reward: buildReward({ goldenKeys: 1, xp: 300 }),
+    titleAr: "الصندوق الذهبي",
+    subtitleAr: "١٠ جواهر · ٣ ذهبية · 2000 XP",
+    reward: buildReward({ mysteryTier: "golden" }),
     isMilestone: true,
   },
   {
     tier: 26,
     requiredPoints: 5640,
-    titleAr: "مفاتيح القمة",
-    subtitleAr: "آخر مفتاحين عاديين في المسار",
+    titleAr: "مفتاحان عاديان",
+    subtitleAr: "آخر مفتاحين",
     reward: buildReward({ normalKeys: 2 }),
   },
   {
     tier: 27,
     requiredPoints: 5830,
     titleAr: "عتبة التتويج",
-    subtitleAr: "مئتان وخمسون نقطة خبرة قبل الختام",
-    reward: buildReward({ xp: 250 }),
+    subtitleAr: "+300 خبرة",
+    reward: buildReward({ xp: 300 }),
   },
   {
     tier: 28,
     requiredPoints: 6020,
-    titleAr: "البطاقة الذهبية ٢",
-    subtitleAr: "ثاني بطاقة صينية ذهبية (×2) لمضاعفة الختام",
+    titleAr: "بطاقة ذهبية",
+    subtitleAr: "مضاعفة ×2",
     reward: buildReward({ goldBoostCharges: 1 }),
   },
   {
     tier: 29,
     requiredPoints: 6210,
     titleAr: "الخطوة الأخيرة",
-    subtitleAr: "ثلاثمئة نقطة خبرة على أعتاب الجائزة النهائية",
-    reward: buildReward({ xp: 300 }),
+    subtitleAr: "+350 خبرة",
+    reward: buildReward({ xp: 350 }),
   },
   {
     tier: 30,
     requiredPoints: 6400,
-    titleAr: "الجائزة النهائية الكبرى",
-    subtitleAr: "تتويج الموسم الأول: قبعة نا + قلادة الزهور الصفراء لـ ني + مفتاح ذهبي + 500 XP",
+    titleAr: "الجائزة الكبرى",
+    subtitleAr: "شعر نا الوردي أو قلادة ني",
     reward: buildReward({
       xp: 500,
       goldenKeys: 1,
-      cosmeticId: "na-hat-season1",
-      cosmeticNameAr: "قبعة نا الموسمية",
-      extraCosmeticIds: ["ni-necklace-flowers"],
-      extraCosmeticNamesAr: ["قلادة الزهور الصفراء لـ ني"],
+      choiceOptions: [
+        {
+          id: "na-hair",
+          cosmeticId: "na-hair-rose",
+          character: "na",
+          labelAr: "شعر نا الوردي",
+          shortLabelAr: "شعر نا",
+          previewPatch: { naHairPresetId: "na-hair-rose" },
+        },
+        {
+          id: "ni-neck",
+          cosmeticId: "ni-necklace-rose",
+          character: "ni",
+          labelAr: "قلادة ني الزهرية",
+          shortLabelAr: "قلادة ني",
+          previewPatch: { niNecklaceStyle: "rose-flowers" },
+        },
+      ],
     }),
     isMilestone: true,
     isGrandFinale: true,
@@ -854,13 +941,12 @@ const DAILY_MISSION_GROUPS: [
   DailyMissionTemplate[],
   DailyMissionTemplate[],
 ] = [
-  // Slot 1: Core Stage / Deep Study Time
   [
     {
       id: "d-stage-2",
       metric: "stages",
-      titleAr: "أكمل مرحلتين في المسار",
-      descriptionAr: "أتمّ مرحلتين كاملتين من المسار العام أو أوكسفورد اليوم",
+      titleAr: "أكمل مرحلتين",
+      descriptionAr: "المسار العام أو أوكسفورد",
       target: 2,
       unitAr: "مرحلة",
       href: "/learn",
@@ -868,20 +954,19 @@ const DAILY_MISSION_GROUPS: [
     {
       id: "d-study-6m",
       metric: "study_minutes",
-      titleAr: "تعلّم ٦ دقائق متواصلة",
-      descriptionAr: "اقضِ ٦ دقائق من الدراسة الفعّالة اليوم في أي قسم",
+      titleAr: "تعلّم ٦ دقائق",
+      descriptionAr: "وقت تعلّم فعّال اليوم",
       target: 6,
       unitAr: "دقيقة",
       href: "/learn",
     },
   ],
-  // Slot 2: Vocabulary / Reading / Listening
   [
     {
       id: "d-words-10",
       metric: "words_sentences",
-      titleAr: "تعلّم ١٠ كلمات أو جمل",
-      descriptionAr: "أضف أو تدرّب على ١٠ كلمات وجمل جديدة اليوم",
+      titleAr: "١٠ كلمات أو جمل",
+      descriptionAr: "تدرّب أو أضف جديداً",
       target: 10,
       unitAr: "كلمة",
       href: "/words",
@@ -889,20 +974,19 @@ const DAILY_MISSION_GROUPS: [
     {
       id: "d-story-2",
       metric: "stories_podcasts",
-      titleAr: "أتمّ قصتين أو حلقتين",
-      descriptionAr: "اقرأ قصتين أو استمع لحلقتي بودكاست خلال اليوم",
+      titleAr: "قصتان أو حلقتان",
+      descriptionAr: "قراءة أو استماع",
       target: 2,
       unitAr: "محتوى",
       href: "/stories",
     },
   ],
-  // Slot 3: SRS Memory / Daily XP Grind
   [
     {
       id: "d-review-12",
       metric: "reviews",
-      titleAr: "راجع ١٢ بطاقة ذكية",
-      descriptionAr: "أنجز مراجعة ١٢ بطاقة في نظام التكرار المتباعد اليوم",
+      titleAr: "راجع ١٢ بطاقة",
+      descriptionAr: "مراجعة ذكية سريعة",
       target: 12,
       unitAr: "بطاقة",
       href: "/review",
@@ -910,8 +994,8 @@ const DAILY_MISSION_GROUPS: [
     {
       id: "d-xp-200",
       metric: "daily_xp",
-      titleAr: "احصد ٢٠٠ XP من تعلّمك اليوم",
-      descriptionAr: "اجمع ٢٠٠ نقطة خبرة من نشاطك الفعلي داخل التطبيق اليوم",
+      titleAr: "اجمع ٢٠٠ XP",
+      descriptionAr: "خبرة من نشاط اليوم",
       target: 200,
       unitAr: "XP",
       href: "/learn",
@@ -1016,7 +1100,7 @@ interface WeeklyWaveDef {
 const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   {
     waveIndex: 1,
-    titleAr: "الموجة ١ · اختبار البداية",
+    titleAr: "الأسبوع ١",
     unlockDay: 1,
     expireDay: 7,
     pointsPerMission: 200,
@@ -1024,8 +1108,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w1-stages",
         metric: "stages",
-        titleAr: "أكمل ٥ مراحل تعليمية",
-        descriptionAr: "أتمّ ٥ مراحل في المسار العام أو أوكسفورد خلال ٧ أيام",
+        titleAr: "أكمل ٥ مراحل",
+        descriptionAr: "المسار أو أوكسفورد",
         target: 5,
         unitAr: "مرحلة",
         href: "/learn",
@@ -1033,8 +1117,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w1-words",
         metric: "words_sentences",
-        titleAr: "تعلّم ٢٥ كلمة أو جملة",
-        descriptionAr: "اجمع وأتقن ٢٥ كلمة وجملة خلال أيام الموجة الأولى",
+        titleAr: "٢٥ كلمة أو جملة",
+        descriptionAr: "إتقان ومفردات",
         target: 25,
         unitAr: "كلمة",
         href: "/words",
@@ -1043,7 +1127,7 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   },
   {
     waveIndex: 2,
-    titleAr: "الموجة ٢ · إيقاع المثابرة",
+    titleAr: "الموجة ٢",
     unlockDay: 4,
     expireDay: 10,
     pointsPerMission: 200,
@@ -1051,8 +1135,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w2-stories",
         metric: "stories_podcasts",
-        titleAr: "أتمّ ٣ قصص أو حلقات صوتية",
-        descriptionAr: "اقرأ ٣ قصص أو استمع لـ ٣ حلقات بودكاست خلال أسبوع الموجة",
+        titleAr: "٣ قصص أو حلقات",
+        descriptionAr: "قراءة أو بودكاست",
         target: 3,
         unitAr: "محتوى",
         href: "/stories",
@@ -1060,8 +1144,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w2-days",
         metric: "active_days",
-        titleAr: "تعلّم في ٤ أيام مختلفة",
-        descriptionAr: "سجّل نشاطاً حقيقياً في ٤ أيام متفرقة ضمن فترة الموجة",
+        titleAr: "٤ أيام دراسة",
+        descriptionAr: "نشاط في أيام مختلفة",
         target: 4,
         unitAr: "يوم",
         href: "/learn",
@@ -1070,7 +1154,7 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   },
   {
     waveIndex: 3,
-    titleAr: "الموجة ٣ · صلابة الذاكرة",
+    titleAr: "الأسبوع ٢",
     unlockDay: 8,
     expireDay: 14,
     pointsPerMission: 200,
@@ -1078,8 +1162,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w3-stages",
         metric: "stages",
-        titleAr: "أكمل ٦ مراحل في المسار",
-        descriptionAr: "تقدّم ٦ مراحل جديدة خلال فترة الموجة الثالثة",
+        titleAr: "أكمل ٦ مراحل",
+        descriptionAr: "تقدّم جديد بالمسار",
         target: 6,
         unitAr: "مرحلة",
         href: "/learn",
@@ -1087,8 +1171,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w3-reviews",
         metric: "reviews",
-        titleAr: "أنجز ٢٥ مراجعة ذكية",
-        descriptionAr: "ثبّت ٢٥ بطاقة مراجعة متباعدة خلال ٧ أيام",
+        titleAr: "٢٥ مراجعة ذكية",
+        descriptionAr: "بطاقات التكرار",
         target: 25,
         unitAr: "بطاقة",
         href: "/review",
@@ -1097,7 +1181,7 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   },
   {
     waveIndex: 4,
-    titleAr: "الموجة ٤ · حصاد المفردات",
+    titleAr: "الموجة ٤",
     unlockDay: 11,
     expireDay: 17,
     pointsPerMission: 200,
@@ -1105,8 +1189,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w4-words",
         metric: "words_sentences",
-        titleAr: "أتقن ٣٥ كلمة أو جملة",
-        descriptionAr: "ارفع حصيلتك بمقدار ٣٥ كلمة أو جملة خلال الموجة الرابعة",
+        titleAr: "٣٥ كلمة أو جملة",
+        descriptionAr: "توسيع المفردات",
         target: 35,
         unitAr: "كلمة",
         href: "/words",
@@ -1114,8 +1198,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w4-xp",
         metric: "xp",
-        titleAr: "احصد ٨٠٠ XP خلال الموجة",
-        descriptionAr: "اجمع ٨٠٠ نقطة خبرة من جميع أقسام التعلّم خلال ٧ أيام",
+        titleAr: "اجمع ٨٠٠ XP",
+        descriptionAr: "خبرة خلال ٧ أيام",
         target: 800,
         unitAr: "XP",
         href: "/learn",
@@ -1124,7 +1208,7 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   },
   {
     waveIndex: 5,
-    titleAr: "الموجة ٥ · سباق المنتصف",
+    titleAr: "الأسبوع ٣",
     unlockDay: 15,
     expireDay: 21,
     pointsPerMission: 200,
@@ -1132,8 +1216,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w5-stages",
         metric: "stages",
-        titleAr: "أكمل ٧ مراحل تعليمية",
-        descriptionAr: "حافظ على تصاعد التحدي بإتمام ٧ مراحل خلال ٧ أيام",
+        titleAr: "أكمل ٧ مراحل",
+        descriptionAr: "سباق المنتصف",
         target: 7,
         unitAr: "مرحلة",
         href: "/learn",
@@ -1141,8 +1225,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w5-days",
         metric: "active_days",
-        titleAr: "تعلّم في ٥ أيام مختلفة",
-        descriptionAr: "انضبط لـ ٥ أيام من أصل ٧ أيام خلال فترة الموجة",
+        titleAr: "٥ أيام دراسة",
+        descriptionAr: "التزام أسبوعي",
         target: 5,
         unitAr: "يوم",
         href: "/learn",
@@ -1151,7 +1235,7 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   },
   {
     waveIndex: 6,
-    titleAr: "الموجة ٦ · تحدّي النخبة",
+    titleAr: "الموجة ٦",
     unlockDay: 18,
     expireDay: 24,
     pointsPerMission: 200,
@@ -1159,8 +1243,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w6-words",
         metric: "words_sentences",
-        titleAr: "تعلّم ٤٠ كلمة أو جملة",
-        descriptionAr: "مهمة عالية العائد لتوسيع معجمك اللغوي بقوة",
+        titleAr: "٤٠ كلمة أو جملة",
+        descriptionAr: "تحدّي المعجم",
         target: 40,
         unitAr: "كلمة",
         href: "/words",
@@ -1168,8 +1252,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w6-reviews",
         metric: "reviews",
-        titleAr: "راجع ٣٠ بطاقة ذكية",
-        descriptionAr: "تجاوز حاجز ٣٠ مراجعة ذكية خلال فترة الموجة السادسة",
+        titleAr: "راجع ٣٠ بطاقة",
+        descriptionAr: "تثبيت الذاكرة",
         target: 30,
         unitAr: "بطاقة",
         href: "/review",
@@ -1178,7 +1262,7 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   },
   {
     waveIndex: 7,
-    titleAr: "الموجة ٧ · الأسبوع الأخير",
+    titleAr: "الأسبوع الأخير",
     unlockDay: 22,
     expireDay: 28,
     pointsPerMission: 300,
@@ -1186,8 +1270,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w7-stages",
         metric: "stages",
-        titleAr: "أكمل ٨ مراحل في المسار",
-        descriptionAr: "دفعة الأسبوع الأخير الكبيرة لإكمال الجوائز الكبرى",
+        titleAr: "أكمل ٨ مراحل",
+        descriptionAr: "دفعة الختام",
         target: 8,
         unitAr: "مرحلة",
         href: "/learn",
@@ -1195,8 +1279,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w7-stories",
         metric: "stories_podcasts",
-        titleAr: "أتمّ ٤ قصص أو حلقات صوتية",
-        descriptionAr: "أربع قصص أو حلقات بودكاست خلال الأسبوع الأخير للموسم",
+        titleAr: "٤ قصص أو حلقات",
+        descriptionAr: "استماع وقراءة",
         target: 4,
         unitAr: "محتوى",
         href: "/stories",
@@ -1205,7 +1289,7 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
   },
   {
     waveIndex: 8,
-    titleAr: "الموجة ٨ · الاندفاع الختامي",
+    titleAr: "الموجة الختامية",
     unlockDay: 25,
     expireDay: 28,
     pointsPerMission: 300,
@@ -1213,8 +1297,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w8-xp",
         metric: "xp",
-        titleAr: "احصد ١,٠٠٠ XP ختامية",
-        descriptionAr: "دفعة الختام الحاسمة في آخر أيام الموسم لحسم الجائزة النهائية",
+        titleAr: "اجمع ١٠٠٠ XP",
+        descriptionAr: "الحسم الأخير",
         target: 1000,
         unitAr: "XP",
         href: "/learn",
@@ -1222,8 +1306,8 @@ const WEEKLY_WAVE_DEFS: WeeklyWaveDef[] = [
       {
         id: "w8-words",
         metric: "words_sentences",
-        titleAr: "تعلّم ٣٠ كلمة أو جملة ختامية",
-        descriptionAr: "أضف ٣٠ كلمة وجملة في آخر ٤ أيام للموسم",
+        titleAr: "٣٠ كلمة أو جملة",
+        descriptionAr: "ختام الموسم",
         target: 30,
         unitAr: "كلمة",
         href: "/words",
@@ -1345,6 +1429,7 @@ function createDefaultState(startDateKey = getTodayDateKey()): NirPassStoreState
     passPoints: 0,
     claimedTiers: [],
     claimedAtByTier: {},
+    chosenOptionByTier: {},
     claimedMissionKeys: [],
     boostCharges: 0,
     goldBoostCharges: 0,
@@ -1407,12 +1492,23 @@ export function sanitizeNirPassState(raw: unknown): NirPassStoreState {
 
   const rawPoints = Math.max(0, Math.floor(Number(obj.passPoints) || 0));
 
+  const chosenOptionByTier: Record<number, string> = {};
+  if (obj.chosenOptionByTier && typeof obj.chosenOptionByTier === "object") {
+    for (const [k, v] of Object.entries(obj.chosenOptionByTier as Record<string, unknown>)) {
+      const n = Math.floor(Number(k));
+      if (Number.isInteger(n) && n >= 1 && n <= NIR_PASS_TOTAL_TIERS && typeof v === "string" && v.trim()) {
+        chosenOptionByTier[n] = v.trim().slice(0, 40);
+      }
+    }
+  }
+
   return {
     seasonId: NIR_PASS_SEASON_ID,
     seasonStartDateKey,
     passPoints: Math.min(80_000, rawPoints),
     claimedTiers,
     claimedAtByTier,
+    chosenOptionByTier,
     claimedMissionKeys: Array.from(missionKeysSet).slice(-350),
     boostCharges: Math.min(20, Math.max(0, Math.floor(Number(obj.boostCharges) || 0))),
     goldBoostCharges: Math.min(20, Math.max(0, Math.floor(Number(obj.goldBoostCharges) || 0))),
@@ -1512,6 +1608,7 @@ export function computeNirPassSnapshot(
       claimed,
       claimable,
       claimedAt: state.claimedAtByTier[def.tier],
+      chosenOptionId: state.chosenOptionByTier[def.tier],
       progressPct,
       pointsRemaining,
     };
@@ -1685,7 +1782,7 @@ export function claimNirPassMission(
     messageAr: canUseGoldBoost
       ? `تم تفعيل البطاقة الصينية الذهبية (×2)! أُضيفت +${pointsGranted} نقطة نير باس`
       : canUseYellowBoost
-        ? `تم تفعيل البطاقة الصينية الصفراء (×1.5)! أُضيفت +${pointsGranted} نقطة نير باس`
+        ? `تم تفعيل البطاقة الصينية الحمراء (×1.5)! أُضيفت +${pointsGranted} نقطة نير باس`
         : `أحسنت! أُضيفت +${pointsGranted} نقطة نير باس إلى مسارك`,
   };
 }
@@ -1827,49 +1924,152 @@ export function rerollDailyMission(slotIdx: number): RerollMissionResult {
 // ---------- Mystery Chests & Endless Legend Vault ----------
 
 function rollMysteryChestLoot(
-  tierOrVault: "standard" | "heroic" | "legend_vault",
-  keysCurrent: number,
+  tierOrVault: MysteryChestTier | "legend_vault",
+  _keysCurrent: number,
 ): ChestLootOutcome {
   const roll = Math.random();
-  const isHeroic = tierOrVault === "heroic" || tierOrVault === "legend_vault";
-  const baseXp = isHeroic ? 320 : 180;
-  const bonusXp = roll < 0.35 ? (isHeroic ? 120 : 80) : 0;
 
-  // Modest key reward (only +1 normal key if space exists; otherwise clean +75 XP)
-  const desiredKeys = 1;
-  const availableKeyRoom = Math.max(0, MAX_KEYS - keysCurrent);
-  const grantedNormalKeys = Math.min(desiredKeys, availableKeyRoom);
-  const overflowKeyXp = (desiredKeys - grantedNormalKeys) * 75;
-
-  // Strategic roll: either Pass Points boost OR Yellow Boost Charge (×1.5)
-  const grantBoost = roll >= 0.72;
-  const passPts = grantBoost ? (isHeroic ? 100 : 60) : isHeroic ? 140 : 90;
-  const boostCharges = grantBoost ? 1 : 0;
-
-  const totalXp = baseXp + bonusXp + overflowKeyXp;
-  const items: string[] = [`+${totalXp.toLocaleString("en-US")} نقطة خبرة (XP)`];
-  if (grantedNormalKeys > 0) {
-    items.push(`+${grantedNormalKeys} مفتاح عادي`);
+  if (tierOrVault === "golden" || tierOrVault === "legend_vault") {
+    // Golden Chest (Tier 25 & Legend Vault): 25% 10 gems | 20% 3 golden keys | 55% 2000 XP
+    const headlineAr =
+      tierOrVault === "legend_vault" ? "الصندوق الذهبي للأساطير" : "الصندوق الذهبي";
+    if (roll < 0.25) {
+      return {
+        chestTier: tierOrVault,
+        headlineAr,
+        items: ["+10 جواهر"],
+        xpGranted: 0,
+        normalKeysGranted: 0,
+        goldenKeysGranted: 0,
+        gemsGranted: 10,
+        passPointsGranted: 0,
+        boostChargesGranted: 0,
+        primaryKind: "gems",
+        primaryAmount: 10,
+      };
+    }
+    if (roll < 0.45) {
+      return {
+        chestTier: tierOrVault,
+        headlineAr,
+        items: ["+3 مفاتيح ذهبية"],
+        xpGranted: 0,
+        normalKeysGranted: 0,
+        goldenKeysGranted: 3,
+        gemsGranted: 0,
+        passPointsGranted: 0,
+        boostChargesGranted: 0,
+        primaryKind: "golden_keys",
+        primaryAmount: 3,
+      };
+    }
+    return {
+      chestTier: tierOrVault,
+      headlineAr,
+      items: ["+2,000 XP"],
+      xpGranted: 2000,
+      normalKeysGranted: 0,
+      goldenKeysGranted: 0,
+      gemsGranted: 0,
+      passPointsGranted: 0,
+      boostChargesGranted: 0,
+      primaryKind: "xp",
+      primaryAmount: 2000,
+    };
   }
-  if (passPts > 0) {
-    items.push(`+${passPts} نقطة نير باس`);
-  }
-  if (boostCharges > 0) {
-    items.push(`+1 بطاقة صينية صفراء (×1.5)`);
+
+  if (tierOrVault === "epic") {
+    // Epic Chest (Tiers 8 & 20): 25% 5 gems | 35% 5 normal keys | 40% 500 XP
+    const headlineAr = "الصندوق الإبك";
+    if (roll < 0.25) {
+      return {
+        chestTier: "epic",
+        headlineAr,
+        items: ["+5 جواهر"],
+        xpGranted: 0,
+        normalKeysGranted: 0,
+        goldenKeysGranted: 0,
+        gemsGranted: 5,
+        passPointsGranted: 0,
+        boostChargesGranted: 0,
+        primaryKind: "gems",
+        primaryAmount: 5,
+      };
+    }
+    if (roll < 0.6) {
+      return {
+        chestTier: "epic",
+        headlineAr,
+        items: ["+5 مفاتيح عادية"],
+        xpGranted: 0,
+        normalKeysGranted: 5,
+        goldenKeysGranted: 0,
+        gemsGranted: 0,
+        passPointsGranted: 0,
+        boostChargesGranted: 0,
+        primaryKind: "normal_keys",
+        primaryAmount: 5,
+      };
+    }
+    return {
+      chestTier: "epic",
+      headlineAr,
+      items: ["+500 XP"],
+      xpGranted: 500,
+      normalKeysGranted: 0,
+      goldenKeysGranted: 0,
+      gemsGranted: 0,
+      passPointsGranted: 0,
+      boostChargesGranted: 0,
+      primaryKind: "xp",
+      primaryAmount: 500,
+    };
   }
 
+  // Standard Chest (Tiers 3 & 16): 25% 2 gems | 35% 3 normal keys | 40% 100 XP
+  const headlineAr = "الصندوق العادي";
+  if (roll < 0.25) {
+    return {
+      chestTier: "standard",
+      headlineAr,
+      items: ["+2 جواهر"],
+      xpGranted: 0,
+      normalKeysGranted: 0,
+      goldenKeysGranted: 0,
+      gemsGranted: 2,
+      passPointsGranted: 0,
+      boostChargesGranted: 0,
+      primaryKind: "gems",
+      primaryAmount: 2,
+    };
+  }
+  if (roll < 0.6) {
+    return {
+      chestTier: "standard",
+      headlineAr,
+      items: ["+3 مفاتيح عادية"],
+      xpGranted: 0,
+      normalKeysGranted: 3,
+      goldenKeysGranted: 0,
+      gemsGranted: 0,
+      passPointsGranted: 0,
+      boostChargesGranted: 0,
+      primaryKind: "normal_keys",
+      primaryAmount: 3,
+    };
+  }
   return {
-    headlineAr:
-      tierOrVault === "legend_vault"
-        ? "مكافأة صندوق الأساطير"
-        : tierOrVault === "heroic"
-          ? "كنز صندوق الأبطال"
-          : "مفاجأة صندوق الموسم",
-    items,
-    xpGranted: totalXp,
-    normalKeysGranted: grantedNormalKeys,
-    passPointsGranted: passPts,
-    boostChargesGranted: boostCharges,
+    chestTier: "standard",
+    headlineAr,
+    items: ["+100 XP"],
+    xpGranted: 100,
+    normalKeysGranted: 0,
+    goldenKeysGranted: 0,
+    gemsGranted: 0,
+    passPointsGranted: 0,
+    boostChargesGranted: 0,
+    primaryKind: "xp",
+    primaryAmount: 100,
   };
 }
 
@@ -1878,7 +2078,7 @@ export function claimLegendVaultChest(): ClaimVaultResult {
   if (!snapshot.legendVault.maxTierReached || snapshot.legendVault.availableCount <= 0) {
     return {
       ok: false,
-      messageAr: `اجمع ${snapshot.legendVault.pointsUntilNextVault} نقطة إضافية لفتح صندوق الأساطير التالي.`,
+      messageAr: `اجمع ${snapshot.legendVault.pointsUntilNextVault} نقطة إضافية لفتح الصندوق الذهبي التالي.`,
     };
   }
 
@@ -1897,6 +2097,8 @@ export function claimLegendVaultChest(): ClaimVaultResult {
 
   if (loot.xpGranted > 0) addAccountBonusXp(loot.xpGranted);
   if (loot.normalKeysGranted > 0) addNormalKeys(loot.normalKeysGranted, now);
+  if (loot.goldenKeysGranted > 0) addGoldenKeys(loot.goldenKeysGranted, now);
+  if (loot.gemsGranted > 0) addGems(loot.gemsGranted, now);
 
   playNiCheerSfx(5);
 
@@ -1911,7 +2113,7 @@ export function claimLegendVaultChest(): ClaimVaultResult {
 
 export function claimNirPassTier(
   tierNumber: number,
-  options?: { isAdmin?: boolean },
+  options?: { isAdmin?: boolean; chosenOptionId?: string },
 ): ClaimTierResult {
   const def = NIR_PASS_TIERS.find((t) => t.tier === tierNumber);
   if (!def) {
@@ -1929,8 +2131,21 @@ export function claimNirPassTier(
     return {
       ok: false,
       reason: "locked",
-      messageAr: `تحتاج ${rem} نقطة نير باس إضافية من المهام لفتح المحطة ${tierNumber}.`,
+      messageAr: `تحتاج ${rem} نقطة إضافية لفتح المحطة ${tierNumber}.`,
     };
+  }
+
+  const choiceOptions = def.reward.choiceOptions;
+  let selectedChoice: NirPassChoiceOption | undefined;
+  if (choiceOptions && choiceOptions.length > 0) {
+    selectedChoice = choiceOptions.find((c) => c.id === options?.chosenOptionId);
+    if (!selectedChoice) {
+      return {
+        ok: false,
+        reason: "choice_required",
+        messageAr: "اختر إحدى الجائزتين أولاً.",
+      };
+    }
   }
 
   const keysState = readAndSyncStageKeys();
@@ -1941,10 +2156,12 @@ export function claimNirPassTier(
   const boostCharges = def.reward.boostCharges ?? 0;
   const goldBoostCharges = def.reward.goldBoostCharges ?? 0;
   const rerollCharges = def.reward.rerollCharges ?? 0;
-  const cosmeticIds = [
-    ...(def.reward.cosmeticId ? [def.reward.cosmeticId] : []),
-    ...(def.reward.extraCosmeticIds ?? []),
-  ];
+  const cosmeticIds = selectedChoice
+    ? [selectedChoice.cosmeticId]
+    : [
+        ...(def.reward.cosmeticId ? [def.reward.cosmeticId] : []),
+        ...(def.reward.extraCosmeticIds ?? []),
+      ];
   const mysteryTier = def.reward.mysteryTier;
 
   let grantableNormalKeys = normalKeys;
@@ -2003,6 +2220,10 @@ export function claimNirPassTier(
   const extraPassPoints = chestLoot?.passPointsGranted ?? 0;
   const extraBoost = boostCharges + (chestLoot?.boostChargesGranted ?? 0);
 
+  const nextChosenOptionByTier = selectedChoice
+    ? { ...state.chosenOptionByTier, [tierNumber]: selectedChoice.id }
+    : state.chosenOptionByTier;
+
   writeNirPassState({
     ...state,
     passPoints: state.passPoints + extraPassPoints,
@@ -2011,6 +2232,7 @@ export function claimNirPassTier(
     rerollCharges: Math.min(20, state.rerollCharges + rerollCharges),
     claimedTiers: nextClaimed,
     claimedAtByTier: nextClaimedAt,
+    chosenOptionByTier: nextChosenOptionByTier,
     updatedAt: now,
   });
 
@@ -2022,20 +2244,23 @@ export function claimNirPassTier(
   if (totalNormalKeys > 0) {
     addNormalKeys(totalNormalKeys, now);
   }
-  if (goldenKeys > 0) {
-    addGoldenKeys(goldenKeys, now);
+  const totalGoldenKeys = goldenKeys + (chestLoot?.goldenKeysGranted ?? 0);
+  if (totalGoldenKeys > 0) {
+    addGoldenKeys(totalGoldenKeys, now);
   }
-  if (gemsAmount > 0) {
-    addGems(gemsAmount, now);
+  const totalGems = gemsAmount + (chestLoot?.gemsGranted ?? 0);
+  if (totalGems > 0) {
+    addGems(totalGems, now);
   }
 
   playNiCheerSfx(def.isMilestone || mysteryTier ? 5 : 3);
 
+  const claimedRewardLabel = selectedChoice ? selectedChoice.labelAr : def.reward.labelAr;
   const msg = chestLoot
     ? `${chestLoot.headlineAr} (المحطة ${def.tier}): ${chestLoot.items.join(" · ")}`
     : duplicateCosmeticXp > 0
-      ? `تم استلام المحطة ${def.tier}: ${def.reward.labelAr} + ${duplicateCosmeticXp} XP تعويض زينة مملوكة`
-      : `تم استلام جائزة المحطة ${def.tier}: ${def.reward.labelAr}`;
+      ? `تم استلام المحطة ${def.tier}: ${claimedRewardLabel} + ${duplicateCosmeticXp} XP`
+      : `تم استلام المحطة ${def.tier}: ${claimedRewardLabel}`;
 
   return {
     ok: true,
@@ -2050,7 +2275,9 @@ export function claimAllUnlockedNirPassTiers(options?: {
   isAdmin?: boolean;
 }): ClaimAllResult {
   const snapshot = computeNirPassSnapshot(readNirPassState(), options);
-  const claimable = snapshot.tiers.filter((t) => t.claimable);
+  const claimable = snapshot.tiers.filter(
+    (t) => t.claimable && !(t.reward.choiceOptions && t.reward.choiceOptions.length > 0),
+  );
 
   const claimedTiers: NirPassTierDef[] = [];
   let skippedKeysFullCount = 0;
@@ -2074,8 +2301,10 @@ export function claimAllUnlockedNirPassTiers(options?: {
         (res.chestLoot?.xpGranted ?? 0);
       normalKeysGranted +=
         (res.tier.reward.normalKeys ?? 0) + (res.chestLoot?.normalKeysGranted ?? 0);
-      goldenKeysGranted += res.tier.reward.goldenKeys ?? 0;
-      gemsGranted += res.tier.reward.gems ?? 0;
+      goldenKeysGranted +=
+        (res.tier.reward.goldenKeys ?? 0) + (res.chestLoot?.goldenKeysGranted ?? 0);
+      gemsGranted +=
+        (res.tier.reward.gems ?? 0) + (res.chestLoot?.gemsGranted ?? 0);
       if (res.tier.reward.cosmeticNameAr) {
         cosmeticsUnlocked.push(res.tier.reward.cosmeticNameAr);
       }
