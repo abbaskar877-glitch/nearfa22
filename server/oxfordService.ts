@@ -31,6 +31,7 @@ const DATA_PATH = path.resolve(__dirname, "../data/oxford-5000.json");
 export interface OxfordCollocation {
   en: string;
   ar: string;
+  pron?: string;
 }
 
 export interface OxfordWord {
@@ -46,8 +47,10 @@ export interface OxfordWord {
   collocations: OxfordCollocation[];
   exampleEn: string;
   exampleAr: string;
+  examplePron?: string;
   example2En?: string;
   example2Ar?: string;
+  example2Pron?: string;
   domain: string;
 }
 
@@ -324,8 +327,45 @@ async function ensureLocalizedUnitFull(
   const diskFile = cachePath(lang, "oxford", `unit_${unit.unitId}.json`);
   const disk = readJsonFile<OxfordUnit>(diskFile);
   if (disk && Array.isArray(disk.words) && disk.words.length === unit.words.length) {
-    localizedUnitMemCache.set(memKey, disk);
-    return disk;
+    const needsPronHydration = disk.words.some(
+      (w) =>
+        (w.exampleEn && !w.examplePron) ||
+        (w.example2En && !w.example2Pron) ||
+        w.collocations.some((c) => c.en && !c.pron),
+    );
+    if (!needsPronHydration) {
+      localizedUnitMemCache.set(memKey, disk);
+      return disk;
+    }
+    const hydrated: OxfordUnit = {
+      ...disk,
+      words: await Promise.all(
+        disk.words.map(async (w) => {
+          const [ex1Pron, ex2Pron, cols] = await Promise.all([
+            w.exampleEn
+              ? w.examplePron || (await computePhoneticForText(lang, w.exampleEn))
+              : Promise.resolve(""),
+            w.example2En
+              ? w.example2Pron || (await computePhoneticForText(lang, w.example2En))
+              : Promise.resolve(""),
+            Promise.all(
+              w.collocations.map(async (c) => ({
+                ...c,
+                pron: c.en ? c.pron || (await computePhoneticForText(lang, c.en)) : "",
+              })),
+            ),
+          ]);
+          return {
+            ...w,
+            collocations: cols,
+            examplePron: ex1Pron,
+            ...(w.example2En ? { example2Pron: ex2Pron } : {}),
+          };
+        }),
+      ),
+    };
+    localizedUnitMemCache.set(memKey, hydrated);
+    return hydrated;
   }
 
   const inflight = localizedUnitInFlight.get(memKey);
@@ -382,6 +422,31 @@ async function ensureLocalizedUnitFull(
           `استمع للنطق الصوتي ولاحظ استخدام «${nextTarget}» في الجمل والتراكيب الشائعة.`,
         );
 
+        const nextEx1 = multiGuide?.examples[0]?.target || ex1Pair?.text?.trim() || w.exampleEn;
+        const nextEx2 =
+          multiGuide?.examples[1]?.target ||
+          (w.example2En ? ex2Pair?.text?.trim() || w.example2En : undefined);
+        const nextEx1Pron = nextEx1
+          ? (!multiGuide && ex1Pair?.pron) || (await computePhoneticForText(lang, nextEx1))
+          : "";
+        const nextEx2Pron = nextEx2
+          ? (!multiGuide && ex2Pair?.pron) || (await computePhoneticForText(lang, nextEx2))
+          : undefined;
+        const nextCols = await Promise.all(
+          w.collocations.map(async (c) => {
+            const colPair = c.en ? translated.get(c.en) : undefined;
+            const colText = colPair?.text?.trim() || c.en;
+            const colPron = colText
+              ? colPair?.pron || (await computePhoneticForText(lang, colText))
+              : "";
+            return {
+              en: colText,
+              ar: c.ar,
+              pron: colPron,
+            };
+          }),
+        );
+
         return {
           ...w,
           target: nextTarget,
@@ -391,16 +456,13 @@ async function ensureLocalizedUnitFull(
           pronAr: nextPron,
           explanationAr: nextExplanation,
           usageNoteAr: nextUsageNote,
-          collocations: w.collocations.map((c) => ({
-            en: translated.get(c.en)?.text?.trim() || c.en,
-            ar: c.ar,
-          })),
-          exampleEn: multiGuide?.examples[0]?.target || ex1Pair?.text?.trim() || w.exampleEn,
+          collocations: nextCols,
+          exampleEn: nextEx1,
           exampleAr: multiGuide?.examples[0]?.gloss || w.exampleAr,
-          example2En:
-            multiGuide?.examples[1]?.target ||
-            (w.example2En ? ex2Pair?.text?.trim() || w.example2En : undefined),
+          examplePron: nextEx1Pron,
+          example2En: nextEx2,
           example2Ar: multiGuide?.examples[1]?.gloss || w.example2Ar,
+          ...(nextEx2 ? { example2Pron: nextEx2Pron } : {}),
         };
       }),
     );

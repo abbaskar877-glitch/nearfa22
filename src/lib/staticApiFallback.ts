@@ -1526,10 +1526,122 @@ export async function resolveStaticApiFallback(
       });
     }
 
+    const localizeStaticOxfordWord = (
+      w: OxfordWord,
+      lang: string,
+      uiBase: string,
+      targetTrans: CompactTransMap | null,
+      uiTrans: CompactTransMap | null,
+    ): OxfordWord => {
+      const baseTarget = String(w.target ?? '');
+      const baseEx1 = String(w.exampleEn ?? '');
+      const baseEx2 = typeof w.example2En === 'string' ? w.example2En : '';
+      const baseCols = Array.isArray(w.collocations)
+        ? (w.collocations as Array<{ en?: string; ar?: string; pron?: string }>)
+        : [];
+
+      const tWord = lang !== 'en' ? translateLineWithDict(baseTarget, targetTrans) : null;
+      const tEx1 = lang !== 'en' && baseEx1 ? translateLineWithDict(baseEx1, targetTrans) : null;
+      const tEx2 = lang !== 'en' && baseEx2 ? translateLineWithDict(baseEx2, targetTrans) : null;
+
+      const nextTarget = tWord?.text || baseTarget;
+      const nextEx1 = tEx1?.text || baseEx1;
+      const nextEx2 = tEx2?.text || baseEx2;
+
+      const nextPronAr = localizeClientPhonetic(
+        tWord?.pron || (lang === 'en' ? String(w.pronAr ?? '') : ''),
+        nextTarget,
+        lang,
+        { uiLang: uiBase },
+      );
+      const nextEx1Pron = nextEx1
+        ? localizeClientPhonetic(tEx1?.pron || '', nextEx1, lang, { uiLang: uiBase })
+        : '';
+      const nextEx2Pron = nextEx2
+        ? localizeClientPhonetic(tEx2?.pron || '', nextEx2, lang, { uiLang: uiBase })
+        : '';
+
+      const nextCols = baseCols.map((c) => {
+        const colEn = String(c.en ?? '');
+        const tCol = lang !== 'en' && colEn ? translateLineWithDict(colEn, targetTrans) : null;
+        const nextColEn = tCol?.text || colEn;
+        const uiColHit =
+          uiBase !== 'ar' && uiBase !== 'en' && colEn ? translateLineWithDict(colEn, uiTrans) : null;
+        const nextColAr =
+          uiBase === 'ar'
+            ? String(c.ar ?? '')
+            : uiBase === 'en'
+              ? colEn
+              : uiColHit?.text || String(c.ar ?? colEn);
+        return {
+          ...c,
+          en: nextColEn,
+          ar: nextColAr,
+          pron: nextColEn
+            ? localizeClientPhonetic(tCol?.pron || String(c.pron ?? ''), nextColEn, lang, {
+                uiLang: uiBase,
+              })
+            : '',
+        };
+      });
+
+      const uiWordHit =
+        uiBase !== 'ar' && uiBase !== 'en' ? translateLineWithDict(baseTarget, uiTrans) : null;
+      const uiEx1Hit =
+        uiBase !== 'ar' && uiBase !== 'en' && baseEx1
+          ? translateLineWithDict(baseEx1, uiTrans)
+          : null;
+      const uiEx2Hit =
+        uiBase !== 'ar' && uiBase !== 'en' && baseEx2
+          ? translateLineWithDict(baseEx2, uiTrans)
+          : null;
+
+      return {
+        ...w,
+        target: nextTarget,
+        pronAr: nextPronAr,
+        meaningAr:
+          uiBase === 'ar'
+            ? w.meaningAr
+            : uiBase === 'en'
+              ? baseTarget
+              : uiWordHit?.text || w.meaningAr,
+        collocations: nextCols,
+        exampleEn: nextEx1,
+        exampleAr:
+          uiBase === 'ar'
+            ? String(w.exampleAr ?? '')
+            : uiBase === 'en'
+              ? baseEx1
+              : uiEx1Hit?.text || String(w.exampleAr ?? baseEx1),
+        examplePron: nextEx1Pron,
+        ...(baseEx2
+          ? {
+              example2En: nextEx2,
+              example2Ar:
+                uiBase === 'ar'
+                  ? String(w.example2Ar ?? '')
+                  : uiBase === 'en'
+                    ? baseEx2
+                    : uiEx2Hit?.text || String(w.example2Ar ?? baseEx2),
+              example2Pron: nextEx2Pron,
+            }
+          : {}),
+      };
+    };
+
     const oxUnitMatch = path.match(/^\/api\/oxford\/unit\/([^/]+)$/);
     if (oxUnitMatch) {
       const unitId = decodeURIComponent(oxUnitMatch[1]);
-      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json'),
+        lang !== 'en' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
       const allUnits = data.levels.flatMap((l) =>
         l.units.map((u) => ({ level: l, unit: u })),
       );
@@ -1539,15 +1651,26 @@ export async function resolveStaticApiFallback(
       const { units: _unused, ...levelMeta } = level;
       const prevUnitId = idx > 0 ? allUnits[idx - 1].unit.unitId : null;
       const nextUnitId = idx + 1 < allUnits.length ? allUnits[idx + 1].unit.unitId : null;
+      const locWords = unit.words.map((w) =>
+        localizeStaticOxfordWord(w, lang, uiBase, targetTrans, uiTrans),
+      );
       const distractors = allUnits
         .slice(Math.max(0, idx - 3), Math.min(allUnits.length, idx + 4))
         .flatMap((x) => x.unit.words)
         .filter((w) => !unit.words.some((uw) => uw.id === w.id))
         .slice(0, 16)
-        .map((w) => ({ id: w.id, target: w.target, meaningAr: w.meaningAr, pronAr: w.pronAr ?? '' }));
+        .map((w) => {
+          const lw = localizeStaticOxfordWord(w, lang, uiBase, targetTrans, uiTrans);
+          return {
+            id: lw.id,
+            target: lw.target,
+            meaningAr: lw.meaningAr,
+            pronAr: lw.pronAr ?? '',
+          };
+        });
       return jsonResponse({
         level: { ...levelMeta, firstUnitId: level.units[0]?.unitId ?? '' },
-        unit,
+        unit: { ...unit, words: locWords },
         prevUnitId,
         nextUnitId,
         distractors,
@@ -1558,7 +1681,15 @@ export async function resolveStaticApiFallback(
     if (oxReviewMatch) {
       const levelId = decodeURIComponent(oxReviewMatch[1]);
       const groupIdx = Math.max(1, Number(oxReviewMatch[2]) || 1);
-      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json'),
+        lang !== 'en' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en'
+          ? loadLangTranslations(nativeFetch, uiBase)
+          : Promise.resolve(null),
+      ]);
       const level = data.levels.find((l) => l.levelId === levelId);
       if (!level) return jsonResponse({ error: 'المراجعة غير موجودة' }, 404);
       const start = (groupIdx - 1) * 4;
@@ -1571,7 +1702,9 @@ export async function resolveStaticApiFallback(
         startUnitNumber: groupUnits[0].unitNumber,
         endUnitNumber: groupUnits[groupUnits.length - 1].unitNumber,
         level: levelMeta,
-        words: groupUnits.flatMap((u) => u.words),
+        words: groupUnits.flatMap((u) =>
+          u.words.map((w) => localizeStaticOxfordWord(w, lang, uiBase, targetTrans, uiTrans)),
+        ),
       });
     }
 

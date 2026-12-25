@@ -975,6 +975,21 @@ export function localizeClientPhonetic(
     if (cleanRaw && ARABIC_CHAR_RE.test(cleanRaw)) {
       return stripArabicParentheticalLatin(cleanRaw);
     }
+    if (cleanTarget && (lNorm === "en" || lNorm === "en-gb")) {
+      const enLat = englishToReadableLatinClient(cleanTarget);
+      if (enLat) {
+        const arFallback = enLat
+          .split(/\s+/)
+          .map((tok) => {
+            const m = /^([^A-Za-z']*)([A-Za-z'-]+)([^A-Za-z']*)$/.exec(tok);
+            if (!m) return tok;
+            return `${m[1]}${readableLatinTokenToArabic(m[2].replace(/-/g, ""))}${m[3]}`;
+          })
+          .join(" ")
+          .trim();
+        if (arFallback && ARABIC_CHAR_RE.test(arFallback)) return arFallback;
+      }
+    }
     if (cleanTarget && lNorm !== "en" && lNorm !== "en-gb") {
       const arEuro = europeanTargetToArabicPhonetic(lBase, cleanTarget);
       if (arEuro && ARABIC_CHAR_RE.test(arEuro)) return arEuro;

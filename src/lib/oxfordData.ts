@@ -8,6 +8,7 @@ import { recordStudyActivity } from "./studyActivity";
 export interface OxfordCollocation {
   en: string;
   ar: string;
+  pron?: string;
 }
 
 export interface OxfordWord {
@@ -23,8 +24,10 @@ export interface OxfordWord {
   collocations: OxfordCollocation[];
   exampleEn: string;
   exampleAr: string;
+  examplePron?: string;
   example2En?: string;
   example2Ar?: string;
+  example2Pron?: string;
   domain: string;
 }
 
@@ -264,27 +267,36 @@ export const oxfordLevelUnitsQuery = (
     gcTime: 1800000,
   });
 
-export const oxfordUnitDetailQuery = (unitId: string, lang = "en") =>
-  queryOptions({
-    queryKey: ["oxford-unit", unitId, lang],
+export const oxfordUnitDetailQuery = (unitId: string, lang = "en", uiLang?: string) => {
+  const resolvedUi = uiLang || getCurrentUiLangFallback();
+  return queryOptions({
+    queryKey: ["oxford-unit", unitId, lang, resolvedUi],
     queryFn: () =>
       fetchJson<OxfordUnitDetailResponse>(
-        `/api/oxford/unit/${encodeURIComponent(unitId)}?lang=${encodeURIComponent(lang)}`,
+        `/api/oxford/unit/${encodeURIComponent(unitId)}?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(resolvedUi)}`,
       ),
     staleTime: Infinity,
     gcTime: 3600000,
   });
+};
 
-export const oxfordGroupReviewQuery = (levelId: string, groupIdx: number, lang = "en") =>
-  queryOptions({
-    queryKey: ["oxford-review", levelId, groupIdx, lang],
+export const oxfordGroupReviewQuery = (
+  levelId: string,
+  groupIdx: number,
+  lang = "en",
+  uiLang?: string,
+) => {
+  const resolvedUi = uiLang || getCurrentUiLangFallback();
+  return queryOptions({
+    queryKey: ["oxford-review", levelId, groupIdx, lang, resolvedUi],
     queryFn: () =>
       fetchJson<OxfordGroupReviewResponse>(
-        `/api/oxford/review/${encodeURIComponent(levelId)}/${groupIdx}?lang=${encodeURIComponent(lang)}`,
+        `/api/oxford/review/${encodeURIComponent(levelId)}/${groupIdx}?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(resolvedUi)}`,
       ),
     staleTime: 300000,
     gcTime: 1800000,
   });
+};
 
 export const oxfordWordsCatalogQuery = (
   level = -1,

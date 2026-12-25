@@ -39,6 +39,7 @@ import {
   usePrefs,
 } from "../lib/prefs";
 import { sfx } from "../lib/questions";
+import { localizeClientPhonetic } from "../lib/latinPhoneticRules";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
 import { cn } from "../lib/utils";
 
@@ -335,11 +336,11 @@ export function OxfordLessonPage() {
   const { recordUnitCompletion, recordReviewCompletion } = useOxfordProgress(lang);
 
   const unitQuery = useQuery({
-    ...oxfordUnitDetailQuery(unitId || "ox-a1-u1", lang),
+    ...oxfordUnitDetailQuery(unitId || "ox-a1-u1", lang, prefs.uiLang),
     enabled: !isReviewMode,
   });
   const reviewQuery = useQuery({
-    ...oxfordGroupReviewQuery(resolvedLevelId, resolvedGroupIdx, lang),
+    ...oxfordGroupReviewQuery(resolvedLevelId, resolvedGroupIdx, lang, prefs.uiLang),
     enabled: isReviewMode,
   });
 
@@ -622,6 +623,9 @@ export function OxfordLessonPage() {
               kind: "sentence" as const,
               target: w.exampleEn,
               meaningAr: w.exampleAr,
+              pron:
+                w.examplePron?.trim() ||
+                localizeClientPhonetic("", w.exampleEn, lang, { uiLang: prefs.uiLang }),
               lang,
               sourceType: "path" as const,
               sourceLabelAr,
@@ -750,6 +754,21 @@ export function OxfordLessonPage() {
         </nav>
 
         {/* Word Guided Teaching Card */}
+        {(() => {
+          const isRtlPhon = (p: string) => /[\u0600-\u06FF]/.test(p);
+          const getWrittenPron = (serverPron: string | undefined, targetText: string) => {
+            const cleanServer = (serverPron || "").trim();
+            if (cleanServer) return cleanServer;
+            return localizeClientPhonetic("", targetText, lang, { uiLang: prefs.uiLang });
+          };
+          const wordPron = getWrittenPron(activeWord.pronAr, activeWord.target);
+          const ex1Pron = activeWord.exampleEn
+            ? getWrittenPron(activeWord.examplePron, activeWord.exampleEn)
+            : "";
+          const ex2Pron = activeWord.example2En
+            ? getWrittenPron(activeWord.example2Pron, activeWord.example2En)
+            : "";
+          return (
         <article className="surface mt-4 space-y-4 rounded-3xl p-5">
           {/* Header: Target Word + Audio + Save Difficult */}
           <div className="flex items-start justify-between gap-3">
@@ -767,9 +786,21 @@ export function OxfordLessonPage() {
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                 <span>{activeWord.posAr}</span>
-                {activeWord.pronAr && <span> · النطق: {activeWord.pronAr}</span>}
+                {wordPron && (
+                  <>
+                    <span>·</span>
+                    <span>النطق:</span>
+                    <span
+                      dir={isRtlPhon(wordPron) ? "rtl" : "ltr"}
+                      data-no-ui-translate="true"
+                      className="font-medium text-foreground/85"
+                    >
+                      {wordPron}
+                    </span>
+                  </>
+                )}
               </p>
             </div>
             <MarkDifficultButton
@@ -778,7 +809,7 @@ export function OxfordLessonPage() {
                 kind: "word",
                 target: activeWord.target,
                 meaningAr: activeWord.meaningAr,
-                pron: activeWord.pronAr,
+                pron: wordPron,
                 lang,
                 sourceType: "path",
                 sourceLabelAr: `أوكسفورد (${activeLevelMeta.code} · المرحلة ${activeUnitNumber})`,
@@ -850,25 +881,37 @@ export function OxfordLessonPage() {
                 تراكيب شائعة (اضغط للاستماع):
               </p>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {activeWord.collocations.slice(0, 4).map((col, idx) => (
-                  <button
-                    key={`${col.en}-${idx}`}
-                    type="button"
-                    onClick={() => playAudio(col.en, { lang, rate: 0.88, key: `ox-col-${activeWord.id}-${idx}` })}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 text-start transition hover:border-primary/50 active:scale-[0.98]"
-                  >
-                    <div className="min-w-0">
-                      <p
-                        dir={isRtlTarget ? "rtl" : "ltr"}
-                        className="truncate font-display text-xs font-bold text-foreground"
-                      >
-                        {col.en}
-                      </p>
-                      <p className="truncate text-[11px] text-muted-foreground">{col.ar}</p>
-                    </div>
-                    <Volume2 className="size-3.5 shrink-0 text-primary" />
-                  </button>
-                ))}
+                {activeWord.collocations.slice(0, 4).map((col, idx) => {
+                  const colPron = getWrittenPron(col.pron, col.en);
+                  return (
+                    <button
+                      key={`${col.en}-${idx}`}
+                      type="button"
+                      onClick={() => playAudio(col.en, { lang, rate: 0.88, key: `ox-col-${activeWord.id}-${idx}` })}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 text-start transition hover:border-primary/50 active:scale-[0.98]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p
+                          dir={isRtlTarget ? "rtl" : "ltr"}
+                          className="break-words font-display text-xs font-bold text-foreground"
+                        >
+                          {col.en}
+                        </p>
+                        {colPron && (
+                          <p
+                            dir={isRtlPhon(colPron) ? "rtl" : "ltr"}
+                            data-no-ui-translate="true"
+                            className="mt-0.5 break-words text-[11px] font-medium leading-snug text-primary/90"
+                          >
+                            {colPron}
+                          </p>
+                        )}
+                        <p className="mt-0.5 break-words text-[11px] text-muted-foreground">{col.ar}</p>
+                      </div>
+                      <Volume2 className="size-3.5 shrink-0 text-primary" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -898,6 +941,15 @@ export function OxfordLessonPage() {
               >
                 {renderHighlightedSentence(activeWord.exampleEn, activeWord.target)}
               </p>
+              {ex1Pron && (
+                <p
+                  dir={isRtlPhon(ex1Pron) ? "rtl" : "ltr"}
+                  data-no-ui-translate="true"
+                  className="text-xs font-medium leading-relaxed text-primary/90"
+                >
+                  {ex1Pron}
+                </p>
+              )}
               {activeWord.exampleAr && (
                 <p className="text-xs text-muted-foreground">{activeWord.exampleAr}</p>
               )}
@@ -925,6 +977,15 @@ export function OxfordLessonPage() {
                   >
                     {renderHighlightedSentence(activeWord.example2En, activeWord.target)}
                   </p>
+                  {ex2Pron && (
+                    <p
+                      dir={isRtlPhon(ex2Pron) ? "rtl" : "ltr"}
+                      data-no-ui-translate="true"
+                      className="mt-0.5 text-[11.5px] font-medium leading-relaxed text-primary/90"
+                    >
+                      {ex2Pron}
+                    </p>
+                  )}
                   {activeWord.example2Ar && (
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
                       {activeWord.example2Ar}
@@ -998,6 +1059,8 @@ export function OxfordLessonPage() {
             )}
           </div>
         </article>
+          );
+        })()}
 
         {/* Bottom Navigation Controls */}
         <div className="mt-5 flex items-center gap-2.5">
@@ -1120,7 +1183,21 @@ export function OxfordLessonPage() {
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 pr-5 text-xs text-muted-foreground">{w.meaningAr}</p>
+                    <p className="mt-0.5 pr-5 text-xs text-muted-foreground">
+                      <span>{w.meaningAr}</span>
+                      {w.pronAr && (
+                        <>
+                          <span> · </span>
+                          <span
+                            dir={/[\u0600-\u06FF]/.test(w.pronAr) ? "rtl" : "ltr"}
+                            data-no-ui-translate="true"
+                            className="text-primary/85"
+                          >
+                            {w.pronAr}
+                          </span>
+                        </>
+                      )}
+                    </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <MarkDifficultButton
@@ -1493,28 +1570,55 @@ export function OxfordLessonPage() {
                   {activeQuestion.word.target}
                 </strong>{" "}
                 ({activeQuestion.word.posAr}) — {activeQuestion.word.meaningAr}
-                {activeQuestion.word.pronAr ? ` · ${activeQuestion.word.pronAr}` : ""}
+                {activeQuestion.word.pronAr ? (
+                  <>
+                    {" · "}
+                    <span
+                      dir={/[\u0600-\u06FF]/.test(activeQuestion.word.pronAr) ? "rtl" : "ltr"}
+                      data-no-ui-translate="true"
+                      className="font-medium text-primary/90"
+                    >
+                      {activeQuestion.word.pronAr}
+                    </span>
+                  </>
+                ) : null}
               </p>
 
               {activeQuestion.word.explanationAr && (
                 <p className="text-foreground/85">{activeQuestion.word.explanationAr}</p>
               )}
 
-              {activeQuestion.word.exampleEn && (
-                <div className="border-t border-border/50 pt-2">
-                  <p dir={isRtlTarget ? "rtl" : "ltr"} className="font-medium text-foreground">
-                    {renderHighlightedSentence(
-                      activeQuestion.word.exampleEn,
-                      activeQuestion.word.target,
-                    )}
-                  </p>
-                  {activeQuestion.word.exampleAr && (
-                    <p className="mt-0.5 text-muted-foreground">
-                      {activeQuestion.word.exampleAr}
+              {activeQuestion.word.exampleEn && (() => {
+                const fbExPron =
+                  activeQuestion.word.examplePron?.trim() ||
+                  localizeClientPhonetic("", activeQuestion.word.exampleEn, lang, {
+                    uiLang: prefs.uiLang,
+                  });
+                return (
+                  <div className="border-t border-border/50 pt-2">
+                    <p dir={isRtlTarget ? "rtl" : "ltr"} className="font-medium text-foreground">
+                      {renderHighlightedSentence(
+                        activeQuestion.word.exampleEn,
+                        activeQuestion.word.target,
+                      )}
                     </p>
-                  )}
-                </div>
-              )}
+                    {fbExPron && (
+                      <p
+                        dir={/[\u0600-\u06FF]/.test(fbExPron) ? "rtl" : "ltr"}
+                        data-no-ui-translate="true"
+                        className="mt-0.5 text-[11px] font-medium text-primary/90"
+                      >
+                        {fbExPron}
+                      </p>
+                    )}
+                    {activeQuestion.word.exampleAr && (
+                      <p className="mt-0.5 text-muted-foreground">
+                        {activeQuestion.word.exampleAr}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

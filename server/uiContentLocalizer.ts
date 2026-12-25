@@ -1658,11 +1658,13 @@ export async function localizeOxfordUnitDetailForUiLang<
         meaningAr: string;
         explanationAr: string;
         usageNoteAr: string;
-        collocations: Array<{ en: string; ar: string }>;
+        collocations: Array<{ en: string; ar: string; pron?: string }>;
         exampleEn: string;
         exampleAr: string;
+        examplePron?: string;
         example2En?: string;
         example2Ar?: string;
+        example2Pron?: string;
       }>;
     };
     distractors: Array<{ id: string; target: string; meaningAr: string; posAr: string }>;
@@ -1687,6 +1689,25 @@ export async function localizeOxfordUnitDetailForUiLang<
               "ar",
               !isForeign ? (w.ipa || raw?.ipa) : undefined,
             ),
+            collocations: w.collocations.map((c) => ({
+              ...c,
+              pron: c.en
+                ? localizePronForUiLang(c.pron || "", c.en, learningLang, "ar")
+                : "",
+            })),
+            examplePron: w.exampleEn
+              ? localizePronForUiLang(w.examplePron || "", w.exampleEn, learningLang, "ar")
+              : "",
+            ...(w.example2En
+              ? {
+                  example2Pron: localizePronForUiLang(
+                    w.example2Pron || "",
+                    w.example2En,
+                    learningLang,
+                    "ar",
+                  ),
+                }
+              : {}),
           };
         }),
       },
@@ -1786,7 +1807,10 @@ export async function localizeOxfordUnitDetailForUiLang<
 
         const nextCols = w.collocations.map((c) => {
           const locAr = colMeanings[colCursor++] || (!arabicUi && ARABIC_CHAR_RE.test(c.ar) ? c.en : c.ar);
-          return { ...c, ar: locAr };
+          const colPron = c.en
+            ? localizePronForUiLang(c.pron || "", c.en, learningLang, cleanUi)
+            : "";
+          return { ...c, ar: locAr, pron: colPron };
         });
 
         return {
@@ -1798,11 +1822,24 @@ export async function localizeOxfordUnitDetailForUiLang<
           usageNoteAr: nextUsageNote,
           collocations: nextCols,
           exampleAr: ex1Meanings[idx] || (!arabicUi && ARABIC_CHAR_RE.test(w.exampleAr) ? w.exampleEn : w.exampleAr),
+          examplePron: w.exampleEn
+            ? localizePronForUiLang(w.examplePron || "", w.exampleEn, learningLang, cleanUi)
+            : "",
           ...(w.example2Ar !== undefined
             ? {
                 example2Ar:
                   ex2Meanings[idx] ||
                   (!arabicUi && ARABIC_CHAR_RE.test(w.example2Ar) ? w.example2En || "" : w.example2Ar),
+              }
+            : {}),
+          ...(w.example2En
+            ? {
+                example2Pron: localizePronForUiLang(
+                  w.example2Pron || "",
+                  w.example2En,
+                  learningLang,
+                  cleanUi,
+                ),
               }
             : {}),
         };
@@ -1832,11 +1869,13 @@ export async function localizeOxfordGroupReviewForUiLang<
       meaningAr: string;
       explanationAr: string;
       usageNoteAr: string;
-      collocations: Array<{ en: string; ar: string }>;
+      collocations: Array<{ en: string; ar: string; pron?: string }>;
       exampleEn: string;
       exampleAr: string;
+      examplePron?: string;
       example2En?: string;
       example2Ar?: string;
+      example2Pron?: string;
     }>;
   },
 >(detail: T, learningLang: string, uiLang: string): Promise<T> {
@@ -1857,6 +1896,25 @@ export async function localizeOxfordGroupReviewForUiLang<
             "ar",
             !isForeign ? (w.ipa || raw?.ipa) : undefined,
           ),
+          collocations: w.collocations.map((c) => ({
+            ...c,
+            pron: c.en
+              ? localizePronForUiLang(c.pron || "", c.en, learningLang, "ar")
+              : "",
+          })),
+          examplePron: w.exampleEn
+            ? localizePronForUiLang(w.examplePron || "", w.exampleEn, learningLang, "ar")
+            : "",
+          ...(w.example2En
+            ? {
+                example2Pron: localizePronForUiLang(
+                  w.example2Pron || "",
+                  w.example2En,
+                  learningLang,
+                  "ar",
+                ),
+              }
+            : {}),
         };
       }),
     };
