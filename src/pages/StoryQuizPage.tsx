@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -93,6 +93,91 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 5500): Promise<T
   }
 }
 
+const FALLBACK_STORY_STOPWORDS = new Set([
+  "the", "and", "for", "are", "but", "not", "you", "all", "can", "had", "her", "was", "one",
+  "our", "out", "day", "get", "has", "him", "his", "how", "man", "new", "now", "old", "see",
+  "two", "way", "who", "did", "its", "let", "put", "say", "she", "too", "use", "that", "with",
+  "have", "this", "will", "your", "from", "they", "know", "want", "been", "good", "much",
+  "some", "time", "very", "when", "come", "here", "just", "like", "long", "make", "many",
+  "more", "only", "over", "such", "take", "than", "them", "well", "were", "what", "also",
+  "into", "then", "there", "their", "these", "those", "could", "would", "should", "about",
+  "after", "again", "being", "where", "which", "while", "other", "first", "still", "never",
+  "every", "under", "through", "before", "between", "because", "without", "might", "said",
+  "went", "came", "made", "gave", "took", "told", "seen", "done", "got", "does", "don",
+  "las", "los", "una", "uno", "del", "con", "por", "para", "que", "como", "pero", "mas",
+  "sus", "les", "des", "une", "est", "sont", "dans", "pour", "avec", "sur", "pas", "plus",
+  "der", "die", "das", "und", "ist", "ein", "eine", "fur", "mit", "von", "den", "dem",
+  "nicht", "auch", "sich", "auf", "aus", "bei", "nach", "wie", "aber", "als", "bir", "ile",
+  "icin", "gibi", "daha", "cok", "ama", "var", "yok",
+  "في", "من", "على", "إلى", "الى", "عن", "مع", "هذا", "هذه", "ذلك", "تلك", "التي", "الذي",
+  "كان", "كانت", "أن", "ان", "إن", "لا", "ما", "هو", "هي", "هم", "ثم", "أو", "او", "قد",
+  "كل", "بين", "عند", "بعد", "قبل", "حتى", "إذا", "اذا", "لكن", "بل", "لم", "لن",
+]);
+
+function hashStoryQuizSeed(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function tokenizeStoryText(text: string, baseLang: string, isCjkOrThai: boolean): Map<string, number> {
+  const counts = new Map<string, number>();
+  const add = (raw: string) => {
+    const cleaned = raw
+      .replace(/^[\s"'“”‘’«»()[\]{}.,!?;:…؟。！？،؛、]+|[\s"'“”‘’«»()[\]{}.,!?;:…؟。！？،؛、]+$/g, "")
+      .trim()
+      .toLowerCase();
+    if (!cleaned || /^\d+$/.test(cleaned)) return;
+    const minLen = isCjkOrThai ? 2 : 3;
+    if (Array.from(cleaned).length < minLen || cleaned.length > 26) return;
+    if (FALLBACK_STORY_STOPWORDS.has(cleaned)) return;
+    if (baseLang !== "ar" && /^[\u0600-\u06FF]+$/.test(cleaned)) return;
+    counts.set(cleaned, (counts.get(cleaned) ?? 0) + 1);
+  };
+
+  if (isCjkOrThai && typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    try {
+      const Seg = Intl.Segmenter as unknown as new (
+        locale: string,
+        opts: { granularity: string },
+      ) => { segment(s: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+      const locale = baseLang === "zh" || baseLang === "yue" ? "zh-CN" : baseLang === "th" ? "th" : "ja";
+      for (const seg of new Seg(locale, { granularity: "word" }).segment(text)) {
+        if (seg.isWordLike) add(seg.segment);
+      }
+      return counts;
+    } catch {
+      // fall through to whitespace tokenization
+    }
+  }
+
+  for (const part of text.split(/[\s/—–-]+/)) {
+    add(part);
+  }
+  return counts;
+}
+
+function candidateFormsForWord(lower: string, baseLang: string): string[] {
+  const forms = [lower];
+  if (baseLang === "en" && lower.length >= 3) {
+    forms.push(`${lower}s`, `${lower}es`, `${lower}ed`, `${lower}ing`);
+    if (lower.endsWith("e") && lower.length >= 4) {
+      forms.push(`${lower}d`, `${lower.slice(0, -1)}ing`);
+    }
+    if (lower.endsWith("y") && lower.length >= 4) {
+      forms.push(`${lower.slice(0, -1)}ies`, `${lower.slice(0, -1)}ied`);
+    }
+  }
+  return forms;
+}
+
 async function buildFallbackStoryQuizData(
   id: string,
   lang: string,
@@ -120,7 +205,7 @@ async function buildFallbackStoryQuizData(
     arabicLines = Array.isArray(story.arabic?.lines) ? story.arabic.lines : [];
     pronLines = Array.isArray(story.version?.pron) ? story.version.pron : [];
   } catch {
-    // continue using level word bank fallback below
+    // continue using story-seeded level word bank fallback below
   }
 
   const splitSents = (raw: string): string[] =>
@@ -150,11 +235,16 @@ async function buildFallbackStoryQuizData(
     }
   }
 
-  const joinedLower = targetLines.join(" ").toLowerCase();
+  const baseLang = lang.split("-")[0] || "en";
+  const isCjkOrThai =
+    baseLang === "ja" || baseLang === "zh" || baseLang === "yue" || baseLang === "th";
+  const joinedTarget = targetLines.join(" ");
+  const tokenFreq = tokenizeStoryText(joinedTarget, baseLang, isCjkOrThai);
+
   const rawWordsRes = await fetchJsonWithTimeout<{
     items?: Array<[string, string, string, ...unknown[]]>;
   } | Array<[string, string, string, ...unknown[]]>>(
-    `/api/words?lang=${encodeURIComponent(lang)}&level=${level}&limit=260&uiLang=${encodeURIComponent(uiLang)}`,
+    `/api/words?lang=${encodeURIComponent(lang)}&uiLang=${encodeURIComponent(uiLang)}`,
     6000,
   ).catch(() => null);
 
@@ -164,34 +254,102 @@ async function buildFallbackStoryQuizData(
       ? rawWordsRes.items
       : [];
 
-  const inStory: StoryQuizWord[] = [];
-  const extraPool: StoryQuizWord[] = [];
+  const sentenceMatchesWord = (sentenceText: string, wordLower: string): boolean => {
+    if (isCjkOrThai) return sentenceText.includes(wordLower);
+    try {
+      const forms = candidateFormsForWord(wordLower, baseLang).map(escapeRegExp).join("|");
+      return new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${forms})(?:$|[^\\p{L}\\p{N}])`, "iu").test(sentenceText);
+    } catch {
+      return sentenceText.toLowerCase().includes(wordLower);
+    }
+  };
+
+  const matchedScored: Array<{ item: StoryQuizWord; score: number }> = [];
+  const sameLevelExtra: StoryQuizWord[] = [];
+  const anyLevelExtra: StoryQuizWord[] = [];
   const seenWord = new Set<string>();
+  const minWordChars = isCjkOrThai ? 2 : 3;
 
   for (const row of rows) {
     const word = String(row?.[0] ?? "").trim();
     const pron = String(row?.[1] ?? "").trim();
     const meaning = String(row?.[2] ?? "").trim();
+    const rowLevel = typeof row?.[3] === "number" ? row[3] : -1;
     const lower = word.toLowerCase();
-    if (!word || !meaning || seenWord.has(lower) || meaning.toLowerCase() === lower) continue;
+    if (
+      !word ||
+      !meaning ||
+      seenWord.has(lower) ||
+      meaning.toLowerCase() === lower ||
+      FALLBACK_STORY_STOPWORDS.has(lower) ||
+      Array.from(lower).length < minWordChars
+    ) {
+      continue;
+    }
     seenWord.add(lower);
-    const ex = sentences.find((s) => s.target.toLowerCase().includes(lower));
-    const item: StoryQuizWord = {
-      word,
-      meaning,
-      pron,
-      context: ex?.target ?? "",
-      contextArabic: ex?.arabic ?? "",
-      examples: ex ? [{ target: ex.target, arabic: ex.arabic }] : [],
-    };
-    if (joinedLower && joinedLower.includes(lower)) {
-      inStory.push(item);
+
+    let hitCount = 0;
+    if (isCjkOrThai) {
+      if (joinedTarget.includes(word)) {
+        hitCount = tokenFreq.get(lower) ?? 1;
+      }
     } else {
-      extraPool.push(item);
+      for (const form of candidateFormsForWord(lower, baseLang)) {
+        const c = tokenFreq.get(form);
+        if (c) hitCount += c;
+      }
+    }
+
+    const buildItem = (findEx: boolean): StoryQuizWord => {
+      const ex = findEx ? sentences.find((s) => sentenceMatchesWord(s.target, lower)) : undefined;
+      return {
+        word,
+        meaning,
+        pron,
+        context: ex?.target ?? "",
+        contextArabic: ex?.arabic ?? "",
+        examples: ex ? [{ target: ex.target, arabic: ex.arabic }] : [],
+      };
+    };
+
+    if (hitCount > 0) {
+      const lenBonus = Math.min(3, Math.max(0, (Array.from(lower).length - 4) * 0.4));
+      matchedScored.push({
+        item: buildItem(true),
+        score: hitCount * 1.5 + lenBonus + (rowLevel === level ? 0.8 : 0),
+      });
+    } else if (rowLevel === level) {
+      sameLevelExtra.push(buildItem(false));
+    } else {
+      anyLevelExtra.push(buildItem(false));
     }
   }
 
-  const words = [...inStory, ...extraPool].slice(0, 30);
+  matchedScored.sort((a, b) => b.score - a.score);
+  const words: StoryQuizWord[] = matchedScored.map((entry) => entry.item).slice(0, 30);
+  const pickedLower = new Set(words.map((w) => w.word.toLowerCase()));
+
+  // Top up any remaining slots using a deterministic per-story hash offset so every story gets distinct words
+  const seed = hashStoryQuizSeed(`${id}:${lang}`);
+  const appendDistinct = (pool: StoryQuizWord[]) => {
+    if (!pool.length || words.length >= 30) return;
+    const start = seed % pool.length;
+    const stride = pool.length > 7 ? 7 : 1;
+    let idx = start;
+    for (let step = 0; step < pool.length && words.length < 30; step++) {
+      const cand = pool[idx];
+      const lower = cand.word.toLowerCase();
+      if (!pickedLower.has(lower)) {
+        pickedLower.add(lower);
+        words.push(cand);
+      }
+      idx = (idx + stride) % pool.length;
+    }
+  };
+
+  appendDistinct(sameLevelExtra);
+  appendDistinct(anyLevelExtra);
+
   if (words.length < 4) {
     throw new Error("تعذر جلب بيانات الاختبار");
   }
@@ -351,6 +509,18 @@ export function StoryQuizPage() {
   const [answerState, setAnswerState] = useState<"idle" | "correct" | "wrong" | "idk">("idle");
   const [score, setScore] = useState(0);
   const [earnedXp, setEarnedXp] = useState(0);
+
+  useEffect(() => {
+    setStudyTab("words");
+    setPhase("study");
+    setQuestions([]);
+    setQIdx(0);
+    setSelectedOption(null);
+    setTypedAnswer("");
+    setAnswerState("idle");
+    setScore(0);
+    setEarnedXp(0);
+  }, [id, lang]);
 
   const wordCount = data?.words.length ?? 0;
   const sentenceCount = data?.sentences.length ?? 0;

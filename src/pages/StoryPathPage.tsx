@@ -57,7 +57,7 @@ export function StoryPathPage() {
   const [selectedUnlockedStory, setSelectedUnlockedStory] = useState<StorySummary | null>(null);
   const [showLimitNotice, setShowLimitNotice] = useState(false);
 
-  const storiesQ = useQuery(storiesQuery(lang, -1, ""));
+  const storiesQ = useQuery(storiesQuery(lang, -1, "", prefs.uiLang));
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

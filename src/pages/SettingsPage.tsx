@@ -1600,7 +1600,6 @@ function AppStatsSection({
   const displayTotalUsers = Math.max(
     totalUsers ?? 0,
     dailyUsers ?? 0,
-    isAdmin ? registeredUsersCount ?? 0 : 0,
   );
 
   useEffect(() => {

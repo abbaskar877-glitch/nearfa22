@@ -21,12 +21,13 @@ const VISITOR_ID_KEY = "nearfa-visitor-id";
 const VISITOR_REG_KEY = "nearfa-visitor-registered";
 const DAILY_CHECKIN_KEY = "nearfa-daily-checkin";
 const PENDING_USAGE_KEY = "nearfa-pending-usage-sec";
-const STATS_CACHE_KEY = "nearfa-analytics-cache-v2";
+const STATS_CACHE_KEY = "nearfa-analytics-cache-v3";
+const LEGACY_STATS_CACHE_KEY = "nearfa-analytics-cache-v2";
 const ID_PATTERN = /^[a-zA-Z0-9_-]{10,80}$/;
 const STATS_EVENT = "nearfa-analytics-updated";
 
 const BASELINE_DATE = "2026-12-22";
-const BASELINE_TOTAL_USERS = 0;
+const BASELINE_TOTAL_USERS = 288;
 const BASELINE_DAILY_USERS = 0;
 const BASELINE_DAILY_USAGE_SECONDS = 0;
 const BASELINE_TOTAL_USAGE_SECONDS = 0;
@@ -41,6 +42,7 @@ interface ServerStatsResponse {
 
 function readCachedStatsSnapshot(): ServerStatsResponse | null {
   try {
+    localStorage.removeItem(LEGACY_STATS_CACHE_KEY);
     const raw = localStorage.getItem(STATS_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ServerStatsResponse>;
@@ -520,10 +522,7 @@ export function useAppUserStats(): AppUserStats {
         }
         applySnapshot({
           dateKey,
-          totalUsers: Math.max(
-            cachedAdminFsStats.totalUsers,
-            cachedAdminFsStats.registeredUsersCount ?? 0,
-          ),
+          totalUsers: cachedAdminFsStats.totalUsers,
           dailyUsers: cachedAdminFsStats.dailyUsers,
           totalUsageSeconds: cachedAdminFsStats.totalUsageSeconds,
           dailyUsageSeconds: cachedAdminFsStats.dailyUsageSeconds,
@@ -621,12 +620,13 @@ export function useAppUserStats(): AppUserStats {
             : 0;
 
         const mergedDaily = Math.max(dailyAnUsers, lbCount, presenceCount);
+        // Keep totalUsers synced to the rebased server counter (288+) rather than legacy inflated Firestore analytics/global.
         const mergedTotal = Math.max(
-          globalTotalUsers,
-          regCount ?? 0,
-          mergedDaily,
+          BASELINE_TOTAL_USERS,
           lastStatsSnapshot?.totalUsers ?? 0,
+          mergedDaily,
         );
+        void globalTotalUsers;
 
         cachedAdminFsStats = {
           at: Date.now(),
@@ -734,7 +734,7 @@ export function useAppUserStats(): AppUserStats {
 
   return {
     dailyUsers,
-    totalUsers: Math.max(totalUsers, dailyUsers, registeredUsersCount ?? 0),
+    totalUsers: Math.max(BASELINE_TOTAL_USERS, totalUsers, dailyUsers),
     registeredUsersCount,
     dailyUsageSeconds,
     totalUsageSeconds,

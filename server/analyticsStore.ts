@@ -20,7 +20,7 @@ const DATA_DIR = path.resolve(__dirname, "../data");
 const STATE_FILE = path.join(DATA_DIR, "analytics-state.json");
 
 const BASELINE_DATE = "2026-12-22";
-const BASELINE_TOTAL_USERS = 0;
+const BASELINE_TOTAL_USERS = 288;
 const BASELINE_DAILY_USERS = 0;
 const BASELINE_DAILY_USAGE_SECONDS = 0;
 const BASELINE_TOTAL_USAGE_SECONDS = 0;
@@ -47,6 +47,7 @@ interface PendingFirestoreDeltas {
 
 interface PersistedAnalyticsState {
   totalUsers: number;
+  totalUsersRebased288?: boolean;
   totalUsageSeconds: number;
   knownVisitors: string[];
   daily: Record<string, DailyBucket>;
@@ -98,6 +99,7 @@ function sanitizePendingDeltas(raw: unknown): PendingFirestoreDeltas {
 function defaultState(): PersistedAnalyticsState {
   return {
     totalUsers: BASELINE_TOTAL_USERS,
+    totalUsersRebased288: true,
     totalUsageSeconds: BASELINE_TOTAL_USAGE_SECONDS,
     knownVisitors: [],
     daily: {
@@ -147,7 +149,15 @@ function loadInitialState(): { state: PersistedAnalyticsState; needsInitialPersi
           needsInitialPersist = true;
         }
       }
-      const totalUsers = Math.max(BASELINE_TOTAL_USERS, Math.floor(Number(raw.totalUsers) || 0));
+      const pendingDeltas = sanitizePendingDeltas(raw.pendingFirestoreDeltas);
+      let totalUsers: number;
+      if (!raw.totalUsersRebased288) {
+        totalUsers = BASELINE_TOTAL_USERS;
+        pendingDeltas.newUsers = 0;
+        needsInitialPersist = true;
+      } else {
+        totalUsers = Math.max(BASELINE_TOTAL_USERS, Math.floor(Number(raw.totalUsers) || 0));
+      }
       const totalUsageSeconds = Math.max(
         BASELINE_TOTAL_USAGE_SECONDS,
         Math.floor(Number(raw.totalUsageSeconds) || 0),
@@ -158,12 +168,13 @@ function loadInitialState(): { state: PersistedAnalyticsState; needsInitialPersi
       return {
         state: {
           totalUsers,
+          totalUsersRebased288: true,
           totalUsageSeconds,
           knownVisitors: Array.isArray(raw.knownVisitors)
             ? raw.knownVisitors.filter((id): id is string => typeof id === "string" && ID_PATTERN.test(id)).slice(-50000)
             : [],
           daily,
-          pendingFirestoreDeltas: sanitizePendingDeltas(raw.pendingFirestoreDeltas),
+          pendingFirestoreDeltas: pendingDeltas,
         },
         needsInitialPersist,
       };
@@ -393,9 +404,7 @@ export async function flushPendingAnalyticsToFirestore(): Promise<void> {
         );
 
         if (globalSnap && snapDeltas.newUsers > 0) {
-          const fsVal = globalSnap.exists() ? Math.floor(Number(globalSnap.data()?.totalUsers) || 0) : 0;
-          const nextVal = Math.max(fsVal, BASELINE_TOTAL_USERS) + snapDeltas.newUsers;
-          if (nextVal > state.totalUsers) state.totalUsers = nextVal;
+          const nextVal = Math.max(BASELINE_TOTAL_USERS, state.totalUsers);
           tx.set(
             globalRef,
             {
@@ -612,7 +621,8 @@ export function mergeExternalAnalyticsStats(params: {
   const extTotalSec = Math.floor(Number(params.totalUsageSeconds) || 0);
   const extDailySec = Math.floor(Number(params.dailyUsageSeconds) || 0);
 
-  if (extTotalUsers > state.totalUsers) {
+  // Do not let stale pre-rebase client snapshots re-inflate totalUsers back to legacy 4,000+ values.
+  if (extTotalUsers > state.totalUsers && extTotalUsers <= state.totalUsers + 25) {
     state.totalUsers = extTotalUsers;
     changed = true;
   }

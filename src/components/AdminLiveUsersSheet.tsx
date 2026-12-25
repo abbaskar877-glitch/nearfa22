@@ -119,8 +119,6 @@ export function AdminLiveUsersSheet({ onClose }: { onClose: () => void }) {
   const monotonicTotalUsers = Math.max(
     appStats.totalUsers ?? 0,
     appStats.dailyUsers ?? 0,
-    appStats.registeredUsersCount ?? 0,
-    data?.totalUsersCount ?? 0,
     data?.totalTrackedCount ?? 0,
     data?.activeTodayCount ?? 0,
   );

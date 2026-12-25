@@ -1075,11 +1075,20 @@ async function startServer() {
     "كل", "بين", "عند", "بعد", "قبل", "حتى", "إذا", "اذا", "لكن", "بل", "لم", "لن",
   ]);
 
+  const hashStoryQuizSeed = (seed: string): number => {
+    let h = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h >>> 0);
+  };
+
   app.get("/api/story-quiz/:id", async (req, res) => {
     const lang = String(req.query.lang ?? "en").trim().toLowerCase() || "en";
     const uiLang = getRequestUiLang(req);
     const storyId = req.params.id;
-    const cacheKey = `v2|${lang}|${uiLang}|${storyId}`;
+    const cacheKey = `v3|${lang}|${uiLang}|${storyId}`;
     res.setHeader("Vary", "X-UI-Lang");
 
     const cachedQuiz = storyQuizCache.get(cacheKey);
@@ -1393,29 +1402,47 @@ async function startServer() {
       }
     }
 
-    // 5. If a very short story still has fewer than 30 words, top up from same-language level words
+    // 5. If a very short story still has fewer than 30 words, top up with distinct level-matched words seeded per story
     if (resolvedWords.length < 30) {
       const pool: WordTuple[] = isTargetForeignLang(lang) ? foreignWordsList : rawWords;
-      const startOffset = Math.max(0, Math.min(pool.length - 80, (fullStory.level ?? 0) * 180));
-      for (let i = startOffset; i < pool.length && resolvedWords.length < 30; i++) {
-        const row = pool[i];
-        const w = String(row?.[0] ?? "").trim();
-        const pron = String(row?.[1] ?? "").trim();
-        const meaning = String(row?.[2] ?? "").trim();
-        const lower = w.toLowerCase();
-        if (!w || !meaning || usedWordLower.has(lower) || meaning.toLowerCase() === lower) {
-          continue;
+      const targetLevel = Number(fullStory.level ?? 0) || 0;
+      const minChars = isCjkOrThai ? 2 : 3;
+      const levelRows = pool.filter((row) => Number(row?.[3]) === targetLevel);
+      const poolsToTry = levelRows.length >= 40 ? [levelRows, pool] : [pool];
+      const seed = hashStoryQuizSeed(`${storyId}:${lang}`);
+      for (const activePool of poolsToTry) {
+        if (!activePool.length || resolvedWords.length >= 30) continue;
+        const startOffset = seed % activePool.length;
+        const stride = activePool.length > 7 ? 7 : 1;
+        let idx = startOffset;
+        for (let step = 0; step < activePool.length && resolvedWords.length < 30; step++) {
+          const row = activePool[idx];
+          idx = (idx + stride) % activePool.length;
+          const w = String(row?.[0] ?? "").trim();
+          const pron = String(row?.[1] ?? "").trim();
+          const meaning = String(row?.[2] ?? "").trim();
+          const lower = w.toLowerCase();
+          if (
+            !w ||
+            !meaning ||
+            usedWordLower.has(lower) ||
+            meaning.toLowerCase() === lower ||
+            STORY_QUIZ_STOPWORDS.has(lower) ||
+            Array.from(w).length < minChars
+          ) {
+            continue;
+          }
+          usedWordLower.add(lower);
+          const exs = pickShortExamples(w, 2);
+          resolvedWords.push({
+            word: w,
+            meaning,
+            pron,
+            context: exs[0]?.target ?? "",
+            contextArabic: exs[0]?.arabic ?? "",
+            examples: exs,
+          });
         }
-        usedWordLower.add(lower);
-        const exs = pickShortExamples(w, 2);
-        resolvedWords.push({
-          word: w,
-          meaning,
-          pron,
-          context: exs[0]?.target ?? "",
-          contextArabic: exs[0]?.arabic ?? "",
-          examples: exs,
-        });
       }
     }
 

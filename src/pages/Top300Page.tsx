@@ -650,7 +650,7 @@ export function Top300Page() {
                 title="العدد الكلي للمستخدمين المسجلين في التطبيق"
               >
                 المسجّلون:{" "}
-                {Math.max(appStats.totalUsers ?? 0, appStats.registeredUsersCount ?? 0).toLocaleString("en-US")}
+                {(appStats.totalUsers ?? 0).toLocaleString("en-US")}
               </span>
               {period === "daily" && (
                 <>
