@@ -464,7 +464,14 @@ export function EventDetailView({
                   event.milestones.length === 1
                     ? 50
                     : Math.round((idx / (event.milestones.length - 1)) * 100);
-                const reached = effectivePoints >= ms.pointsRequired;
+                const msMetric = ms.metric || "points";
+                const msCurrent =
+                  msMetric === "points"
+                    ? effectivePoints
+                    : typeof previewSimPct === "number"
+                      ? Math.round((Math.max(0, Math.min(100, previewSimPct)) / 100) * ms.pointsRequired)
+                      : computeEventMetricValue(msMetric, summary, progress.checkins);
+                const reached = msCurrent >= ms.pointsRequired;
                 const claimed = progress.claimedMilestoneIds.includes(ms.id);
 
                 return (
@@ -499,8 +506,19 @@ export function EventDetailView({
                 gridTemplateColumns: `repeat(${Math.min(event.milestones.length, 3)}, minmax(0, 1fr))`,
               }}
             >
-              {event.milestones.slice(0, 3).map((ms) => {
-                const reached = effectivePoints >= ms.pointsRequired;
+              {event.milestones.map((ms) => {
+                const msMetric = ms.metric || "points";
+                const msCurrent =
+                  msMetric === "points"
+                    ? effectivePoints
+                    : typeof previewSimPct === "number"
+                      ? Math.round((Math.max(0, Math.min(100, previewSimPct)) / 100) * ms.pointsRequired)
+                      : computeEventMetricValue(msMetric, summary, progress.checkins);
+                const unitLabel =
+                  msMetric === "points"
+                    ? "XP"
+                    : EVENT_METRIC_OPTIONS.find((o) => o.id === msMetric)?.unitAr || "";
+                const reached = msCurrent >= ms.pointsRequired;
                 const claimed = progress.claimedMilestoneIds.includes(ms.id);
                 const claimable = reached && !claimed && countdown.state !== "upcoming";
                 const isBusy = busyId === `ms:${ms.id}`;
@@ -529,14 +547,24 @@ export function EventDetailView({
                       )}
                     />
                     <span
-                      dir="ltr"
-                      className="mt-1 font-mono text-[10px] font-extrabold text-[#3B2518] tabular-nums"
+                      className="mt-1 text-[10px] font-extrabold text-[#3B2518] tabular-nums"
                     >
-                      {ms.pointsRequired} XP
+                      {msMetric === "points"
+                        ? `${ms.pointsRequired} XP`
+                        : `${ms.pointsRequired} ${unitLabel}`}
                     </span>
                     <span className="mt-0.5 line-clamp-1 text-[9.5px] font-semibold text-[#6E5442]">
                       {ms.label || formatEventRewardLabel(ms.reward)}
                     </span>
+                    {ms.targetPath && !claimed && !claimable && !previewMode && (
+                      <Link
+                        to={ms.targetPath}
+                        onClick={(e) => e.stopPropagation()}
+                        className="mt-1 rounded-full border border-[#C9A27C]/60 bg-white px-2 py-0.5 text-[9px] font-bold text-[#4A3222]"
+                      >
+                        اذهب
+                      </Link>
+                    )}
                     {claimed && (
                       <span className="mt-0.5 text-[9px] font-bold text-[#3E7B58]">مُستلم</span>
                     )}

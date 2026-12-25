@@ -1656,66 +1656,47 @@ export function HomePage() {
           <DailyStudyPlanCard goals={goals} />
         </div>
 
-        {/* 4.5. Instant Nir Pass Banner placed cleanly ABOVE «هل تعلم» (no flicker!) */}
+        {/* 4.5. Original Nir Pass Artwork Banner moved cleanly ABOVE «هل تعلم» */}
         <section aria-label="نير باس" className="mb-4">
           {showNirPass ? (
             <Link
               to="/nir-pass"
               onMouseEnter={() => prefetchRoute("/nir-pass")}
               onTouchStart={() => prefetchRoute("/nir-pass")}
-              className="events-shimmer events-shimmer-soft group relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-gradient-to-l from-[#3D2618] via-[#5A3823] to-[#2B1A10] px-4 py-3.5 text-start text-[#FAF6EE] shadow-sm transition active:scale-[0.985]"
+              aria-label="الموسم الأول - نير باس المجاني"
+              className="group relative block overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 hover:border-[#E5CB8A] active:scale-[0.985]"
             >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-11 shrink-0 place-items-center rounded-[14px] border border-[#F3C37A]/50 bg-[#F3C37A]/15 text-[#F3C37A]">
-                  <Crown className="size-5" strokeWidth={2.1} />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="font-display text-[14.5px] font-black leading-tight text-[#FAF6EE]">
-                      نير باس
-                    </p>
-                    <span className="rounded-full bg-[#F3C37A] px-2 py-[2px] text-[9.5px] font-black text-[#3B2518] tabular-nums">
-                      {nirPass.claimableCount > 0
-                        ? `${nirPass.claimableCount} جائزة`
-                        : `${nirPass.currentTier}/30`}
+              <img
+                src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
+                alt="الموسم الأول - نير باس المجاني"
+                className="block h-auto w-full transition-transform duration-200 group-hover:scale-[1.01]"
+              />
+              {(nirPass.currentTier > 0 || nirPass.claimableCount > 0) && (
+                <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F1CFA0]/65 bg-[#2A180E]/88 px-2.5 py-1 text-[10.5px] font-extrabold text-[#F4D3A3]">
+                  {nirPass.claimableCount > 0 ? (
+                    <span>{nirPass.claimableCount} جائزة جاهزة</span>
+                  ) : (
+                    <span dir="ltr" className="font-mono tabular-nums">
+                      {nirPass.currentTier}/30
                     </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] font-semibold text-[#F1DEC2]/90">
-                    {nirPass.seasonTitle}
-                  </p>
+                  )}
                 </div>
-              </div>
-              <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#F3C37A] px-3 text-[11px] font-black text-[#3B2518] whitespace-nowrap">
-                <span>فتح</span>
-                <ArrowLeft className="size-3.5" />
-              </span>
+              )}
             </Link>
           ) : (
             <button
               type="button"
               onClick={() => setNirComingSoonOpen(true)}
-              className="events-shimmer events-shimmer-soft group relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-gradient-to-l from-[#3D2618] via-[#5A3823] to-[#2B1A10] px-4 py-3.5 text-start text-[#FAF6EE] shadow-sm transition active:scale-[0.985]"
+              aria-label="الموسم الأول - نير باس المجاني (قريباً)"
+              className="group relative block w-full overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] text-start shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 active:scale-[0.985]"
             >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-11 shrink-0 place-items-center rounded-[14px] border border-[#F3C37A]/50 bg-[#F3C37A]/15 text-[#F3C37A]">
-                  <Crown className="size-5" strokeWidth={2.1} />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <p className="font-display text-[14.5px] font-black leading-tight text-[#FAF6EE]">
-                      نير باس
-                    </p>
-                    <span className="rounded-full bg-[#F3C37A]/25 px-2 py-[2px] text-[9.5px] font-extrabold text-[#F3C37A]">
-                      قريباً
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] font-semibold text-[#F1DEC2]/90">
-                    30 محطة جوائز ومهام موسمية مميّزة
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[#F3C37A]/55 bg-[#F3C37A]/15 px-3 text-[11px] font-extrabold text-[#F3C37A] whitespace-nowrap">
-                <span>قريباً</span>
+              <img
+                src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
+                alt="الموسم الأول - نير باس المجاني"
+                className="block h-auto w-full"
+              />
+              <span className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full border border-[#F1CFA0]/75 bg-[#2A180E]/90 px-2.5 py-1 text-[10.5px] font-extrabold text-[#F4D3A3]">
+                قريباً
               </span>
             </button>
           )}

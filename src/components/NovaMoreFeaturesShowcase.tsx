@@ -603,37 +603,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         </div>
       </div>
 
-      {/* =================================================================== */}
-      {/* 4. NIR PASS SEASON 1 BANNER (Developer & Dev Environment Only)      */}
-      {/* =================================================================== */}
-      {showNirPass && (
-        <Link
-          to="/nir-pass"
-          {...hoverPrefetch("/nir-pass")}
-          aria-label="الموسم الأول - نير باس المجاني"
-          className="group relative block overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-200 hover:-translate-y-0.5 hover:border-[#E5CB8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]"
-        >
-          <img
-            src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
-            alt="الموسم الأول - نير باس المجاني"
-            className="block h-auto w-full transition-transform duration-300 group-hover:scale-[1.015]"
-            loading="lazy"
-          />
-
-          {/* Subtle live badge only when the user has unlocked progress or claimable rewards */}
-          {(nirPassTier > 0 || nirPassClaimable > 0) && (
-            <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#F1CFA0]/65 bg-[#2A180E]/88 px-2.5 py-1 text-[10.5px] font-extrabold text-[#F4D3A3] backdrop-blur-sm">
-              {nirPassClaimable > 0 ? (
-                <span>{nirPassClaimable} جائزة جاهزة</span>
-              ) : (
-                <span dir="ltr" className="font-mono tabular-nums">
-                  {nirPassTier}/30
-                </span>
-              )}
-            </div>
-          )}
-        </Link>
-      )}
+      {/* Nir Pass artwork banner moved above «هل تعلم» in HomePage.tsx */}
 
       {/* =================================================================== */}
       {/* 5. LEADERBOARD PREVIEW CARD + CURVED GAUGE DIAL (Image 6 Exact)     */}

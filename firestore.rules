@@ -1247,8 +1247,8 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidId(eventId)
         && isValidAppEvent(incoming(), eventId)
-        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
-        && incoming().createdAtMs == existing().createdAtMs
+        && (!('createdAt' in existing()) || ('createdAt' in incoming() && incoming().createdAt == existing().createdAt))
+        && (!('createdAtMs' in existing()) || incoming().createdAtMs == existing().createdAtMs)
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(eventId) && isAdmin();
 

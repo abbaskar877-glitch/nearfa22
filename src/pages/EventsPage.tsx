@@ -276,7 +276,7 @@ export function EventsPage() {
   ) => {
     setBusyId(`ms:${milestone.id}`);
     try {
-      const { progress: next, granted } = await claimEventMilestone(user, ev, milestone);
+      const { progress: next, granted } = await claimEventMilestone(user, ev, milestone, summary);
       setProgressMap((prev) => ({ ...prev, [ev.id]: next }));
       if (granted.chestLoot) {
         setChestLoot(granted.chestLoot);

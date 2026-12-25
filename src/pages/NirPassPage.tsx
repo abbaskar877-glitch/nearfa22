@@ -4,8 +4,6 @@ import {
   BookOpen,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Layers,
   Lock,
@@ -27,7 +25,6 @@ import {
   setNirPassPublishedForAllAdmin,
   useNirPassVisibility,
 } from "../lib/communityStories";
-import { useLevelProgress } from "../lib/levelSystem";
 import {
   BOOST_MULTIPLIER,
   type ChestLootOutcome,
@@ -57,8 +54,6 @@ import { MAX_KEYS, useStageKeys } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
 
 type NirPassPageTab = "track" | "missions";
-
-const MILESTONE_JUMPS = [1, 5, 15, 30];
 
 const GEM_IMG = assetUrl("/assets/aistudio/1798115625759_cd0aa159.png");
 
@@ -156,14 +151,14 @@ function getRailShortValue(tier: NirPassTierStatus): string {
     if (tier.tier === 15) return "إكسسوار";
     return "شعر/قلادة";
   }
-  if (r.mysteryTier === "golden") return "ذهبي";
-  if (r.mysteryTier === "epic") return "إبك";
-  if (r.mysteryTier === "standard") return "صندوق";
+  if (r.mysteryTier === "golden") return "صندوق ذهبي";
+  if (r.mysteryTier === "epic") return "صندوق مميز";
+  if (r.mysteryTier === "standard") return "صندوق عادي";
   if ((r.goldenKeys ?? 0) > 0) return `${r.goldenKeys} ذهبي`;
   if ((r.gems ?? 0) > 0) return `${r.gems} جوهرة`;
-  if (r.chineseCardColor === "gold") return "×2";
-  if (r.chineseCardColor === "yellow") return "×1.5";
-  if (r.chineseCardColor === "green") return "تبديل";
+  if (r.chineseCardColor === "gold") return "مضاعفة ×2";
+  if (r.chineseCardColor === "yellow") return "مضاعفة ×1.5";
+  if (r.chineseCardColor === "green") return "تغيير مهمة";
   if ((r.normalKeys ?? 0) > 0) return `${r.normalKeys} مفتاح`;
   return `${r.xp ?? 0} XP`;
 }
@@ -257,7 +252,7 @@ function MissionRow({
                 onClick={() => onClaim(mission.key, { useBoost: true })}
                 className="rounded-lg border border-[#D48686] bg-[#FDECEC] px-2 py-0.5 text-[10.5px] font-bold text-[#8B1E1E] transition hover:bg-[#F9D8D8]"
               >
-                بطاقة حمراء ×{BOOST_MULTIPLIER}
+                بطاقة مضاعفة ×{BOOST_MULTIPLIER}
               </button>
             )}
             {canGold && (
@@ -266,7 +261,7 @@ function MissionRow({
                 onClick={() => onClaim(mission.key, { useGoldBoost: true })}
                 className="rounded-lg border border-[#C9944A] bg-[#F5E2B2] px-2 py-0.5 text-[10.5px] font-bold text-[#5C3A0B] transition hover:bg-[#EDD089]"
               >
-                بطاقة ذهبية ×{GOLD_BOOST_MULTIPLIER}
+                الذهبية ×{GOLD_BOOST_MULTIPLIER}
               </button>
             )}
           </div>
@@ -317,7 +312,6 @@ export function NirPassPage() {
   const isPrimaryDev = isDeveloperAdmin(user);
   const { visible: canViewNirPass, publishedForAll } = useNirPassVisibility(user);
   const snapshot = useNirPass();
-  const levelProgress = useLevelProgress();
   const keysState = useStageKeys();
 
   const [activeTab, setActiveTab] = useState<NirPassPageTab>("track");
@@ -485,18 +479,12 @@ export function NirPassPage() {
     }
   };
 
-  const scrollRail = (dir: "prev" | "next") => {
-    if (!railRef.current) return;
-    const delta = dir === "next" ? -220 : 220;
-    railRef.current.scrollBy({ left: delta, behavior: "smooth" });
-  };
-
   return (
     <div dir="rtl" className="min-h-screen bg-[#FAF6EE] pb-24 pt-3 text-[#3B2518]">
       <main className="mx-auto max-w-2xl px-4">
-        {/* Clean Minimal Header */}
-        <header className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        {/* Clean Minimal Header (No overlap, No Lv badge, Tiny compact counters) */}
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Link
               to="/"
               aria-label="العودة"
@@ -504,53 +492,45 @@ export function NirPassPage() {
             >
               <ArrowRight className="size-4" />
             </Link>
-            <div>
+            <div className="min-w-0">
               <h1 className="font-display text-lg font-black leading-tight text-[#3B2518]">
                 نير باس
               </h1>
-              <p className="text-[11.5px] font-semibold text-[#755B4A]">
+              <p className="text-[11px] font-semibold text-[#755B4A]">
                 اليوم {snapshot.seasonDayNumber}/{NIR_PASS_SEASON_DAYS} · {snapshot.claimedCount}/
                 {NIR_PASS_TOTAL_TIERS}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#4A3222]">
-            <span className="rounded-lg bg-[#F1E7D7] px-2 py-1 tabular-nums">
-              Lv {levelProgress.level}
-            </span>
-            <span className="flex items-center gap-1 rounded-lg bg-[#F1E7D7] px-2 py-1 tabular-nums">
-              <img src={GEM_IMG} alt="جواهر" className="size-4 object-contain" />
+          <div className="flex shrink-0 items-center gap-1 text-[10px] font-bold text-[#4A3222]">
+            <span className="flex items-center gap-0.5 rounded-lg bg-[#F1E7D7] px-1.5 py-0.5 tabular-nums">
+              <img src={GEM_IMG} alt="جواهر" className="size-3 object-contain" />
               {keysState.gems}
             </span>
-            <span className="flex items-center gap-1 rounded-lg bg-[#F1E7D7] px-2 py-1 tabular-nums">
-              <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-4 object-contain" />
+            <span className="flex items-center gap-0.5 rounded-lg bg-[#F1E7D7] px-1.5 py-0.5 tabular-nums">
+              <img src={REWARD_ASSETS.keyNormal} alt="مفاتيح" className="size-3 object-contain" />
               {keysState.keys}/{MAX_KEYS}
             </span>
-            <span className="flex items-center gap-1 rounded-lg bg-[#F5E7C8] px-2 py-1 tabular-nums text-[#7C5314]">
-              <img src={REWARD_ASSETS.keyGolden} alt="مفاتيح ذهبية" className="size-4 object-contain" />
+            <span className="flex items-center gap-0.5 rounded-lg bg-[#F5E7C8] px-1.5 py-0.5 tabular-nums text-[#7C5314]">
+              <img src={REWARD_ASSETS.keyGolden} alt="مفاتيح ذهبية" className="size-3 object-contain" />
               {keysState.goldenKeys}
             </span>
           </div>
         </header>
 
-        {/* Slim Overall Season Progress */}
-        <section className="mb-3 rounded-2xl border border-[#E5D7C2] bg-[#FCF8EF] px-4 py-3">
-          <div className="mb-1.5 flex items-center justify-between text-[12px]">
-            <span className="font-bold text-[#3B2518]">
-              {snapshot.seasonRank.titleAr}
-            </span>
-            <span className="font-bold tabular-nums text-[#755B4A]">
-              {snapshot.passPoints.toLocaleString("en-US")} /{" "}
-              {snapshot.maxPassPoints.toLocaleString("en-US")} ن
-            </span>
-          </div>
-          <div className="h-2 overflow-hidden rounded-full bg-[#E9DEC9]">
+        {/* Ultra-Slim Season XP Progress Bar */}
+        <section className="mb-3 flex items-center gap-2.5 px-0.5">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E9DEC9]">
             <div
               className="h-full rounded-full bg-[#C9944A] transition-all duration-500"
               style={{ width: `${snapshot.overallProgressPct}%` }}
             />
           </div>
+          <span dir="ltr" className="shrink-0 text-[10.5px] font-bold tabular-nums text-[#755B4A]">
+            {snapshot.passPoints.toLocaleString("en-US")} /{" "}
+            {snapshot.maxPassPoints.toLocaleString("en-US")} XP
+          </span>
         </section>
 
         {/* Compact Developer Controls (Single Clean Row) */}
@@ -649,60 +629,7 @@ export function NirPassPage() {
         {/* ================================================================= */}
         {activeTab === "track" && (
           <div className="space-y-4">
-            {/* Milestone Jump Buttons */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {MILESTONE_JUMPS.map((num) => {
-                  const isActive = selectedTierNum === num;
-                  const isChoiceTier = num === 5 || num === 15 || num === 30;
-                  return (
-                    <button
-                      key={num}
-                      type="button"
-                      onClick={() => setSelectedTierNum(num)}
-                      className={cn(
-                        "rounded-xl border px-3 py-1 text-[12px] font-black transition tabular-nums",
-                        isActive
-                          ? "border-[#3B2518] bg-[#3B2518] text-[#FAF6EE]"
-                          : isChoiceTier
-                            ? "border-[#C9944A]/75 bg-[#FBF2DC] text-[#7A5114] hover:bg-[#F5E5BF]"
-                            : "border-[#DFD1BC] bg-[#FCF8EF] text-[#6B5342] hover:bg-[#F4ECDF]",
-                      )}
-                    >
-                      {num}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => setSelectedTierNum(Math.max(1, snapshot.currentTier || 1))}
-                  className="rounded-xl border border-[#DFD1BC] bg-[#F4ECDF] px-2.5 py-1 text-[11.5px] font-bold text-[#4A2D18] hover:bg-[#EBDFCB]"
-                >
-                  الحالية
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => scrollRail("prev")}
-                  aria-label="السابق"
-                  className="grid size-7 place-items-center rounded-lg border border-[#DFD1BC] bg-[#FCF8EF] text-[#5C4332]"
-                >
-                  <ChevronRight className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollRail("next")}
-                  aria-label="التالي"
-                  className="grid size-7 place-items-center rounded-lg border border-[#DFD1BC] bg-[#FCF8EF] text-[#5C4332]"
-                >
-                  <ChevronLeft className="size-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Clean Horizontal Reward Rail */}
+            {/* Clean Horizontal Reward Rail (Quick jump & arrows removed per user request) */}
             <div
               ref={railRef}
               className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-2 pt-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -719,7 +646,7 @@ export function NirPassPage() {
                     type="button"
                     onClick={() => setSelectedTierNum(tier.tier)}
                     className={cn(
-                      "relative flex w-[76px] shrink-0 snap-center flex-col items-center gap-1.5 rounded-2xl border px-1.5 py-2.5 text-center transition",
+                      "relative flex w-[80px] shrink-0 snap-center flex-col items-center gap-1 rounded-2xl border px-1.5 py-2.5 text-center transition",
                       isSelected
                         ? "border-[#3B2518] bg-[#F4ECDF] shadow-sm"
                         : isChoice
@@ -765,8 +692,15 @@ export function NirPassPage() {
                       {getRailShortValue(tier)}
                     </span>
 
+                    <span
+                      dir="ltr"
+                      className="rounded-md bg-[#EFE6D6] px-1.5 py-[1px] text-[9px] font-bold tabular-nums text-[#755B4A]"
+                    >
+                      {tier.requiredPoints.toLocaleString("en-US")} XP
+                    </span>
+
                     {isChoice && !tier.claimed && (
-                      <span className="text-[9px] font-black text-[#A66F1B]">اختيار</span>
+                      <span className="text-[8.5px] font-black text-[#A66F1B]">اختيار</span>
                     )}
                   </button>
                 );

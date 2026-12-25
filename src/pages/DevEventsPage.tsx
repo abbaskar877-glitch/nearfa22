@@ -55,6 +55,7 @@ import {
   type EventCoverAssetId,
   type EventDailyDaySchedule,
   type EventMilestoneConfig,
+  type EventMilestoneMetric,
   type EventMissionConfig,
   type EventMissionMetric,
   type EventRecurrenceMode,
@@ -247,17 +248,19 @@ export function DevEventsPage() {
         ...draft,
         status: nextStatus ?? draft.status,
       });
-      const { event: saved, source } = await saveAppEvent(user, payload);
+      const { event: saved, source, errorMessage } = await saveAppEvent(user, payload);
       setDraft(saved);
       setSourceInfo(source);
       await loadAll();
-      toast.success(
-        source === "cloud"
-          ? saved.status === "published"
-            ? "تم إطلاق الحدث ومزامنته سحابياً!"
-            : "تم حفظ المسودة سحابياً."
-          : "تم الحفظ محلياً (سيتزامن عند توفر الاتصال).",
-      );
+      if (source === "cloud") {
+        toast.success(
+          saved.status === "published"
+            ? "تم نشر الحدث ومزامنته سحابياً!"
+            : "تم حفظ المسودة سحابياً.",
+        );
+      } else {
+        toast.warning(errorMessage || "تم الحفظ محلياً (سيتزامن عند توفر الاتصال).");
+      }
       if (nextStatus === "published") setTab("published");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذّر حفظ الحدث.");
@@ -270,11 +273,16 @@ export function DevEventsPage() {
     ev: AppEventConfig,
     status: AppEventConfig["status"],
   ) => {
-    await saveAppEvent(user, { ...ev, status });
+    const res = await saveAppEvent(user, { ...ev, status });
+    setSourceInfo(res.source);
     await loadAll();
+    if (res.source !== "cloud") {
+      toast.warning(res.errorMessage || "تم التحديث محلياً فقط.");
+      return;
+    }
     toast.success(
       status === "published"
-        ? "تم تشغيل الحدث."
+        ? "تم تشغيل الحدث سحابياً."
         : status === "paused"
           ? "تم إيقاف الحدث مؤقتاً."
           : "تم إخفاء الحدث وإرجاعه للمسودات.",
@@ -335,6 +343,31 @@ export function DevEventsPage() {
     }));
   };
 
+  const addMilestone = () => {
+    if (draft.milestones.length >= 5) return;
+    setDraft((prev) => ({
+      ...prev,
+      milestones: [
+        ...prev.milestones,
+        {
+          id: generateEventId("ms"),
+          metric: "points",
+          pointsRequired:
+            (prev.milestones[prev.milestones.length - 1]?.pointsRequired || 0) + 25,
+          label: "مفتاح عادي",
+          reward: { kind: "normalKey", amount: 1 },
+        },
+      ],
+    }));
+  };
+
+  const removeMilestone = (idx: number) => {
+    setDraft((prev) => ({
+      ...prev,
+      milestones: prev.milestones.filter((_, i) => i !== idx),
+    }));
+  };
+
   const mockPreviewProgress = {
     eventId: draft.id,
     userId: "preview",
@@ -347,7 +380,7 @@ export function DevEventsPage() {
   };
 
   return (
-    <main className="keep-cream-ink mx-auto min-h-screen max-w-2xl bg-[#FAF6EE] px-4 pb-28 pt-5 text-[#3B2518] sm:px-5">
+    <main className="keep-cream-ink mx-auto min-h-screen max-w-2xl bg-[#FAF6EE] px-4 pb-40 pt-5 text-[#3B2518] sm:px-5">
       {/* Header */}
       <header className="mb-4 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
@@ -1384,175 +1417,321 @@ export function DevEventsPage() {
                   {draft.missions.map((m, idx) => (
                     <div
                       key={m.id}
-                      className="space-y-2 rounded-2xl border border-[#C9A27C]/50 bg-[#FAF6EE] p-3"
+                      className="space-y-2.5 overflow-hidden rounded-2xl border border-[#C9A27C]/50 bg-[#FAF6EE] p-3"
                     >
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <input
                           type="text"
                           value={m.title}
                           onChange={(e) => updateMission(idx, { title: e.target.value })}
                           placeholder="عنوان المهمة"
-                          className="h-9 flex-1 rounded-xl border border-[#C9A27C]/45 bg-white px-2.5 text-xs font-bold outline-none"
+                          className="h-9 min-w-0 flex-1 rounded-xl border border-[#C9A27C]/45 bg-white px-2.5 text-xs font-bold outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => removeMission(idx)}
-                          className="grid size-9 shrink-0 place-items-center rounded-xl border border-red-200 bg-red-50 text-red-700"
+                          className="grid size-9 shrink-0 place-items-center rounded-xl border border-red-200 bg-red-50 text-red-700 active:scale-95"
                           aria-label="حذف المهمة"
                         >
                           <Trash2 className="size-3.5" />
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
-                        <select
-                          value={m.metric}
-                          onChange={(e) => {
-                            const metric = e.target.value as EventMissionMetric;
-                            const opt = EVENT_METRIC_OPTIONS.find((o) => o.id === metric);
-                            updateMission(idx, {
-                              metric,
-                              href: opt?.defaultHref || m.href,
-                            });
-                          }}
-                          className="h-9 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
-                        >
-                          {EVENT_METRIC_OPTIONS.map((o) => (
-                            <option key={o.id} value={o.id}>
-                              {o.labelAr}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          min={1}
-                          value={m.target}
-                          onChange={(e) =>
-                            updateMission(idx, { target: Math.max(1, Number(e.target.value) || 1) })
-                          }
-                          title="الهدف المطلوب"
-                          className="h-9 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-center text-xs font-bold tabular-nums"
-                        />
-                        <input
-                          type="number"
-                          min={0}
-                          value={m.points}
-                          onChange={(e) =>
-                            updateMission(idx, { points: Math.max(0, Number(e.target.value) || 0) })
-                          }
-                          title="نقاط الحدث"
-                          placeholder="XP"
-                          className="h-9 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-center text-xs font-bold tabular-nums"
-                        />
+                      <div className="grid grid-cols-12 gap-2">
+                        <label className="col-span-6 space-y-1">
+                          <span className="block text-[10px] font-bold text-[#755B4A]">نوع المهمة</span>
+                          <select
+                            value={m.metric}
+                            onChange={(e) => {
+                              const metric = e.target.value as EventMissionMetric;
+                              const opt = EVENT_METRIC_OPTIONS.find((o) => o.id === metric);
+                              updateMission(idx, {
+                                metric,
+                                href: opt?.defaultHref || m.href,
+                              });
+                            }}
+                            className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
+                          >
+                            {EVENT_METRIC_OPTIONS.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.labelAr}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="col-span-3 space-y-1">
+                          <span className="block text-[10px] font-bold text-[#755B4A]">العدد</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={m.target}
+                            onChange={(e) =>
+                              updateMission(idx, {
+                                target:
+                                  e.target.value === ""
+                                    ? 1
+                                    : Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                              })
+                            }
+                            title="الهدف المطلوب"
+                            className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-1.5 text-center text-xs font-bold tabular-nums"
+                          />
+                        </label>
+                        <label className="col-span-3 space-y-1">
+                          <span className="block text-[10px] font-bold text-[#755B4A]">النقاط</span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={m.points}
+                            onChange={(e) =>
+                              updateMission(idx, {
+                                points:
+                                  e.target.value === ""
+                                    ? 0
+                                    : Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                              })
+                            }
+                            title="نقاط الحدث"
+                            placeholder="XP"
+                            className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-1.5 text-center text-xs font-bold tabular-nums"
+                          />
+                        </label>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
-                        <select
-                          value={m.bonusReward.kind}
-                          onChange={(e) => {
-                            const kind = e.target.value as EventRewardKind;
-                            updateMission(idx, {
-                              bonusReward: {
-                                kind,
-                                amount: kind === "none" ? 0 : Math.max(1, m.bonusReward.amount || 1),
-                              },
-                            });
-                          }}
-                          className="col-span-2 h-9 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
-                        >
-                          {EVENT_REWARD_OPTIONS.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.labelAr}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={m.href}
-                          onChange={(e) => updateMission(idx, { href: e.target.value })}
-                          className="h-9 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
-                        >
-                          {EVENT_ROUTE_OPTIONS.map((rt) => (
-                            <option key={rt.href} value={rt.href}>
-                              {rt.labelAr}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="grid grid-cols-12 gap-2">
+                        <label className="col-span-7 space-y-1">
+                          <span className="block text-[10px] font-bold text-[#755B4A]">مكافأة إضافية</span>
+                          <select
+                            value={m.bonusReward.kind}
+                            onChange={(e) => {
+                              const kind = e.target.value as EventRewardKind;
+                              updateMission(idx, {
+                                bonusReward: {
+                                  kind,
+                                  amount: kind === "none" ? 0 : Math.max(1, m.bonusReward.amount || 1),
+                                },
+                              });
+                            }}
+                            className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
+                          >
+                            {EVENT_REWARD_OPTIONS.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.labelAr}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="col-span-5 space-y-1">
+                          <span className="block text-[10px] font-bold text-[#755B4A]">المسار</span>
+                          <select
+                            value={m.href}
+                            onChange={(e) => updateMission(idx, { href: e.target.value })}
+                            className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
+                          >
+                            {EVENT_ROUTE_OPTIONS.map((rt) => (
+                              <option key={rt.href} value={rt.href}>
+                                {rt.labelAr}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                       </div>
                     </div>
                   ))}
                 </div>
               </section>
 
-              {/* 5. 3-Step Milestone Track Editor */}
+              {/* 5. Flexible Milestone Track Editor */}
               <section className="space-y-3 rounded-[22px] border border-[#C9A27C]/45 bg-[#F7F1E3] p-4">
-                <h2 className="font-display text-sm font-black">
-                  5. جوائز مسار التقدم (3 مراحل)
-                </h2>
-                <div className="space-y-2">
-                  {draft.milestones.slice(0, 3).map((ms, idx) => (
-                    <div
-                      key={ms.id}
-                      className="grid grid-cols-12 items-center gap-2 rounded-2xl border border-[#C9A27C]/50 bg-[#FAF6EE] p-2.5"
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-sm font-black">
+                      5. جوائز مسار التقدم ({draft.milestones.length})
+                    </h2>
+                    <p className="text-[10.5px] font-medium text-[#755B4A]">
+                      حدّد الشرط (نقاط، كلمات، قصص، مراحل، أو مسار) والمكافأة لكل مرحلة
+                    </p>
+                  </div>
+                  {draft.milestones.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={addMilestone}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#4A3222] px-3 text-[11px] font-extrabold text-[#FAF6EE]"
                     >
-                      <img
-                        src={getEventRewardAssetSrc(ms.reward.kind)}
-                        alt=""
-                        className="col-span-1 size-7 object-contain"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        value={ms.pointsRequired}
-                        onChange={(e) =>
-                          updateMilestone(idx, {
-                            pointsRequired: Math.max(1, Number(e.target.value) || 1),
-                          })
-                        }
-                        title="النقاط المطلوبة"
-                        className="col-span-2 h-9 rounded-lg border border-[#C9A27C]/45 bg-white px-1.5 text-center text-xs font-bold tabular-nums"
-                      />
-                      <select
-                        value={ms.reward.kind}
-                        onChange={(e) => {
-                          const kind = e.target.value as EventRewardKind;
-                          updateMilestone(idx, {
-                            reward: {
-                              kind,
-                              amount: kind === "none" ? 0 : Math.max(1, ms.reward.amount || 1),
-                            },
-                          });
-                        }}
-                        className="col-span-5 h-9 rounded-lg border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
+                      <Plus className="size-3.5" />
+                      <span>إضافة</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-2.5">
+                  {draft.milestones.map((ms, idx) => {
+                    const activeMetric: EventMilestoneMetric = ms.metric || "points";
+                    const prevRewardOpt = EVENT_REWARD_OPTIONS.find((r) => r.id === ms.reward.kind);
+                    return (
+                      <div
+                        key={ms.id}
+                        className="space-y-2.5 overflow-hidden rounded-2xl border border-[#C9A27C]/50 bg-[#FAF6EE] p-3"
                       >
-                        {EVENT_REWARD_OPTIONS.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.labelAr}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        min={1}
-                        value={ms.reward.amount}
-                        onChange={(e) =>
-                          updateMilestone(idx, {
-                            reward: {
-                              ...ms.reward,
-                              amount: Math.max(1, Number(e.target.value) || 1),
-                            },
-                          })
-                        }
-                        className="col-span-2 h-9 rounded-lg border border-[#C9A27C]/45 bg-white px-1.5 text-center text-xs font-bold tabular-nums"
-                      />
-                      <input
-                        type="text"
-                        value={ms.label}
-                        onChange={(e) => updateMilestone(idx, { label: e.target.value })}
-                        placeholder="وصف"
-                        className="col-span-2 h-9 rounded-lg border border-[#C9A27C]/45 bg-white px-1.5 text-[11px] font-bold"
-                      />
-                    </div>
-                  ))}
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <img
+                              src={getEventRewardAssetSrc(ms.reward.kind)}
+                              alt=""
+                              className="size-8 shrink-0 object-contain"
+                            />
+                            <span className="text-xs font-black text-[#3B2518]">
+                              المرحلة {idx + 1}
+                            </span>
+                          </div>
+                          {draft.milestones.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeMilestone(idx)}
+                              aria-label="حذف المرحلة"
+                              className="grid size-8 shrink-0 place-items-center rounded-xl border border-red-200 bg-red-50 text-red-700 active:scale-95"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-12 gap-2">
+                          <label className="col-span-7 space-y-1">
+                            <span className="block text-[10px] font-bold text-[#755B4A]">
+                              نوع الشرط المطلوب
+                            </span>
+                            <select
+                              value={activeMetric}
+                              onChange={(e) =>
+                                updateMilestone(idx, {
+                                  metric: e.target.value as EventMilestoneMetric,
+                                })
+                              }
+                              className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
+                            >
+                              <option value="points">نقاط الحدث (XP)</option>
+                              {EVENT_METRIC_OPTIONS.map((o) => (
+                                <option key={o.id} value={o.id}>
+                                  {o.labelAr}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="col-span-5 space-y-1">
+                            <span className="block text-[10px] font-bold text-[#755B4A]">
+                              العدد المطلوب
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={10000}
+                              value={ms.pointsRequired}
+                              onChange={(e) =>
+                                updateMilestone(idx, {
+                                  pointsRequired:
+                                    e.target.value === ""
+                                      ? 1
+                                      : Math.max(1, Math.min(10000, Math.floor(Number(e.target.value) || 1))),
+                                })
+                              }
+                              className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-center text-xs font-bold tabular-nums"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-12 gap-2">
+                          <label className="col-span-8 space-y-1">
+                            <span className="block text-[10px] font-bold text-[#755B4A]">
+                              الجائزة
+                            </span>
+                            <select
+                              value={ms.reward.kind}
+                              onChange={(e) => {
+                                const kind = e.target.value as EventRewardKind;
+                                const nextOpt = EVENT_REWARD_OPTIONS.find((r) => r.id === kind);
+                                const shouldSyncLabel =
+                                  !ms.label.trim() ||
+                                  ms.label === prevRewardOpt?.shortAr ||
+                                  ms.label === prevRewardOpt?.labelAr ||
+                                  /^مرحلة\s+\d+$/.test(ms.label.trim());
+                                updateMilestone(idx, {
+                                  ...(shouldSyncLabel && nextOpt ? { label: nextOpt.shortAr } : {}),
+                                  reward: {
+                                    kind,
+                                    amount: kind === "none" ? 0 : Math.max(1, ms.reward.amount || 1),
+                                  },
+                                });
+                              }}
+                              className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
+                            >
+                              {EVENT_REWARD_OPTIONS.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.labelAr}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="col-span-4 space-y-1">
+                            <span className="block text-[10px] font-bold text-[#755B4A]">
+                              الكمية
+                            </span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={2000}
+                              disabled={ms.reward.kind === "none"}
+                              value={ms.reward.amount}
+                              onChange={(e) =>
+                                updateMilestone(idx, {
+                                  reward: {
+                                    ...ms.reward,
+                                    amount:
+                                      e.target.value === ""
+                                        ? 1
+                                        : Math.max(1, Math.min(2000, Math.floor(Number(e.target.value) || 1))),
+                                  },
+                                })
+                              }
+                              className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-center text-xs font-bold tabular-nums disabled:opacity-50"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-12 gap-2">
+                          <label className="col-span-6 space-y-1">
+                            <span className="block text-[10px] font-bold text-[#755B4A]">
+                              اسم ظاهر للجائزة
+                            </span>
+                            <input
+                              type="text"
+                              value={ms.label}
+                              onChange={(e) => updateMilestone(idx, { label: e.target.value })}
+                              placeholder="مثلاً: مفتاح عادي"
+                              className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2.5 text-[11px] font-bold"
+                            />
+                          </label>
+                          <label className="col-span-6 space-y-1">
+                            <span className="block text-[10px] font-bold text-[#755B4A]">
+                              مسار مخصّص (اختياري)
+                            </span>
+                            <select
+                              value={ms.targetPath || ""}
+                              onChange={(e) => updateMilestone(idx, { targetPath: e.target.value })}
+                              className="h-9 w-full min-w-0 rounded-xl border border-[#C9A27C]/45 bg-white px-2 text-[11px] font-bold"
+                            >
+                              <option value="">بدون تحديد مسار</option>
+                              {EVENT_ROUTE_OPTIONS.map((rt) => (
+                                <option key={rt.href} value={rt.href}>
+                                  {rt.labelAr}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
 

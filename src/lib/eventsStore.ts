@@ -148,10 +148,14 @@ export interface EventMissionConfig {
   href: string;
 }
 
+export type EventMilestoneMetric = "points" | EventMissionMetric;
+
 export interface EventMilestoneConfig {
   id: string;
+  metric?: EventMilestoneMetric;
   pointsRequired: number;
   label: string;
+  targetPath?: string;
   reward: EventRewardSpec;
 }
 
@@ -364,11 +368,11 @@ export const EVENT_REWARD_OPTIONS: Array<{
   { id: "normalKey", labelAr: "مفتاح عادي", shortAr: "مفتاح", maxSuggested: 5 },
   { id: "goldenKey", labelAr: "مفتاح ذهبي", shortAr: "ذهبي", maxSuggested: 3 },
   { id: "gem", labelAr: "جوهرة", shortAr: "جوهرة", maxSuggested: 10 },
-  { id: "cardGreen", labelAr: "بطاقة خضراء (قسيمة)", shortAr: "بطاقة خضراء", maxSuggested: 5 },
-  { id: "cardRed", labelAr: "بطاقة حمراء (قسيمة)", shortAr: "بطاقة حمراء", maxSuggested: 5 },
-  { id: "cardGold", labelAr: "بطاقة ذهبية (قسيمة)", shortAr: "بطاقة ذهبية", maxSuggested: 3 },
+  { id: "cardGreen", labelAr: "بطاقة تغيير مهمة", shortAr: "تغيير مهمة", maxSuggested: 5 },
+  { id: "cardRed", labelAr: "بطاقة مضاعفة ×1.5", shortAr: "مضاعفة ×1.5", maxSuggested: 5 },
+  { id: "cardGold", labelAr: "البطاقة الذهبية ×2", shortAr: "مضاعفة ×2", maxSuggested: 3 },
   { id: "chestStandard", labelAr: "صندوق عادي (عشوائي)", shortAr: "صندوق عادي", maxSuggested: 1 },
-  { id: "chestEpic", labelAr: "صندوق إبك (عشوائي)", shortAr: "صندوق إبك", maxSuggested: 1 },
+  { id: "chestEpic", labelAr: "صندوق مميز (عشوائي)", shortAr: "صندوق مميز", maxSuggested: 1 },
   { id: "chestGolden", labelAr: "صندوق ذهبي (عشوائي)", shortAr: "صندوق ذهبي", maxSuggested: 1 },
 ];
 
@@ -574,16 +578,24 @@ export function normalizeEventConfig(raw: Partial<AppEventConfig> & { id?: strin
       })
     : [];
 
+  const validMilestoneMetrics: EventMilestoneMetric[] = ["points", ...validMetrics];
   const milestones: EventMilestoneConfig[] = Array.isArray(raw.milestones)
     ? raw.milestones.slice(0, 5).map((ms, idx) => {
         const rewardKind =
           ms?.reward?.kind && validRewards.includes(ms.reward.kind)
             ? ms.reward.kind
             : "normalKey";
+        const metric: EventMilestoneMetric =
+          ms?.metric && validMilestoneMetrics.includes(ms.metric)
+            ? ms.metric
+            : "points";
+        const targetPath = String(ms?.targetPath ?? "").trim().slice(0, 80);
         return {
           id: safeId(ms?.id, `ms${idx + 1}`),
+          metric,
           pointsRequired: clampInt(ms?.pointsRequired, 1, 10000, (idx + 1) * 25),
           label: String(ms?.label ?? "").trim().slice(0, 60) || `مرحلة ${idx + 1}`,
+          ...(targetPath ? { targetPath } : {}),
           reward: {
             kind: rewardKind,
             amount:
@@ -973,30 +985,26 @@ function toFirestoreEventDoc(ev: AppEventConfig, isCreate: boolean) {
     eventType: ev.eventType,
     status: ev.status,
     visibility: ev.visibility,
-    ...(ev.targetUserId ? { targetUserId: ev.targetUserId } : {}),
-    ...(ev.targetEmail ? { targetEmail: ev.targetEmail } : {}),
-    ...(ev.targetUserName ? { targetUserName: ev.targetUserName } : {}),
+    targetUserId: ev.targetUserId || "",
+    targetEmail: ev.targetEmail || "",
+    targetUserName: ev.targetUserName || "",
     recurrence: ev.recurrence || "once",
-    ...(ev.dailySchedules && ev.dailySchedules.length > 0
-      ? {
-          dailySchedules: ev.dailySchedules.slice(0, 7).map((ds) => ({
-            dayNumber: ds.dayNumber,
-            title: ds.title || "",
-            missions: ds.missions.map((m) => ({
-              id: m.id,
-              title: m.title,
-              metric: m.metric,
-              target: m.target,
-              points: m.points,
-              bonusReward: { kind: m.bonusReward.kind, amount: m.bonusReward.amount },
-              href: m.href,
-            })),
-            ...(ds.bonusReward
-              ? { bonusReward: { kind: ds.bonusReward.kind, amount: ds.bonusReward.amount } }
-              : {}),
-          })),
-        }
-      : {}),
+    dailySchedules: (ev.dailySchedules || []).slice(0, 7).map((ds) => ({
+      dayNumber: ds.dayNumber,
+      title: ds.title || "",
+      missions: ds.missions.map((m) => ({
+        id: m.id,
+        title: m.title,
+        metric: m.metric,
+        target: m.target,
+        points: m.points,
+        bonusReward: { kind: m.bonusReward.kind, amount: m.bonusReward.amount },
+        href: m.href,
+      })),
+      ...(ds.bonusReward
+        ? { bonusReward: { kind: ds.bonusReward.kind, amount: ds.bonusReward.amount } }
+        : {}),
+    })),
     featured: ev.featured,
     sortOrder: ev.sortOrder,
     startsAt: ev.startsAt,
@@ -1013,7 +1021,7 @@ function toFirestoreEventDoc(ev: AppEventConfig, isCreate: boolean) {
       customFrom: ev.decor.customFrom || "",
       customTo: ev.decor.customTo || "",
       customAccent: ev.decor.customAccent || "",
-      ...(ev.decor.bannerImageUrl ? { bannerImageUrl: ev.decor.bannerImageUrl } : { bannerImageUrl: "" }),
+      bannerImageUrl: ev.decor.bannerImageUrl || "",
       badgeText: ev.decor.badgeText,
       coverAsset: ev.decor.coverAsset,
     },
@@ -1048,8 +1056,10 @@ function toFirestoreEventDoc(ev: AppEventConfig, isCreate: boolean) {
     })),
     milestones: ev.milestones.map((ms) => ({
       id: ms.id,
+      metric: ms.metric || "points",
       pointsRequired: ms.pointsRequired,
       label: ms.label,
+      ...(ms.targetPath ? { targetPath: ms.targetPath } : {}),
       reward: {
         kind: ms.reward.kind,
         amount: ms.reward.amount,
@@ -1062,6 +1072,52 @@ function toFirestoreEventDoc(ev: AppEventConfig, isCreate: boolean) {
     ...(isCreate ? { createdAt: serverTimestamp() } : {}),
     updatedAt: serverTimestamp(),
   };
+}
+
+const UNSYNCED_EVENTS_KEY = "nearfa-app-events-unsynced-v1";
+
+function readUnsyncedEventIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(UNSYNCED_EVENTS_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function setEventUnsynced(eventId: string, unsynced: boolean): void {
+  try {
+    const ids = readUnsyncedEventIds();
+    if (unsynced) ids.add(eventId);
+    else ids.delete(eventId);
+    localStorage.setItem(UNSYNCED_EVENTS_KEY, JSON.stringify(Array.from(ids)));
+  } catch {
+    // ignore
+  }
+}
+
+export function getUnsyncedEventIds(): string[] {
+  return Array.from(readUnsyncedEventIds());
+}
+
+function formatCloudErrorAr(err: unknown): string {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code?: unknown }).code)
+      : "";
+  if (code === "permission-denied") {
+    return "تم رفض الحفظ من قواعد Firestore (تحقّق من صلاحيات المطوّر أو قواعد الأمان).";
+  }
+  if (code === "invalid-argument") {
+    return "بيانات الحدث تحتوي على حقل غير صالح في Firestore.";
+  }
+  if (isFirestoreQuotaExceeded(err)) {
+    return "تم بلوغ حد القراءة/الكتابة المؤقت في Firestore.";
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return msg ? `تعذرت المزامنة السحابية: ${msg.slice(0, 120)}` : "تعذرت المزامنة السحابية.";
 }
 
 export async function listAppEvents(
@@ -1077,17 +1133,30 @@ export async function listAppEvents(
 
   try {
     const snap = await getDocs(collection(db, APP_EVENTS_COLLECTION));
-    const list: AppEventConfig[] = [];
+    const cloudList: AppEventConfig[] = [];
+    const cloudIds = new Set<string>();
     snap.forEach((d) => {
       const data = d.data() as Partial<AppEventConfig>;
       const normalized = normalizeEventConfig({ ...data, id: d.id });
+      cloudIds.add(normalized.id);
       if (isDev || isEventVisibleToUser(normalized, user)) {
-        list.push(normalized);
+        cloudList.push(normalized);
       }
     });
-    list.sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
-    writeCachedEvents(list);
-    return { events: list, source: "cloud" };
+
+    // Preserve any locally-saved events that have not yet synced to Firestore so they NEVER disappear
+    const unsynced = readUnsyncedEventIds();
+    if (isDev && unsynced.size > 0) {
+      for (const localEv of readCachedEvents()) {
+        if (unsynced.has(localEv.id) && !cloudIds.has(localEv.id)) {
+          cloudList.push(localEv);
+        }
+      }
+    }
+
+    cloudList.sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+    writeCachedEvents(cloudList);
+    return { events: cloudList, source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) {
       markFirestoreQuotaExceeded();
@@ -1099,7 +1168,7 @@ export async function listAppEvents(
 export async function saveAppEvent(
   user: AuthUser | null,
   input: AppEventConfig,
-): Promise<{ event: AppEventConfig; source: "cloud" | "local" }> {
+): Promise<{ event: AppEventConfig; source: "cloud" | "local"; errorMessage?: string }> {
   if (!isDeveloperAdmin(user)) {
     throw new Error("هذه الصلاحية مخصصة لمطوّر التطبيق فقط.");
   }
@@ -1119,23 +1188,55 @@ export async function saveAppEvent(
     ...readCachedEvents().filter((e) => e.id !== normalized.id),
   ].sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
   writeCachedEvents(nextLocal);
+  setEventUnsynced(normalized.id, true);
   emitEventsChange();
 
-  if (!canUseFirestore()) {
-    return { event: normalized, source: "local" };
+  if (!db) {
+    return { event: normalized, source: "local", errorMessage: "اتصال قاعدة البيانات غير مفعّل." };
+  }
+  if (!auth?.currentUser) {
+    return { event: normalized, source: "local", errorMessage: "سجّل دخولك بحساب المطوّر للمزامنة السحابية." };
+  }
+  if (isFirestoreQuotaCooldownActive()) {
+    return { event: normalized, source: "local", errorMessage: "تم بلوغ حد Firestore المؤقت — سيتزامن لاحقاً." };
   }
 
   try {
     const ref = doc(db, APP_EVENTS_COLLECTION, normalized.id);
     const snap = await getDoc(ref);
-    await setDoc(ref, toFirestoreEventDoc(normalized, !snap.exists()), { merge: false });
+    if (snap.exists()) {
+      const serverData = snap.data() as Partial<AppEventConfig>;
+      const mergedEv = normalizeEventConfig({
+        ...normalized,
+        createdBy:
+          typeof serverData.createdBy === "string" && serverData.createdBy
+            ? serverData.createdBy
+            : normalized.createdBy,
+        createdAtMs:
+          typeof serverData.createdAtMs === "number" && serverData.createdAtMs >= 0
+            ? Math.floor(serverData.createdAtMs)
+            : normalized.createdAtMs,
+      });
+      await setDoc(ref, toFirestoreEventDoc(mergedEv, false), { merge: true });
+      setEventUnsynced(mergedEv.id, false);
+      const updatedLocal = [
+        mergedEv,
+        ...readCachedEvents().filter((e) => e.id !== mergedEv.id),
+      ].sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+      writeCachedEvents(updatedLocal);
+      emitEventsChange();
+      return { event: mergedEv, source: "cloud" };
+    }
+
+    await setDoc(ref, toFirestoreEventDoc(normalized, true), { merge: false });
+    setEventUnsynced(normalized.id, false);
     return { event: normalized, source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) {
       markFirestoreQuotaExceeded();
     }
     console.warn("Event cloud save fallback to local cache:", err);
-    return { event: normalized, source: "local" };
+    return { event: normalized, source: "local", errorMessage: formatCloudErrorAr(err) };
   }
 }
 
@@ -1148,6 +1249,7 @@ export async function deleteAppEvent(
   }
   const nextLocal = readCachedEvents().filter((e) => e.id !== eventId);
   writeCachedEvents(nextLocal);
+  setEventUnsynced(eventId, false);
   emitEventsChange();
 
   if (!canUseFirestore()) {
@@ -1496,13 +1598,22 @@ export async function claimEventMilestone(
   user: AuthUser | null,
   ev: AppEventConfig,
   milestone: EventMilestoneConfig,
+  summary?: LearningSummary,
 ): Promise<{ progress: UserEventProgress; granted: GrantedRewardSummary }> {
   const current = await loadUserEventProgress(user, ev.id);
   if (current.claimedMilestoneIds.includes(milestone.id)) {
     throw new Error("تم استلام هذه المكافأة بالفعل.");
   }
-  if (current.earnedEventPoints < milestone.pointsRequired) {
-    throw new Error("لم تصل إلى النقاط المطلوبة بعد.");
+  const metric = milestone.metric || "points";
+  if (metric === "points") {
+    if (current.earnedEventPoints < milestone.pointsRequired) {
+      throw new Error("لم تصل إلى النقاط المطلوبة بعد.");
+    }
+  } else if (summary) {
+    const val = computeEventMetricValue(metric, summary, current.checkins);
+    if (val < milestone.pointsRequired) {
+      throw new Error("لم تكمل المطلوب لهذه المرحلة بعد.");
+    }
   }
 
   const granted = grantEventRewardNow(milestone.reward);

@@ -366,10 +366,10 @@ function buildReward(parts: {
   if (mysteryTier) {
     const label =
       mysteryTier === "golden"
-        ? "الصندوق الذهبي"
+        ? "صندوق ذهبي"
         : mysteryTier === "epic"
-          ? "الصندوق الإبك"
-          : "الصندوق العادي";
+          ? "صندوق مميز"
+          : "صندوق عادي";
     longParts.push(label);
     shortParts.push(label);
   }
@@ -412,26 +412,26 @@ function buildReward(parts: {
   if (goldBoostCharges > 0) {
     longParts.push(
       goldBoostCharges === 1
-        ? "بطاقة صينية ذهبية (×2)"
-        : `${goldBoostCharges} بطاقات صينية ذهبية (×2)`,
+        ? "البطاقة الذهبية (×2)"
+        : `${goldBoostCharges} بطاقات ذهبية (×2)`,
     );
-    shortParts.push(`+${goldBoostCharges} بطاقة ذهبية`);
+    shortParts.push(`+${goldBoostCharges} مضاعفة ×2`);
   }
   if (boostCharges > 0) {
     longParts.push(
       boostCharges === 1
-        ? "بطاقة صينية حمراء (×1.5)"
-        : `${boostCharges} بطاقات صينية حمراء (×1.5)`,
+        ? "بطاقة مضاعفة (×1.5)"
+        : `${boostCharges} بطاقات مضاعفة (×1.5)`,
     );
-    shortParts.push(`+${boostCharges} بطاقة حمراء`);
+    shortParts.push(`+${boostCharges} مضاعفة ×1.5`);
   }
   if (rerollCharges > 0) {
     longParts.push(
       rerollCharges === 1
-        ? "بطاقة صينية خضراء"
-        : `${rerollCharges} بطاقات صينية خضراء`,
+        ? "بطاقة تغيير مهمة"
+        : `${rerollCharges} بطاقات تغيير مهمة`,
     );
-    shortParts.push(`+${rerollCharges} بطاقة خضراء`);
+    shortParts.push(`+${rerollCharges} تغيير مهمة`);
   }
   if (xp > 0) {
     const f = xp.toLocaleString("en-US");
@@ -494,8 +494,8 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 4,
     requiredPoints: 500,
-    titleAr: "بطاقة خضراء",
-    subtitleAr: "تبديل مهمة أو +40 ن",
+    titleAr: "بطاقة تغيير مهمة",
+    subtitleAr: "بدّل أي مهمة أو +40 XP",
     reward: buildReward({ rerollCharges: 1 }),
   },
   {
@@ -529,8 +529,8 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 6,
     requiredPoints: 860,
-    titleAr: "بطاقة حمراء",
-    subtitleAr: "مضاعفة ×1.5",
+    titleAr: "بطاقة مضاعفة ×1.5",
+    subtitleAr: "ضاعف نقاط مهمتك",
     reward: buildReward({ boostCharges: 1 }),
   },
   {
@@ -566,8 +566,8 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 11,
     requiredPoints: 1980,
-    titleAr: "بطاقة خضراء",
-    subtitleAr: "تبديل مهمة أو +40 ن",
+    titleAr: "بطاقة تغيير مهمة",
+    subtitleAr: "بدّل أي مهمة أو +40 XP",
     reward: buildReward({ rerollCharges: 1 }),
   },
   {
@@ -580,8 +580,8 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 13,
     requiredPoints: 2470,
-    titleAr: "بطاقة حمراء",
-    subtitleAr: "مضاعفة ×1.5",
+    titleAr: "بطاقة مضاعفة ×1.5",
+    subtitleAr: "ضاعف نقاط مهمتك",
     reward: buildReward({ boostCharges: 1 }),
   },
   {
@@ -630,8 +630,8 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 17,
     requiredPoints: 3510,
-    titleAr: "بطاقة ذهبية",
-    subtitleAr: "مضاعفة ×2",
+    titleAr: "البطاقة الذهبية ×2",
+    subtitleAr: "مضاعفة كاملة لنقاط المهمة",
     reward: buildReward({ goldBoostCharges: 1 }),
   },
   {
@@ -644,14 +644,14 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 19,
     requiredPoints: 4050,
-    titleAr: "بطاقة خضراء",
-    subtitleAr: "تبديل مهمة أو +40 ن",
+    titleAr: "بطاقة تغيير مهمة",
+    subtitleAr: "بدّل أي مهمة أو +40 XP",
     reward: buildReward({ rerollCharges: 1 }),
   },
   {
     tier: 20,
     requiredPoints: 4325,
-    titleAr: "الصندوق الإبك",
+    titleAr: "صندوق مميز",
     subtitleAr: "٥ جواهر · ٥ مفاتيح · 500 XP",
     reward: buildReward({ mysteryTier: "epic" }),
     isMilestone: true,
@@ -673,15 +673,15 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 23,
     requiredPoints: 5000,
-    titleAr: "بطاقة حمراء",
-    subtitleAr: "مضاعفة ×1.5",
+    titleAr: "بطاقة مضاعفة ×1.5",
+    subtitleAr: "ضاعف نقاط مهمتك",
     reward: buildReward({ boostCharges: 1 }),
   },
   {
     tier: 24,
     requiredPoints: 5225,
-    titleAr: "بطاقة خضراء",
-    subtitleAr: "تبديل مهمة أو +40 ن",
+    titleAr: "بطاقة تغيير مهمة",
+    subtitleAr: "بدّل أي مهمة أو +40 XP",
     reward: buildReward({ rerollCharges: 1 }),
   },
   {
@@ -709,8 +709,8 @@ export const NIR_PASS_TIERS: NirPassTierDef[] = [
   {
     tier: 28,
     requiredPoints: 6020,
-    titleAr: "بطاقة ذهبية",
-    subtitleAr: "مضاعفة ×2",
+    titleAr: "البطاقة الذهبية ×2",
+    subtitleAr: "مضاعفة كاملة لنقاط المهمة",
     reward: buildReward({ goldBoostCharges: 1 }),
   },
   {
