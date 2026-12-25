@@ -1116,5 +1116,102 @@ service cloud.firestore {
         allow delete: if isValidId(broadcastId) && isValidId(userId) && isPrimaryAdmin();
       }
     }
+
+    function isValidAppEvent(data, eventId) {
+      return data.keys().hasAll([
+          'id', 'title', 'subtitle', 'eventType', 'status', 'visibility',
+          'featured', 'sortOrder', 'startsAt', 'endsAt', 'theme', 'decor',
+          'missions', 'milestones', 'createdBy', 'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'subtitle', 'eventType', 'status', 'visibility',
+          'featured', 'sortOrder', 'startsAt', 'endsAt', 'theme', 'decor',
+          'missions', 'milestones', 'devNotes', 'createdBy', 'createdAtMs',
+          'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id == eventId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.subtitle is string && data.subtitle.size() <= 280
+        && data.eventType in ['global', 'daily', 'weekly', 'monthly', 'special', 'coop', 'goal']
+        && data.status in ['draft', 'published', 'paused']
+        && data.visibility in ['dev_only', 'all']
+        && data.featured is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.startsAt is int && data.startsAt >= 0
+        && data.endsAt is int && data.endsAt > data.startsAt
+        && data.theme in ['terracotta', 'jade', 'amber', 'espresso', 'plum', 'midnight']
+        && data.decor is map
+        && data.decor.keys().hasOnly([
+          'clouds', 'lanterns', 'shimmer', 'mascot', 'stars', 'ribbon',
+          'bannerStyle', 'customFrom', 'customTo', 'customAccent',
+          'badgeText', 'coverAsset'
+        ])
+        && data.missions is list && data.missions.size() <= 12
+        && data.milestones is list && data.milestones.size() <= 5
+        && (!('devNotes' in data) || (data.devNotes is string && data.devNotes.size() <= 500))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0;
+    }
+
+    function isValidAppEventProgress(data, eventId, userId) {
+      return data.keys().hasAll([
+          'eventId', 'userId', 'joinedAt', 'checkins',
+          'claimedMissionIds', 'claimedMilestoneIds', 'earnedEventPoints', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eventId', 'userId', 'joinedAt', 'checkins',
+          'claimedMissionIds', 'claimedMilestoneIds', 'earnedEventPoints', 'updatedAt'
+        ])
+        && data.eventId == eventId
+        && data.userId == userId
+        && data.joinedAt is int && data.joinedAt >= 0
+        && data.checkins is int && data.checkins >= 0 && data.checkins <= 10000
+        && data.claimedMissionIds is list && data.claimedMissionIds.size() <= 20
+        && data.claimedMilestoneIds is list && data.claimedMilestoneIds.size() <= 10
+        && data.earnedEventPoints is int && data.earnedEventPoints >= 0 && data.earnedEventPoints <= 100000
+        && data.updatedAt == request.time;
+    }
+
+    match /app_events/{eventId} {
+      allow get: if isValidId(eventId) && (
+        isAdmin() || (existing().status == 'published' && existing().visibility == 'all')
+      );
+      allow list: if isAdmin() || (
+        existing().status == 'published' && existing().visibility == 'all'
+      );
+      allow create: if isAdmin()
+        && isValidId(eventId)
+        && isValidAppEvent(incoming(), eventId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(eventId)
+        && isValidAppEvent(incoming(), eventId)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(eventId) && isAdmin();
+
+      match /progress/{userId} {
+        allow get: if isValidId(eventId) && isValidId(userId) && (
+          isAdmin() || (isSignedIn() && request.auth.uid == userId)
+        );
+        allow list: if isValidId(eventId) && isAdmin();
+        allow create, update: if isValidId(eventId)
+          && isValidId(userId)
+          && isSignedIn()
+          && request.auth.uid == userId
+          && isValidAppEventProgress(incoming(), eventId, userId)
+          && exists(/databases/$(database)/documents/app_events/$(eventId))
+          && (
+            isAdmin() || (
+              get(/databases/$(database)/documents/app_events/$(eventId)).data.status == 'published'
+              && get(/databases/$(database)/documents/app_events/$(eventId)).data.visibility == 'all'
+            )
+          );
+        allow delete: if isValidId(eventId) && isValidId(userId) && isAdmin();
+      }
+    }
   }
 }

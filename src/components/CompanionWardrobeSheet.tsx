@@ -30,6 +30,7 @@ import {
   useCompanionAppearance,
   type CompanionAppearanceConfig,
 } from "../lib/companionAppearance";
+import { isReportsOnlyModerator } from "../lib/communityStories";
 import { checkIsModeratorAdmin } from "../lib/moderationAdmin";
 import type { NiMood } from "../lib/niCompanion";
 import { usePrefs } from "../lib/prefs";
@@ -85,6 +86,10 @@ export function CompanionWardrobeSheet({
   useEffect(() => {
     if (!open) return;
     void refreshCustomCosmeticsFromServer();
+    if (isReportsOnlyModerator(user)) {
+      setIsAdmin(true);
+      return;
+    }
     void checkIsModeratorAdmin(user).then(setIsAdmin);
   }, [open, user]);
 

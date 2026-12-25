@@ -212,6 +212,7 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
   if (clean.startsWith("/school/lesson/")) return "/school/lesson";
   if (clean.startsWith("/places/")) return "/places/detail";
   if (clean.startsWith("/movies/")) return "/movies/detail";
+  if (clean.startsWith("/events/")) return "/events";
   if (clean.startsWith("/speaking-videos/")) return "/speaking-videos/detail";
   return null;
 }

@@ -1466,63 +1466,17 @@ export function HomePage() {
               </div>
             )}
 
-            {isDev && (
-              <Link
-                to="/nir-pass"
-                onMouseEnter={() => prefetchRoute("/nir-pass")}
-                aria-label="القسائم"
-                className="keep-cream-ink inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 text-[10.5px] font-extrabold tabular-nums text-[#3B2518] transition hover:border-[#9E6E46]"
-              >
-                <img
-                  src={REWARD_ASSETS.cardRed}
-                  alt="القسائم"
-                  className="h-3.5 w-auto object-contain"
-                />
-                <span>{stageKeys.vouchers ?? 0}</span>
-              </Link>
-            )}
-
-            {isDev ? (
-              <Link
-                to="/nir-pass"
-                onMouseEnter={() => prefetchRoute("/nir-pass")}
-                aria-label="الجواهر"
-                className="keep-cream-ink inline-flex h-8 items-center gap-1 rounded-full border border-[#0E5A8A]/25 bg-[#EFF7FC] px-2 text-[10.5px] font-extrabold tabular-nums text-[#0E5A8A] transition hover:border-[#0E5A8A]/50"
-              >
-                <img
-                  src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
-                  alt="الجواهر"
-                  className="size-4 object-contain"
-                />
-                <span className="text-[#0E5A8A]">{stageKeys.gems}</span>
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={() => toast.info("قريباً · سيتم فتح متجر الجواهر قريباً")}
-                aria-label="الجواهر"
-                className="keep-cream-ink inline-flex h-8 items-center gap-1 rounded-full border border-[#0E5A8A]/25 bg-[#EFF7FC] px-2 text-[10.5px] font-extrabold tabular-nums text-[#0E5A8A] transition hover:border-[#0E5A8A]/50 active:scale-95"
-              >
-                <img
-                  src={assetUrl("/assets/aistudio/1798115625759_cd0aa159.png")}
-                  alt="الجواهر"
-                  className="size-4 object-contain"
-                />
-                <span className="text-[#0E5A8A]">{stageKeys.gems}</span>
-              </button>
-            )}
-
-            <Link
-              to="/settings?open=langs"
-              onMouseEnter={() => prefetchRoute("/settings")}
-              aria-label="تغيير اللغة"
-              className="keep-cream-ink inline-flex h-8 max-w-[108px] items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3]/95 px-2.5 text-[10.5px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46]/65 active:scale-95 whitespace-nowrap"
+            <button
+              type="button"
+              onClick={() => toast.info("قريباً · سيتم إطلاق المتجر قريباً")}
+              aria-label="متجر قريباً"
+              className="keep-cream-ink inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3] px-3 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46] active:scale-95 whitespace-nowrap"
             >
-              <span aria-hidden="true" className="text-xs leading-none">
-                {langInfo.flag}
+              <span aria-hidden="true" className="text-[12px] leading-none">
+                🛍️
               </span>
-              <span className="truncate">{activeLangName}</span>
-            </Link>
+              <span>متجر · قريباً</span>
+            </button>
             <NotificationsBell />
           </div>
         </header>
@@ -1533,10 +1487,21 @@ export function HomePage() {
           style={{ "--stagger-idx": 1 } as React.CSSProperties}
           className="stagger-in mb-5"
         >
-          <div className="mb-2 flex items-center justify-between px-0.5">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-0.5">
             <h1 className="font-display text-[15px] font-extrabold tracking-tight text-[#3B2518]">
               لوحة التحكم ومسار اليوم
             </h1>
+            <Link
+              to="/settings?open=langs"
+              onMouseEnter={() => prefetchRoute("/settings")}
+              aria-label="تغيير اللغة التي تتعلمها"
+              className="keep-cream-ink inline-flex h-8 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3]/95 px-3 text-[11px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#4A3222] active:scale-95 whitespace-nowrap"
+            >
+              <span aria-hidden="true" className="text-xs leading-none">
+                {langInfo.flag}
+              </span>
+              <span>{activeLangName}</span>
+            </Link>
           </div>
 
           <GreetingsHeroCarousel

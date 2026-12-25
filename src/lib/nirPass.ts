@@ -1923,7 +1923,7 @@ export function rerollDailyMission(slotIdx: number): RerollMissionResult {
 
 // ---------- Mystery Chests & Endless Legend Vault ----------
 
-function rollMysteryChestLoot(
+export function rollMysteryChestLoot(
   tierOrVault: MysteryChestTier | "legend_vault",
   _keysCurrent: number,
 ): ChestLootOutcome {

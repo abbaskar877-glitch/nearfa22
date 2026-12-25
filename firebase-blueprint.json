@@ -1125,6 +1125,58 @@
         "city", "region", "timezone", "locationSource", "permissionState",
         "currentPath", "learningLang", "deviceType", "dateKey", "lastSeenMs", "updatedAt"
       ]
+    },
+    "AppEvent": {
+      "title": "AppEvent",
+      "description": "Developer-managed live or scheduled app event with customizable theme, decorative touches, missions, and milestone rewards.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 280 },
+        "eventType": { "type": "string", "enum": ["daily", "weekly", "monthly", "special", "coop", "goal"] },
+        "status": { "type": "string", "enum": ["draft", "published", "paused"] },
+        "visibility": { "type": "string", "enum": ["dev_only", "all"] },
+        "featured": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "startsAt": { "type": "integer" },
+        "endsAt": { "type": "integer" },
+        "theme": { "type": "string", "enum": ["terracotta", "jade", "amber", "espresso", "plum", "midnight"] },
+        "decor": { "type": "object" },
+        "missions": { "type": "array" },
+        "milestones": { "type": "array" },
+        "devNotes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "title", "subtitle", "eventType", "status", "visibility",
+        "featured", "sortOrder", "startsAt", "endsAt", "theme", "decor",
+        "missions", "milestones", "createdBy", "createdAtMs", "updatedAtMs",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "AppEventProgress": {
+      "title": "AppEventProgress",
+      "description": "Per-user event participation, check-in count, claimed missions, and claimed milestone rewards.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "joinedAt": { "type": "integer" },
+        "checkins": { "type": "integer" },
+        "claimedMissionIds": { "type": "array" },
+        "claimedMilestoneIds": { "type": "array" },
+        "earnedEventPoints": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventId", "userId", "joinedAt", "checkins",
+        "claimedMissionIds", "claimedMilestoneIds", "earnedEventPoints", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1235,6 +1287,14 @@
     "/live_presence/{userId}": {
       "schema": { "$ref": "#/entities/LiveUserPresence" },
       "description": "Live user online status and geolocation metadata; writable only by owner and listable exclusively by verified developer admins."
+    },
+    "/app_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AppEvent" },
+      "description": "Developer-managed events; admins can manage all events, while non-admins can only read published events with visibility set to 'all'."
+    },
+    "/app_events/{eventId}/progress/{userId}": {
+      "schema": { "$ref": "#/entities/AppEventProgress" },
+      "description": "Owner-scoped participation progress and claimed missions/milestones for an event."
     }
   }
 }

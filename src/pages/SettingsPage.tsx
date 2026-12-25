@@ -486,6 +486,12 @@ export function SettingsPage() {
             value={modChatUnread > 0 ? `${modChatUnread} رسالة جديدة` : "قناة مباشرة"}
             onClick={() => setSheet("dev-mod-chat")}
           />
+          <SettingsRow
+            icon={<Palette className="text-primary" />}
+            label="خزانة تخصيص نا وني"
+            value="الشعر، القبعات، الأزياء"
+            onClick={() => setWardrobeOpen(true)}
+          />
         </SettingsGroup>
       )}
 
@@ -1417,7 +1423,7 @@ export function SettingsPage() {
       {sheet === "reports-only" && reportsOnlyMod && (
         <StoryReportsOnlySheet onClose={() => setSheet(null)} />
       )}
-      {isSupportAdmin && wardrobeOpen && (
+      {(isSupportAdmin || reportsOnlyMod) && wardrobeOpen && (
         <Suspense fallback={null}>
           <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
         </Suspense>

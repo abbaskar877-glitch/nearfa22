@@ -3773,3 +3773,66 @@ html, body {
   color: #faf6ee !important;
 }
 
+/* Subtle warm shimmer for the Events tab & featured event accents */
+@keyframes nearfa-events-sheen {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.72;
+  }
+  58% {
+    transform: translate3d(165%, 0, 0) skewX(-18deg);
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(165%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.events-shimmer {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.events-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: -12% auto -12% 0;
+  width: 52%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 240, 200, 0) 0%,
+    rgba(255, 224, 150, 0.28) 42%,
+    rgba(255, 248, 220, 0.56) 50%,
+    rgba(255, 224, 150, 0.24) 58%,
+    rgba(255, 240, 200, 0) 100%
+  );
+  transform: translate3d(-135%, 0, 0) skewX(-18deg);
+  animation: nearfa-events-sheen 4.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.events-shimmer-soft::after {
+  animation-duration: 5.8s;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 244, 214, 0) 0%,
+    rgba(255, 232, 178, 0.16) 45%,
+    rgba(255, 248, 226, 0.28) 50%,
+    rgba(255, 232, 178, 0.16) 55%,
+    rgba(255, 244, 214, 0) 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .events-shimmer::after {
+    animation: none;
+    opacity: 0;
+  }
+}

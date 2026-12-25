@@ -1,0 +1,1160 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  serverTimestamp,
+  setDoc,
+} from "firebase/firestore";
+import type { LearningSummary } from "./achievements";
+import type { AuthUser } from "./auth";
+import { isDeveloperAdmin } from "./communityStories";
+import {
+  auth,
+  db,
+  isFirestoreQuotaCooldownActive,
+  isFirestoreQuotaExceeded,
+  markFirestoreQuotaExceeded,
+} from "./firebase";
+import { addAccountBonusXp } from "./levelSystem";
+import { rollMysteryChestLoot, type ChestLootOutcome } from "./nirPass";
+import { REWARD_ASSETS } from "./rewardAssets";
+import {
+  addGems,
+  addGoldenKeys,
+  addNormalKeys,
+  addVouchers,
+  readAndSyncStageKeys,
+} from "./stageKeys";
+
+export const APP_EVENTS_COLLECTION = "app_events";
+export const APP_EVENTS_CHANGE_EVENT = "nearfa-app-events-change";
+
+const EVENTS_CACHE_KEY = "nearfa-app-events-cache-v1";
+const EVENTS_PROGRESS_CACHE_KEY = "nearfa-app-events-progress-v1";
+const GEM_ASSET = "/assets/aistudio/1798115625759_cd0aa159.png";
+
+export type EventCategory =
+  | "daily"
+  | "weekly"
+  | "monthly"
+  | "special"
+  | "global"
+  | "coop"
+  | "goal";
+
+export type EventBannerStyle =
+  | "classic"
+  | "royal_arch"
+  | "editorial"
+  | "diagonal_glow"
+  | "minimal"
+  | "night_stars";
+
+export type EventStatus = "draft" | "published" | "paused";
+export type EventVisibility = "dev_only" | "all";
+
+export type EventThemeId =
+  | "terracotta"
+  | "jade"
+  | "amber"
+  | "espresso"
+  | "plum"
+  | "midnight";
+
+export type EventRewardKind =
+  | "none"
+  | "xp"
+  | "normalKey"
+  | "goldenKey"
+  | "gem"
+  | "cardGreen"
+  | "cardRed"
+  | "cardGold"
+  | "chestStandard"
+  | "chestEpic"
+  | "chestGolden";
+
+export type EventCoverAssetId =
+  | "cardGreen"
+  | "cardRed"
+  | "cardGold"
+  | "keyNormal"
+  | "keyGolden"
+  | "chestStandard"
+  | "chestEpic"
+  | "chestGolden"
+  | "xpBadge"
+  | "gem";
+
+export type EventMissionMetric =
+  | "xp"
+  | "tasks"
+  | "words"
+  | "reviews"
+  | "stories"
+  | "streak"
+  | "checkin"
+  | "stages";
+
+export interface EventRewardSpec {
+  kind: EventRewardKind;
+  amount: number;
+}
+
+export interface EventDecorConfig {
+  clouds: boolean;
+  lanterns: boolean;
+  shimmer: boolean;
+  mascot: boolean;
+  stars?: boolean;
+  ribbon?: boolean;
+  bannerStyle?: EventBannerStyle;
+  customFrom?: string;
+  customTo?: string;
+  customAccent?: string;
+  badgeText: string;
+  coverAsset: EventCoverAssetId;
+}
+
+export interface EventMissionConfig {
+  id: string;
+  title: string;
+  metric: EventMissionMetric;
+  target: number;
+  points: number;
+  bonusReward: EventRewardSpec;
+  href: string;
+}
+
+export interface EventMilestoneConfig {
+  id: string;
+  pointsRequired: number;
+  label: string;
+  reward: EventRewardSpec;
+}
+
+export interface AppEventConfig {
+  id: string;
+  title: string;
+  subtitle: string;
+  eventType: EventCategory;
+  status: EventStatus;
+  visibility: EventVisibility;
+  featured: boolean;
+  sortOrder: number;
+  startsAt: number;
+  endsAt: number;
+  theme: EventThemeId;
+  decor: EventDecorConfig;
+  missions: EventMissionConfig[];
+  milestones: EventMilestoneConfig[];
+  devNotes: string;
+  createdBy: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface UserEventProgress {
+  eventId: string;
+  userId: string;
+  joinedAt: number;
+  checkins: number;
+  claimedMissionIds: string[];
+  claimedMilestoneIds: string[];
+  earnedEventPoints: number;
+  updatedAtMs: number;
+}
+
+export interface EventThemePalette {
+  id: EventThemeId;
+  labelAr: string;
+  from: string;
+  via: string;
+  to: string;
+  accent: string;
+  accentSoft: string;
+  border: string;
+  cloudFill: string;
+  text: string;
+  chipBg: string;
+}
+
+export const EVENT_THEME_PALETTES: Record<EventThemeId, EventThemePalette> = {
+  terracotta: {
+    id: "terracotta",
+    labelAr: "قرميدي دافئ",
+    from: "#8D4325",
+    via: "#A85630",
+    to: "#6E2F1A",
+    accent: "#F3C37A",
+    accentSoft: "#FCEBD0",
+    border: "rgba(243, 195, 122, 0.42)",
+    cloudFill: "rgba(248, 224, 190, 0.22)",
+    text: "#FFF8EC",
+    chipBg: "rgba(42, 18, 10, 0.44)",
+  },
+  jade: {
+    id: "jade",
+    labelAr: "زمردي هادئ",
+    from: "#1E5B4C",
+    via: "#2D7764",
+    to: "#143F34",
+    accent: "#EAD08C",
+    accentSoft: "#E6F4EE",
+    border: "rgba(234, 208, 140, 0.38)",
+    cloudFill: "rgba(222, 246, 236, 0.19)",
+    text: "#F5FBF8",
+    chipBg: "rgba(12, 39, 32, 0.46)",
+  },
+  amber: {
+    id: "amber",
+    labelAr: "عسلي ذهبي",
+    from: "#9B621D",
+    via: "#BD7B29",
+    to: "#6E4212",
+    accent: "#FFF0C2",
+    accentSoft: "#FDF4DD",
+    border: "rgba(255, 240, 194, 0.42)",
+    cloudFill: "rgba(255, 242, 205, 0.22)",
+    text: "#FFFBF0",
+    chipBg: "rgba(56, 31, 6, 0.42)",
+  },
+  espresso: {
+    id: "espresso",
+    labelAr: "قهوة فاخرة",
+    from: "#3D2618",
+    via: "#5A3823",
+    to: "#28170E",
+    accent: "#E8B67A",
+    accentSoft: "#F3E6D3",
+    border: "rgba(232, 182, 122, 0.38)",
+    cloudFill: "rgba(232, 182, 122, 0.16)",
+    text: "#FAF6EE",
+    chipBg: "rgba(20, 11, 6, 0.52)",
+  },
+  plum: {
+    id: "plum",
+    labelAr: "توتي ملكي",
+    from: "#5B2A4A",
+    via: "#7B3A63",
+    to: "#3B1A30",
+    accent: "#F3C9A2",
+    accentSoft: "#F8E9F1",
+    border: "rgba(243, 201, 162, 0.36)",
+    cloudFill: "rgba(250, 224, 238, 0.16)",
+    text: "#FDF5FA",
+    chipBg: "rgba(33, 12, 26, 0.48)",
+  },
+  midnight: {
+    id: "midnight",
+    labelAr: "كحلي ليلي",
+    from: "#1F2E4A",
+    via: "#2D4268",
+    to: "#141F33",
+    accent: "#F2C97D",
+    accentSoft: "#E6ECF7",
+    border: "rgba(242, 201, 125, 0.36)",
+    cloudFill: "rgba(218, 232, 255, 0.15)",
+    text: "#F5F8FD",
+    chipBg: "rgba(10, 18, 32, 0.52)",
+  },
+};
+
+export const EVENT_CATEGORY_META: Record<
+  EventCategory,
+  { labelAr: string; shortAr: string }
+> = {
+  global: { labelAr: "حدث عالمي", shortAr: "عالمي" },
+  daily: { labelAr: "حدث يومي", shortAr: "يومي" },
+  weekly: { labelAr: "حدث أسبوعي", shortAr: "أسبوعي" },
+  monthly: { labelAr: "حدث شهري", shortAr: "شهري" },
+  special: { labelAr: "موسمي خاص", shortAr: "خاص" },
+  coop: { labelAr: "تحدّي جماعي", shortAr: "جماعي" },
+  goal: { labelAr: "هدف تعليمي", shortAr: "هدف" },
+};
+
+export const EVENT_BANNER_STYLE_OPTIONS: Array<{
+  id: EventBannerStyle;
+  labelAr: string;
+}> = [
+  { id: "classic", labelAr: "دافئ منحني" },
+  { id: "royal_arch", labelAr: "قوس ملكي" },
+  { id: "editorial", labelAr: "تحريري هادئ" },
+  { id: "diagonal_glow", labelAr: "توهّج مائل" },
+  { id: "minimal", labelAr: "أنيق بسيط" },
+  { id: "night_stars", labelAr: "سماء ونجوم" },
+];
+
+export const EVENT_METRIC_OPTIONS: Array<{
+  id: EventMissionMetric;
+  labelAr: string;
+  unitAr: string;
+  defaultHref: string;
+}> = [
+  { id: "stories", labelAr: "قراءة قصص", unitAr: "قصة", defaultHref: "/stories" },
+  { id: "words", labelAr: "تعلّم مفردات", unitAr: "كلمة", defaultHref: "/words" },
+  { id: "reviews", labelAr: "مراجعة ذكية", unitAr: "مراجعة", defaultHref: "/review" },
+  { id: "tasks", labelAr: "إنجاز مهام", unitAr: "مهمة", defaultHref: "/learn" },
+  { id: "stages", labelAr: "إكمال مراحل", unitAr: "مرحلة", defaultHref: "/learn" },
+  { id: "xp", labelAr: "جمع نقاط خبرة", unitAr: "XP", defaultHref: "/learn" },
+  { id: "streak", labelAr: "أيام متتالية", unitAr: "يوم", defaultHref: "/learn" },
+  { id: "checkin", labelAr: "تسجيل حضور بالحدث", unitAr: "مرة", defaultHref: "/events" },
+];
+
+export const EVENT_ROUTE_OPTIONS: Array<{ href: string; labelAr: string }> = [
+  { href: "/stories", labelAr: "القصص" },
+  { href: "/stories-path", labelAr: "مسار القصص" },
+  { href: "/words", labelAr: "المفردات" },
+  { href: "/words?tab=sentences", labelAr: "الجمل" },
+  { href: "/review", labelAr: "المراجعة السريعة" },
+  { href: "/learn", labelAr: "المسار الرئيسي" },
+  { href: "/listening", labelAr: "الاستماع" },
+  { href: "/podcasts", labelAr: "البودكاست" },
+  { href: "/grammar", labelAr: "القواعد" },
+  { href: "/specialties", labelAr: "التخصصات" },
+  { href: "/places", labelAr: "الأماكن" },
+  { href: "/events", labelAr: "داخل الحدث نفسه" },
+];
+
+export const EVENT_REWARD_OPTIONS: Array<{
+  id: EventRewardKind;
+  labelAr: string;
+  shortAr: string;
+  maxSuggested: number;
+}> = [
+  { id: "none", labelAr: "بدون مكافأة إضافية", shortAr: "بدون", maxSuggested: 0 },
+  { id: "xp", labelAr: "نقاط XP", shortAr: "XP", maxSuggested: 500 },
+  { id: "normalKey", labelAr: "مفتاح عادي", shortAr: "مفتاح", maxSuggested: 5 },
+  { id: "goldenKey", labelAr: "مفتاح ذهبي", shortAr: "ذهبي", maxSuggested: 3 },
+  { id: "gem", labelAr: "جوهرة", shortAr: "جوهرة", maxSuggested: 10 },
+  { id: "cardGreen", labelAr: "بطاقة خضراء (قسيمة)", shortAr: "بطاقة خضراء", maxSuggested: 5 },
+  { id: "cardRed", labelAr: "بطاقة حمراء (قسيمة)", shortAr: "بطاقة حمراء", maxSuggested: 5 },
+  { id: "cardGold", labelAr: "بطاقة ذهبية (قسيمة)", shortAr: "بطاقة ذهبية", maxSuggested: 3 },
+  { id: "chestStandard", labelAr: "صندوق عادي (عشوائي)", shortAr: "صندوق عادي", maxSuggested: 1 },
+  { id: "chestEpic", labelAr: "صندوق إبك (عشوائي)", shortAr: "صندوق إبك", maxSuggested: 1 },
+  { id: "chestGolden", labelAr: "صندوق ذهبي (عشوائي)", shortAr: "صندوق ذهبي", maxSuggested: 1 },
+];
+
+export const EVENT_COVER_ASSET_OPTIONS: Array<{
+  id: EventCoverAssetId;
+  labelAr: string;
+}> = [
+  { id: "cardGreen", labelAr: "بطاقة خضراء" },
+  { id: "cardRed", labelAr: "بطاقة حمراء" },
+  { id: "cardGold", labelAr: "بطاقة ذهبية" },
+  { id: "keyNormal", labelAr: "مفتاح عادي" },
+  { id: "keyGolden", labelAr: "مفتاح ذهبي" },
+  { id: "chestStandard", labelAr: "صندوق عادي" },
+  { id: "chestEpic", labelAr: "صندوق إبك" },
+  { id: "chestGolden", labelAr: "صندوق ذهبي" },
+  { id: "xpBadge", labelAr: "شعار XP" },
+  { id: "gem", labelAr: "جوهرة" },
+];
+
+export function getEventRewardAssetSrc(
+  kind: EventRewardKind | EventCoverAssetId,
+): string {
+  switch (kind) {
+    case "cardGreen":
+      return REWARD_ASSETS.cardGreen;
+    case "cardRed":
+      return REWARD_ASSETS.cardRed;
+    case "cardGold":
+      return REWARD_ASSETS.cardGold;
+    case "keyNormal":
+      return REWARD_ASSETS.keyNormal;
+    case "keyGolden":
+      return REWARD_ASSETS.keyGolden;
+    case "chestStandard":
+      return REWARD_ASSETS.chestStandard;
+    case "chestEpic":
+      return REWARD_ASSETS.chestEpic;
+    case "chestGolden":
+      return REWARD_ASSETS.chestGolden;
+    case "gem":
+      return GEM_ASSET;
+    case "xp":
+    case "xpBadge":
+    default:
+      return REWARD_ASSETS.xpBadge;
+  }
+}
+
+export function formatEventRewardLabel(reward: EventRewardSpec): string {
+  if (!reward || reward.kind === "none" || reward.amount <= 0) return "";
+  const amt = Math.max(1, Math.floor(reward.amount));
+  switch (reward.kind) {
+    case "xp":
+      return `+${amt} XP`;
+    case "normalKey":
+      return amt === 1 ? "مفتاح" : `${amt} مفاتيح`;
+    case "goldenKey":
+      return amt === 1 ? "مفتاح ذهبي" : `${amt} ذهبية`;
+    case "gem":
+      return amt === 1 ? "جوهرة" : `${amt} جواهر`;
+    case "cardGreen":
+      return amt === 1 ? "بطاقة خضراء" : `${amt} بطاقات`;
+    case "cardRed":
+      return amt === 1 ? "بطاقة حمراء" : `${amt} بطاقات`;
+    case "cardGold":
+      return amt === 1 ? "بطاقة ذهبية" : `${amt} بطاقات`;
+    case "chestStandard":
+      return "صندوق عادي";
+    case "chestEpic":
+      return "صندوق إبك";
+    case "chestGolden":
+      return "صندوق ذهبي";
+    default:
+      return "";
+  }
+}
+
+export function computeEventMetricValue(
+  metric: EventMissionMetric,
+  summary: LearningSummary,
+  userCheckins: number,
+): number {
+  switch (metric) {
+    case "xp":
+      return Math.max(0, summary.xp);
+    case "tasks":
+      return Math.max(0, summary.completedTasks);
+    case "stages":
+      return Math.max(0, summary.completedStages);
+    case "words":
+      return Math.max(0, summary.wordsLearned);
+    case "reviews":
+      return Math.max(0, summary.reviewsDone);
+    case "stories":
+      return Math.max(0, summary.cartoonScenesDone + summary.levelZeroDone);
+    case "streak":
+      return Math.max(0, summary.streakDays);
+    case "checkin":
+      return Math.max(0, userCheckins);
+  }
+}
+
+export function formatEventCountdownAr(
+  startsAt: number,
+  endsAt: number,
+  now = Date.now(),
+): { state: "upcoming" | "active" | "ended"; text: string } {
+  if (now < startsAt) {
+    const diff = startsAt - now;
+    const hours = Math.floor(diff / 3_600_000);
+    const days = Math.floor(hours / 24);
+    if (days >= 1) return { state: "upcoming", text: `يبدأ بعد ${days} يوم` };
+    if (hours >= 1) return { state: "upcoming", text: `يبدأ خلال ${hours} ساعة` };
+    return { state: "upcoming", text: "يبدأ قريباً" };
+  }
+  const diff = endsAt - now;
+  if (diff <= 0) {
+    return { state: "ended", text: "انتهى الحدث" };
+  }
+  const mins = Math.floor(diff / 60_000);
+  const hours = Math.floor(mins / 60);
+  const days = Math.floor(hours / 24);
+  if (days >= 1) {
+    return { state: "active", text: `متبقي: ${days}ي ${hours % 24}س` };
+  }
+  if (hours >= 1) {
+    return { state: "active", text: `متبقي: ${hours} ساعة` };
+  }
+  return { state: "active", text: `متبقي: ${Math.max(1, mins)} دقيقة` };
+}
+
+export function emitEventsChange() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(APP_EVENTS_CHANGE_EVENT));
+  }
+}
+
+export function generateEventId(prefix = "evt"): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}_${Date.now().toString(36)}_${rand}`;
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const n = Math.floor(Number(val));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function safeId(raw: unknown, fallbackPrefix = "item"): string {
+  const str = String(raw ?? "")
+    .replace(/[^a-zA-Z0-9_-]/g, "")
+    .slice(0, 64);
+  return str.length >= 2 ? str : generateEventId(fallbackPrefix);
+}
+
+export function normalizeEventConfig(raw: Partial<AppEventConfig> & { id?: string }): AppEventConfig {
+  const now = Date.now();
+  const validThemes = Object.keys(EVENT_THEME_PALETTES) as EventThemeId[];
+  const validCategories = Object.keys(EVENT_CATEGORY_META) as EventCategory[];
+  const validMetrics = EVENT_METRIC_OPTIONS.map((m) => m.id);
+  const validRewards = EVENT_REWARD_OPTIONS.map((r) => r.id);
+  const validCovers = EVENT_COVER_ASSET_OPTIONS.map((c) => c.id);
+
+  const theme: EventThemeId =
+    raw.theme && validThemes.includes(raw.theme) ? raw.theme : "terracotta";
+  const eventType: EventCategory =
+    raw.eventType && validCategories.includes(raw.eventType) ? raw.eventType : "weekly";
+  const status: EventStatus =
+    raw.status === "published" || raw.status === "paused" || raw.status === "draft"
+      ? raw.status
+      : "draft";
+  const visibility: EventVisibility =
+    raw.visibility === "all" ? "all" : "dev_only";
+
+  const missions: EventMissionConfig[] = Array.isArray(raw.missions)
+    ? raw.missions.slice(0, 12).map((m, idx) => {
+        const metric =
+          m?.metric && validMetrics.includes(m.metric) ? m.metric : "words";
+        const bonusKind =
+          m?.bonusReward?.kind && validRewards.includes(m.bonusReward.kind)
+            ? m.bonusReward.kind
+            : "none";
+        return {
+          id: safeId(m?.id, `m${idx + 1}`),
+          title: String(m?.title ?? "").trim().slice(0, 120) || `مهمة ${idx + 1}`,
+          metric,
+          target: clampInt(m?.target, 1, 10000, 1),
+          points: clampInt(m?.points, 0, 500, 20),
+          bonusReward: {
+            kind: bonusKind,
+            amount: bonusKind === "none" ? 0 : clampInt(m?.bonusReward?.amount, 1, 500, 1),
+          },
+          href: String(m?.href ?? "/learn").startsWith("/")
+            ? String(m?.href).slice(0, 80)
+            : "/learn",
+        };
+      })
+    : [];
+
+  const milestones: EventMilestoneConfig[] = Array.isArray(raw.milestones)
+    ? raw.milestones.slice(0, 5).map((ms, idx) => {
+        const rewardKind =
+          ms?.reward?.kind && validRewards.includes(ms.reward.kind)
+            ? ms.reward.kind
+            : "normalKey";
+        return {
+          id: safeId(ms?.id, `ms${idx + 1}`),
+          pointsRequired: clampInt(ms?.pointsRequired, 1, 10000, (idx + 1) * 25),
+          label: String(ms?.label ?? "").trim().slice(0, 60) || `مرحلة ${idx + 1}`,
+          reward: {
+            kind: rewardKind,
+            amount:
+              rewardKind === "none" ? 0 : clampInt(ms?.reward?.amount, 1, 2000, 1),
+          },
+        };
+      })
+    : [];
+
+  milestones.sort((a, b) => a.pointsRequired - b.pointsRequired);
+
+  const rawDecor: Partial<EventDecorConfig> = raw.decor ?? {};
+  const validBannerStyles: EventBannerStyle[] = [
+    "classic",
+    "royal_arch",
+    "editorial",
+    "diagonal_glow",
+    "minimal",
+    "night_stars",
+  ];
+  const bannerStyle: EventBannerStyle =
+    rawDecor.bannerStyle && validBannerStyles.includes(rawDecor.bannerStyle)
+      ? rawDecor.bannerStyle
+      : "classic";
+  const coverAsset: EventCoverAssetId =
+    rawDecor.coverAsset && validCovers.includes(rawDecor.coverAsset)
+      ? rawDecor.coverAsset
+      : "cardGreen";
+  const cleanHex = (v: unknown): string => {
+    const s = String(v ?? "").trim();
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s : "";
+  };
+
+  const startsAt = clampInt(raw.startsAt, 0, 4102444800000, now);
+  const endsAt = clampInt(raw.endsAt, startsAt + 60_000, 4102444800000, now + 7 * 86_400_000);
+
+  return {
+    id: safeId(raw.id, "evt"),
+    title: String(raw.title ?? "").trim().slice(0, 120) || "حدث جديد",
+    subtitle: String(raw.subtitle ?? "").trim().slice(0, 280),
+    eventType,
+    status,
+    visibility,
+    featured: Boolean(raw.featured),
+    sortOrder: clampInt(raw.sortOrder, 0, 9999, 10),
+    startsAt,
+    endsAt,
+    theme,
+    decor: {
+      clouds: rawDecor.clouds !== false,
+      lanterns: rawDecor.lanterns !== false,
+      shimmer: rawDecor.shimmer !== false,
+      mascot: false,
+      stars: Boolean(rawDecor.stars),
+      ribbon: Boolean(rawDecor.ribbon),
+      bannerStyle,
+      customFrom: cleanHex(rawDecor.customFrom),
+      customTo: cleanHex(rawDecor.customTo),
+      customAccent: cleanHex(rawDecor.customAccent),
+      badgeText: String(rawDecor.badgeText ?? "").trim().slice(0, 40),
+      coverAsset,
+    },
+    missions,
+    milestones,
+    devNotes: String(raw.devNotes ?? "").trim().slice(0, 500),
+    createdBy: String(raw.createdBy ?? "dev").slice(0, 128),
+    createdAtMs: clampInt(raw.createdAtMs, 0, 4102444800000, now),
+    updatedAtMs: clampInt(raw.updatedAtMs, 0, 4102444800000, now),
+  };
+}
+
+/**
+ * Creates a clean, modest, editable starter template (NOT auto-saved to Firestore).
+ * Rewards are intentionally light and balanced; the developer can customize anything.
+ */
+export function buildModestStarterEvent(createdBy = "dev"): AppEventConfig {
+  const now = Date.now();
+  return normalizeEventConfig({
+    id: generateEventId("evt"),
+    title: "تحدّي الممارسة الأسبوعي",
+    subtitle: "أكمل مهامك الخفيفة واجمع نقاط الحدث لفتح المكافآت التدريجية.",
+    eventType: "weekly",
+    status: "draft",
+    visibility: "dev_only",
+    featured: true,
+    sortOrder: 1,
+    startsAt: now,
+    endsAt: now + 7 * 24 * 60 * 60 * 1000,
+    theme: "terracotta",
+    decor: {
+      clouds: true,
+      lanterns: true,
+      shimmer: true,
+      mascot: true,
+      badgeText: "تحدّي خاص",
+      coverAsset: "cardGreen",
+    },
+    missions: [
+      {
+        id: "m_story",
+        title: "اقرأ قصة قصيرة بلغتك المستهدفة",
+        metric: "stories",
+        target: 1,
+        points: 25,
+        bonusReward: { kind: "cardGreen", amount: 1 },
+        href: "/stories",
+      },
+      {
+        id: "m_words",
+        title: "تعلّم 10 مفردات جديدة",
+        metric: "words",
+        target: 10,
+        points: 25,
+        bonusReward: { kind: "normalKey", amount: 1 },
+        href: "/words",
+      },
+      {
+        id: "m_review",
+        title: "أكمل جلسة مراجعة سريعة",
+        metric: "reviews",
+        target: 1,
+        points: 30,
+        bonusReward: { kind: "xp", amount: 25 },
+        href: "/review",
+      },
+    ],
+    milestones: [
+      {
+        id: "ms_1",
+        pointsRequired: 25,
+        label: "مفتاح عادي",
+        reward: { kind: "normalKey", amount: 1 },
+      },
+      {
+        id: "ms_2",
+        pointsRequired: 50,
+        label: "صندوق عادي",
+        reward: { kind: "chestStandard", amount: 1 },
+      },
+      {
+        id: "ms_3",
+        pointsRequired: 80,
+        label: "صندوق إبك",
+        reward: { kind: "chestEpic", amount: 1 },
+      },
+    ],
+    devNotes: "قالب متوازن مبدئي — يمكنك تعديل الاسم والألوان والمهام والجوائز قبل النشر.",
+    createdBy,
+    createdAtMs: now,
+    updatedAtMs: now,
+  });
+}
+
+function readCachedEvents(): AppEventConfig[] {
+  try {
+    const raw = localStorage.getItem(EVENTS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => normalizeEventConfig(item));
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedEvents(events: AppEventConfig[]): void {
+  try {
+    localStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(events));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readAllCachedProgress(): Record<string, UserEventProgress> {
+  try {
+    const raw = localStorage.getItem(EVENTS_PROGRESS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeAllCachedProgress(map: Record<string, UserEventProgress>): void {
+  try {
+    localStorage.setItem(EVENTS_PROGRESS_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function emptyProgress(eventId: string, userId = "local"): UserEventProgress {
+  return {
+    eventId,
+    userId,
+    joinedAt: 0,
+    checkins: 0,
+    claimedMissionIds: [],
+    claimedMilestoneIds: [],
+    earnedEventPoints: 0,
+    updatedAtMs: Date.now(),
+  };
+}
+
+function getEffectiveUid(user: AuthUser | null): string {
+  return auth?.currentUser?.uid || user?.id || "local";
+}
+
+function canUseFirestore(): boolean {
+  return Boolean(db && auth?.currentUser && !isFirestoreQuotaCooldownActive());
+}
+
+export function getCachedAppEvents(includeDevOnly = false): AppEventConfig[] {
+  const all = readCachedEvents().sort(
+    (a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs,
+  );
+  if (includeDevOnly) return all;
+  return all.filter((e) => e.status === "published" && e.visibility === "all");
+}
+
+export function getCachedEventProgress(
+  eventId: string,
+  user: AuthUser | null,
+): UserEventProgress {
+  const map = readAllCachedProgress();
+  const key = `${getEffectiveUid(user)}:${eventId}`;
+  return map[key] ?? emptyProgress(eventId, getEffectiveUid(user));
+}
+
+function saveCachedEventProgress(progress: UserEventProgress): void {
+  const map = readAllCachedProgress();
+  map[`${progress.userId}:${progress.eventId}`] = progress;
+  writeAllCachedProgress(map);
+  emitEventsChange();
+}
+
+function toFirestoreEventDoc(ev: AppEventConfig, isCreate: boolean) {
+  return {
+    id: ev.id,
+    title: ev.title,
+    subtitle: ev.subtitle,
+    eventType: ev.eventType,
+    status: ev.status,
+    visibility: ev.visibility,
+    featured: ev.featured,
+    sortOrder: ev.sortOrder,
+    startsAt: ev.startsAt,
+    endsAt: ev.endsAt,
+    theme: ev.theme,
+    decor: {
+      clouds: ev.decor.clouds,
+      lanterns: ev.decor.lanterns,
+      shimmer: ev.decor.shimmer,
+      mascot: false,
+      stars: Boolean(ev.decor.stars),
+      ribbon: Boolean(ev.decor.ribbon),
+      bannerStyle: ev.decor.bannerStyle || "classic",
+      customFrom: ev.decor.customFrom || "",
+      customTo: ev.decor.customTo || "",
+      customAccent: ev.decor.customAccent || "",
+      badgeText: ev.decor.badgeText,
+      coverAsset: ev.decor.coverAsset,
+    },
+    missions: ev.missions.map((m) => ({
+      id: m.id,
+      title: m.title,
+      metric: m.metric,
+      target: m.target,
+      points: m.points,
+      bonusReward: {
+        kind: m.bonusReward.kind,
+        amount: m.bonusReward.amount,
+      },
+      href: m.href,
+    })),
+    milestones: ev.milestones.map((ms) => ({
+      id: ms.id,
+      pointsRequired: ms.pointsRequired,
+      label: ms.label,
+      reward: {
+        kind: ms.reward.kind,
+        amount: ms.reward.amount,
+      },
+    })),
+    devNotes: ev.devNotes,
+    createdBy: ev.createdBy,
+    createdAtMs: ev.createdAtMs,
+    updatedAtMs: ev.updatedAtMs,
+    ...(isCreate ? { createdAt: serverTimestamp() } : {}),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+export async function listAppEvents(
+  user: AuthUser | null,
+  adminMode = false,
+): Promise<{ events: AppEventConfig[]; source: "cloud" | "local" }> {
+  const isDev = adminMode && isDeveloperAdmin(user);
+  const cached = getCachedAppEvents(isDev);
+
+  if (!canUseFirestore()) {
+    return { events: cached, source: "local" };
+  }
+
+  try {
+    const snap = await getDocs(collection(db, APP_EVENTS_COLLECTION));
+    const list: AppEventConfig[] = [];
+    snap.forEach((d) => {
+      const data = d.data() as Partial<AppEventConfig>;
+      const normalized = normalizeEventConfig({ ...data, id: d.id });
+      if (isDev || (normalized.status === "published" && normalized.visibility === "all")) {
+        list.push(normalized);
+      }
+    });
+    list.sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+    writeCachedEvents(list);
+    return { events: list, source: "cloud" };
+  } catch (err) {
+    if (isFirestoreQuotaExceeded(err)) {
+      markFirestoreQuotaExceeded();
+    }
+    return { events: cached, source: "local" };
+  }
+}
+
+export async function saveAppEvent(
+  user: AuthUser | null,
+  input: AppEventConfig,
+): Promise<{ event: AppEventConfig; source: "cloud" | "local" }> {
+  if (!isDeveloperAdmin(user)) {
+    throw new Error("هذه الصلاحية مخصصة لمطوّر التطبيق فقط.");
+  }
+  const now = Date.now();
+  const existingLocal = readCachedEvents().find((e) => e.id === input.id);
+  const uid = getEffectiveUid(user);
+  const normalized = normalizeEventConfig({
+    ...input,
+    createdBy: existingLocal?.createdBy || input.createdBy || uid,
+    createdAtMs: existingLocal?.createdAtMs || input.createdAtMs || now,
+    updatedAtMs: now,
+  });
+
+  // Always update local cache immediately for instant UI responsiveness
+  const nextLocal = [
+    normalized,
+    ...readCachedEvents().filter((e) => e.id !== normalized.id),
+  ].sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+  writeCachedEvents(nextLocal);
+  emitEventsChange();
+
+  if (!canUseFirestore()) {
+    return { event: normalized, source: "local" };
+  }
+
+  try {
+    const ref = doc(db, APP_EVENTS_COLLECTION, normalized.id);
+    const snap = await getDoc(ref);
+    await setDoc(ref, toFirestoreEventDoc(normalized, !snap.exists()), { merge: false });
+    return { event: normalized, source: "cloud" };
+  } catch (err) {
+    if (isFirestoreQuotaExceeded(err)) {
+      markFirestoreQuotaExceeded();
+    }
+    console.warn("Event cloud save fallback to local cache:", err);
+    return { event: normalized, source: "local" };
+  }
+}
+
+export async function deleteAppEvent(
+  user: AuthUser | null,
+  eventId: string,
+): Promise<{ source: "cloud" | "local" }> {
+  if (!isDeveloperAdmin(user)) {
+    throw new Error("هذه الصلاحية مخصصة لمطوّر التطبيق فقط.");
+  }
+  const nextLocal = readCachedEvents().filter((e) => e.id !== eventId);
+  writeCachedEvents(nextLocal);
+  emitEventsChange();
+
+  if (!canUseFirestore()) {
+    return { source: "local" };
+  }
+
+  try {
+    await deleteDoc(doc(db, APP_EVENTS_COLLECTION, eventId));
+    return { source: "cloud" };
+  } catch (err) {
+    if (isFirestoreQuotaExceeded(err)) {
+      markFirestoreQuotaExceeded();
+    }
+    return { source: "local" };
+  }
+}
+
+export async function loadUserEventProgress(
+  user: AuthUser | null,
+  eventId: string,
+): Promise<UserEventProgress> {
+  const cached = getCachedEventProgress(eventId, user);
+  const uid = auth?.currentUser?.uid;
+  if (!canUseFirestore() || !uid) return cached;
+
+  try {
+    const snap = await getDoc(doc(db, APP_EVENTS_COLLECTION, eventId, "progress", uid));
+    if (!snap.exists()) return cached;
+    const data = snap.data() as Partial<UserEventProgress>;
+    const merged: UserEventProgress = {
+      eventId,
+      userId: uid,
+      joinedAt: Math.max(cached.joinedAt, Number(data.joinedAt) || 0),
+      checkins: Math.max(cached.checkins, Number(data.checkins) || 0),
+      claimedMissionIds: Array.from(
+        new Set([
+          ...cached.claimedMissionIds,
+          ...(Array.isArray(data.claimedMissionIds) ? data.claimedMissionIds : []),
+        ]),
+      ).slice(0, 20),
+      claimedMilestoneIds: Array.from(
+        new Set([
+          ...cached.claimedMilestoneIds,
+          ...(Array.isArray(data.claimedMilestoneIds) ? data.claimedMilestoneIds : []),
+        ]),
+      ).slice(0, 10),
+      earnedEventPoints: Math.max(
+        cached.earnedEventPoints,
+        Number(data.earnedEventPoints) || 0,
+      ),
+      updatedAtMs: Date.now(),
+    };
+    saveCachedEventProgress(merged);
+    return merged;
+  } catch (err) {
+    if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+    return cached;
+  }
+}
+
+async function persistUserEventProgress(progress: UserEventProgress): Promise<void> {
+  saveCachedEventProgress(progress);
+  const uid = auth?.currentUser?.uid;
+  if (!canUseFirestore() || !uid) return;
+
+  try {
+    const ref = doc(db, APP_EVENTS_COLLECTION, progress.eventId, "progress", uid);
+    await setDoc(ref, {
+      eventId: progress.eventId,
+      userId: uid,
+      joinedAt: progress.joinedAt,
+      checkins: Math.min(10000, Math.max(0, Math.floor(progress.checkins))),
+      claimedMissionIds: progress.claimedMissionIds.slice(0, 20),
+      claimedMilestoneIds: progress.claimedMilestoneIds.slice(0, 10),
+      earnedEventPoints: Math.min(100000, Math.max(0, Math.floor(progress.earnedEventPoints))),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+  }
+}
+
+export interface GrantedRewardSummary {
+  labelAr: string;
+  rewardKind: EventRewardKind;
+  xpGranted: number;
+  chestLoot?: ChestLootOutcome;
+}
+
+export function grantEventRewardNow(reward: EventRewardSpec): GrantedRewardSummary {
+  if (!reward || reward.kind === "none" || reward.amount <= 0) {
+    return { labelAr: "", rewardKind: "none", xpGranted: 0 };
+  }
+  const amount = Math.max(1, Math.floor(reward.amount));
+
+  if (
+    reward.kind === "chestStandard" ||
+    reward.kind === "chestEpic" ||
+    reward.kind === "chestGolden"
+  ) {
+    const tier =
+      reward.kind === "chestGolden"
+        ? "golden"
+        : reward.kind === "chestEpic"
+          ? "epic"
+          : "standard";
+    const keysState = readAndSyncStageKeys();
+    const loot = rollMysteryChestLoot(tier, keysState.keys);
+    if (loot.xpGranted > 0) addAccountBonusXp(loot.xpGranted);
+    if (loot.normalKeysGranted > 0) addNormalKeys(loot.normalKeysGranted);
+    if (loot.goldenKeysGranted > 0) addGoldenKeys(loot.goldenKeysGranted);
+    if (loot.gemsGranted > 0) addGems(loot.gemsGranted);
+    return {
+      labelAr: loot.items.join(" · "),
+      rewardKind: reward.kind,
+      xpGranted: loot.xpGranted,
+      chestLoot: loot,
+    };
+  }
+
+  switch (reward.kind) {
+    case "xp":
+      addAccountBonusXp(amount);
+      return { labelAr: `+${amount} XP`, rewardKind: "xp", xpGranted: amount };
+    case "normalKey":
+      addNormalKeys(amount);
+      return {
+        labelAr: amount === 1 ? "+1 مفتاح عادي" : `+${amount} مفاتيح عادية`,
+        rewardKind: "normalKey",
+        xpGranted: 0,
+      };
+    case "goldenKey":
+      addGoldenKeys(amount);
+      return {
+        labelAr: amount === 1 ? "+1 مفتاح ذهبي" : `+${amount} مفاتيح ذهبية`,
+        rewardKind: "goldenKey",
+        xpGranted: 0,
+      };
+    case "gem":
+      addGems(amount);
+      return {
+        labelAr: amount === 1 ? "+1 جوهرة" : `+${amount} جواهر`,
+        rewardKind: "gem",
+        xpGranted: 0,
+      };
+    case "cardGreen":
+    case "cardRed":
+    case "cardGold":
+      addVouchers(amount);
+      return {
+        labelAr: formatEventRewardLabel(reward),
+        rewardKind: reward.kind,
+        xpGranted: 0,
+      };
+    default:
+      return { labelAr: "", rewardKind: "none", xpGranted: 0 };
+  }
+}
+
+export async function joinAppEvent(
+  user: AuthUser | null,
+  eventId: string,
+): Promise<UserEventProgress> {
+  const current = await loadUserEventProgress(user, eventId);
+  const next: UserEventProgress = {
+    ...current,
+    userId: getEffectiveUid(user),
+    joinedAt: current.joinedAt || Date.now(),
+    updatedAtMs: Date.now(),
+  };
+  await persistUserEventProgress(next);
+  return next;
+}
+
+export async function recordEventCheckin(
+  user: AuthUser | null,
+  eventId: string,
+): Promise<UserEventProgress> {
+  const current = await loadUserEventProgress(user, eventId);
+  const next: UserEventProgress = {
+    ...current,
+    userId: getEffectiveUid(user),
+    joinedAt: current.joinedAt || Date.now(),
+    checkins: current.checkins + 1,
+    updatedAtMs: Date.now(),
+  };
+  await persistUserEventProgress(next);
+  return next;
+}
+
+export async function claimEventMission(
+  user: AuthUser | null,
+  ev: AppEventConfig,
+  mission: EventMissionConfig,
+): Promise<{ progress: UserEventProgress; granted: GrantedRewardSummary }> {
+  const current = await loadUserEventProgress(user, ev.id);
+  if (current.claimedMissionIds.includes(mission.id)) {
+    throw new Error("تم استلام هذه المهمة بالفعل.");
+  }
+
+  const granted = grantEventRewardNow(mission.bonusReward);
+  const next: UserEventProgress = {
+    ...current,
+    userId: getEffectiveUid(user),
+    joinedAt: current.joinedAt || Date.now(),
+    claimedMissionIds: [...current.claimedMissionIds, mission.id].slice(0, 20),
+    earnedEventPoints: current.earnedEventPoints + Math.max(0, mission.points),
+    updatedAtMs: Date.now(),
+  };
+  await persistUserEventProgress(next);
+  return { progress: next, granted };
+}
+
+export async function claimEventMilestone(
+  user: AuthUser | null,
+  ev: AppEventConfig,
+  milestone: EventMilestoneConfig,
+): Promise<{ progress: UserEventProgress; granted: GrantedRewardSummary }> {
+  const current = await loadUserEventProgress(user, ev.id);
+  if (current.claimedMilestoneIds.includes(milestone.id)) {
+    throw new Error("تم استلام هذه المكافأة بالفعل.");
+  }
+  if (current.earnedEventPoints < milestone.pointsRequired) {
+    throw new Error("لم تصل إلى النقاط المطلوبة بعد.");
+  }
+
+  const granted = grantEventRewardNow(milestone.reward);
+  const next: UserEventProgress = {
+    ...current,
+    userId: getEffectiveUid(user),
+    joinedAt: current.joinedAt || Date.now(),
+    claimedMilestoneIds: [...current.claimedMilestoneIds, milestone.id].slice(0, 10),
+    updatedAtMs: Date.now(),
+  };
+  await persistUserEventProgress(next);
+  return { progress: next, granted };
+}

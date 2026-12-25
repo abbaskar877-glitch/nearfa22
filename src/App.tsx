@@ -621,6 +621,7 @@ function AppShell() {
             <Route path="/guide" element={<LazyPages.DaliniGuidePage />} />
             <Route path="/nir-pass" element={<LazyPages.NirPassPage />} />
             <Route path="/events" element={<LazyPages.EventsPage />} />
+            <Route path="/events/:eventId" element={<LazyPages.EventsPage />} />
             <Route path="/goals" element={<LazyPages.GoalsPage />} />
             <Route path="/movies" element={<LazyPages.MoviesPage />} />
             <Route path="/movies/:id" element={<LazyPages.MoviePlayerPage />} />
