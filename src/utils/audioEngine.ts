@@ -293,6 +293,8 @@ function configureAudioElement(audio: HTMLAudioElement): HTMLAudioElement {
   audio.preload = "auto";
   audio.muted = false;
   audio.volume = 1;
+  audio.crossOrigin = null;
+  audio.removeAttribute("crossorigin");
   try {
     (audio as HTMLAudioElement & { referrerPolicy?: string }).referrerPolicy = "no-referrer";
   } catch {
@@ -340,10 +342,9 @@ export function unlockAudioPlayback(): void {
   if (sharedAudioUnlocked) return;
   try {
     if (!sharedUnlockAudioEl) {
-      sharedUnlockAudioEl = new Audio();
-      sharedUnlockAudioEl.preload = "auto";
+      sharedUnlockAudioEl = configureAudioElement(new Audio());
     }
-    const el = sharedUnlockAudioEl;
+    const el = configureAudioElement(sharedUnlockAudioEl);
     el.muted = true;
     el.volume = 0;
     el.src = SILENT_WAV_DATA_URI;
@@ -478,6 +479,7 @@ export function useAudioEngine(): AudioEngineState & {
 
 export function notifyAudioOffline(): void {
   if (typeof window === "undefined") return;
+  if (typeof navigator !== "undefined" && navigator.onLine !== false) return;
   const now = Date.now();
   if (now - lastOfflineToastAt < OFFLINE_TOAST_COOLDOWN_MS) return;
   lastOfflineToastAt = now;
@@ -506,6 +508,14 @@ function normalizeGoogleTtsLang(rawLang?: string): string {
   return GOOGLE_TTS_LANG_MAP[base] ?? base;
 }
 
+function isStaticTtsHost(): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    /(^|\.)github\.io$/i.test(window.location.hostname) ||
+    window.location.protocol === "file:"
+  );
+}
+
 function buildDirectGoogleTtsUrl(text: string, googleLang: string): string {
   return `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}`;
 }
@@ -519,12 +529,23 @@ function buildServerTtsFallbackUrl(text: string, googleLang: string, rate: numbe
   return `/api/tts?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}&rate=${encodeURIComponent(String(safeRate))}`;
 }
 
+const LIVE_AUDIO_API_ORIGIN =
+  "https://ais-pre-ax3ywggljgrispzvkt7if6-328205364334.europe-west1.run.app";
+
 function buildChunkAudioCandidateUrls(text: string, googleLang: string, rate: number): string[] {
   const clean = (text || "").trim().slice(0, 220);
   if (!clean) return [];
+  const safeRate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? rate : 1.0));
+  if (isStaticTtsHost()) {
+    return [
+      buildDirectGoogleTtsUrl(clean, googleLang),
+      `${LIVE_AUDIO_API_ORIGIN}${buildProxiedGoogleTtsUrl(clean, googleLang)}`,
+      `${LIVE_AUDIO_API_ORIGIN}/api/tts?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(clean)}&rate=${encodeURIComponent(String(safeRate))}`,
+    ];
+  }
   return [
     buildProxiedGoogleTtsUrl(clean, googleLang),
-    buildServerTtsFallbackUrl(clean, googleLang, rate),
+    buildServerTtsFallbackUrl(clean, googleLang, safeRate),
     buildDirectGoogleTtsUrl(clean, googleLang),
   ];
 }
@@ -831,12 +852,14 @@ export function buildOnlineTtsUrl(
   const gLang = normalizeGoogleTtsLang(effectiveLang);
   const firstChunk =
     splitTextIntoAudioChunks(sanitized || text)[0] ?? (sanitized || text).slice(0, MAX_CHUNK_LENGTH);
-  return buildProxiedGoogleTtsUrl(firstChunk, gLang);
+  return isStaticTtsHost()
+    ? buildDirectGoogleTtsUrl(firstChunk, gLang)
+    : buildProxiedGoogleTtsUrl(firstChunk, gLang);
 }
 
 /**
  * Resolve a playable audio URL (real dictionary MP3 for single English words,
- * or same-origin Google Translate TTS URL otherwise).
+ * or Google Translate TTS URL otherwise).
  */
 export async function fetchAudioBlobUrl(
   text: string,
@@ -862,7 +885,9 @@ export async function fetchAudioBlobUrl(
 
   const gLang = normalizeGoogleTtsLang(effectiveLang);
   const firstChunk = splitTextIntoAudioChunks(sanitized)[0] ?? sanitized.slice(0, MAX_CHUNK_LENGTH);
-  return buildProxiedGoogleTtsUrl(firstChunk, gLang);
+  return isStaticTtsHost()
+    ? buildDirectGoogleTtsUrl(firstChunk, gLang)
+    : buildProxiedGoogleTtsUrl(firstChunk, gLang);
 }
 
 /**

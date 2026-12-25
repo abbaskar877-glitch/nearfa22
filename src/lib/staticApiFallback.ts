@@ -154,8 +154,8 @@ interface SchoolSnapshot {
   }>;
 }
 
-const RAW_BASE = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
-const STATIC_API_BASE = `${RAW_BASE}/static-api`;
+const RAW_BASE = (import.meta.env.BASE_URL || './').replace(/\/$/, '');
+const STATIC_API_BASE = RAW_BASE ? `${RAW_BASE}/static-api` : './static-api';
 
 const dataCache = new Map<string, Promise<unknown>>();
 let sentenceIndexCache: {
@@ -166,7 +166,7 @@ let sentenceIndexCache: {
 
 function isKnownStaticHost(): boolean {
   if (typeof window === 'undefined') return false;
-  return /(^|\.)github\.io$/i.test(window.location.hostname);
+  return /(^|\.)github\.io$/i.test(window.location.hostname) || window.location.protocol === 'file:';
 }
 
 export function isStaticStoryCoverRewriteNeeded(): boolean {
@@ -188,29 +188,44 @@ export function rewriteStaticStoryCoverUrl(rawUrl: string): string {
 export const LIVE_API_ORIGIN =
   'https://ais-pre-ax3ywggljgrispzvkt7if6-328205364334.europe-west1.run.app';
 
+const LIVE_ONLY_API_RE =
+  /^\/api\/(admin|support|auth|progress|analytics|leaderboard\/me|translate-media|story-reports|community-stories|subscriptions|gifts|broadcasts|dev-mod-chat|live-users|app-config|user|ai|vision-vocab|sign-language)(\/|$)/i;
+
 const LIVE_FIRST_EXCLUDED_RE =
-  /^\/api\/(admin|auth|progress|download-app-zip|analytics|leaderboard\/me|translate-media\/jobs|story-cover)(\/|$)/i;
+  /^\/api\/(download-app-zip|story-cover)(\/|$)/i;
+
+export function shouldForwardLiveOnlyApi(pathname: string, method: string): boolean {
+  if (!isKnownStaticHost()) return false;
+  if (!pathname.startsWith('/api/')) return false;
+  const upper = method.toUpperCase();
+  if (upper !== 'GET' && upper !== 'HEAD') return true;
+  return LIVE_ONLY_API_RE.test(pathname);
+}
 
 export function shouldTryLiveBackendFirst(pathname: string, method: string): boolean {
   if (!isKnownStaticHost()) return false;
-  if (method !== 'GET' && method !== 'HEAD') return false;
+  const upper = method.toUpperCase();
+  if (upper !== 'GET' && upper !== 'HEAD') return false;
   if (!pathname.startsWith('/api/')) return false;
+  if (LIVE_ONLY_API_RE.test(pathname)) return false;
   if (LIVE_FIRST_EXCLUDED_RE.test(pathname)) return false;
   return true;
 }
 
 export function shouldBypassBackendOnStaticHost(pathname: string, method: string): boolean {
   if (!isKnownStaticHost()) return false;
-  if (method !== 'GET' && method !== 'HEAD') return false;
-  if (shouldTryLiveBackendFirst(pathname, method)) return false;
+  const upper = method.toUpperCase();
+  if (upper !== 'GET' && upper !== 'HEAD') return false;
+  if (shouldForwardLiveOnlyApi(pathname, upper)) return false;
+  if (shouldTryLiveBackendFirst(pathname, upper)) return false;
   return pathname.startsWith('/api/');
 }
 
-function loadJson<T>(nativeFetch: typeof window.fetch, relPath: string): Promise<T> {
+function loadJson<T>(nativeFetch: typeof window.fetch, relPath: string, cacheMode: RequestCache = 'default'): Promise<T> {
   const existing = dataCache.get(relPath);
   if (existing) return existing as Promise<T>;
   const promise = (async () => {
-    const res = await nativeFetch(`${STATIC_API_BASE}/${relPath}`, { cache: 'force-cache' });
+    const res = await nativeFetch(`${STATIC_API_BASE}/${relPath}`, { cache: cacheMode });
     if (!res.ok) throw new Error(`Static snapshot missing: ${relPath} (${res.status})`);
     return (await res.json()) as T;
   })();
@@ -276,6 +291,7 @@ interface LangManifestEntry {
   translations?: boolean;
   storyTitles?: boolean;
   stories?: string[];
+  illustratedStories?: string[];
 }
 type LangManifest = Record<string, LangManifestEntry>;
 type CompactTransMap = Record<string, [string, string]>;
@@ -310,7 +326,7 @@ function getActiveUiLangParam(q: URLSearchParams): string {
 
 async function loadLangManifest(nativeFetch: typeof window.fetch): Promise<LangManifest> {
   try {
-    return await loadJson<LangManifest>(nativeFetch, 'langs/manifest.json');
+    return await loadJson<LangManifest>(nativeFetch, 'langs/manifest.json', 'no-cache');
   } catch {
     return {};
   }
@@ -367,6 +383,23 @@ async function loadLangStoriesMap(
   if (!manifest[lang]?.stories?.length) return null;
   try {
     return await loadGzJson<Record<string, StoryFull>>(nativeFetch, `langs/${lang}/stories.gzbin`);
+  } catch {
+    return null;
+  }
+}
+
+async function loadLangIllustratedStoriesMap(
+  nativeFetch: typeof window.fetch,
+  lang: string,
+): Promise<Record<string, Record<string, unknown>> | null> {
+  if (lang === 'en') return null;
+  const manifest = await loadLangManifest(nativeFetch);
+  if (!manifest[lang]?.illustratedStories?.length) return null;
+  try {
+    return await loadGzJson<Record<string, Record<string, unknown>>>(
+      nativeFetch,
+      `langs/${lang}/illustrated-stories.gzbin`,
+    );
   } catch {
     return null;
   }
@@ -654,11 +687,12 @@ export async function resolveStaticApiFallback(
       const id = decodeURIComponent(illMatch[1]);
       const lang = normalizeStaticLang(q.get('lang'));
       const uiBase = getActiveUiLangParam(q);
-      const [data, targetTitles, targetTrans, uiTitles, uiTrans] = await Promise.all([
+      const [data, preIllMap, targetTitles, targetTrans, uiTitles, uiTrans] = await Promise.all([
         loadJson<{ detailsById: Record<string, Record<string, unknown>> }>(
           nativeFetch,
           'illustrated-stories.json',
         ),
+        loadLangIllustratedStoriesMap(nativeFetch, lang),
         loadLangStoryTitles(nativeFetch, lang),
         loadLangTranslations(nativeFetch, lang),
         uiBase !== 'ar' && uiBase !== 'en'
@@ -668,12 +702,14 @@ export async function resolveStaticApiFallback(
           ? loadLangTranslations(nativeFetch, uiBase)
           : Promise.resolve(null),
       ]);
-      const found = data.detailsById[id];
+      const baseFound = data.detailsById[id];
+      const preFound = preIllMap?.[id];
+      const found = preFound ?? baseFound;
       if (!found) return jsonResponse({ error: 'القصة المصورة غير موجودة' }, 404);
-      const enTitle = String(found.title ?? '');
+      const enTitle = String(baseFound?.title ?? found.title ?? '');
       const nextTitle =
-        lang === 'en'
-          ? enTitle
+        lang === 'en' || preFound
+          ? String(found.title ?? enTitle)
           : readStoryTitleEntry(targetTitles, id, enTitle) ||
             translateLineWithDict(enTitle, targetTrans)?.text ||
             enTitle;
@@ -685,17 +721,25 @@ export async function resolveStaticApiFallback(
             : readStoryTitleEntry(uiTitles, id, enTitle) ||
               translateLineWithDict(enTitle, uiTrans)?.text ||
               enTitle;
+      const baseScenes = Array.isArray(baseFound?.scenes)
+        ? (baseFound.scenes as Array<Record<string, unknown>>)
+        : [];
       const rawScenes = Array.isArray(found.scenes)
         ? (found.scenes as Array<Record<string, unknown>>)
         : [];
-      const scenes = rawScenes.map((sc) => {
-        const enText = String(sc.text ?? '');
-        const hit = lang !== 'en' ? translateLineWithDict(enText, targetTrans) : null;
-        const nextText = hit?.text ?? enText;
-        const rawPron = hit?.pron ?? String(sc.pron ?? '');
-        const uiHit = uiBase !== 'ar' && uiBase !== 'en' ? translateLineWithDict(enText, uiTrans) : null;
+      const scenes = rawScenes.map((sc, idx) => {
+        const scText = String(sc.text ?? '');
+        const baseEnText = String(baseScenes[idx]?.text ?? scText);
+        const hit = lang !== 'en' && !preFound ? translateLineWithDict(baseEnText, targetTrans) : null;
+        const nextText = preFound ? scText : (hit?.text ?? scText);
+        const rawPron = preFound ? String(sc.pron ?? '') : (hit?.pron ?? String(sc.pron ?? ''));
+        const uiHit = uiBase !== 'ar' && uiBase !== 'en' ? translateLineWithDict(baseEnText, uiTrans) : null;
         const nextArabic =
-          uiBase === 'ar' ? String(sc.arabic ?? '') : uiBase === 'en' ? enText : uiHit?.text ?? enText;
+          uiBase === 'ar'
+            ? String(sc.arabic ?? baseScenes[idx]?.arabic ?? '')
+            : uiBase === 'en'
+              ? baseEnText
+              : uiHit?.text ?? baseEnText;
         return {
           ...sc,
           text: nextText,

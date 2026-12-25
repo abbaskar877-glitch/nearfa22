@@ -845,70 +845,145 @@ async function main() {
       }
     }
 
-    const manifest: Record<string, { words: boolean; translations: boolean; storyTitles: boolean; stories: string[] }> = {};
-    const sortedLangs = [...langFiles.keys()].sort();
+    const manifest: Record<
+      string,
+      {
+        words: boolean;
+        translations: boolean;
+        storyTitles: boolean;
+        stories: string[];
+        illustratedStories: string[];
+      }
+    > = {};
+    const looseLangCacheDir = path.join(DATA_DIR, 'lang-cache');
+    const allLangs = new Set<string>(langFiles.keys());
+    if (fs.existsSync(looseLangCacheDir)) {
+      for (const name of fs.readdirSync(looseLangCacheDir)) {
+        if (!name || name.includes('.') || name === 'cartoon-glosses' || name === 'cartoon-glosses-v2' || name === 'en') {
+          continue;
+        }
+        try {
+          if (fs.statSync(path.join(looseLangCacheDir, name)).isDirectory()) {
+            allLangs.add(name);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const readJsonOrBrFile = (basePathNoExt: string): Buffer | null => {
+      try {
+        if (fs.existsSync(`${basePathNoExt}.br`)) {
+          return zlib.brotliDecompressSync(fs.readFileSync(`${basePathNoExt}.br`));
+        }
+        if (fs.existsSync(basePathNoExt)) {
+          return fs.readFileSync(basePathNoExt);
+        }
+      } catch {
+        // ignore corrupt file
+      }
+      return null;
+    };
+
+    const readLangEntryBuffer = (relKey: string): Buffer | null => {
+      const looseBase = path.join(DATA_DIR, relKey.replace(/\.br$/i, ''));
+      const looseBuf = readJsonOrBrFile(looseBase);
+      if (looseBuf) return looseBuf;
+      const packed = readPackedBuffer(relKey);
+      if (packed) {
+        try {
+          return zlib.brotliDecompressSync(packed);
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    };
+
+    const sortedLangs = [...allLangs].sort();
     for (const lang of sortedLangs) {
       const keys = langFiles.get(lang) ?? [];
-      const entry = { words: false, translations: false, storyTitles: false, stories: [] as string[] };
+      const entry = {
+        words: false,
+        translations: false,
+        storyTitles: false,
+        stories: [] as string[],
+        illustratedStories: [] as string[],
+      };
 
       const wordsKey = `lang-cache/${lang}/words.json.br`;
-      if (keys.includes(wordsKey)) {
-        const buf = readPackedBuffer(wordsKey);
-        if (buf) {
-          const parsedWords = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as WordTuple[];
-          if (Array.isArray(parsedWords) && parsedWords.length > 0) {
-            const normalizedWords: WordTuple[] = parsedWords.map((w) => [
-              w[0],
-              ensureStaticDefaultPron(lang, String(w[0] ?? ''), String(w[1] ?? '')),
-              w[2],
-              w[3],
-            ]);
-            track(writeGzJson(`langs/${lang}/words.gzbin`, normalizedWords));
-            entry.words = true;
-          }
+      const wordsBuf = readLangEntryBuffer(wordsKey);
+      if (wordsBuf) {
+        const parsedWords = JSON.parse(wordsBuf.toString('utf8')) as WordTuple[];
+        if (Array.isArray(parsedWords) && parsedWords.length > 0) {
+          const normalizedWords: WordTuple[] = parsedWords.map((w) => [
+            w[0],
+            ensureStaticDefaultPron(lang, String(w[0] ?? ''), String(w[1] ?? '')),
+            w[2],
+            w[3],
+          ]);
+          track(writeGzJson(`langs/${lang}/words.gzbin`, normalizedWords));
+          entry.words = true;
         }
       }
 
       const transKey = `lang-cache/${lang}/translations.json.br`;
-      if (keys.includes(transKey)) {
-        const buf = readPackedBuffer(transKey);
-        if (buf) {
-          const parsedTrans = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as Record<
-            string,
-            { text?: string; pron?: string }
-          >;
-          const compact: Record<string, [string, string]> = {};
-          for (const [k, v] of Object.entries(parsedTrans || {})) {
-            if (v && typeof v.text === 'string' && v.text.trim()) {
-              compact[k] = [v.text, ensureStaticDefaultPron(lang, v.text, typeof v.pron === 'string' ? v.pron : '')];
-            }
+      const transBuf = readLangEntryBuffer(transKey);
+      if (transBuf) {
+        const parsedTrans = JSON.parse(transBuf.toString('utf8')) as Record<
+          string,
+          { text?: string; pron?: string }
+        >;
+        const compact: Record<string, [string, string]> = {};
+        for (const [k, v] of Object.entries(parsedTrans || {})) {
+          if (v && typeof v.text === 'string' && v.text.trim()) {
+            compact[k] = [v.text, ensureStaticDefaultPron(lang, v.text, typeof v.pron === 'string' ? v.pron : '')];
           }
-          if (Object.keys(compact).length > 0) {
-            track(writeGzJson(`langs/${lang}/translations.gzbin`, compact));
-            entry.translations = true;
-          }
+        }
+        if (Object.keys(compact).length > 0) {
+          track(writeGzJson(`langs/${lang}/translations.gzbin`, compact));
+          entry.translations = true;
         }
       }
 
       const titlesKey = `lang-cache/${lang}/story-titles.json.br`;
-      if (keys.includes(titlesKey)) {
-        const buf = readPackedBuffer(titlesKey);
-        if (buf) {
-          const parsedTitles = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as Record<string, unknown>;
-          if (parsedTitles && Object.keys(parsedTitles).length > 0) {
-            track(writeJson(`langs/${lang}/story-titles.json`, parsedTitles));
-            entry.storyTitles = true;
+      const titlesBuf = readLangEntryBuffer(titlesKey);
+      if (titlesBuf) {
+        const parsedTitles = JSON.parse(titlesBuf.toString('utf8')) as Record<string, unknown>;
+        if (parsedTitles && Object.keys(parsedTitles).length > 0) {
+          track(writeJson(`langs/${lang}/story-titles.json`, parsedTitles));
+          entry.storyTitles = true;
+        }
+      }
+
+      const storyKeySet = new Set<string>(
+        keys.filter((k) => k.startsWith(`lang-cache/${lang}/stories/`) && k.endsWith('.json.br')),
+      );
+      const looseStoriesDir = path.join(looseLangCacheDir, lang, 'stories');
+      if (fs.existsSync(looseStoriesDir)) {
+        for (const fname of fs.readdirSync(looseStoriesDir)) {
+          if (fname.endsWith('.json.br')) {
+            storyKeySet.add(`lang-cache/${lang}/stories/${fname}`);
+          } else if (fname.endsWith('.json')) {
+            storyKeySet.add(`lang-cache/${lang}/stories/${fname}.br`);
           }
         }
       }
 
-      const storyKeys = keys.filter((k) => k.startsWith(`lang-cache/${lang}/stories/`) && k.endsWith('.json.br'));
-      if (storyKeys.length > 0) {
+      if (storyKeySet.size > 0) {
         const storiesMap: Record<string, StoryFull> = {};
-        for (const sk of storyKeys) {
-          const buf = readPackedBuffer(sk);
-          if (!buf) continue;
-          const sf = JSON.parse(zlib.brotliDecompressSync(buf).toString('utf8')) as StoryFull;
+        const illStoriesMap: Record<string, Record<string, unknown>> = {};
+        for (const sk of [...storyKeySet].sort()) {
+          const rawBuf = readLangEntryBuffer(sk);
+          if (!rawBuf) continue;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(rawBuf.toString('utf8')) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          const sf = parsed as unknown as StoryFull;
           if (sf && sf.id && sf.version && Array.isArray(sf.version.lines)) {
             storiesMap[sf.id] = {
               ...sf,
@@ -920,14 +995,30 @@ async function main() {
               },
             };
             entry.stories.push(sf.id);
+          } else if (
+            typeof parsed?.id === 'string' &&
+            Array.isArray(parsed.scenes) &&
+            parsed.scenes.length > 0
+          ) {
+            illStoriesMap[parsed.id] = parsed;
+            entry.illustratedStories.push(parsed.id);
           }
         }
         if (entry.stories.length > 0) {
           track(writeGzJson(`langs/${lang}/stories.gzbin`, storiesMap));
         }
+        if (entry.illustratedStories.length > 0) {
+          track(writeGzJson(`langs/${lang}/illustrated-stories.gzbin`, illStoriesMap));
+        }
       }
 
-      if (entry.words || entry.translations || entry.storyTitles || entry.stories.length > 0) {
+      if (
+        entry.words ||
+        entry.translations ||
+        entry.storyTitles ||
+        entry.stories.length > 0 ||
+        entry.illustratedStories.length > 0
+      ) {
         manifest[lang] = entry;
       }
     }

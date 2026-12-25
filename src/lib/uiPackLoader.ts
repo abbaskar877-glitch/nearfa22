@@ -81,7 +81,7 @@ function readCachedManifest(): PackManifest | null {
 
 export function fetchPackManifest(): Promise<PackManifest | null> {
   if (manifestPromise) return manifestPromise;
-  const baseUrl = import.meta.env.BASE_URL || "/";
+  const baseUrl = import.meta.env.BASE_URL || "./";
   manifestPromise = fetch(`${baseUrl}ui-i18n/manifest.json`, { cache: "no-cache" })
     .then((r) => (r.ok ? (r.json() as Promise<PackManifest>) : null))
     .then((data) => {
@@ -111,9 +111,9 @@ export function isBuiltinUiLang(lang: string): boolean {
 }
 
 function resolveStaticPackFile(code: string, manifest: PackManifest | null): string | null {
-  const baseUrl = import.meta.env.BASE_URL || "/";
+  const baseUrl = import.meta.env.BASE_URL || "./";
   const normalize = (p: string) =>
-    p.startsWith("/ui-i18n/") ? `${baseUrl}${p.slice(1)}` : p;
+    p.startsWith("/ui-i18n/") ? `${baseUrl}${p.slice(1)}` : p.startsWith("ui-i18n/") ? `${baseUrl}${p}` : p;
   if (manifest?.langs?.[code]?.file) return normalize(manifest.langs[code].file);
   const base = code.split("-")[0];
   if (manifest?.langs?.[base]?.file) return normalize(manifest.langs[base].file);

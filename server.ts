@@ -778,6 +778,29 @@ async function startServer() {
   app.use(express.json({ limit: "15mb" }));
   app.use(prototypePollutionGuardMiddleware);
 
+  // Enable CORS across /api/* (including Bearer-authenticated auth, support, admin, and
+  // public localized content endpoints) so static hosts (e.g. GitHub Pages) can send/receive
+  // developer messages, load admin views, and fetch complete single-language story translations.
+  app.use((req, res, next) => {
+    if (req.path.startsWith("/api/")) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader(
+        "Access-Control-Allow-Methods",
+        "GET, HEAD, POST, PATCH, PUT, DELETE, OPTIONS",
+      );
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-UI-Lang, X-Requested-With",
+      );
+      res.setHeader("Access-Control-Max-Age", "86400");
+      if (req.method === "OPTIONS") {
+        res.sendStatus(204);
+        return;
+      }
+    }
+    next();
+  });
+
   const quickSessionLimiter = createRateLimiter({
     name: "quick-session",
     windowMs: 15 * 60_000,
@@ -904,28 +927,6 @@ async function startServer() {
       token: result.token,
       expiresAt: result.expiresAt,
     });
-  });
-
-  // Enable CORS on read-only public content endpoints so static hosts (e.g. GitHub Pages)
-  // always receive real, complete, single-language translations from the live backend.
-  const PRIVATE_OR_AUTH_API_RE =
-    /^\/api\/(admin|auth|progress|download-app-zip|analytics|leaderboard\/me|translate-media\/jobs)(\/|$)/i;
-  app.use((req, res, next) => {
-    if (
-      req.path.startsWith("/api/") &&
-      !PRIVATE_OR_AUTH_API_RE.test(req.path) &&
-      (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS")
-    ) {
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
-      res.setHeader("Access-Control-Max-Age", "86400");
-      if (req.method === "OPTIONS") {
-        res.sendStatus(204);
-        return;
-      }
-    }
-    next();
   });
 
   app.get("/api/words", async (req, res) => {

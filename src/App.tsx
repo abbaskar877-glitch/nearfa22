@@ -35,6 +35,7 @@ import {
 } from "./lib/stageKeys";
 import { applyIphonePreview, useIphonePreview, useTheme } from "./lib/themes";
 import { HomePage } from "./pages/HomePage";
+import { stopAudio } from "./utils/audioEngine";
 
 // Heavy overlays & companion are strictly lazy-loaded so first paint is ultra-fast!
 const LazyFirstTimeOnboarding = lazyWithRetry(() =>
@@ -252,7 +253,7 @@ function AppShell() {
   const isDevUser = isDeveloperAdmin(user);
   const isDevIphonePreview = isDevUser && iphonePreview;
   useLivePresenceTracker(user, profile, pathname);
-  const prevUiLangRef = useRef<string | null>(null);
+  const prevLangPairRef = useRef<string | null>(null);
 
   useEffect(() => {
     applyIphonePreview(isDevIphonePreview);
@@ -291,12 +292,42 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    const cur = prefs.uiLang || "ar";
-    if (prevUiLangRef.current !== null && prevUiLangRef.current !== cur) {
+    const curPair = `${prefs.active || "en"}::${prefs.uiLang || "ar"}`;
+    if (prevLangPairRef.current !== null && prevLangPairRef.current !== curPair) {
+      stopAudio();
+      queryClient.removeQueries({
+        predicate: (q) => {
+          const root = String(q.queryKey[0] ?? "");
+          return (
+            root === "stories" ||
+            root === "story" ||
+            root === "illustrated-stories" ||
+            root === "illustrated-story" ||
+            root === "path-stories" ||
+            root === "path-story" ||
+            root === "oxford-stories" ||
+            root === "oxford-story" ||
+            root === "words" ||
+            root === "sentences" ||
+            root === "path-stage" ||
+            root === "word-lookup" ||
+            root === "specialties" ||
+            root === "specialties-items" ||
+            root === "specialties-stage" ||
+            root === "specialties-lab" ||
+            root === "real-cartoons" ||
+            root === "real-cartoon-episode" ||
+            root === "listening-list" ||
+            root === "listening-episode" ||
+            root === "podcasts-list" ||
+            root === "podcast-episode"
+          );
+        },
+      });
       void queryClient.invalidateQueries({ type: "active" });
     }
-    prevUiLangRef.current = cur;
-  }, [prefs.uiLang]);
+    prevLangPairRef.current = curPair;
+  }, [prefs.active, prefs.uiLang]);
 
   useEffect(() => {
     void recordUserVisit();

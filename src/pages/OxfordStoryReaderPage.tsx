@@ -254,7 +254,9 @@ function useOxfordStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: Tts
         setPlaying(null);
         setPlayingAll(false);
         setCursor(null);
-        setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
+        }
       };
 
       const playNeuralChunk = (chunkIdx: number) => {

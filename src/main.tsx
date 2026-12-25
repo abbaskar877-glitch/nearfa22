@@ -8,17 +8,18 @@ import {
   resolveStaticApiFallback,
   rewriteStaticStoryCoverUrl,
   shouldBypassBackendOnStaticHost,
+  shouldForwardLiveOnlyApi,
   shouldTryLiveBackendFirst,
 } from './lib/staticApiFallback.ts';
 
-const RAW_BASE_URL = import.meta.env.BASE_URL || '/';
+const RAW_BASE_URL = import.meta.env.BASE_URL || './';
 const BASE_PREFIX = RAW_BASE_URL === '/' ? '' : RAW_BASE_URL.replace(/\/$/, '');
 const STATIC_ROOT_RE =
-  /^\/(src\/assets|assets|ui-i18n|grammar|pronunciation|images|models|draco|app-logo|pwa-|icon\.svg|favicon\.ico|apple-touch-icon\.png|sentence-attributions\.txt)/;
+  /^\/(src\/assets|assets|ui-i18n|grammar|pronunciation|images|models|draco|static-api|data|app-logo|pwa-|icon\.svg|favicon\.ico|apple-touch-icon\.png|sentence-attributions\.txt)/;
 const STORY_COVER_API_RE = /^\/api\/story-cover\//i;
 
 function resolveStaticUrl(raw: string): string {
-  if (!raw) return raw;
+  if (!raw || raw.startsWith('./') || raw.startsWith('../')) return raw;
   if (STORY_COVER_API_RE.test(raw) && isStaticStoryCoverRewriteNeeded()) {
     return rewriteStaticStoryCoverUrl(raw);
   }
@@ -92,29 +93,40 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
             ? input.toString()
             : input.url;
 
-      const parsed = new URL(rawUrl, window.location.origin);
-      if (parsed.origin === window.location.origin && BASE_PREFIX && STATIC_ROOT_RE.test(parsed.pathname)) {
-        const nextStatic = `${BASE_PREFIX}${parsed.pathname}${parsed.search}${parsed.hash}`;
+      const isRootRelative = rawUrl.startsWith('/') && !rawUrl.startsWith('//');
+      if (isRootRelative && BASE_PREFIX && STATIC_ROOT_RE.test(rawUrl)) {
+        const nextStatic = `${BASE_PREFIX}${rawUrl}`;
         if (input instanceof Request) {
           return nativeFetch(new Request(nextStatic, input), init);
         }
         return nativeFetch(nextStatic, init);
       }
 
+      const parsed = new URL(rawUrl, window.location.href);
+
       if (parsed.origin === window.location.origin && parsed.pathname.startsWith('/api/')) {
         const uiLang = getCurrentUiLang();
         const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
         const isReadOnly = method === 'GET' || method === 'HEAD';
 
+        const headers = new Headers(
+          init?.headers || (input instanceof Request ? input.headers : undefined),
+        );
+        if (!headers.has('X-UI-Lang')) {
+          headers.set('X-UI-Lang', uiLang);
+        }
+
+        if (shouldForwardLiveOnlyApi(parsed.pathname, method)) {
+          const liveUrl = `${LIVE_API_ORIGIN}${parsed.pathname}${parsed.search}`;
+          if (input instanceof Request) {
+            return nativeFetch(new Request(liveUrl, input), { ...init, headers });
+          }
+          return nativeFetch(liveUrl, { ...init, headers });
+        }
+
         if (isReadOnly && shouldTryLiveBackendFirst(parsed.pathname, method)) {
           if (!parsed.searchParams.has('uiLang')) {
             parsed.searchParams.set('uiLang', uiLang);
-          }
-          const headers = new Headers(
-            init?.headers || (input instanceof Request ? input.headers : undefined),
-          );
-          if (!headers.has('X-UI-Lang')) {
-            headers.set('X-UI-Lang', uiLang);
           }
           const liveUrl = `${LIVE_API_ORIGIN}${parsed.pathname}${parsed.search}`;
           return (async () => {
@@ -161,12 +173,6 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
           !parsed.searchParams.has('uiLang')
         ) {
           parsed.searchParams.set('uiLang', uiLang);
-        }
-        const headers = new Headers(
-          init?.headers || (input instanceof Request ? input.headers : undefined),
-        );
-        if (!headers.has('X-UI-Lang')) {
-          headers.set('X-UI-Lang', uiLang);
         }
         const nextUrl =
           rawUrl.startsWith('http://') || rawUrl.startsWith('https://')

@@ -253,7 +253,9 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
         setPlaying(null);
         setPlayingGroup(null);
         setCursor(null);
-        setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          setError("تحقق من اتصال الإنترنت لتشغيل الصوت");
+        }
       };
 
       const playNeuralChunk = (chunkIdx: number) => {

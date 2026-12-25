@@ -283,7 +283,7 @@ export function StoriesPage() {
 
   const novelQueryLevel = level === -2 ? -1 : level;
   const query = useQuery({
-    ...storiesQuery(prefs.active, novelQueryLevel, deferredSearch),
+    ...storiesQuery(prefs.active, novelQueryLevel, deferredSearch, prefs.uiLang),
     enabled: activeTab === "app" && level !== -2,
   });
 
@@ -350,13 +350,13 @@ export function StoriesPage() {
   }, [level, query.data, shouldFetchGraded, gradedStoriesRes.data, illustratedDoneSet]);
 
   const pathStoriesRes = useQuery({
-    ...pathStoriesQuery(prefs.active, novelQueryLevel, deferredSearch),
+    ...pathStoriesQuery(prefs.active, novelQueryLevel, deferredSearch, prefs.uiLang),
     enabled: activeTab === "path" && pathTrack === "general",
   });
   const pathStories = pathStoriesRes.data ?? [];
 
   const oxfordStoriesRes = useQuery({
-    ...oxfordStoriesQuery(prefs.active, novelQueryLevel, deferredSearch),
+    ...oxfordStoriesQuery(prefs.active, novelQueryLevel, deferredSearch, prefs.uiLang),
     enabled: activeTab === "path" && pathTrack === "oxford",
   });
   const oxfordStories = oxfordStoriesRes.data ?? [];
@@ -403,7 +403,20 @@ export function StoriesPage() {
     setVisibleCount(STORIES_BATCH_SIZE);
   }, [activeTab, pathTrack, level, deferredSearch, communityScope, communityLangFilter, prefs.active, prefs.uiLang]);
 
+  const prevLangPairRef = useRef<string>(`${prefs.active}::${prefs.uiLang}`);
   useEffect(() => {
+    const nextPair = `${prefs.active}::${prefs.uiLang}`;
+    if (prevLangPairRef.current !== nextPair) {
+      prevLangPairRef.current = nextPair;
+      queryClient.removeQueries({ queryKey: ["stories"] });
+      queryClient.removeQueries({ queryKey: ["story"] });
+      queryClient.removeQueries({ queryKey: ["illustrated-stories"] });
+      queryClient.removeQueries({ queryKey: ["illustrated-story"] });
+      queryClient.removeQueries({ queryKey: ["path-stories"] });
+      queryClient.removeQueries({ queryKey: ["path-story"] });
+      queryClient.removeQueries({ queryKey: ["oxford-stories"] });
+      queryClient.removeQueries({ queryKey: ["oxford-story"] });
+    }
     void queryClient.invalidateQueries({ queryKey: ["stories"] });
     void queryClient.invalidateQueries({ queryKey: ["illustrated-stories"] });
     void queryClient.invalidateQueries({ queryKey: ["path-stories"] });

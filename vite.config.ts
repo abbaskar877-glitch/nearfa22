@@ -42,14 +42,8 @@ function extractPackToDist(
 }
 
 export default defineConfig(() => {
-  const envBase = process.env.VITE_BASE_PATH?.trim();
-  const rawBase = envBase && envBase.length > 0 ? envBase : '/nearfa22/';
-  const withLeading = rawBase.startsWith('/') ? rawBase : `/${rawBase}`;
-  const basePath = withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
-  const escapedBase = basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
   return {
-    base: '/nearfa22/',
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
@@ -64,7 +58,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: basePath,
+          id: './',
           name: 'nearfa — رحلتك في تعلّم اللغات',
           short_name: 'نيرفا',
           description: 'تابع مسارك، اقرأ القصص، وتعلّم كلمات جديدة.',
@@ -74,23 +68,23 @@ export default defineConfig(() => {
           background_color: '#FAF6EE',
           display: 'standalone',
           orientation: 'portrait-primary',
-          start_url: basePath,
-          scope: basePath,
+          start_url: './',
+          scope: './',
           icons: [
             {
-              src: `${basePath}pwa-192x192.png`,
+              src: 'pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `${basePath}pwa-512x512.png`,
+              src: 'pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: `${basePath}pwa-maskable-512x512.png`,
+              src: 'pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -115,13 +109,13 @@ export default defineConfig(() => {
           skipWaiting: true,
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [
-            new RegExp(`^${escapedBase}(?:api|models|draco|images|src/assets|assets/(?:aistudio|greetings|splash))/`),
+            /\/(?:api|models|draco|images|src\/assets|assets\/(?:aistudio|greetings|splash))\//,
             /^\/api\//,
             /\.[a-z0-9]{1,8}(?:\?.*)?$/i,
           ],
           runtimeCaching: [
             {
-              urlPattern: new RegExp(`^https?://[^/]+${escapedBase}.*\\.(?:png|jpe?g|webp|svg|ico)(?:\\?.*)?$`, 'i'),
+              urlPattern: /\.(?:png|jpe?g|webp|svg|ico)(?:\?.*)?$/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'app-images-cache',
@@ -133,7 +127,9 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: new RegExp(`^https?://[^/]+${escapedBase}assets/.*\\.(?:js|css)(?:\\?.*)?$`, 'i'),
+              urlPattern: ({url}) =>
+                url.origin === self.location.origin &&
+                /\/assets\/.*\.(?:js|css)$/i.test(url.pathname),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'app-chunks-cache-v2',
@@ -146,7 +142,9 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: new RegExp(`^https?://[^/]+${escapedBase}ui-i18n/.*\\.json(?:\\?.*)?$`, 'i'),
+              urlPattern: ({url}) =>
+                url.origin === self.location.origin &&
+                /\/ui-i18n\/.*\.json$/i.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'ui-i18n-packs-cache',

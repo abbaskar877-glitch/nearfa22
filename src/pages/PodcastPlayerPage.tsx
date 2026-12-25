@@ -587,8 +587,10 @@ function PodcastPlayerPageInner() {
             audioRef.current = null;
             if (runIdRef.current !== myRun) return;
             stopAudioEngine();
-            notifyAudioOffline();
-            setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
+            if (typeof navigator !== "undefined" && navigator.onLine === false) {
+              notifyAudioOffline();
+              setAudioError("تحقق من اتصال الإنترنت لتشغيل الصوت");
+            }
           },
         });
       };
