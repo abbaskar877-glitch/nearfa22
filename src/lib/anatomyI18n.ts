@@ -302,11 +302,156 @@ const LABELS_BOTH: AnatomyUiLabels = {
   clinicalAtlasTitle: "المحاضرة الجامعية والسريريات · Full Lecture & Clinical",
 };
 
+const DYNAMIC_LABELS_CACHE = new Map<string, AnatomyUiLabels>();
+const DYNAMIC_LABELS_PREFIX = "nearfa-anat-labels-v1:";
+
+function normalizeClients5Lang(code: string): string {
+  const clean = (code || "en").trim().toLowerCase().replace(/_/g, "-");
+  if (clean === "zh" || clean === "zh-cn" || clean === "zh-hans") return "zh-CN";
+  if (clean === "zh-tw" || clean === "zh-hant") return "zh-TW";
+  return clean || "en";
+}
+
+async function fetchClients5SingleOrBatch(
+  texts: string[],
+  sourceLang: string,
+  targetLang: string,
+): Promise<string[]> {
+  if (!texts.length) return [];
+  const tl = normalizeClients5Lang(targetLang);
+  const sl = normalizeClients5Lang(sourceLang);
+  const results = texts.slice();
+  const batches: Array<{ idxs: number[]; items: string[] }> = [];
+  let curIdxs: number[] = [];
+  let curItems: string[] = [];
+  let curEnc = 0;
+
+  texts.forEach((raw, idx) => {
+    const t = raw.trim();
+    if (!t) return;
+    const enc = encodeURIComponent(t).length + 3;
+    if (curItems.length > 0 && (curItems.length >= 8 || curEnc + enc > 1250)) {
+      batches.push({ idxs: curIdxs, items: curItems });
+      curIdxs = [];
+      curItems = [];
+      curEnc = 0;
+    }
+    curIdxs.push(idx);
+    curItems.push(t);
+    curEnc += enc;
+  });
+  if (curItems.length > 0) batches.push({ idxs: curIdxs, items: curItems });
+
+  const runBatch = async (b: { idxs: number[]; items: string[] }) => {
+    const params = new URLSearchParams({ client: "dict-chrome-ex", sl, tl });
+    for (const item of b.items) params.append("q", item);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 9000);
+    try {
+      const res = await fetch(`https://clients5.google.com/translate_a/t?${params.toString()}`, {
+        method: "GET",
+        referrerPolicy: "no-referrer",
+        signal: controller.signal,
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as unknown;
+      let arr: string[] | null = null;
+      if (typeof json === "string" && b.items.length === 1) {
+        arr = [json];
+      } else if (Array.isArray(json) && json.every((x) => typeof x === "string")) {
+        arr = json as string[];
+      } else if (
+        Array.isArray(json) &&
+        json.length === b.items.length &&
+        json.every((x) => Array.isArray(x) && typeof x[0] === "string")
+      ) {
+        arr = (json as Array<unknown[]>).map((x) => String(x[0] ?? ""));
+      }
+      if (!arr) return;
+      arr.forEach((tr, i) => {
+        if (tr && tr.trim() && b.idxs[i] !== undefined) {
+          results[b.idxs[i]] = tr.trim();
+        }
+      });
+    } catch {
+      // ignore offline error
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const concurrency = 3;
+  for (let i = 0; i < batches.length; i += concurrency) {
+    await Promise.all(batches.slice(i, i + concurrency).map(runBatch));
+  }
+  return results;
+}
+
 export function getAnatomyUiLabels(effectiveLang: string): AnatomyUiLabels {
-  if (effectiveLang === "ar") return LABELS_AR;
-  if (effectiveLang === "both") return LABELS_BOTH;
-  // Use crisp English labels as instant structural labels for English & other non-Arabic languages
+  const clean = (effectiveLang || "ar").trim().toLowerCase();
+  if (clean === "ar") return LABELS_AR;
+  if (clean === "both") return LABELS_BOTH;
+  if (clean === "en" || clean.startsWith("en-")) return LABELS_EN;
+  const mem = DYNAMIC_LABELS_CACHE.get(clean);
+  if (mem) return mem;
+  try {
+    const raw = localStorage.getItem(DYNAMIC_LABELS_PREFIX + clean);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AnatomyUiLabels>;
+      if (parsed && typeof parsed === "object" && parsed.easyTab) {
+        const merged = { ...LABELS_EN, ...parsed };
+        DYNAMIC_LABELS_CACHE.set(clean, merged);
+        return merged;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
   return LABELS_EN;
+}
+
+export async function loadLocalizedAnatomyLabels(effectiveLang: string): Promise<AnatomyUiLabels> {
+  const clean = (effectiveLang || "ar").trim().toLowerCase();
+  if (clean === "ar") return LABELS_AR;
+  if (clean === "both") return LABELS_BOTH;
+  if (clean === "en" || clean.startsWith("en-")) return LABELS_EN;
+  if (DYNAMIC_LABELS_CACHE.has(clean)) return DYNAMIC_LABELS_CACHE.get(clean)!;
+  try {
+    const raw = localStorage.getItem(DYNAMIC_LABELS_PREFIX + clean);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AnatomyUiLabels>;
+      if (parsed && typeof parsed === "object" && parsed.easyTab) {
+        const merged = { ...LABELS_EN, ...parsed };
+        DYNAMIC_LABELS_CACHE.set(clean, merged);
+        return merged;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  const keys = Object.keys(LABELS_EN) as Array<keyof AnatomyUiLabels>;
+  const skipKeys = new Set<keyof AnatomyUiLabels>(["langAr", "langEn"]);
+  const toTranslateKeys = keys.filter((k) => !skipKeys.has(k));
+  const srcTexts = toTranslateKeys.map((k) => LABELS_EN[k]);
+  const translated = await fetchClients5SingleOrBatch(srcTexts, "en", clean);
+  const next: AnatomyUiLabels = { ...LABELS_EN };
+  let changed = false;
+  toTranslateKeys.forEach((k, i) => {
+    const val = translated[i]?.trim();
+    if (val && val !== LABELS_EN[k]) {
+      next[k] = val;
+      changed = true;
+    }
+  });
+  if (changed) {
+    DYNAMIC_LABELS_CACHE.set(clean, next);
+    try {
+      localStorage.setItem(DYNAMIC_LABELS_PREFIX + clean, JSON.stringify(next));
+    } catch {
+      // ignore quota
+    }
+  }
+  return next;
 }
 
 // ---------- Batch Cached Medical Field Translator (Any Language via /api/translate-media/text) ----------
@@ -400,88 +545,108 @@ export async function translateAnatomyFieldsBatch(
     }
     if (currentBatch.length > 0) batches.push(currentBatch);
 
+    const isStaticHost =
+      typeof window !== "undefined" && /(^|\.)github\.io$/i.test(window.location.hostname);
+
     for (const batch of batches) {
-      const packed = batch
-        .map(([, v], idx) => `[[#${idx + 1}]]\n${v}`)
-        .join("\n\n");
-
-      const res = await fetch("/api/translate-media/text", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: packed,
-          sourceLang: "ar",
-          targetLang: cleanTarget,
-        }),
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const data = (await res.json()) as {
-        translatedText?: string;
-        segments?: Array<{ label?: string; translation?: string }>;
-      };
-
       const parsedFromBatch: Record<string, string> = {};
 
-      // 1) Structured segments (Gemini path often parses [[#1]] as label "#1")
-      if (Array.isArray(data.segments)) {
-        for (const seg of data.segments) {
-          const lbl = (seg.label || "").trim();
-          const tr = (seg.translation || "").trim();
-          if (!tr) continue;
-          const m = lbl.match(/^(?:\[\[)?\s*#?\s*(\d+)\s*(?:\]\])?$/);
-          if (m) {
-            const idx = Number(m[1]) - 1;
-            const keyName = batch[idx]?.[0];
-            if (keyName) parsedFromBatch[keyName] = tr;
+      if (!isStaticHost) {
+        try {
+          const packed = batch
+            .map(([, v], idx) => `[[#${idx + 1}]]\n${v}`)
+            .join("\n\n");
+
+          const res = await fetch("/api/translate-media/text", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: packed,
+              sourceLang: "ar",
+              targetLang: cleanTarget,
+            }),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as {
+              translatedText?: string;
+              segments?: Array<{ label?: string; translation?: string }>;
+            };
+
+            if (Array.isArray(data.segments)) {
+              for (const seg of data.segments) {
+                const lbl = (seg.label || "").trim();
+                const tr = (seg.translation || "").trim();
+                if (!tr) continue;
+                const m = lbl.match(/^(?:\[\[)?\s*#?\s*(\d+)\s*(?:\]\])?$/);
+                if (m) {
+                  const idx = Number(m[1]) - 1;
+                  const keyName = batch[idx]?.[0];
+                  if (keyName) parsedFromBatch[keyName] = tr;
+                }
+              }
+            }
+
+            const outText =
+              data.translatedText ||
+              data.segments?.map((s) => s.translation || "").join("\n") ||
+              "";
+
+            const regex = /\[\[\s*#\s*(\d+)\s*\]\]/g;
+            const matches = Array.from(outText.matchAll(regex));
+            if (matches.length > 0) {
+              for (let i = 0; i < matches.length; i++) {
+                const idx = Number(matches[i][1]) - 1;
+                const keyName = batch[idx]?.[0];
+                const startIdx = (matches[i].index ?? 0) + matches[i][0].length;
+                const endIdx =
+                  i + 1 < matches.length
+                    ? (matches[i + 1].index ?? outText.length)
+                    : outText.length;
+                const val = outText.slice(startIdx, endIdx).trim();
+                if (keyName && val && !parsedFromBatch[keyName]) {
+                  parsedFromBatch[keyName] = val;
+                }
+              }
+            }
+
+            if (
+              Object.keys(parsedFromBatch).length === 0 &&
+              Array.isArray(data.segments) &&
+              data.segments.length === batch.length
+            ) {
+              for (let i = 0; i < batch.length; i++) {
+                const tr = (data.segments[i]?.translation || "").trim();
+                if (tr) parsedFromBatch[batch[i][0]] = tr;
+              }
+            }
+
+            if (
+              Object.keys(parsedFromBatch).length === 0 &&
+              batch.length === 1 &&
+              outText.trim()
+            ) {
+              parsedFromBatch[batch[0][0]] = outText.trim();
+            }
           }
+        } catch {
+          // fall through to direct CORS-enabled client translator
         }
       }
 
-      // 2) Inline [[#1]] markers (clients5 / raw translatedText path)
-      const outText =
-        data.translatedText ||
-        data.segments?.map((s) => s.translation || "").join("\n") ||
-        "";
-
-      const regex = /\[\[\s*#\s*(\d+)\s*\]\]/g;
-      const matches = Array.from(outText.matchAll(regex));
-      if (matches.length > 0) {
-        for (let i = 0; i < matches.length; i++) {
-          const idx = Number(matches[i][1]) - 1;
-          const keyName = batch[idx]?.[0];
-          const startIdx = (matches[i].index ?? 0) + matches[i][0].length;
-          const endIdx =
-            i + 1 < matches.length
-              ? (matches[i + 1].index ?? outText.length)
-              : outText.length;
-          const val = outText.slice(startIdx, endIdx).trim();
-          if (keyName && val && !parsedFromBatch[keyName]) {
-            parsedFromBatch[keyName] = val;
+      // Direct client-side fallback for any fields missing or when backend is unavailable (e.g. GitHub Pages)
+      const stillMissing = batch.filter(([k]) => !parsedFromBatch[k]);
+      if (stillMissing.length > 0) {
+        const directOut = await fetchClients5SingleOrBatch(
+          stillMissing.map(([, v]) => v),
+          "ar",
+          cleanTarget,
+        );
+        stillMissing.forEach(([k, orig], i) => {
+          const val = directOut[i]?.trim();
+          if (val && val !== orig.trim()) {
+            parsedFromBatch[k] = val;
           }
-        }
-      }
-
-      // 3) Positional segments fallback if segment count matches batch count
-      if (
-        Object.keys(parsedFromBatch).length === 0 &&
-        Array.isArray(data.segments) &&
-        data.segments.length === batch.length
-      ) {
-        for (let i = 0; i < batch.length; i++) {
-          const tr = (data.segments[i]?.translation || "").trim();
-          if (tr) parsedFromBatch[batch[i][0]] = tr;
-        }
-      }
-
-      // 4) Single-field fallback
-      if (
-        Object.keys(parsedFromBatch).length === 0 &&
-        batch.length === 1 &&
-        outText.trim()
-      ) {
-        parsedFromBatch[batch[0][0]] = outText.trim();
+        });
       }
 
       Object.assign(merged, parsedFromBatch);

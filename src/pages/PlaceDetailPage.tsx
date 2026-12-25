@@ -39,12 +39,14 @@ import {
   type PlaceWordItem,
 } from "../lib/placesStore";
 import { cn } from "../lib/utils";
+import { isRtlUiLang } from "../lib/uiLanguages";
 
 const PAGE_SIZE = 30;
 
 async function fetchPlaceDetail(
   placeId: string,
   lang: string,
+  uiLang: string,
   tab: "words" | "sentences",
   zone: string,
   search: string,
@@ -52,6 +54,7 @@ async function fetchPlaceDetail(
 ): Promise<PlaceDetailPayload<PlaceWordItem | PlaceSentenceItem>> {
   const params = new URLSearchParams({
     lang,
+    uiLang,
     tab,
     zone,
     page: String(page),
@@ -66,9 +69,10 @@ async function fetchPlaceDetail(
 async function fetchPlaceQuiz(
   placeId: string,
   lang: string,
+  uiLang: string,
   zone: string,
 ): Promise<PlaceQuizPayload> {
-  const params = new URLSearchParams({ lang, zone, count: "12" });
+  const params = new URLSearchParams({ lang, uiLang, zone, count: "12" });
   const res = await fetch(`/api/places/${encodeURIComponent(placeId)}/quiz?${params.toString()}`);
   if (!res.ok) throw new Error("تعذّر تجهيز الاختبار");
   return res.json();
@@ -81,8 +85,11 @@ export function PlaceDetailPage() {
 
   const [prefs] = usePrefs();
   const activeLang = prefs.active || "en";
+  const uiLang = (prefs.uiLang || "ar").trim().toLowerCase();
+  const isUiRtl = isRtlUiLang(uiLang);
+  const isEnUi = uiLang === "en" || uiLang.startsWith("en-");
   const activeLangInfo = getLangInfo(activeLang);
-  const activeLangName = getLocalizedLangName(activeLang, "ar");
+  const activeLangName = getLocalizedLangName(activeLang, uiLang);
   const isTargetRtl = activeLang === "ar";
   const queryClient = useQueryClient();
 
@@ -162,8 +169,8 @@ export function PlaceDetailPage() {
   }, [activeLang, placeId, tab, zone, page, debouncedSearch]);
 
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ["place-detail", placeId, activeLang, tab, zone, debouncedSearch, page],
-    queryFn: () => fetchPlaceDetail(placeId, activeLang, tab, zone, debouncedSearch, page),
+    queryKey: ["place-detail", placeId, activeLang, uiLang, tab, zone, debouncedSearch, page],
+    queryFn: () => fetchPlaceDetail(placeId, activeLang, uiLang, tab, zone, debouncedSearch, page),
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 10,
   });
@@ -173,8 +180,8 @@ export function PlaceDetailPage() {
     isLoading: isQuizLoading,
     refetch: refetchQuiz,
   } = useQuery({
-    queryKey: ["place-quiz", placeId, activeLang, zone, quizSeed],
-    queryFn: () => fetchPlaceQuiz(placeId, activeLang, zone),
+    queryKey: ["place-quiz", placeId, activeLang, uiLang, zone, quizSeed],
+    queryFn: () => fetchPlaceQuiz(placeId, activeLang, uiLang, zone),
     enabled: mode === "quiz",
     staleTime: 0,
   });
@@ -184,8 +191,8 @@ export function PlaceDetailPage() {
     if (!data) return;
     if (page + 1 < data.totalPages) {
       void queryClient.prefetchQuery({
-        queryKey: ["place-detail", placeId, activeLang, tab, zone, debouncedSearch, page + 1],
-        queryFn: () => fetchPlaceDetail(placeId, activeLang, tab, zone, debouncedSearch, page + 1),
+        queryKey: ["place-detail", placeId, activeLang, uiLang, tab, zone, debouncedSearch, page + 1],
+        queryFn: () => fetchPlaceDetail(placeId, activeLang, uiLang, tab, zone, debouncedSearch, page + 1),
         staleTime: 1000 * 60 * 10,
       });
     }
@@ -194,7 +201,7 @@ export function PlaceDetailPage() {
       const text = tab === "words" ? (item as PlaceWordItem).word : (item as PlaceSentenceItem).text;
       if (text) prefetchSpeech(text, activeLang, 1.0);
     }
-  }, [data, page, placeId, activeLang, tab, zone, debouncedSearch, queryClient]);
+  }, [data, page, placeId, activeLang, uiLang, tab, zone, debouncedSearch, queryClient]);
 
   const masteredWordSet = useMemo(() => new Set(progress.masteredWords), [progress.masteredWords]);
   const masteredSentSet = useMemo(
@@ -319,7 +326,7 @@ export function PlaceDetailPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-4" dir="rtl" ref={listTopRef}>
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-4" dir={isUiRtl ? "rtl" : "ltr"} ref={listTopRef}>
       {/* Compact Header */}
       <div className="mb-4 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -327,8 +334,8 @@ export function PlaceDetailPage() {
             to="/places"
             className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground transition hover:bg-muted"
           >
-            <ChevronRight className="size-4" />
-            <span>الأماكن</span>
+            {isUiRtl ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+            <span>{isEnUi ? "Places" : "الأماكن"}</span>
           </Link>
           <div className="min-w-0">
             <h1 className="flex items-center gap-1.5 truncate text-lg font-bold tracking-tight">
@@ -337,7 +344,9 @@ export function PlaceDetailPage() {
             </h1>
             <p className="text-xs text-muted-foreground">
               {placeMeta
-                ? `${placeMeta.wordCount} مفردة · ${placeMeta.sentenceCount} جملة · ${activeLangInfo.flag} ${activeLangName}`
+                ? isEnUi
+                  ? `${placeMeta.wordCount ?? 0} words · ${placeMeta.sentenceCount ?? 0} sentences · ${activeLangInfo.flag} ${activeLangName}`
+                  : `${placeMeta.wordCount ?? 0} مفردة · ${placeMeta.sentenceCount ?? 0} جملة · ${activeLangInfo.flag} ${activeLangName}`
                 : `${activeLangInfo.flag} ${activeLangName}`}
             </p>
           </div>
@@ -448,7 +457,7 @@ export function PlaceDetailPage() {
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
-                الكل ({tab === "words" ? placeMeta.wordCount : placeMeta.sentenceCount})
+                {isEnUi ? "All" : "الكل"} ({tab === "words" ? placeMeta.wordCount ?? 0 : placeMeta.sentenceCount ?? 0})
               </button>
               {placeMeta.zones.map((z) => {
                 const cnt = tab === "words" ? z.wordCount : z.sentenceCount;
@@ -474,9 +483,9 @@ export function PlaceDetailPage() {
           {/* Compact Progress & Filter Bar */}
           <div className="mb-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
-              المتقنة:{" "}
-              <strong className="font-bold text-foreground">{masteredCountForTab}</strong> من{" "}
-              {totalCountForPlaceTab}
+              {isEnUi ? "Mastered: " : "المتقنة: "}
+              <strong className="font-bold text-foreground">{masteredCountForTab}</strong>{" "}
+              {isEnUi ? "of" : "من"} {totalCountForPlaceTab}
               {isFetching && !isLoading && (
                 <Loader2 className="mr-1.5 inline size-3 animate-spin text-primary" />
               )}
@@ -564,17 +573,19 @@ export function PlaceDetailPage() {
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                             <span
                               dir={isTargetRtl ? "rtl" : "ltr"}
+                              data-target-text="true"
+                              data-no-ui-translate="true"
                               className="text-base font-bold text-foreground"
                             >
                               {item.word}
                             </span>
                             {item.pron && (
-                              <span className="text-xs text-muted-foreground">
+                              <span data-no-ui-translate="true" className="text-xs text-muted-foreground">
                                 ({item.pron})
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-sm text-foreground/85">{item.meaningAr}</p>
+                          <p data-no-ui-translate="true" className="mt-0.5 text-sm text-foreground/85">{item.meaningAr}</p>
                           {zone === "all" && item.zoneLabelAr && (
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
                               {item.zoneLabelAr}
@@ -646,6 +657,8 @@ export function PlaceDetailPage() {
                       >
                         <p
                           dir={isTargetRtl ? "rtl" : "ltr"}
+                          data-target-text="true"
+                          data-no-ui-translate="true"
                           className={cn(
                             "text-[15px] font-bold leading-relaxed text-foreground",
                             !isTargetRtl && "text-left",
@@ -654,9 +667,9 @@ export function PlaceDetailPage() {
                           {item.text}
                         </p>
                         {item.pron && (
-                          <p className="mt-1 text-xs text-muted-foreground">{item.pron}</p>
+                          <p data-no-ui-translate="true" className="mt-1 text-xs text-muted-foreground">{item.pron}</p>
                         )}
-                        <p className="mt-1 text-sm leading-relaxed text-foreground/85">
+                        <p data-no-ui-translate="true" className="mt-1 text-sm leading-relaxed text-foreground/85">
                           {item.ar}
                         </p>
 

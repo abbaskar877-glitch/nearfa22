@@ -1,8 +1,6 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
-  ArrowUpRight,
-  Bone,
   BookText,
   Check,
   ChevronLeft,
@@ -99,6 +97,7 @@ export function MedicalSpecialtyPage() {
   }, [lang]);
 
   const specsQuery = useQuery(medicalSpecialtiesQuery("all", lang, prefs.uiLang));
+  const isEnUi = (prefs.uiLang || "ar").trim().toLowerCase().startsWith("en");
   const specMeta = useMemo(
     () => specsQuery.data?.find((s) => s.id === specialty),
     [specsQuery.data, specialty],
@@ -227,35 +226,6 @@ export function MedicalSpecialtyPage() {
         ))}
       </nav>
 
-      {isMedicalSpecialty && (
-        <Link
-          to="/anatomy"
-          onMouseEnter={() => prefetchRoute("/anatomy")}
-          onPointerDown={() => prefetchRoute("/anatomy")}
-          className="mt-3.5 block rounded-2xl border border-[#9E6E46]/45 bg-[#F7F1E3] p-3 text-[#3B2518] shadow-[0_8px_18px_-14px_rgba(59,37,24,0.3)] transition hover:border-[#4A3222] hover:bg-[#FAF6EE] active:scale-[0.99]"
-        >
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#4A3222] text-[#FAF6EE]">
-                <Bone className="size-4.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-[#3B2518]">
-                  التشريح ثلاثي الأبعاد (3D)
-                </p>
-                <p className="truncate text-[10.5px] text-[#755B4A]">
-                  استكشف العظام والعضلات والأعصاب لدراسة هذا التخصص
-                </p>
-              </div>
-            </div>
-            <ArrowUpRight className="size-4 shrink-0 text-[#9E6E46]" />
-          </div>
-          <p className="mt-2 rounded-xl border border-[#9E6E46]/30 bg-[#FAF6EE] px-2.5 py-1.5 text-[10.5px] font-semibold leading-relaxed text-[#755B4A]">
-            هذه الفكرة مجرد توضيحية لكيفية الدراسة للطب ولا تكفي للمعلومات الطبية
-          </p>
-        </Link>
-      )}
-
       {effectiveTab === "lab" && isMedicalSpecialty ? (
         <Suspense
           fallback={
@@ -281,13 +251,17 @@ export function MedicalSpecialtyPage() {
         <section className="mt-4">
           <div className="surface rounded-2xl p-3.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold">مسار مراحل التخصص</span>
+              <span className="font-semibold">
+                {isEnUi ? "Specialization stages path" : "مسار مراحل التخصص"}
+              </span>
               <span className="text-muted-foreground tabular-nums">
-                {completedStages}/{totalStages} مكتملة · ★ {totalStarsEarned}
+                {completedStages}/{totalStages} {isEnUi ? "completed" : "مكتملة"} · ★ {totalStarsEarned}
               </span>
             </div>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              أول {OPEN_INITIAL_SPEC_STAGES} مرحلة مفتوحة الآن، كل مرحلة 20 كلمة و20 جملة متخصصة.
+              {isEnUi
+                ? `First ${OPEN_INITIAL_SPEC_STAGES} stages are open now — 20 specialized words & 20 sentences per stage.`
+                : `أول ${OPEN_INITIAL_SPEC_STAGES} مرحلة مفتوحة الآن، كل مرحلة 20 كلمة و20 جملة متخصصة.`}
             </p>
             <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-0.5">
               {Array.from({ length: totalSections }, (_, s) => {
@@ -748,6 +722,7 @@ function StagePreviewSheet({
 }) {
   const stageQuery = useQuery(medicalStageQuery(specialty, stage, lang, uiLang));
   const isDone = stars > 0;
+  const isEnUi = (uiLang || "ar").trim().toLowerCase().startsWith("en");
 
   return (
     <div
@@ -756,7 +731,7 @@ function StagePreviewSheet({
     >
       <div
         role="dialog"
-        aria-label={`المرحلة ${stage + 1}`}
+        aria-label={isEnUi ? `Stage ${stage + 1}` : `المرحلة ${stage + 1}`}
         onClick={(e) => e.stopPropagation()}
         className="surface mx-auto w-full max-w-md animate-rise rounded-t-3xl p-5 pb-8"
       >
@@ -770,9 +745,13 @@ function StagePreviewSheet({
             <span className="font-display text-xl font-bold tabular-nums">{stage + 1}</span>
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] text-muted-foreground">{specialtyName}</p>
-            <h2 className="text-base font-bold">المرحلة {stage + 1}</h2>
-            <p className="text-[11px] text-muted-foreground">20 كلمة تخصصية · 20 جملة عملية</p>
+            <p data-no-ui-translate="true" className="text-[11px] text-muted-foreground">{specialtyName}</p>
+            <h2 className="text-base font-bold">
+              {isEnUi ? `Stage ${stage + 1}` : `المرحلة ${stage + 1}`}
+            </h2>
+            <p className="text-[11px] text-muted-foreground">
+              {isEnUi ? "20 specialized words · 20 practical sentences" : "20 كلمة تخصصية · 20 جملة عملية"}
+            </p>
             {isDone && (
               <span className="mt-1 flex">
                 {[1, 2, 3].map((idx) => (
@@ -790,7 +769,7 @@ function StagePreviewSheet({
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={isEnUi ? "Close" : "إغلاق"}
             className="grid size-8 place-items-center rounded-full bg-muted"
           >
             <X className="size-4" />
@@ -798,7 +777,9 @@ function StagePreviewSheet({
         </div>
 
         <div className="mt-4">
-          <p className="mb-2 text-[11px] font-semibold text-muted-foreground">كلمات هذه المرحلة</p>
+          <p className="mb-2 text-[11px] font-semibold text-muted-foreground">
+            {isEnUi ? "Words in this stage" : "كلمات هذه المرحلة"}
+          </p>
           {stageQuery.data ? (
             <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
               {stageQuery.data.words.map((w) => (
@@ -806,8 +787,8 @@ function StagePreviewSheet({
                   key={w.key}
                   className="inline-flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-[11px]"
                 >
-                  <b data-target-text="true" dir="auto">{w.target}</b>{" "}
-                  <span className="text-muted-foreground">{w.gloss}</span>
+                  <b data-target-text="true" data-no-ui-translate="true" dir="auto">{w.target}</b>{" "}
+                  <span data-no-ui-translate="true" className="text-muted-foreground">{w.gloss}</span>
                   <MarkDifficultButton
                     variant="chip"
                     item={{

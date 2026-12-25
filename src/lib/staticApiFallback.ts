@@ -1801,75 +1801,324 @@ export async function resolveStaticApiFallback(
       return jsonResponse({
         totalWords: data.totalWords,
         totalSentences: data.totalSentences,
-        places: data.places.map(({ words: _w, sentences: _s, ...meta }) => meta),
+        places: data.places.map(({ words, sentences, ...meta }) => ({
+          ...meta,
+          wordCount: Array.isArray(words) ? words.length : Number(meta.wordCount ?? 0),
+          sentenceCount: Array.isArray(sentences) ? sentences.length : Number(meta.sentenceCount ?? 0),
+        })),
       });
     }
+
+    const extractPlaceWordTuple = (raw: unknown): { word: string; pron: string; meaningAr: string; zone: string } => {
+      if (Array.isArray(raw)) {
+        return {
+          word: String(raw[0] ?? ''),
+          pron: String(raw[1] ?? ''),
+          meaningAr: String(raw[2] ?? ''),
+          zone: String(raw[3] ?? ''),
+        };
+      }
+      const o = (raw || {}) as Record<string, unknown>;
+      return {
+        word: String(o.word ?? o.text ?? ''),
+        pron: String(o.pronAr ?? o.pron ?? ''),
+        meaningAr: String(o.meaningAr ?? o.meaning ?? ''),
+        zone: String(o.zone ?? ''),
+      };
+    };
+
+    const extractPlaceSentenceTuple = (raw: unknown): { text: string; ar: string; zone: string } => {
+      if (Array.isArray(raw)) {
+        return {
+          text: String(raw[0] ?? ''),
+          ar: String(raw[1] ?? ''),
+          zone: String(raw[2] ?? ''),
+        };
+      }
+      const o = (raw || {}) as Record<string, unknown>;
+      return {
+        text: String(o.text ?? ''),
+        ar: String(o.ar ?? o.meaningAr ?? o.meaning ?? ''),
+        zone: String(o.zone ?? ''),
+      };
+    };
 
     const placeQuizMatch = path.match(/^\/api\/places\/([^/]+)\/quiz$/);
     if (placeQuizMatch) {
       const placeId = decodeURIComponent(placeQuizMatch[1]);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       const zone = q.get('zone') || 'all';
       const count = Math.min(20, Math.max(1, Number(q.get('count') ?? 10) || 10));
-      const data = await loadJson<PlacesSnapshot>(nativeFetch, 'places.json');
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<PlacesSnapshot>(nativeFetch, 'places.json'),
+        lang !== 'en' && lang !== 'ar' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
       const place = data.places.find((p) => p.id === placeId);
       if (!place) return jsonResponse({ error: 'المكان غير موجود' }, 404);
-      const pool = zone !== 'all' ? place.words.filter((w) => w.zone === zone) : place.words;
+      const allWords = place.words.map((raw, idx) => ({ idx, ...extractPlaceWordTuple(raw) }));
+      const pool = zone !== 'all' ? allWords.filter((w) => w.zone === zone) : allWords;
       const sample = pool.slice(0, count);
-      const questions = sample.map((w, idx) => {
-        const correct = String(w.meaningAr ?? w.meaning ?? '');
+      const enWordsToTr: string[] = [];
+      const draftQuestions = sample.map((w, idx) => {
         const distractors: string[] = [];
-        for (let i = 1; distractors.length < 3 && i < place.words.length; i++) {
-          const cand = String(place.words[(idx * 7 + i * 13) % place.words.length].meaningAr ?? place.words[(idx * 7 + i * 13) % place.words.length].meaning ?? '');
-          if (cand && cand !== correct && !distractors.includes(cand)) distractors.push(cand);
+        for (let i = 1; distractors.length < 3 && i < allWords.length; i++) {
+          const candRaw = allWords[(idx * 7 + i * 13) % allWords.length];
+          const cand = uiBase === 'en' ? candRaw.word : candRaw.meaningAr;
+          const curCorrect = uiBase === 'en' ? w.word : w.meaningAr;
+          if (cand && cand !== curCorrect && !distractors.includes(cand)) distractors.push(cand);
         }
+        const correctEn = w.word;
+        const correctAr = w.meaningAr;
+        if (lang !== 'en' && lang !== 'ar') enWordsToTr.push(w.word);
+        return { idx, w, correctEn, correctAr, distractors };
+      });
+      const trMap = new Map<string, string>();
+      if (enWordsToTr.length > 0) {
+        const missing: string[] = [];
+        for (const src of enWordsToTr) {
+          const hit = targetTrans ? lookupDictPair(src, targetTrans)?.[0] : '';
+          if (hit) trMap.set(src, hit);
+          else missing.push(src);
+        }
+        if (missing.length > 0) {
+          const out = await translateBatchClientSide(nativeFetch, missing, lang, 40);
+          missing.forEach((src, i) => {
+            if (out[i]) trMap.set(src, out[i]);
+          });
+        }
+      }
+      const uiMap = new Map<string, string>();
+      if (uiBase !== 'ar' && uiBase !== 'en') {
+        const allMeaningEn: string[] = [];
+        for (const dq of draftQuestions) allMeaningEn.push(dq.correctEn);
+        const missingUi: string[] = [];
+        for (const src of allMeaningEn) {
+          const hit = uiTrans ? lookupDictPair(src, uiTrans)?.[0] : '';
+          if (hit) uiMap.set(src, hit);
+          else missingUi.push(src);
+        }
+        if (missingUi.length > 0) {
+          const out = await translateBatchClientSide(nativeFetch, missingUi, uiBase, 40);
+          missingUi.forEach((src, i) => {
+            if (out[i]) uiMap.set(src, out[i]);
+          });
+        }
+      }
+      const questions = draftQuestions.map(({ idx, w, correctEn, correctAr, distractors }) => {
+        const targetWord =
+          lang === 'ar'
+            ? correctAr
+            : lang === 'en'
+              ? correctEn
+              : trMap.get(correctEn) || correctEn;
+        const correct =
+          uiBase === 'ar'
+            ? lang === 'ar'
+              ? correctEn
+              : correctAr
+            : uiBase === 'en'
+              ? correctEn
+              : uiMap.get(correctEn) || correctEn;
         const options = [...distractors, correct].sort();
-        const wordText = String(w.word ?? w.text ?? '');
         return {
-          id: `${placeId}:q:${idx}:${wordText}`,
-          word: wordText,
-          pron: String(w.pronAr ?? w.pron ?? ''),
+          id: `${placeId}:q:${idx}:${correctEn}`,
+          word: targetWord,
+          pron:
+            lang === 'en'
+              ? localizeClientPhonetic(w.pron, targetWord, lang, { uiLang: uiBase })
+              : lang === 'ar'
+                ? ''
+                : localizeClientPhonetic('', targetWord, lang, { uiLang: uiBase }),
           correct,
           options,
-          zone: String(w.zone ?? ''),
+          zone: w.zone,
         };
       });
-      return jsonResponse({ placeId, lang: 'en', zone, questions });
+      return jsonResponse({ placeId, lang, zone, questions });
     }
 
     const placeMatch = path.match(/^\/api\/places\/([^/]+)$/);
     if (placeMatch) {
       const placeId = decodeURIComponent(placeMatch[1]);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       const tab = q.get('tab') === 'sentences' || q.get('kind') === 'sentences' ? 'sentences' : 'words';
       const zone = q.get('zone') || 'all';
       const search = (q.get('search') ?? '').trim().toLowerCase();
       const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
-      const pageSize = 30;
-      const data = await loadJson<PlacesSnapshot>(nativeFetch, 'places.json');
+      const pageSize = Math.min(60, Math.max(10, Number(q.get('pageSize') ?? 30) || 30));
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<PlacesSnapshot>(nativeFetch, 'places.json'),
+        lang !== 'en' && lang !== 'ar' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
       const place = data.places.find((p) => p.id === placeId);
       if (!place) return jsonResponse({ error: 'المكان غير موجود' }, 404);
-      let pool = tab === 'sentences' ? place.sentences : place.words;
-      if (zone && zone !== 'all') pool = pool.filter((item) => item.zone === zone);
+      const zoneLabelMap = new Map((place.zones || []).map((z) => [z.id, z.labelAr]));
+      const { words: rawWords, sentences: rawSentences, ...rawMeta } = place;
+      const meta = {
+        ...rawMeta,
+        wordCount: Array.isArray(rawWords) ? rawWords.length : Number(rawMeta.wordCount ?? 0),
+        sentenceCount: Array.isArray(rawSentences) ? rawSentences.length : Number(rawMeta.sentenceCount ?? 0),
+        zones: place.zones || [],
+      };
+
+      if (tab === 'words') {
+        let pool = (rawWords || []).map((raw, idx) => ({ idx, ...extractPlaceWordTuple(raw) }));
+        if (zone && zone !== 'all') pool = pool.filter((item) => item.zone === zone);
+        if (search) {
+          pool = pool.filter(
+            (item) =>
+              item.word.toLowerCase().includes(search) ||
+              item.meaningAr.toLowerCase().includes(search) ||
+              (zoneLabelMap.get(item.zone) || '').toLowerCase().includes(search),
+          );
+        }
+        const total = pool.length;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        const safePage = Math.min(page, totalPages - 1);
+        const slice = pool.slice(safePage * pageSize, (safePage + 1) * pageSize);
+
+        const missingTarget: string[] = [];
+        const targetMap = new Map<string, [string, string]>();
+        if (lang !== 'en' && lang !== 'ar') {
+          for (const w of slice) {
+            const hit = targetTrans ? lookupDictPair(w.word, targetTrans) : null;
+            if (hit) targetMap.set(w.word, hit);
+            else if (/[A-Za-z]/.test(w.word)) missingTarget.push(w.word);
+          }
+          if (missingTarget.length > 0) {
+            const translated = await translateBatchClientSide(nativeFetch, missingTarget, lang, 60);
+            missingTarget.forEach((src, i) => {
+              if (translated[i]) targetMap.set(src, [translated[i], '']);
+            });
+          }
+        }
+
+        const uiMap = new Map<string, string>();
+        if (uiBase !== 'ar' && uiBase !== 'en') {
+          const missingUi: string[] = [];
+          for (const w of slice) {
+            const hit = uiTrans ? lookupDictPair(w.word, uiTrans)?.[0] : '';
+            if (hit) uiMap.set(w.word, hit);
+            else if (/[A-Za-z]/.test(w.word)) missingUi.push(w.word);
+          }
+          if (missingUi.length > 0) {
+            const translated = await translateBatchClientSide(nativeFetch, missingUi, uiBase, 60);
+            missingUi.forEach((src, i) => {
+              if (translated[i]) uiMap.set(src, translated[i]);
+            });
+          }
+        }
+
+        const items = slice.map((w) => {
+          const tPair = targetMap.get(w.word);
+          const wordText =
+            lang === 'ar'
+              ? w.meaningAr
+              : lang === 'en'
+                ? w.word
+                : tPair?.[0] || w.word;
+          const rawPron =
+            lang === 'ar' ? '' : lang === 'en' ? w.pron : tPair?.[1] || '';
+          const meaningText =
+            uiBase === 'ar'
+              ? lang === 'ar'
+                ? w.word
+                : w.meaningAr
+              : uiBase === 'en'
+                ? w.word
+                : uiMap.get(w.word) || w.word;
+          return {
+            id: `${place.id}:w:${w.idx}`,
+            word: wordText,
+            pron: localizeClientPhonetic(rawPron, wordText, lang, { uiLang: uiBase }),
+            meaningAr: meaningText,
+            zone: w.zone,
+            zoneLabelAr: zoneLabelMap.get(w.zone) || '',
+          };
+        });
+
+        return jsonResponse({ lang, tab, zone, page: safePage, pageSize, total, totalPages, place: meta, items });
+      }
+
+      let sPool = (rawSentences || []).map((raw, idx) => ({ idx, ...extractPlaceSentenceTuple(raw) }));
+      if (zone && zone !== 'all') sPool = sPool.filter((item) => item.zone === zone);
       if (search) {
-        pool = pool.filter((item) =>
-          String(item.word ?? item.text ?? '').toLowerCase().includes(search) ||
-          String(item.meaningAr ?? item.meaning ?? '').toLowerCase().includes(search),
+        sPool = sPool.filter(
+          (item) =>
+            item.text.toLowerCase().includes(search) ||
+            item.ar.toLowerCase().includes(search) ||
+            (zoneLabelMap.get(item.zone) || '').toLowerCase().includes(search),
         );
       }
-      const total = pool.length;
+      const total = sPool.length;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
       const safePage = Math.min(page, totalPages - 1);
-      const { words: _w, sentences: _s, ...meta } = place;
-      return jsonResponse({
-        lang: 'en',
-        tab,
-        zone,
-        page: safePage,
-        pageSize,
-        total,
-        totalPages,
-        place: meta,
-        items: pool.slice(safePage * pageSize, (safePage + 1) * pageSize),
+      const sSlice = sPool.slice(safePage * pageSize, (safePage + 1) * pageSize);
+
+      const sTargetMap = new Map<string, [string, string]>();
+      if (lang !== 'en' && lang !== 'ar') {
+        const missing: string[] = [];
+        for (const s of sSlice) {
+          const hit = targetTrans ? lookupDictPair(s.text, targetTrans) : null;
+          if (hit) sTargetMap.set(s.text, hit);
+          else if (/[A-Za-z]/.test(s.text)) missing.push(s.text);
+        }
+        if (missing.length > 0) {
+          const translated = await translateBatchClientSide(nativeFetch, missing, lang, 60);
+          missing.forEach((src, i) => {
+            if (translated[i]) sTargetMap.set(src, [translated[i], '']);
+          });
+        }
+      }
+
+      const sUiMap = new Map<string, string>();
+      if (uiBase !== 'ar' && uiBase !== 'en') {
+        const missingUi: string[] = [];
+        for (const s of sSlice) {
+          const hit = uiTrans ? lookupDictPair(s.text, uiTrans)?.[0] : '';
+          if (hit) sUiMap.set(s.text, hit);
+          else if (/[A-Za-z]/.test(s.text)) missingUi.push(s.text);
+        }
+        if (missingUi.length > 0) {
+          const translated = await translateBatchClientSide(nativeFetch, missingUi, uiBase, 60);
+          missingUi.forEach((src, i) => {
+            if (translated[i]) sUiMap.set(src, translated[i]);
+          });
+        }
+      }
+
+      const items = sSlice.map((s) => {
+        const tPair = sTargetMap.get(s.text);
+        const text =
+          lang === 'ar'
+            ? s.ar
+            : lang === 'en'
+              ? s.text
+              : tPair?.[0] || s.text;
+        const rawPron = lang === 'ar' ? '' : lang === 'en' ? '' : tPair?.[1] || '';
+        const ar =
+          uiBase === 'ar'
+            ? lang === 'ar'
+              ? s.text
+              : s.ar
+            : uiBase === 'en'
+              ? s.text
+              : sUiMap.get(s.text) || s.text;
+        return {
+          id: `${place.id}:s:${s.idx}`,
+          text,
+          pron: localizeClientPhonetic(rawPron, text, lang, { uiLang: uiBase }),
+          ar,
+          zone: s.zone,
+          zoneLabelAr: zoneLabelMap.get(s.zone) || '',
+        };
       });
+
+      return jsonResponse({ lang, tab, zone, page: safePage, pageSize, total, totalPages, place: meta, items });
     }
 
     // ── School Curriculum (deduplicated .gzbin) ───────────────────────────────
@@ -1932,6 +2181,36 @@ export async function resolveStaticApiFallback(
     }
 
     // ── Specialties (metadata + per-specialty .gzbin + lab) ──────────────────
+    const resolveExactOrBatchMap = async (
+      enTexts: string[],
+      targetLang: string,
+      dict: CompactTransMap | null,
+    ): Promise<Map<string, [string, string]>> => {
+      const map = new Map<string, [string, string]>();
+      if (!enTexts.length || !targetLang || targetLang === 'en') return map;
+      const missing: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of enTexts) {
+        const clean = raw.trim();
+        if (!clean || seen.has(clean)) continue;
+        seen.add(clean);
+        const exact = dict ? lookupDictPair(clean, dict) : null;
+        if (exact && exact[0] && exact[0].trim()) {
+          map.set(clean, exact);
+        } else if (/[A-Za-z]/.test(clean)) {
+          missing.push(clean);
+        }
+      }
+      if (missing.length > 0) {
+        const translated = await translateBatchClientSide(nativeFetch, missing, targetLang, 120);
+        missing.forEach((src, i) => {
+          const out = translated[i]?.trim();
+          if (out) map.set(src, [out, '']);
+        });
+      }
+      return map;
+    };
+
     if (path === '/api/specialties' || path === '/api/medical/specialties') {
       const lang = normalizeStaticLang(q.get('lang'));
       const uiBase = getActiveUiLangParam(q);
@@ -1943,16 +2222,22 @@ export async function resolveStaticApiFallback(
       const domain = (q.get('domain') ?? 'all').trim().toLowerCase();
       const filtered =
         domain && domain !== 'all' ? all.filter((s) => (s.domain ?? 'medical') === domain) : all;
+      const namesEn = filtered.map((s) => s.nameEn);
+      const [tMap, uMap] = await Promise.all([
+        lang !== 'en' ? resolveExactOrBatchMap(namesEn, lang, targetTrans) : Promise.resolve(new Map<string, [string, string]>()),
+        uiBase !== 'ar' && uiBase !== 'en' ? resolveExactOrBatchMap(namesEn, uiBase, uiTrans) : Promise.resolve(new Map<string, [string, string]>()),
+      ]);
       return jsonResponse(
-        filtered.map((s) => {
-          const tPair = targetTrans ? lookupDictPair(s.nameEn, targetTrans) : null;
-          const uiPair = uiTrans ? lookupDictPair(s.nameEn, uiTrans) : null;
-          return {
-            ...s,
-            nameAr: uiBase === 'en' ? s.nameEn : uiPair?.[0] || s.nameAr,
-            nameEn: tPair?.[0] || s.nameEn,
-          };
-        }),
+        filtered.map((s) => ({
+          ...s,
+          nameAr:
+            uiBase === 'ar'
+              ? s.nameAr
+              : uiBase === 'en'
+                ? s.nameEn
+                : uMap.get(s.nameEn.trim())?.[0] || s.nameEn,
+          nameEn: lang === 'en' ? s.nameEn : tMap.get(s.nameEn.trim())?.[0] || s.nameEn,
+        })),
       );
     }
 
@@ -1964,16 +2249,26 @@ export async function resolveStaticApiFallback(
         uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
       ]);
       const base = buildDefaultSpecialtyLabPayload(lang, uiBase);
+      const labEnStrings: string[] = [base.infusionBanner.targetPhrase];
+      base.markers.forEach((m) => {
+        labEnStrings.push(m.en, m.phraseEn);
+      });
+      base.cases.forEach((c) => labEnStrings.push(c.keyPhraseEn));
+      base.formulas.forEach((f) => labEnStrings.push(f.en));
+      const [tMap, uMap] = await Promise.all([
+        lang !== 'en' ? resolveExactOrBatchMap(labEnStrings, lang, targetTrans) : Promise.resolve(new Map<string, [string, string]>()),
+        uiBase !== 'ar' && uiBase !== 'en' ? resolveExactOrBatchMap(labEnStrings, uiBase, uiTrans) : Promise.resolve(new Map<string, [string, string]>()),
+      ]);
       const mapTarget = (enText: string) => {
-        const hit = targetTrans ? translateLineWithDict(enText, targetTrans) : null;
-        const text = hit?.text || enText;
-        const pron = localizeClientPhonetic(hit?.pron || '', text, lang, { uiLang: uiBase });
+        const hit = tMap.get(enText.trim());
+        const text = lang === 'en' ? enText : hit?.[0] || enText;
+        const pron = localizeClientPhonetic(hit?.[1] || '', text, lang, { uiLang: uiBase });
         return { text, pron };
       };
       const mapUi = (enText: string, arText: string) => {
         if (uiBase === 'ar') return arText;
         if (uiBase === 'en') return enText;
-        return (uiTrans && lookupDictPair(enText, uiTrans)?.[0]) || enText;
+        return uMap.get(enText.trim())?.[0] || enText;
       };
       base.markers = base.markers.map((m) => {
         const nm = mapTarget(m.en);
@@ -2044,26 +2339,32 @@ export async function resolveStaticApiFallback(
       }
       const total = pool.length;
       const slice = pool.slice(page * pageSize, (page + 1) * pageSize);
+      const enBatch = [bucket.meta.nameEn, ...slice.map((r) => String(r[0]))];
+      const [tMap, uMap] = await Promise.all([
+        lang !== 'en' ? resolveExactOrBatchMap(enBatch, lang, targetTrans) : Promise.resolve(new Map<string, [string, string]>()),
+        uiBase !== 'ar' && uiBase !== 'en' ? resolveExactOrBatchMap(enBatch, uiBase, uiTrans) : Promise.resolve(new Map<string, [string, string]>()),
+      ]);
       const metaNameUi =
-        uiBase === 'en'
-          ? bucket.meta.nameEn
-          : (uiTrans && lookupDictPair(bucket.meta.nameEn, uiTrans)?.[0]) || bucket.meta.nameAr;
+        uiBase === 'ar'
+          ? bucket.meta.nameAr
+          : uiBase === 'en'
+            ? bucket.meta.nameEn
+            : uMap.get(bucket.meta.nameEn.trim())?.[0] || bucket.meta.nameEn;
       return jsonResponse({
         specialty: { ...bucket.meta, nameAr: metaNameUi },
         kind,
         items: slice.map((row, idx) => {
           const enText = String(row[0]);
           const arMeaning = String(row[2]);
-          const tHit = targetTrans ? translateLineWithDict(enText, targetTrans) : null;
-          const targetText = tHit?.text || enText;
-          const rawPron = tHit?.pron || String(row[1]);
+          const tHit = lang !== 'en' ? tMap.get(enText.trim()) : undefined;
+          const targetText = lang === 'en' ? enText : tHit?.[0] || enText;
+          const rawPron = lang === 'en' ? String(row[1]) : tHit?.[1] || '';
           const meaning =
             uiBase === 'ar'
               ? arMeaning
               : uiBase === 'en'
                 ? enText
-                : (uiTrans && (lookupDictPair(enText, uiTrans)?.[0] || translateLineWithDict(enText, uiTrans)?.text)) ||
-                  enText;
+                : uMap.get(enText.trim())?.[0] || enText;
           return {
             id: page * pageSize + idx + 1,
             text: targetText,
@@ -2090,19 +2391,23 @@ export async function resolveStaticApiFallback(
       ]);
       const wSlice = bucket.words.slice(unit * 20, (unit + 1) * 20);
       const sSlice = bucket.sentences.slice(unit * 20, (unit + 1) * 20);
+      const allEn = [...wSlice.map((r) => String(r[0])), ...sSlice.map((r) => String(r[0]))];
+      const [tMap, uMap] = await Promise.all([
+        lang !== 'en' ? resolveExactOrBatchMap(allEn, lang, targetTrans) : Promise.resolve(new Map<string, [string, string]>()),
+        uiBase !== 'ar' && uiBase !== 'en' ? resolveExactOrBatchMap(allEn, uiBase, uiTrans) : Promise.resolve(new Map<string, [string, string]>()),
+      ]);
       const mapRow = (row: (string | number)[]) => {
         const enText = String(row[0]);
         const arGloss = String(row[2]);
-        const tHit = targetTrans ? translateLineWithDict(enText, targetTrans) : null;
-        const target = tHit?.text || enText;
-        const rawPron = tHit?.pron || String(row[1]);
+        const tHit = lang !== 'en' ? tMap.get(enText.trim()) : undefined;
+        const target = lang === 'en' ? enText : tHit?.[0] || enText;
+        const rawPron = lang === 'en' ? String(row[1]) : tHit?.[1] || '';
         const gloss =
           uiBase === 'ar'
             ? arGloss
             : uiBase === 'en'
               ? enText
-              : (uiTrans && (lookupDictPair(enText, uiTrans)?.[0] || translateLineWithDict(enText, uiTrans)?.text)) ||
-                enText;
+              : uMap.get(enText.trim())?.[0] || enText;
         return {
           key: enText,
           target,

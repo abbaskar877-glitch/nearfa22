@@ -100,8 +100,10 @@ import {
   getCachedAnatomyTranslation,
   getLangDisplayBadge,
   isRtlLang,
+  loadLocalizedAnatomyLabels,
   resolveEffectiveTargetLang,
   translateAnatomyFieldsBatch,
+  type AnatomyUiLabels,
   type ExplainLangMode,
 } from "../lib/anatomyI18n";
 import { speak, usePrefs } from "../lib/prefs";
@@ -2139,26 +2141,44 @@ export function Anatomy3DPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [systemMode, showAtlasLabels, skeletonLoaded, musclesLoaded, nervousLoaded, visceralLoaded]);
 
+  const userAppLang = (prefs.uiLang || "ar").trim().toLowerCase();
   const effectiveExplainLang = resolveEffectiveTargetLang(
     explainLangMode,
-    prefs.active,
+    userAppLang,
   );
   const translateTargetLang =
     effectiveExplainLang === "ar"
       ? "ar"
       : effectiveExplainLang === "both"
-        ? prefs.active && prefs.active !== "ar"
-          ? prefs.active === "en-gb"
+        ? userAppLang && userAppLang !== "ar"
+          ? userAppLang.startsWith("en-")
             ? "en"
-            : prefs.active
+            : userAppLang
           : "en"
         : effectiveExplainLang;
-  const uiLabels = useMemo(
-    () => getAnatomyUiLabels(effectiveExplainLang),
-    [effectiveExplainLang],
+  const [dynamicUiLabels, setDynamicUiLabels] = useState<AnatomyUiLabels>(() =>
+    getAnatomyUiLabels(effectiveExplainLang),
   );
+  useEffect(() => {
+    let cancelled = false;
+    setDynamicUiLabels(getAnatomyUiLabels(effectiveExplainLang));
+    if (
+      effectiveExplainLang !== "ar" &&
+      effectiveExplainLang !== "both" &&
+      effectiveExplainLang !== "en" &&
+      !effectiveExplainLang.startsWith("en-")
+    ) {
+      void loadLocalizedAnatomyLabels(effectiveExplainLang).then((next) => {
+        if (!cancelled) setDynamicUiLabels(next);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveExplainLang]);
+  const uiLabels = dynamicUiLabels;
   const explanationRtl = isRtlLang(effectiveExplainLang);
-  const activeLangBadge = getLangDisplayBadge(prefs.active);
+  const activeLangBadge = getLangDisplayBadge(userAppLang);
 
   const handleChangeExplainLang = (mode: ExplainLangMode) => {
     setExplainLangMode(mode);
