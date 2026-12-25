@@ -3836,3 +3836,62 @@ html, body {
     opacity: 0;
   }
 }
+
+/* ============================================================================
+ * Fast Touch Response & Dual Typography Controls (Headings vs General Text)
+ * ============================================================================ */
+html {
+  --app-font-scale: 1;
+  --app-heading-scale: 1;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+button,
+a,
+[role="button"],
+[role="tab"],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Scale large/display headings separately from general body/story text */
+:root {
+  --text-lg: calc(1.125rem * var(--app-heading-scale, 1));
+  --text-xl: calc(1.25rem * var(--app-heading-scale, 1));
+  --text-2xl: calc(1.5rem * var(--app-heading-scale, 1));
+  --text-3xl: calc(1.875rem * var(--app-heading-scale, 1));
+  --text-4xl: calc(2.25rem * var(--app-heading-scale, 1));
+}
+
+h1,
+h2 {
+  font-size-adjust: none;
+}
+
+/* Lighter GPU compositing on mobile touch devices for instant scroll and tap */
+@media (max-width: 768px) {
+  .events-shimmer::after {
+    animation-duration: 5.5s;
+    width: 44%;
+    will-change: transform;
+  }
+
+  .backdrop-blur-md,
+  .backdrop-blur-lg,
+  .backdrop-blur-xl,
+  .backdrop-blur-2xl {
+    -webkit-backdrop-filter: blur(4px) !important;
+    backdrop-filter: blur(4px) !important;
+  }
+}
+
+/* Ensure pressed feedback feels instant and lightweight */
+button:active:not(:disabled),
+a:active {
+  transition-duration: 60ms !important;
+}
+

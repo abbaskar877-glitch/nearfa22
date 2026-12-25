@@ -12,19 +12,32 @@ import {
 import { checkIsModeratorAdmin } from "../lib/moderationAdmin";
 import { DeveloperChatSheet } from "./DeveloperChatSheet";
 
-const DISMISSED_ALERT_STORAGE_KEY = "nearfa-dismissed-support-alert-v1";
+const DISMISSED_ALERT_STORAGE_KEY = "nearfa-dismissed-support-alerts-v2";
+const MAX_DISMISSED_ALERT_KEYS = 80;
 
-function getDismissedAlertKey(): string {
+function readDismissedAlertKeys(): string[] {
   try {
-    return sessionStorage.getItem(DISMISSED_ALERT_STORAGE_KEY) || "";
+    const raw = localStorage.getItem(DISMISSED_ALERT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string" && x.length > 0)
+      : [];
   } catch {
-    return "";
+    return [];
   }
+}
+
+function isAlertKeyDismissed(key: string): boolean {
+  return readDismissedAlertKeys().includes(key);
 }
 
 function setDismissedAlertKey(key: string): void {
   try {
-    sessionStorage.setItem(DISMISSED_ALERT_STORAGE_KEY, key);
+    const next = readDismissedAlertKeys().filter((k) => k !== key);
+    next.push(key);
+    const trimmed = next.slice(-MAX_DISMISSED_ALERT_KEYS);
+    localStorage.setItem(DISMISSED_ALERT_STORAGE_KEY, JSON.stringify(trimmed));
   } catch {
     // ignore storage errors
   }
@@ -75,7 +88,7 @@ export function SupportLiveAlertBanner({ blocked = false }: { blocked?: boolean 
       setAlert(null);
       return;
     }
-    if (getDismissedAlertKey() === latest.key) {
+    if (isAlertKeyDismissed(latest.key)) {
       setAlert(null);
       return;
     }

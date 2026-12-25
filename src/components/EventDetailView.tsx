@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  Globe2,
   Headphones,
   Lock,
   MessageSquareText,
@@ -12,6 +13,7 @@ import {
   Route,
   Sparkles,
   Target,
+  Users,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { LearningSummary } from "../lib/achievements";
@@ -24,6 +26,7 @@ import {
   formatEventRewardLabel,
   getEventRewardAssetSrc,
   type AppEventConfig,
+  type CollectiveStats,
   type EventMilestoneConfig,
   type EventMissionConfig,
   type EventMissionMetric,
@@ -36,6 +39,7 @@ interface EventDetailViewProps {
   event: AppEventConfig;
   progress: UserEventProgress;
   summary: LearningSummary;
+  collectiveStats?: CollectiveStats | null;
   nowMs?: number;
   previewMode?: boolean;
   previewSimPct?: number;
@@ -74,6 +78,7 @@ export function EventDetailView({
   event,
   progress,
   summary,
+  collectiveStats,
   nowMs = Date.now(),
   previewMode = false,
   previewSimPct,
@@ -199,6 +204,103 @@ export function EventDetailView({
           </p>
         </div>
       )}
+
+      {/* Global / Collective Community Challenge Progress */}
+      {event.collective?.enabled && (() => {
+        const col = event.collective;
+        const unitAr =
+          EVENT_METRIC_OPTIONS.find((o) => o.id === col.metric)?.unitAr ?? "";
+        const globalTotal = previewMode
+          ? Math.round(col.globalTarget * 0.42)
+          : (collectiveStats?.total ?? 0);
+        const participants = previewMode
+          ? 28
+          : (collectiveStats?.participantsCount ?? 0);
+        const myVal = previewMode
+          ? Math.max(col.minUserContribution, 2)
+          : (collectiveStats?.myContribution ?? 0);
+        const myQualified = previewMode
+          ? true
+          : (collectiveStats?.myQualified ?? myVal >= col.minUserContribution);
+        const globalPct = Math.max(
+          0,
+          Math.min(100, Math.round((globalTotal / Math.max(1, col.globalTarget)) * 100)),
+        );
+        const rewardLabel = formatEventRewardLabel(col.reward);
+        return (
+          <div className="events-shimmer events-shimmer-soft space-y-2.5 rounded-2xl border border-[#C99B63]/60 bg-gradient-to-br from-[#FDF5E3] via-[#F6E8CC] to-[#EFE0C2] p-3.5 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="grid size-8 place-items-center rounded-xl bg-[#4A3222] text-[#F3C37A]">
+                  <Globe2 className="size-4" />
+                </span>
+                <div>
+                  <h2 className="font-display text-[12.5px] font-black text-[#3B2518]">
+                    تحدّي المجتمع العالمي
+                  </h2>
+                  <p className="text-[10.5px] font-semibold text-[#755B4A]">
+                    مجموع مشاركات جميع المستخدمين معاً
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#4A3222]/10 px-2.5 py-0.5 text-[10px] font-extrabold text-[#4A3222] tabular-nums">
+                <Users className="size-3" />
+                <span>{participants} مشارك</span>
+              </span>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[11px] font-extrabold text-[#3B2518] tabular-nums">
+                <span>
+                  {globalTotal.toLocaleString("en-US")} / {col.globalTarget.toLocaleString("en-US")} {unitAr}
+                </span>
+                <span>{globalPct}%</span>
+              </div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-[#DFCEB1]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-l from-[#D99B4E] via-[#B4773A] to-[#4A3222] transition-all duration-500"
+                  style={{ width: `${Math.max(globalPct > 0 ? 5 : 0, globalPct)}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#C9A27C]/35 pt-2 text-[10.5px]">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-extrabold",
+                  myQualified
+                    ? "bg-[#3E7B58]/15 text-[#2F6445]"
+                    : "bg-[#EFE3CC] text-[#6E5442]",
+                )}
+              >
+                {myQualified ? (
+                  <CheckCircle2 className="size-3" />
+                ) : (
+                  <Target className="size-3" />
+                )}
+                <span>
+                  مساهمتك: {myVal}
+                  {col.minUserContribution > 0
+                    ? myQualified
+                      ? " · مؤهّل كمشارك"
+                      : ` · الحد الأدنى ${col.minUserContribution}`
+                    : ""}
+                </span>
+              </span>
+              {rewardLabel && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#E3C184] bg-[#FFF8EB] px-2 py-0.5 font-bold text-[#6B462B]">
+                  <img
+                    src={getEventRewardAssetSrc(col.reward.kind)}
+                    alt=""
+                    className="size-3.5 object-contain"
+                  />
+                  <span>{rewardLabel}</span>
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Missions Header */}
       <div className="flex items-center justify-between gap-2 pt-0.5">

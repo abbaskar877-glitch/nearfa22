@@ -19,6 +19,13 @@ import {
   readAndSyncStageKeys,
   STAGE_KEYS_EVENT,
 } from "./stageKeys";
+import {
+  diffDateKeysInclusiveDays,
+  NIR_PASS_CONFIG_EVENT,
+  readCachedNirPassConfig,
+  type NirPassCustomMission,
+  type NirPassEditableRewardKind,
+} from "./nirPassConfig";
 
 export const NIR_PASS_STORAGE_KEY = "nearfa-nir-pass-v1";
 export const NIR_PASS_EVENT = "nearfa-nir-pass-change";
@@ -1563,13 +1570,18 @@ export function computeNirPassSnapshot(
   state = readNirPassState(),
   options?: { isAdmin?: boolean },
 ): NirPassSnapshot {
+  const liveCfg = readCachedNirPassConfig();
   const isDevUnlocked = Boolean(options?.isAdmin);
   const todayKey = getTodayDateKey();
-  const rawDayDiff = diffDaysBetweenDateKeys(state.seasonStartDateKey, todayKey);
+  const effectiveStartKey = liveCfg.startDateKey || state.seasonStartDateKey;
+  const effectiveTotalDays = liveCfg.startDateKey && liveCfg.endDateKey
+    ? diffDateKeysInclusiveDays(liveCfg.startDateKey, liveCfg.endDateKey)
+    : NIR_PASS_SEASON_DAYS;
+  const rawDayDiff = diffDaysBetweenDateKeys(effectiveStartKey, todayKey);
   const seasonDayNumber = Math.max(1, rawDayDiff + 1);
-  const clampedDay = Math.min(NIR_PASS_SEASON_DAYS, seasonDayNumber);
-  const daysRemaining = Math.max(0, NIR_PASS_SEASON_DAYS - (seasonDayNumber - 1));
-  const seasonEnded = seasonDayNumber > NIR_PASS_SEASON_DAYS;
+  const clampedDay = Math.min(effectiveTotalDays, seasonDayNumber);
+  const daysRemaining = Math.max(0, effectiveTotalDays - (seasonDayNumber - 1));
+  const seasonEnded = seasonDayNumber > effectiveTotalDays;
 
   const claimedTierSet = new Set(state.claimedTiers);
   const claimedMissionSet = new Set(state.claimedMissionKeys);
@@ -1580,7 +1592,53 @@ export function computeNirPassSnapshot(
   let unlockedCount = 0;
   let claimableCount = 0;
 
-  const tiers: NirPassTierStatus[] = NIR_PASS_TIERS.map((def) => {
+  const mapRewardOverride = (
+    base: NirPassReward,
+    kind?: NirPassEditableRewardKind,
+    amount?: number,
+  ): NirPassReward => {
+    if (!kind) return base;
+    const qty = Math.max(1, Math.floor(amount || 1));
+    switch (kind) {
+      case "xp":
+        return buildReward({ xp: qty });
+      case "normal_keys":
+        return buildReward({ normalKeys: qty });
+      case "golden_keys":
+        return buildReward({ goldenKeys: qty });
+      case "gems":
+        return buildReward({ gems: qty });
+      case "reroll":
+        return buildReward({ rerollCharges: qty });
+      case "boost":
+        return buildReward({ boostCharges: qty });
+      case "gold_card":
+        return buildReward({ goldBoostCharges: qty });
+      case "chest_standard":
+        return buildReward({ mysteryTier: "standard" });
+      case "chest_epic":
+        return buildReward({ mysteryTier: "epic" });
+      case "chest_golden":
+        return buildReward({ mysteryTier: "golden" });
+      default:
+        return base;
+    }
+  };
+
+  const effectiveTierDefs: NirPassTierDef[] = NIR_PASS_TIERS.map((baseDef) => {
+    const ov = liveCfg.tierOverrides[baseDef.tier];
+    if (!ov) return baseDef;
+    const nextReward = mapRewardOverride(baseDef.reward, ov.rewardKind, ov.amount);
+    return {
+      ...baseDef,
+      titleAr: ov.titleAr || baseDef.titleAr,
+      subtitleAr: ov.subtitleAr || (ov.rewardKind ? nextReward.labelAr : baseDef.subtitleAr),
+      requiredPoints: ov.requiredPoints ?? baseDef.requiredPoints,
+      reward: nextReward,
+    };
+  });
+
+  const tiers: NirPassTierStatus[] = effectiveTierDefs.map((def) => {
     const unlocked = isDevUnlocked || passPoints >= def.requiredPoints;
     const claimed = claimedTierSet.has(def.tier);
     const claimable = unlocked && !claimed;
@@ -1615,19 +1673,90 @@ export function computeNirPassSnapshot(
   });
 
   const nextTier = tiers.find((t) => !t.unlocked) ?? null;
-  const maxPassPoints = NIR_PASS_TIERS[NIR_PASS_TIERS.length - 1].requiredPoints;
+  const maxPassPoints = effectiveTierDefs[effectiveTierDefs.length - 1].requiredPoints;
   const overallProgressPct = Math.max(
     0,
     Math.min(100, Math.round((passPoints / Math.max(1, maxPassPoints)) * 100)),
   );
 
-  const dailyMissions = buildDailyMissions(
+  const todayTotals = readRangeActivityTotals(todayKey, todayKey, todayKey);
+  const seasonTotals = readRangeActivityTotals(effectiveStartKey, todayKey, todayKey);
+  const goalsByDateMap = readAllGoalsProgress();
+  const countCompletedTasksInRange = (startKey: string, endKey: string): number => {
+    let total = 0;
+    for (const rec of Object.values(goalsByDateMap)) {
+      if (!rec || rec.dateKey < startKey || rec.dateKey > endKey) continue;
+      total += rec.completedKeys?.length || 0;
+    }
+    return total;
+  };
+  const todayTasksCount = countCompletedTasksInRange(todayKey, todayKey);
+  const seasonTasksCount = countCompletedTasksInRange(effectiveStartKey, todayKey);
+
+  const mapCustomMission = (
+    m: NirPassCustomMission,
+    category: NirPassMissionCategory,
+    keyPrefix: string,
+    totals: RangeActivityTotals,
+    tasksCount: number,
+  ): NirPassMissionStatus => {
+    const key = `${keyPrefix}:${m.id}`;
+    let current = 0;
+    switch (m.metric) {
+      case "xp":
+        current = Math.max(0, Math.floor(totals.xp || 0));
+        break;
+      case "words":
+        current = Math.max(0, Math.floor(totals.words || 0));
+        break;
+      case "stories":
+        current = Math.max(0, Math.floor(totals.stories || 0));
+        break;
+      case "stages":
+        current = Math.max(0, Math.floor(totals.stages || 0));
+        break;
+      case "reviews":
+        current = Math.max(0, Math.floor(totals.reviews || 0));
+        break;
+      case "tasks":
+        current = Math.max(0, Math.floor(tasksCount || 0));
+        break;
+      case "streak":
+        current = Math.max(0, Math.floor(totals.activeDays || 0));
+        break;
+    }
+    const target = Math.max(1, m.target);
+    const completed = current >= target;
+    const claimed = claimedMissionSet.has(key);
+    return {
+      key,
+      id: m.id,
+      category,
+      titleAr: m.titleAr,
+      descriptionAr: m.descriptionAr || `أكمل ${target}`,
+      points: m.points,
+      current: Math.min(current, target),
+      target,
+      unitAr: "",
+      progressPct: Math.max(0, Math.min(100, Math.round((current / target) * 100))),
+      completed,
+      claimed,
+      claimable: completed && !claimed,
+      href: m.href || "/learn",
+    };
+  };
+
+  const baseDailyMissions = buildDailyMissions(
     todayKey,
     clampedDay,
     claimedMissionSet,
     state.dailyOverrides,
     state.rerollCharges,
   );
+  const customDaily = liveCfg.customDailyMissions.map((m) =>
+    mapCustomMission(m, "daily", `custom-daily:${todayKey}`, todayTotals, todayTasksCount),
+  );
+  const dailyMissions = [...baseDailyMissions, ...customDaily];
 
   const dailyCompletedCount = dailyMissions.filter((m) => m.completed).length;
   const comboKey = `daily-combo:${todayKey}`;
@@ -1643,14 +1772,38 @@ export function computeNirPassSnapshot(
     claimable: comboUnlocked && !comboClaimed,
   };
 
-  const weeklyWaves = buildWeeklyWaves(
-    state.seasonStartDateKey,
+  const baseWeeklyWaves = buildWeeklyWaves(
+    effectiveStartKey,
     todayKey,
     seasonDayNumber,
     claimedMissionSet,
   );
+  const customWeekly = liveCfg.customWeeklyMissions.map((m) =>
+    mapCustomMission(m, "weekly", `custom-weekly:${effectiveStartKey}`, seasonTotals, seasonTasksCount),
+  );
+  const customSpecial = liveCfg.customSpecialMissions.map((m) =>
+    mapCustomMission(m, "weekly", `custom-special:${effectiveStartKey}`, seasonTotals, seasonTasksCount),
+  );
+  const extraWaves: NirPassWeeklyWaveStatus[] =
+    customWeekly.length > 0 || customSpecial.length > 0
+      ? [
+          {
+            waveIndex: 99,
+            titleAr: "مهام الموسم الخاصة",
+            unlockDay: 1,
+            expireDay: effectiveTotalDays,
+            startDateKey: effectiveStartKey,
+            endDateKey: liveCfg.endDateKey,
+            status: "active",
+            daysLeft: daysRemaining,
+            daysUntilUnlock: 0,
+            missions: [...customWeekly, ...customSpecial],
+          },
+        ]
+      : [];
+  const weeklyWaves = [...extraWaves, ...baseWeeklyWaves];
 
-  // Post-30 Endless Legend Vault math (every +400 pts past 5,600)
+  // Post-30 Endless Legend Vault math
   const maxTierReached = passPoints >= maxPassPoints;
   const overflowPoints = Math.max(0, passPoints - maxPassPoints);
   const totalEarnedVaults = Math.floor(overflowPoints / POST_30_VAULT_STEP_POINTS);
@@ -1681,12 +1834,12 @@ export function computeNirPassSnapshot(
     (dailyCombo.claimable ? dailyCombo.bonusPoints : 0);
 
   return {
-    seasonId: NIR_PASS_SEASON_ID,
-    seasonTitle: NIR_PASS_SEASON_TITLE,
-    seasonStartDateKey: state.seasonStartDateKey,
+    seasonId: liveCfg.seasonId || NIR_PASS_SEASON_ID,
+    seasonTitle: liveCfg.seasonTitle || NIR_PASS_SEASON_TITLE,
+    seasonStartDateKey: effectiveStartKey,
     todayDateKey: todayKey,
-    seasonDayNumber: Math.min(NIR_PASS_SEASON_DAYS, seasonDayNumber),
-    totalSeasonDays: NIR_PASS_SEASON_DAYS,
+    seasonDayNumber: Math.min(effectiveTotalDays, seasonDayNumber),
+    totalSeasonDays: effectiveTotalDays,
     daysRemaining,
     seasonEnded,
     passPoints,
@@ -2380,6 +2533,7 @@ export function useNirPass(): NirPassSnapshot {
     ensureNirPassSeasonInitialized();
     refresh();
     window.addEventListener(NIR_PASS_EVENT, refresh);
+    window.addEventListener(NIR_PASS_CONFIG_EVENT, refresh);
     window.addEventListener(GOALS_CHANGE_EVENT, refresh);
     window.addEventListener(STAGE_KEYS_EVENT, refresh);
     window.addEventListener("lugha-sync", refresh);
@@ -2389,6 +2543,7 @@ export function useNirPass(): NirPassSnapshot {
     window.addEventListener("storage", refresh);
     return () => {
       window.removeEventListener(NIR_PASS_EVENT, refresh);
+      window.removeEventListener(NIR_PASS_CONFIG_EVENT, refresh);
       window.removeEventListener(GOALS_CHANGE_EVENT, refresh);
       window.removeEventListener(STAGE_KEYS_EVENT, refresh);
       window.removeEventListener("lugha-sync", refresh);

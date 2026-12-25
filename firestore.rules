@@ -324,9 +324,16 @@ service cloud.firestore {
         && data.unreadByUser is bool;
     }
 
+    function isValidSupportReactions(data) {
+      return data is map
+        && data.keys().hasOnly(['user', 'admin'])
+        && (!('user' in data) || (data.user is string && data.user in ['', '❤️', '⭐', '✨', '👍', '🔥', '😂', '👏']))
+        && (!('admin' in data) || (data.admin is string && data.admin in ['', '❤️', '⭐', '✨', '👍', '🔥', '😂', '👏']));
+    }
+
     function isValidSupportMessage(data, threadId, messageId) {
       return data.keys().hasAll(['messageId', 'threadId', 'senderId', 'senderName', 'senderRole', 'text', 'createdAt'])
-        && data.keys().hasOnly(['messageId', 'threadId', 'senderId', 'senderName', 'senderRole', 'text', 'imageDataUrl', 'createdAt'])
+        && data.keys().hasOnly(['messageId', 'threadId', 'senderId', 'senderName', 'senderRole', 'text', 'imageDataUrl', 'reactions', 'createdAt'])
         && data.messageId == messageId
         && data.threadId == threadId
         && isValidId(data.senderId)
@@ -334,6 +341,7 @@ service cloud.firestore {
         && data.senderRole is string && data.senderRole.size() <= 16 && data.senderRole in ['user', 'admin']
         && data.text is string && data.text.size() <= 2000
         && (!('imageDataUrl' in data) || (data.imageDataUrl is string && data.imageDataUrl.size() <= 350000 && data.imageDataUrl.matches('^data:image/(jpeg|png|webp);base64,.*')))
+        && (!('reactions' in data) || isValidSupportReactions(data.reactions))
         && (data.text.size() >= 1 || 'imageDataUrl' in data);
     }
 
@@ -883,7 +891,16 @@ service cloud.firestore {
               && existsAfter(/databases/$(database)/documents/support_threads/$(threadId))
             )
           );
-        allow update, delete: if isValidId(threadId) && isValidId(messageId) && isAdmin();
+        allow update: if isValidId(threadId) && isValidId(messageId) && (
+          isAdmin()
+          || (
+            isActiveAccount()
+            && request.auth.uid == threadId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reactions'])
+            && isValidSupportReactions(incoming().reactions)
+          )
+        );
+        allow delete: if isValidId(threadId) && isValidId(messageId) && isAdmin();
       }
     }
 
@@ -955,7 +972,24 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isPrimaryAdmin()
         && docId == 'nir_pass'
+        && incoming().keys().hasOnly([
+          'publishedForAll', 'seasonId', 'seasonTitle', 'seasonSubtitle', 'seasonNotes',
+          'startDateKey', 'endDateKey', 'tierOverrides',
+          'customDailyMissions', 'customWeeklyMissions', 'customSpecialMissions',
+          'updatedAtMs', 'updatedBy', 'updatedAt'
+        ])
         && incoming().publishedForAll is bool
+        && (!('seasonId' in incoming()) || (incoming().seasonId is string && incoming().seasonId.size() <= 48))
+        && (!('seasonTitle' in incoming()) || (incoming().seasonTitle is string && incoming().seasonTitle.size() <= 120))
+        && (!('seasonSubtitle' in incoming()) || (incoming().seasonSubtitle is string && incoming().seasonSubtitle.size() <= 220))
+        && (!('seasonNotes' in incoming()) || (incoming().seasonNotes is string && incoming().seasonNotes.size() <= 500))
+        && (!('startDateKey' in incoming()) || (incoming().startDateKey is string && incoming().startDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('endDateKey' in incoming()) || (incoming().endDateKey is string && incoming().endDateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))
+        && (!('tierOverrides' in incoming()) || (incoming().tierOverrides is map && incoming().tierOverrides.size() <= 30))
+        && (!('customDailyMissions' in incoming()) || (incoming().customDailyMissions is list && incoming().customDailyMissions.size() <= 12))
+        && (!('customWeeklyMissions' in incoming()) || (incoming().customWeeklyMissions is list && incoming().customWeeklyMissions.size() <= 12))
+        && (!('customSpecialMissions' in incoming()) || (incoming().customSpecialMissions is list && incoming().customSpecialMissions.size() <= 12))
+        && (!('updatedAtMs' in incoming()) || (incoming().updatedAtMs is int && incoming().updatedAtMs >= 0))
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if false;
@@ -1066,13 +1100,17 @@ service cloud.firestore {
       allow create: if isPrimaryAdmin()
         && isValidId(broadcastId)
         && incoming().keys().hasOnly([
-          'id', 'title', 'body', 'targetMode', 'targetUserIds', 'targetEmails',
+          'id', 'title', 'body', 'imageDataUrl', 'actionLabel', 'actionUrl',
+          'targetMode', 'targetUserIds', 'targetEmails',
           'pollQuestion', 'pollOptions', 'active', 'createdByUid', 'createdByEmail',
           'createdAt', 'updatedAt'
         ])
         && incoming().id == broadcastId
         && incoming().title is string && incoming().title.size() <= 200
         && incoming().body is string && incoming().body.size() <= 2000
+        && (!('imageDataUrl' in incoming()) || (incoming().imageDataUrl is string && incoming().imageDataUrl.size() <= 300000 && incoming().imageDataUrl.matches('^data:image/(jpeg|png|webp);base64,.*')))
+        && (!('actionLabel' in incoming()) || (incoming().actionLabel is string && incoming().actionLabel.size() <= 60))
+        && (!('actionUrl' in incoming()) || (incoming().actionUrl is string && incoming().actionUrl.size() <= 160 && incoming().actionUrl.matches('^/.*')))
         && (incoming().title.size() > 0 || incoming().body.size() > 0)
         && incoming().targetMode in ['all', 'users']
         && incoming().targetUserIds is list && incoming().targetUserIds.size() <= 50
@@ -1117,6 +1155,14 @@ service cloud.firestore {
       }
     }
 
+    function isTargetedEventUser(evData) {
+      return evData.visibility == 'single_user'
+        && (
+          (isActiveAccount() && ('targetUserId' in evData) && evData.targetUserId == request.auth.uid)
+          || (isVerified() && ('targetEmail' in evData) && evData.targetEmail == tokenEmail())
+        );
+    }
+
     function isValidAppEvent(data, eventId) {
       return data.keys().hasAll([
           'id', 'title', 'subtitle', 'eventType', 'status', 'visibility',
@@ -1125,8 +1171,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'title', 'subtitle', 'eventType', 'status', 'visibility',
+          'targetUserId', 'targetEmail', 'targetUserName',
+          'recurrence', 'dailySchedules',
           'featured', 'sortOrder', 'startsAt', 'endsAt', 'theme', 'decor',
-          'missions', 'milestones', 'devNotes', 'createdBy', 'createdAtMs',
+          'missions', 'milestones', 'collective', 'devNotes', 'createdBy', 'createdAtMs',
           'updatedAtMs', 'createdAt', 'updatedAt'
         ])
         && data.id == eventId
@@ -1134,7 +1182,12 @@ service cloud.firestore {
         && data.subtitle is string && data.subtitle.size() <= 280
         && data.eventType in ['global', 'daily', 'weekly', 'monthly', 'special', 'coop', 'goal']
         && data.status in ['draft', 'published', 'paused']
-        && data.visibility in ['dev_only', 'all']
+        && data.visibility in ['dev_only', 'all', 'single_user']
+        && (!('targetUserId' in data) || (data.targetUserId is string && data.targetUserId.size() <= 128))
+        && (!('targetEmail' in data) || (data.targetEmail is string && data.targetEmail.size() <= 160))
+        && (!('targetUserName' in data) || (data.targetUserName is string && data.targetUserName.size() <= 80))
+        && (!('recurrence' in data) || data.recurrence in ['once', 'daily', 'weekly_rotating'])
+        && (!('dailySchedules' in data) || (data.dailySchedules is list && data.dailySchedules.size() <= 7))
         && data.featured is bool
         && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 9999
         && data.startsAt is int && data.startsAt >= 0
@@ -1143,9 +1196,11 @@ service cloud.firestore {
         && data.decor is map
         && data.decor.keys().hasOnly([
           'clouds', 'lanterns', 'shimmer', 'mascot', 'stars', 'ribbon',
-          'bannerStyle', 'customFrom', 'customTo', 'customAccent',
+          'bannerStyle', 'customFrom', 'customTo', 'customAccent', 'bannerImageUrl',
           'badgeText', 'coverAsset'
         ])
+        && (!('bannerImageUrl' in data.decor) || (data.decor.bannerImageUrl is string && data.decor.bannerImageUrl.size() <= 300000 && (data.decor.bannerImageUrl == '' || data.decor.bannerImageUrl.matches('^data:image/(jpeg|png|webp);base64,.*'))))
+        && (!('collective' in data) || (data.collective is map && data.collective.keys().hasOnly(['enabled', 'metric', 'globalTarget', 'minUserContribution', 'reward'])))
         && data.missions is list && data.missions.size() <= 12
         && data.milestones is list && data.milestones.size() <= 5
         && (!('devNotes' in data) || (data.devNotes is string && data.devNotes.size() <= 500))
@@ -1161,7 +1216,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'eventId', 'userId', 'joinedAt', 'checkins',
-          'claimedMissionIds', 'claimedMilestoneIds', 'earnedEventPoints', 'updatedAt'
+          'claimedMissionIds', 'claimedMilestoneIds', 'earnedEventPoints',
+          'contribution', 'qualified', 'updatedAt'
         ])
         && data.eventId == eventId
         && data.userId == userId
@@ -1170,15 +1226,18 @@ service cloud.firestore {
         && data.claimedMissionIds is list && data.claimedMissionIds.size() <= 20
         && data.claimedMilestoneIds is list && data.claimedMilestoneIds.size() <= 10
         && data.earnedEventPoints is int && data.earnedEventPoints >= 0 && data.earnedEventPoints <= 100000
+        && (!('contribution' in data) || (data.contribution is int && data.contribution >= 0 && data.contribution <= 1000000))
+        && (!('qualified' in data) || data.qualified is bool)
         && data.updatedAt == request.time;
     }
 
     match /app_events/{eventId} {
       allow get: if isValidId(eventId) && (
-        isAdmin() || (existing().status == 'published' && existing().visibility == 'all')
+        isAdmin()
+        || (existing().status == 'published' && (existing().visibility == 'all' || isTargetedEventUser(existing())))
       );
       allow list: if isAdmin() || (
-        existing().status == 'published' && existing().visibility == 'all'
+        existing().status == 'published' && (existing().visibility == 'all' || isTargetedEventUser(existing()))
       );
       allow create: if isAdmin()
         && isValidId(eventId)
@@ -1197,7 +1256,17 @@ service cloud.firestore {
         allow get: if isValidId(eventId) && isValidId(userId) && (
           isAdmin() || (isSignedIn() && request.auth.uid == userId)
         );
-        allow list: if isValidId(eventId) && isAdmin();
+        allow list: if isValidId(eventId) && (
+          isAdmin() || (
+            isSignedIn()
+            && exists(/databases/$(database)/documents/app_events/$(eventId))
+            && get(/databases/$(database)/documents/app_events/$(eventId)).data.status == 'published'
+            && (
+              get(/databases/$(database)/documents/app_events/$(eventId)).data.visibility == 'all'
+              || isTargetedEventUser(get(/databases/$(database)/documents/app_events/$(eventId)).data)
+            )
+          )
+        );
         allow create, update: if isValidId(eventId)
           && isValidId(userId)
           && isSignedIn()
@@ -1207,7 +1276,10 @@ service cloud.firestore {
           && (
             isAdmin() || (
               get(/databases/$(database)/documents/app_events/$(eventId)).data.status == 'published'
-              && get(/databases/$(database)/documents/app_events/$(eventId)).data.visibility == 'all'
+              && (
+                get(/databases/$(database)/documents/app_events/$(eventId)).data.visibility == 'all'
+                || isTargetedEventUser(get(/databases/$(database)/documents/app_events/$(eventId)).data)
+              )
             )
           );
         allow delete: if isValidId(eventId) && isValidId(userId) && isAdmin();

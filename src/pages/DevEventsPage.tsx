@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  BellRing,
   CalendarClock,
   Copy,
   Eye,
   EyeOff,
   FileEdit,
+  Globe2,
+  ImagePlus,
   LoaderCircle,
   Pause,
   Pencil,
@@ -16,9 +19,14 @@ import {
   Shield,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  AdminBroadcastSheet,
+  type AdminBroadcastDraft,
+} from "../components/AdminBroadcastSheet";
 import { EventBannerFrame } from "../components/EventBannerArt";
 import { EventDetailView } from "../components/EventDetailView";
 import { useAchievements } from "../lib/achievements";
@@ -26,6 +34,7 @@ import { useAuth } from "../lib/auth";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import {
   buildModestStarterEvent,
+  compressEventBannerImage,
   deleteAppEvent,
   EVENT_BANNER_STYLE_OPTIONS,
   EVENT_CATEGORY_META,
@@ -44,11 +53,14 @@ import {
   type EventBannerStyle,
   type EventCategory,
   type EventCoverAssetId,
+  type EventDailyDaySchedule,
   type EventMilestoneConfig,
   type EventMissionConfig,
   type EventMissionMetric,
+  type EventRecurrenceMode,
   type EventRewardKind,
   type EventThemeId,
+  type EventVisibility,
 } from "../lib/eventsStore";
 import { usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
@@ -145,6 +157,9 @@ export function DevEventsPage() {
   const [draft, setDraft] = useState<AppEventConfig>(() =>
     emptyDraftEvent(user?.id || "dev"),
   );
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [broadcastDraft, setBroadcastDraft] = useState<AdminBroadcastDraft | null>(null);
+  const [activeDayTab, setActiveDayTab] = useState<number>(1);
 
   const loadAll = useCallback(async () => {
     if (!isDev) return;
@@ -581,6 +596,23 @@ export function DevEventsPage() {
                     </button>
                     <button
                       type="button"
+                      onClick={() =>
+                        setBroadcastDraft({
+                          title: ev.title,
+                          body: ev.subtitle || `انضم الآن إلى حدث «${ev.title}» وشارك مع الجميع!`,
+                          imageDataUrl: ev.decor.bannerImageUrl || "",
+                          actionLabel: "الذهاب للحدث",
+                          actionUrl: `/events/${ev.id}`,
+                        })
+                      }
+                      className="inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/55 bg-[#FDF5E3] px-3 text-[11px] font-extrabold text-[#4A3222]"
+                      title="نشر إشعار للحدث"
+                    >
+                      <BellRing className="size-3" />
+                      <span>إشعار</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => void handleQuickStatus(ev, "draft")}
                       className="inline-flex h-8 items-center gap-1 rounded-full border border-amber-400/60 bg-amber-50 px-3 text-[11px] font-extrabold text-amber-800"
                       title="إخفاء"
@@ -723,6 +755,59 @@ export function DevEventsPage() {
                   </div>
                 </div>
 
+                <div className="space-y-2 rounded-2xl border border-[#C9A27C]/45 bg-[#FAF6EE] p-3">
+                  <label className="block text-[11px] font-extrabold text-[#4A3222]">
+                    من يشاهد هذا الحدث عند النشر؟
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: "dev_only", label: "للمطوّر فقط" },
+                        { id: "all", label: "عام للجميع" },
+                        { id: "single_user", label: "مستخدم واحد" },
+                      ] as Array<{ id: EventVisibility; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, visibility: opt.id })}
+                        className={cn(
+                          "h-9 rounded-xl border text-[11px] font-extrabold transition",
+                          draft.visibility === opt.id
+                            ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                            : "border-[#C9A27C]/45 bg-white text-[#5E3B22]",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {draft.visibility === "single_user" && (
+                    <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={draft.targetEmail || ""}
+                        onChange={(e) =>
+                          setDraft({ ...draft, targetEmail: e.target.value.trim().toLowerCase() })
+                        }
+                        placeholder="بريد المستخدم (مثال: user@gmail.com)"
+                        className="h-9 rounded-xl border border-[#C9A27C]/55 bg-white px-2.5 text-[11px] font-bold outline-none focus:border-[#4A3222]"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={draft.targetUserId || ""}
+                        onChange={(e) =>
+                          setDraft({ ...draft, targetUserId: e.target.value.trim() })
+                        }
+                        placeholder="أو معرّف المستخدم (UID)"
+                        className="h-9 rounded-xl border border-[#C9A27C]/55 bg-white px-2.5 text-[11px] font-bold outline-none focus:border-[#4A3222]"
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold">
                     <input
@@ -732,21 +817,6 @@ export function DevEventsPage() {
                       className="accent-[#4A3222]"
                     />
                     <span>تمييزه كحدث رئيسي في الأعلى</span>
-                  </label>
-
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold">
-                    <input
-                      type="checkbox"
-                      checked={draft.visibility === "all"}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          visibility: e.target.checked ? "all" : "dev_only",
-                        })
-                      }
-                      className="accent-[#4A3222]"
-                    />
-                    <span>مرئي للمستخدمين عند النشر (حالياً مخفي افتراضياً)</span>
                   </label>
                 </div>
                 <p className="rounded-xl border border-[#C9A27C]/35 bg-[#FAF6EE] px-3 py-2 text-[10.5px] font-semibold text-[#755B4A]">
@@ -953,6 +1023,73 @@ export function DevEventsPage() {
                   })}
                 </div>
 
+                {/* Custom Banner Photo from Phone (free size, keeps shimmer!) */}
+                <div className="space-y-2 rounded-2xl border border-[#C9A27C]/45 bg-[#FAF6EE] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11.5px] font-extrabold text-[#3B2518]">
+                        صورة خلفية الحدث من الهاتف
+                      </p>
+                      <p className="text-[10px] font-medium text-[#755B4A]">
+                        أي حجم أو نسبة صورة — وتبقى اللمعة شغّالة عليها
+                      </p>
+                    </div>
+                    <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#4A3222] px-3.5 text-[11px] font-extrabold text-[#FAF6EE] active:scale-95">
+                      {uploadingBanner ? (
+                        <LoaderCircle className="size-3.5 animate-spin" />
+                      ) : (
+                        <ImagePlus className="size-3.5" />
+                      )}
+                      <span>{draft.decor.bannerImageUrl ? "تغيير الصورة" : "رفع صورة"}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          setUploadingBanner(true);
+                          void compressEventBannerImage(file, 960, 240_000)
+                            .then((url) => {
+                              setDraft((prev) => ({
+                                ...prev,
+                                decor: { ...prev.decor, bannerImageUrl: url },
+                              }));
+                              toast.success("تم رفع صورة الحدث بنجاح");
+                            })
+                            .catch((err) => {
+                              toast.error(err instanceof Error ? err.message : "تعذّر رفع الصورة");
+                            })
+                            .finally(() => setUploadingBanner(false));
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {draft.decor.bannerImageUrl && (
+                    <div className="relative overflow-hidden rounded-xl border border-[#C99B63]/50">
+                      <img
+                        src={draft.decor.bannerImageUrl}
+                        alt="معاينة صورة الحدث"
+                        className="max-h-40 w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            decor: { ...prev.decor, bannerImageUrl: "" },
+                          }))
+                        }
+                        aria-label="إزالة صورة الحدث"
+                        className="absolute end-2 top-2 grid size-7 place-items-center rounded-full bg-black/65 text-white"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Cover Asset Picker */}
                 <div>
                   <label className="mb-1.5 block text-[11px] font-bold text-[#755B4A]">
@@ -1044,6 +1181,187 @@ export function DevEventsPage() {
                     />
                   </div>
                 </div>
+                <div className="space-y-2 rounded-2xl border border-[#C9A27C]/45 bg-[#FAF6EE] p-3">
+                  <label className="block text-[11px] font-extrabold text-[#4A3222]">
+                    نمط التكرار وتغيير المهام
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: "once", label: "مرة واحدة" },
+                        { id: "daily", label: "يتكرر يومياً" },
+                        { id: "weekly_rotating", label: "أسبوعي متجدّد يومياً" },
+                      ] as Array<{ id: EventRecurrenceMode; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setDraft({ ...draft, recurrence: opt.id })}
+                        className={cn(
+                          "min-h-[38px] rounded-xl border px-1.5 text-[10.5px] font-extrabold leading-tight transition",
+                          (draft.recurrence || "once") === opt.id
+                            ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                            : "border-[#C9A27C]/45 bg-white text-[#5E3B22]",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  {(draft.recurrence || "once") === "daily" && (
+                    <p className="text-[10px] font-semibold text-[#755B4A]">
+                      تُعاد مهام هذا الحدث تلقائياً كل يوم طوال فترة التشغيل.
+                    </p>
+                  )}
+                  {(draft.recurrence || "once") === "weekly_rotating" && (
+                    <p className="text-[10px] font-semibold text-[#755B4A]">
+                      تتبدّل المهام والجوائز تلقائياً كل يوم (من اليوم 1 حتى اليوم 7). خصّصها بالأسفل!
+                    </p>
+                  )}
+                </div>
+
+                {(draft.recurrence || "once") === "weekly_rotating" && (() => {
+                  const schedules: EventDailyDaySchedule[] = Array.from({ length: 7 }, (_, i) => {
+                    const dayNum = i + 1;
+                    return (
+                      draft.dailySchedules?.find((d) => d.dayNumber === dayNum) || {
+                        dayNumber: dayNum,
+                        title: `مهام اليوم ${dayNum}`,
+                        missions: [],
+                        bonusReward: { kind: "none", amount: 0 },
+                      }
+                    );
+                  });
+                  const currentDay = schedules[Math.max(0, Math.min(6, activeDayTab - 1))];
+                  const setDayPatch = (patch: Partial<EventDailyDaySchedule>) => {
+                    const next = schedules.map((s) =>
+                      s.dayNumber === currentDay.dayNumber ? { ...s, ...patch } : s,
+                    );
+                    setDraft({ ...draft, dailySchedules: next });
+                  };
+                  return (
+                    <div className="space-y-2.5 rounded-2xl border border-[#D8A559]/60 bg-[#FDF7EA] p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-[#5C2D12]">
+                          جدول الأيام (1 – 7)
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {[1, 2, 3, 4, 5, 6, 7].map((dNum) => (
+                            <button
+                              key={dNum}
+                              type="button"
+                              onClick={() => setActiveDayTab(dNum)}
+                              className={cn(
+                                "h-7 min-w-[30px] rounded-full border px-2 text-[10.5px] font-extrabold",
+                                activeDayTab === dNum
+                                  ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                                  : "border-[#C9A27C]/50 bg-white text-[#5E3B22]",
+                              )}
+                            >
+                              {dNum}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={currentDay.title || ""}
+                        onChange={(e) => setDayPatch({ title: e.target.value })}
+                        placeholder={`عنوان اليوم ${currentDay.dayNumber} (اختياري)`}
+                        className="h-9 w-full rounded-xl border border-[#C9A27C]/50 bg-white px-2.5 text-xs font-bold"
+                      />
+                      <div className="space-y-2">
+                        {currentDay.missions.map((dm, dIdx) => (
+                          <div
+                            key={dm.id}
+                            className="grid grid-cols-12 items-center gap-1.5 rounded-xl border border-[#C9A27C]/40 bg-white p-2"
+                          >
+                            <input
+                              type="text"
+                              value={dm.title}
+                              onChange={(e) => {
+                                const nextM = currentDay.missions.map((x, j) =>
+                                  j === dIdx ? { ...x, title: e.target.value } : x,
+                                );
+                                setDayPatch({ missions: nextM });
+                              }}
+                              placeholder="المهمة"
+                              className="col-span-5 h-8 rounded-lg border border-[#C9A27C]/40 px-2 text-[10.5px] font-bold"
+                            />
+                            <select
+                              value={dm.metric}
+                              onChange={(e) => {
+                                const metric = e.target.value as EventMissionMetric;
+                                const opt = EVENT_METRIC_OPTIONS.find((o) => o.id === metric);
+                                const nextM = currentDay.missions.map((x, j) =>
+                                  j === dIdx
+                                    ? { ...x, metric, href: opt?.defaultHref || x.href }
+                                    : x,
+                                );
+                                setDayPatch({ missions: nextM });
+                              }}
+                              className="col-span-3 h-8 rounded-lg border border-[#C9A27C]/40 px-1 text-[10px] font-bold"
+                            >
+                              {EVENT_METRIC_OPTIONS.map((o) => (
+                                <option key={o.id} value={o.id}>
+                                  {o.labelAr}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              min={1}
+                              value={dm.target}
+                              onChange={(e) => {
+                                const nextM = currentDay.missions.map((x, j) =>
+                                  j === dIdx
+                                    ? { ...x, target: Math.max(1, Number(e.target.value) || 1) }
+                                    : x,
+                                );
+                                setDayPatch({ missions: nextM });
+                              }}
+                              className="col-span-2 h-8 rounded-lg border border-[#C9A27C]/40 text-center text-[10.5px] font-bold tabular-nums"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDayPatch({
+                                  missions: currentDay.missions.filter((_, j) => j !== dIdx),
+                                })
+                              }
+                              className="col-span-2 grid h-8 place-items-center rounded-lg border border-red-200 bg-red-50 text-red-700"
+                            >
+                              <Trash2 className="size-3" />
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDayPatch({
+                              missions: [
+                                ...currentDay.missions,
+                                {
+                                  id: generateEventId(`d${currentDay.dayNumber}m`),
+                                  title: `مهمة اليوم ${currentDay.dayNumber}`,
+                                  metric: "words",
+                                  target: 5,
+                                  points: 20,
+                                  bonusReward: { kind: "xp", amount: 25 },
+                                  href: "/words",
+                                },
+                              ],
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded-full border border-[#4A3222]/40 bg-white px-3 text-[10.5px] font-extrabold text-[#4A3222]"
+                        >
+                          <Plus className="size-3" />
+                          <span>إضافة مهمة لليوم {currentDay.dayNumber}</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
 
               {/* 4. Missions Builder */}
@@ -1237,6 +1555,134 @@ export function DevEventsPage() {
                   ))}
                 </div>
               </section>
+
+              {/* 6. Collective Global Community Challenge (Optional) */}
+              {(() => {
+                const col = draft.collective ?? {
+                  enabled: false,
+                  metric: "stories" as EventMissionMetric,
+                  globalTarget: 200,
+                  minUserContribution: 2,
+                  reward: { kind: "chestEpic" as EventRewardKind, amount: 1 },
+                };
+                const setCol = (patch: Partial<typeof col>) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    collective: { ...col, ...patch },
+                  }));
+                return (
+                  <section className="space-y-3 rounded-[22px] border border-[#C99B63]/55 bg-[#FDF5E3] p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="grid size-8 place-items-center rounded-xl bg-[#4A3222] text-[#F3C37A]">
+                          <Globe2 className="size-4" />
+                        </span>
+                        <div>
+                          <h2 className="font-display text-sm font-black text-[#3B2518]">
+                            هدف جماعي عالمي (اختياري)
+                          </h2>
+                          <p className="text-[10.5px] font-medium text-[#755B4A]">
+                            مجموع إنجازات جميع المستخدمين مع حد أدنى للمشاركة
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCol({ enabled: !col.enabled })}
+                        className={cn(
+                          "rounded-full px-3 py-1 text-[11px] font-extrabold transition",
+                          col.enabled
+                            ? "bg-[#3E7B58] text-white"
+                            : "border border-[#C9A27C]/60 bg-white text-[#6E5442]",
+                        )}
+                      >
+                        {col.enabled ? "مفعّل ✓" : "تفعيل"}
+                      </button>
+                    </div>
+
+                    {col.enabled && (
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px] font-bold text-[#6E5442]">
+                            نوع الهدف
+                          </span>
+                          <select
+                            value={col.metric}
+                            onChange={(e) =>
+                              setCol({ metric: e.target.value as EventMissionMetric })
+                            }
+                            className="h-9 w-full rounded-lg border border-[#C9A27C]/50 bg-white px-2 text-[11px] font-bold"
+                          >
+                            {EVENT_METRIC_OPTIONS.map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.labelAr}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px] font-bold text-[#6E5442]">
+                            الهدف العالمي الكلّي
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={1000000}
+                            value={col.globalTarget}
+                            onChange={(e) =>
+                              setCol({
+                                globalTarget: Math.max(1, Number(e.target.value) || 1),
+                              })
+                            }
+                            className="h-9 w-full rounded-lg border border-[#C9A27C]/50 bg-white px-2 text-center text-xs font-bold tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px] font-bold text-[#6E5442]">
+                            الحد الأدنى للمستخدم
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100000}
+                            value={col.minUserContribution}
+                            onChange={(e) =>
+                              setCol({
+                                minUserContribution: Math.max(0, Number(e.target.value) || 0),
+                              })
+                            }
+                            className="h-9 w-full rounded-lg border border-[#C9A27C]/50 bg-white px-2 text-center text-xs font-bold tabular-nums"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="block text-[10.5px] font-bold text-[#6E5442]">
+                            جائزة الهدف
+                          </span>
+                          <select
+                            value={col.reward.kind}
+                            onChange={(e) => {
+                              const kind = e.target.value as EventRewardKind;
+                              setCol({
+                                reward: {
+                                  kind,
+                                  amount: kind === "none" ? 0 : Math.max(1, col.reward.amount || 1),
+                                },
+                              });
+                            }}
+                            className="h-9 w-full rounded-lg border border-[#C9A27C]/50 bg-white px-2 text-[11px] font-bold"
+                          >
+                            {EVENT_REWARD_OPTIONS.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.labelAr}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
             </div>
           )}
 
@@ -1262,6 +1708,13 @@ export function DevEventsPage() {
             </button>
           </div>
         </div>
+      )}
+
+      {broadcastDraft && (
+        <AdminBroadcastSheet
+          initialDraft={broadcastDraft}
+          onClose={() => setBroadcastDraft(null)}
+        />
       )}
     </main>
   );

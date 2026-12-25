@@ -559,19 +559,29 @@ export interface HomeLayoutConfig {
 
 export interface AppCustomizationState {
   fontScale: number;
+  headingScale: number;
   wallpaper: AppWallpaperConfig;
   homeLayout: HomeLayoutConfig;
 }
 
 export const FONT_SCALE_MIN = 0.85;
-export const FONT_SCALE_MAX = 1.25;
+export const FONT_SCALE_MAX = 1.3;
+export const HEADING_SCALE_MIN = 0.8;
+export const HEADING_SCALE_MAX = 1.35;
 
 export const FONT_SCALE_PRESETS: Array<{ value: number; label: string }> = [
   { value: 0.88, label: "صغير" },
   { value: 1.0, label: "عادي" },
   { value: 1.08, label: "متوسط" },
   { value: 1.16, label: "كبير" },
-  { value: 1.24, label: "كبير جداً" },
+  { value: 1.26, label: "كبير جداً" },
+];
+
+export const HEADING_SCALE_PRESETS: Array<{ value: number; label: string }> = [
+  { value: 0.85, label: "صغير" },
+  { value: 1.0, label: "عادي" },
+  { value: 1.12, label: "كبير" },
+  { value: 1.25, label: "ضخم" },
 ];
 
 const CUSTOMIZATION_KEY = "nearfa-app-customization-v1";
@@ -601,6 +611,7 @@ function cloneDefaultHomeLayout(): HomeLayoutConfig {
 
 export const DEFAULT_CUSTOMIZATION: AppCustomizationState = {
   fontScale: 1.0,
+  headingScale: 1.0,
   wallpaper: {
     dataUrl: null,
     dim: 0.45,
@@ -613,6 +624,12 @@ function clampFontScale(value: unknown): number {
   const num = Number(value);
   if (!Number.isFinite(num)) return 1.0;
   return Math.round(Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, num)) * 100) / 100;
+}
+
+function clampHeadingScale(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 1.0;
+  return Math.round(Math.min(HEADING_SCALE_MAX, Math.max(HEADING_SCALE_MIN, num)) * 100) / 100;
 }
 
 function clampDim(value: unknown): number {
@@ -714,12 +731,14 @@ export function readCustomizationState(): AppCustomizationState {
   if (typeof window === "undefined") {
     return {
       fontScale: 1.0,
+      headingScale: 1.0,
       wallpaper: { ...DEFAULT_CUSTOMIZATION.wallpaper },
       homeLayout: cloneDefaultHomeLayout(),
     };
   }
 
   let fontScale = 1.0;
+  let headingScale = 1.0;
   let dim = 0.45;
   let blur = false;
   let homeLayout = cloneDefaultHomeLayout();
@@ -731,11 +750,13 @@ export function readCustomizationState(): AppCustomizationState {
     if (raw) {
       const parsed = JSON.parse(raw) as {
         fontScale?: unknown;
+        headingScale?: unknown;
         wallpaperDim?: unknown;
         wallpaperBlur?: unknown;
         homeLayout?: unknown;
       };
       fontScale = clampFontScale(parsed.fontScale);
+      headingScale = clampHeadingScale(parsed.headingScale);
       dim = clampDim(parsed.wallpaperDim);
       blur = Boolean(parsed.wallpaperBlur);
       const normalized = normalizeHomeLayout(parsed.homeLayout);
@@ -758,6 +779,7 @@ export function readCustomizationState(): AppCustomizationState {
 
   return {
     fontScale,
+    headingScale,
     wallpaper: { dataUrl, dim, blur },
     homeLayout,
   };
@@ -766,8 +788,12 @@ export function readCustomizationState(): AppCustomizationState {
 export function applyCustomizationToDom(state?: AppCustomizationState) {
   if (typeof document === "undefined") return;
   const resolved = state ?? readCustomizationState();
-  const px = Math.round(16 * clampFontScale(resolved.fontScale) * 100) / 100;
+  const clampedFont = clampFontScale(resolved.fontScale);
+  const clampedHeading = clampHeadingScale(resolved.headingScale);
+  const px = Math.round(16 * clampedFont * 100) / 100;
   document.documentElement.style.fontSize = `${px}px`;
+  document.documentElement.style.setProperty("--app-font-scale", String(clampedFont));
+  document.documentElement.style.setProperty("--app-heading-scale", String(clampedHeading));
   if (resolved.wallpaper.dataUrl) {
     document.documentElement.dataset.hasWallpaper = "true";
   } else {
@@ -793,6 +819,7 @@ function saveCustomizationCore(next: AppCustomizationState): { ok: boolean; erro
       CUSTOMIZATION_KEY,
       JSON.stringify({
         fontScale: clampFontScale(next.fontScale),
+        headingScale: clampHeadingScale(next.headingScale),
         wallpaperDim: clampDim(next.wallpaper.dim),
         wallpaperBlur: Boolean(next.wallpaper.blur),
         homeLayout: normalizeHomeLayout(next.homeLayout),
@@ -832,6 +859,14 @@ export function setAppFontScale(scale: number) {
   saveCustomizationCore({
     ...curr,
     fontScale: clampFontScale(scale),
+  });
+}
+
+export function setAppHeadingScale(scale: number) {
+  const curr = readCustomizationState();
+  saveCustomizationCore({
+    ...curr,
+    headingScale: clampHeadingScale(scale),
   });
 }
 
@@ -1044,6 +1079,10 @@ export function useCustomization() {
     setAppFontScale(scale);
   }, []);
 
+  const updateHeadingScale = useCallback((scale: number) => {
+    setAppHeadingScale(scale);
+  }, []);
+
   const updateWallpaper = useCallback((patch: Partial<AppWallpaperConfig>) => {
     return setAppWallpaper(patch);
   }, []);
@@ -1051,6 +1090,7 @@ export function useCustomization() {
   return {
     customization: state,
     updateFontScale,
+    updateHeadingScale,
     updateWallpaper,
     applyHomeDesignPreset,
     setUseDesignPalette,

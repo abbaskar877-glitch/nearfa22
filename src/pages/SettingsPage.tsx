@@ -79,11 +79,16 @@ import {
   syncCloudProgressNow,
   useCloudSyncState,
 } from "../lib/cloudSync";
-import { useCustomization } from "../lib/customization";
+import {
+  FONT_SCALE_MAX,
+  FONT_SCALE_MIN,
+  HEADING_SCALE_MAX,
+  HEADING_SCALE_MIN,
+  useCustomization,
+} from "../lib/customization";
 import {
   isDeveloperAdmin,
   isReportsOnlyModerator,
-  setNirPassPublishedForAllAdmin,
   useNirPassVisibility,
 } from "../lib/communityStories";
 import {
@@ -172,7 +177,7 @@ export function SettingsPage() {
   const [theme] = useTheme();
   const [oledDark, setOledDark] = useOledDarkMode();
   const [iphonePreview, setIphonePreview] = useIphonePreview();
-  const { customization } = useCustomization();
+  const { customization, updateFontScale, updateHeadingScale } = useCustomization();
   const [langSearch, setLangSearch] = useState("");
   const [uiLangSearch, setUiLangSearch] = useState("");
   const queryClient = useQueryClient();
@@ -196,7 +201,6 @@ export function SettingsPage() {
   const isPrimaryDev = isDeveloperAdmin(user);
   const reportsOnlyMod = isReportsOnlyModerator(user);
   const { publishedForAll: nirPublishedForAll } = useNirPassVisibility(user);
-  const [togglingNirPublic, setTogglingNirPublic] = useState(false);
   const [liveOnlineCount, setLiveOnlineCount] = useState<number | null>(null);
   const [modChatUnread, setModChatUnread] = useState(0);
 
@@ -226,24 +230,6 @@ export function SettingsPage() {
       // keep previous count if transient
     }
   }, [isPrimaryDev, user, profile]);
-
-  const handleToggleNirPassPublic = async () => {
-    if (!isPrimaryDev || togglingNirPublic) return;
-    setTogglingNirPublic(true);
-    try {
-      const nextPublished = !nirPublishedForAll;
-      await setNirPassPublishedForAllAdmin(user, nextPublished);
-      toast.success(
-        nextPublished
-          ? "تم نشر نير باس لجميع المستخدمين"
-          : "تم قصر نير باس على المطوّر والمشرف فقط",
-      );
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر تحديث حالة نير باس");
-    } finally {
-      setTogglingNirPublic(false);
-    }
-  };
 
   const refreshSupportIndicators = React.useCallback(async () => {
     const admin = await checkIsModeratorAdmin(user);
@@ -455,18 +441,19 @@ export function SettingsPage() {
             />
           )}
           {isPrimaryDev && (
-            <SettingsRow
-              icon={<Sparkles className={nirPublishedForAll ? "text-emerald-500" : "text-amber-500"} />}
-              label="نير باس للجميع (من داخل التطبيق)"
-              value={
-                togglingNirPublic
-                  ? "جارٍ التحديث..."
-                  : nirPublishedForAll
-                    ? "منشور للجميع ✓ · إخفاء"
-                    : "للمطوّر والمشرف فقط · نشر"
-              }
-              onClick={() => void handleToggleNirPassPublic()}
-            />
+            <Link
+              to="/dev/nir-pass"
+              className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+            >
+              <IconBox>
+                <Sparkles className={nirPublishedForAll ? "text-emerald-500" : "text-amber-500"} />
+              </IconBox>
+              <span className="flex-1 text-[13px] font-medium">إدارة وتصميم نير باس</span>
+              <span className="max-w-[42%] truncate text-[11px] text-muted-foreground">
+                {nirPublishedForAll ? "منشور للجميع · تعديل" : "مخفي · قريباً · تعديل"}
+              </span>
+              <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+            </Link>
           )}
         </SettingsGroup>
       )}
@@ -485,12 +472,6 @@ export function SettingsPage() {
             label="محادثة خاصة مع المطوّر"
             value={modChatUnread > 0 ? `${modChatUnread} رسالة جديدة` : "قناة مباشرة"}
             onClick={() => setSheet("dev-mod-chat")}
-          />
-          <SettingsRow
-            icon={<Palette className="text-primary" />}
-            label="خزانة تخصيص نا وني"
-            value="الشعر، القبعات، الأزياء"
-            onClick={() => setWardrobeOpen(true)}
           />
         </SettingsGroup>
       )}
@@ -515,21 +496,19 @@ export function SettingsPage() {
           value={`${goalsSummary.config.levelCode} · ${goalsSummary.activeXpTarget} XP`}
           onClick={() => setSheet("goals")}
         />
-        {isSupportAdmin && (
-          <Link
-            to="/events"
-            className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
-          >
-            <IconBox>
-              <CalendarClock className="text-primary" />
-            </IconBox>
-            <span className="flex-1 text-[13px] font-medium">الأحداث والفعاليات والجوائز</span>
-            <span className="max-w-[38%] truncate text-[11px] text-muted-foreground">
-              للمطور فقط
-            </span>
-            <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
-          </Link>
-        )}
+        <Link
+          to="/events"
+          className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+        >
+          <IconBox>
+            <CalendarClock className="text-primary" />
+          </IconBox>
+          <span className="flex-1 text-[13px] font-medium">الأحداث والفعاليات والجوائز</span>
+          <span className="max-w-[38%] truncate text-[11px] text-muted-foreground">
+            {isPrimaryDev ? "إدارة ومعاينة" : "تحديات وجوائز"}
+          </span>
+          <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+        </Link>
       </SettingsGroup>
 
       {/* Group 2: Display & Audio */}
@@ -604,14 +583,66 @@ export function SettingsPage() {
             </button>
           </div>
         )}
-        {isPrimaryDev && (
-          <SettingsRow
-            icon={<Palette className="text-primary" />}
-            label="خزانة تخصيص نا وني"
-            value="الشعر، القبعات، الأزياء"
-            onClick={() => setWardrobeOpen(true)}
-          />
-        )}
+        <SettingsRow
+          icon={<Palette className="text-primary" />}
+          label="خزانة تخصيص نا وني"
+          value="المظهر، القبعات، الهدايا"
+          onClick={() => setWardrobeOpen(true)}
+        />
+        {/* Dual Font Size Controls — available to ALL users */}
+        <div className="space-y-3 px-3.5 py-3 text-right">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-bold">حجم العناوين والخطوط الكبيرة</span>
+              <span dir="ltr" className="text-[11px] font-extrabold text-primary tabular-nums">
+                {Math.round(customization.headingScale * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="حجم العناوين والخطوط الكبيرة"
+              min={HEADING_SCALE_MIN}
+              max={HEADING_SCALE_MAX}
+              step={0.02}
+              value={customization.headingScale}
+              onChange={(e) => updateHeadingScale(Number(e.target.value))}
+              className="w-full accent-primary"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-bold">حجم خطوط التطبيق والقصص</span>
+              <span dir="ltr" className="text-[11px] font-extrabold text-primary tabular-nums">
+                {Math.round(customization.fontScale * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              aria-label="حجم خطوط التطبيق والقصص"
+              min={FONT_SCALE_MIN}
+              max={FONT_SCALE_MAX}
+              step={0.02}
+              value={customization.fontScale}
+              onChange={(e) => updateFontScale(Number(e.target.value))}
+              className="w-full accent-primary"
+            />
+          </div>
+
+          {(Math.abs(customization.fontScale - 1) > 0.01 ||
+            Math.abs(customization.headingScale - 1) > 0.01) && (
+            <button
+              type="button"
+              onClick={() => {
+                updateHeadingScale(1.0);
+                updateFontScale(1.0);
+              }}
+              className="text-[11px] font-bold text-primary hover:underline"
+            >
+              إعادة الخطوط للحجم الطبيعي (100%)
+            </button>
+          )}
+        </div>
         {isPrimaryDev && (
           <SettingsRow
             icon={<SlidersHorizontal />}
@@ -1423,7 +1454,7 @@ export function SettingsPage() {
       {sheet === "reports-only" && reportsOnlyMod && (
         <StoryReportsOnlySheet onClose={() => setSheet(null)} />
       )}
-      {(isSupportAdmin || reportsOnlyMod) && wardrobeOpen && (
+      {wardrobeOpen && (
         <Suspense fallback={null}>
           <LazyWardrobeSheet open={wardrobeOpen} onClose={() => setWardrobeOpen(false)} />
         </Suspense>

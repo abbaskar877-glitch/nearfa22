@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
   BarChart3,
   Bell,
   LoaderCircle,
@@ -7,6 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AUTH_CHANGE_EVENT, useAuth } from "../lib/auth";
 import {
@@ -23,6 +25,7 @@ import {
   SUPPORT_UPDATED_EVENT,
 } from "../lib/developerChat";
 import { cn } from "../lib/utils";
+import { AppleEmojiText } from "./AppleEmojiText";
 import { DeveloperChatSheet } from "./DeveloperChatSheet";
 
 const SEEN_BROADCASTS_KEY = "nearfa-seen-broadcasts-v1";
@@ -351,10 +354,33 @@ export function NotificationsBell({
                         )}
                       </div>
 
+                      {item.imageDataUrl && (
+                        <div className="mt-2.5 overflow-hidden rounded-xl border border-[#C99B63]/40">
+                          <img
+                            src={item.imageDataUrl}
+                            alt={item.title || ""}
+                            className="max-h-52 w-full object-cover"
+                          />
+                        </div>
+                      )}
+
                       {item.body && (
                         <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-[#4A3222]">
-                          {item.body}
+                          <AppleEmojiText text={item.body} emojiSize={16} />
                         </p>
+                      )}
+
+                      {item.actionLabel && item.actionUrl && (
+                        <div className="mt-2.5">
+                          <Link
+                            to={item.actionUrl}
+                            onClick={() => setOpen(false)}
+                            className="inline-flex h-8.5 items-center gap-1.5 rounded-full bg-[#4A3222] px-3.5 text-[11.5px] font-extrabold text-[#FAF6EE] transition hover:bg-[#3B2518] active:scale-95"
+                          >
+                            <span>{item.actionLabel}</span>
+                            <ArrowLeft className="size-3.5" />
+                          </Link>
+                        </div>
                       )}
 
                       {hasPoll && (

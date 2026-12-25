@@ -39,6 +39,7 @@ import {
   subscribeMySupportThread,
   subscribeThreadMessagesAdmin,
   SUPPORT_UPDATED_EVENT,
+  toggleSupportMessageReaction,
   type SupportMessage,
   type SupportThread,
 } from "../lib/developerChat";
@@ -56,6 +57,12 @@ import { grantSubscriptionAdmin } from "../lib/subscriptions";
 import { usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import { AdminUserInspectorSheet } from "./AdminUserInspectorSheet";
+import {
+  AppleEmojiIcon,
+  AppleEmojiText,
+  CHAT_REACTION_OPTIONS,
+  isEmojiOnlyText,
+} from "./AppleEmojiText";
 import { Button } from "./ui/button";
 import { UserAvatar } from "./UserAvatar";
 
@@ -309,19 +316,26 @@ function UserSupportChatView({
     };
     const unsub = subscribeMySupportThread(user, {
       onThread: (t) => {
-        if (t) {
-          threadRef.current =
-            !threadRef.current || t.updatedAt >= threadRef.current.updatedAt
-              ? t
-              : threadRef.current;
+        if (!t) {
+          // Thread deleted by developer (or not yet started): clear both sides cleanly
+          if (sentLocalRef.current.length === 0) {
+            threadRef.current = null;
+            setThread(null);
+            setMessages([]);
+          }
+          setLoading(false);
+          return;
         }
+        threadRef.current =
+          !threadRef.current || t.updatedAt >= threadRef.current.updatedAt
+            ? t
+            : threadRef.current;
         setThread((prev) => {
-          if (!t) return prev;
           if (!prev) return t;
           return t.updatedAt >= prev.updatedAt ? t : prev;
         });
         setLoading(false);
-        if (t?.unreadByUser) {
+        if (t.unreadByUser) {
           markReadOnce(t);
         }
       },
@@ -462,7 +476,31 @@ function UserSupportChatView({
                 key={msg.messageId}
                 msg={msg}
                 isSelf={msg.senderRole === "user"}
+                myRole="user"
                 onPreviewImage={onPreviewImage}
+                onReact={(emoji) => {
+                  const current = msg.reactions?.user === emoji ? "" : emoji;
+                  setMessages((prev) =>
+                    prev.map((m) => {
+                      if (m.messageId !== msg.messageId) return m;
+                      const nextReactions = { ...(m.reactions ?? {}) };
+                      if (!current) delete nextReactions.user;
+                      else nextReactions.user = current;
+                      return {
+                        ...m,
+                        reactions:
+                          Object.keys(nextReactions).length > 0 ? nextReactions : undefined,
+                      };
+                    }),
+                  );
+                  void toggleSupportMessageReaction({
+                    user,
+                    threadId: msg.threadId || thread?.threadId || "",
+                    messageId: msg.messageId,
+                    role: "user",
+                    emoji: current,
+                  });
+                }}
               />
             ))}
             <div ref={listEndRef} />
@@ -828,13 +866,17 @@ function AdminSupportInboxView({
 
   const handleConfirmDelete = async () => {
     if (!selectedThread || actionBusy) return;
+    const deletedId = selectedThread.threadId;
     setActionBusy(true);
     try {
-      await deleteSupportThreadAdmin(selectedThread.threadId);
+      await deleteSupportThreadAdmin(deletedId);
+      sentLocalByThreadRef.current.delete(deletedId);
+      setThreads((prev) => prev.filter((t) => t.threadId !== deletedId));
+      setMessages([]);
       setSelectedThreadId(null);
       setConfirmAction(null);
       onStatusSync?.();
-      toast.success("تم حذف المحادثة");
+      toast.success("تم حذف المحادثة من الطرفين");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذّر حذف المحادثة");
     } finally {
@@ -1385,7 +1427,31 @@ function AdminSupportInboxView({
                 key={msg.messageId}
                 msg={msg}
                 isSelf={msg.senderRole === "admin"}
+                myRole="admin"
                 onPreviewImage={onPreviewImage}
+                onReact={(emoji) => {
+                  const current = msg.reactions?.admin === emoji ? "" : emoji;
+                  setMessages((prev) =>
+                    prev.map((m) => {
+                      if (m.messageId !== msg.messageId) return m;
+                      const nextReactions = { ...(m.reactions ?? {}) };
+                      if (!current) delete nextReactions.admin;
+                      else nextReactions.admin = current;
+                      return {
+                        ...m,
+                        reactions:
+                          Object.keys(nextReactions).length > 0 ? nextReactions : undefined,
+                      };
+                    }),
+                  );
+                  void toggleSupportMessageReaction({
+                    user: null,
+                    threadId: selectedThread.threadId,
+                    messageId: msg.messageId,
+                    role: "admin",
+                    emoji: current,
+                  });
+                }}
               />
             ))}
             {selectedThread.lastSenderRole === "admin" && messages.length > 0 && (
@@ -1446,46 +1512,125 @@ function AdminSupportInboxView({
 function MessageBubble({
   msg,
   isSelf,
+  myRole,
   onPreviewImage,
+  onReact,
 }: {
   msg: SupportMessage;
   isSelf: boolean;
+  myRole: "user" | "admin";
   onPreviewImage: (src: string) => void;
+  onReact?: (emoji: string) => void;
 }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const lastTapRef = useRef(0);
   const isDevReply = msg.senderRole === "admin";
+  const emojiOnly = Boolean(msg.text && !msg.imageDataUrl && isEmojiOnlyText(msg.text));
+
+  const reactionCounts = useMemo(() => {
+    const counts = new Map<string, { emoji: string; count: number; mine: boolean }>();
+    const entries: Array<["user" | "admin", string | undefined]> = [
+      ["user", msg.reactions?.user],
+      ["admin", msg.reactions?.admin],
+    ];
+    for (const [role, emoji] of entries) {
+      if (!emoji) continue;
+      const prev = counts.get(emoji);
+      if (prev) {
+        prev.count += 1;
+        if (role === myRole) prev.mine = true;
+      } else {
+        counts.set(emoji, { emoji, count: 1, mine: role === myRole });
+      }
+    }
+    return Array.from(counts.values());
+  }, [msg.reactions, myRole]);
+
+  const handleBubbleTap = () => {
+    if (!onReact) return;
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      onReact("❤️");
+      setPickerOpen(false);
+      lastTapRef.current = 0;
+      return;
+    }
+    lastTapRef.current = now;
+    setPickerOpen((v) => !v);
+  };
+
   return (
-    <div className={cn("flex flex-col", isSelf ? "items-end" : "items-start")}>
+    <div className={cn("group flex flex-col", isSelf ? "items-end" : "items-start")}>
+      {pickerOpen && onReact && (
+        <div
+          className={cn(
+            "mb-1 flex items-center gap-1 rounded-full border border-border/80 bg-background/95 px-2 py-1 shadow-lg backdrop-blur-sm animate-rise",
+            isSelf ? "origin-bottom-right" : "origin-bottom-left",
+          )}
+        >
+          {CHAT_REACTION_OPTIONS.map((emoji) => {
+            const active = msg.reactions?.[myRole] === emoji;
+            return (
+              <button
+                key={emoji}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReact(emoji);
+                  setPickerOpen(false);
+                }}
+                aria-label={`تفاعل ${emoji}`}
+                className={cn(
+                  "grid size-8 place-items-center rounded-full transition hover:scale-115 active:scale-95",
+                  active ? "bg-primary/18 ring-1 ring-primary/40" : "hover:bg-muted",
+                )}
+              >
+                <AppleEmojiIcon emoji={emoji} size={20} />
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div
+        onClick={handleBubbleTap}
         className={cn(
-          "max-w-[85%] rounded-2xl px-3.5 py-2.5 shadow-xs",
-          isSelf
-            ? "rounded-ee-md bg-primary text-primary-foreground"
-            : isDevReply
-              ? "rounded-es-md border border-primary/35 bg-primary/10 text-foreground"
-              : "rounded-es-md border border-border/70 bg-muted/60 text-foreground",
+          "max-w-[85%] cursor-pointer select-text rounded-2xl px-3.5 py-2.5 shadow-xs transition",
+          emojiOnly
+            ? "border border-border/40 bg-transparent shadow-none px-2 py-1"
+            : isSelf
+              ? "rounded-ee-md bg-primary text-primary-foreground"
+              : isDevReply
+                ? "rounded-es-md border border-primary/35 bg-primary/10 text-foreground"
+                : "rounded-es-md border border-border/70 bg-muted/60 text-foreground",
         )}
       >
-        <div className="mb-1 flex items-center gap-1.5 text-[10px] opacity-85">
-          {isDevReply && (
-            <span
-              className={cn(
-                "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-bold",
-                isSelf ? "bg-white/20 text-white" : "bg-primary/15 text-primary",
-              )}
-            >
-              <ShieldCheck className="size-2.5" /> المطوّر
+        {!emojiOnly && (
+          <div className="mb-1 flex items-center gap-1.5 text-[10px] opacity-85">
+            {isDevReply && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 font-bold",
+                  isSelf ? "bg-white/20 text-white" : "bg-primary/15 text-primary",
+                )}
+              >
+                <ShieldCheck className="size-2.5" /> المطوّر
+              </span>
+            )}
+            <span className="font-semibold">
+              {isDevReply ? "المطوّر" : msg.senderName}
             </span>
-          )}
-          <span className="font-semibold">
-            {isDevReply ? "المطوّر" : msg.senderName}
-          </span>
-          <span className="tabular-nums">· {formatChatTime(msg.createdAt)}</span>
-        </div>
+            <span className="tabular-nums">· {formatChatTime(msg.createdAt)}</span>
+          </div>
+        )}
 
         {msg.imageDataUrl && (
           <button
             type="button"
-            onClick={() => onPreviewImage(msg.imageDataUrl!)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPreviewImage(msg.imageDataUrl!);
+            }}
             className="mb-1.5 block overflow-hidden rounded-xl border border-black/10"
           >
             <img
@@ -1497,11 +1642,43 @@ function MessageBubble({
         )}
 
         {msg.text && (
-          <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
-            {msg.text}
+          <p
+            className={cn(
+              "whitespace-pre-wrap break-words leading-relaxed",
+              emojiOnly ? "flex items-center gap-1 text-3xl" : "text-[13px]",
+            )}
+          >
+            <AppleEmojiText text={msg.text} emojiSize={emojiOnly ? 40 : 19} />
           </p>
         )}
+
+        {emojiOnly && (
+          <div className={cn("mt-0.5 text-[10px] text-muted-foreground tabular-nums", isSelf ? "text-left" : "text-right")}>
+            {formatChatTime(msg.createdAt)}
+          </div>
+        )}
       </div>
+
+      {reactionCounts.length > 0 && (
+        <div className={cn("mt-1 flex flex-wrap items-center gap-1", isSelf ? "justify-end" : "justify-start")}>
+          {reactionCounts.map((r) => (
+            <button
+              key={r.emoji}
+              type="button"
+              onClick={() => onReact?.(r.emoji)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold shadow-2xs transition active:scale-95",
+                r.mine
+                  ? "border-primary/45 bg-primary/14 text-primary"
+                  : "border-border/80 bg-background/90 text-foreground",
+              )}
+            >
+              <AppleEmojiIcon emoji={r.emoji} size={14} />
+              {r.count > 1 && <span className="tabular-nums">{r.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

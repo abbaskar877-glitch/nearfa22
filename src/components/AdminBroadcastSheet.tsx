@@ -4,6 +4,8 @@ import {
   BellRing,
   Eye,
   EyeOff,
+  ImagePlus,
+  Link2,
   LoaderCircle,
   Plus,
   Search,
@@ -22,6 +24,7 @@ import {
   type BroadcastTargetMode,
 } from "../lib/broadcasts";
 import { searchUsersForGiftAdmin, type GiftSearchCandidate } from "../lib/developerGifts";
+import { compressEventBannerImage, getCachedAppEvents } from "../lib/eventsStore";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
@@ -38,9 +41,26 @@ function formatBroadcastTime(ts: number): string {
   }
 }
 
-export function AdminBroadcastSheet({ onClose }: { onClose: () => void }) {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+export interface AdminBroadcastDraft {
+  title?: string;
+  body?: string;
+  imageDataUrl?: string;
+  actionLabel?: string;
+  actionUrl?: string;
+}
+
+export function AdminBroadcastSheet({
+  onClose,
+  initialDraft,
+}: {
+  onClose: () => void;
+  initialDraft?: AdminBroadcastDraft;
+}) {
+  const [title, setTitle] = useState(initialDraft?.title ?? "");
+  const [body, setBody] = useState(initialDraft?.body ?? "");
+  const [imageDataUrl, setImageDataUrl] = useState(initialDraft?.imageDataUrl ?? "");
+  const [actionLabel, setActionLabel] = useState(initialDraft?.actionLabel ?? "");
+  const [actionUrl, setActionUrl] = useState(initialDraft?.actionUrl ?? "");
   const [targetMode, setTargetMode] = useState<BroadcastTargetMode>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [candidates, setCandidates] = useState<GiftSearchCandidate[]>([]);
@@ -50,11 +70,13 @@ export function AdminBroadcastSheet({ onClose }: { onClose: () => void }) {
   const [withPoll, setWithPoll] = useState(false);
   const [pollQuestion, setPollQuestion] = useState("");
   const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
+  const [compressingImg, setCompressingImg] = useState(false);
 
   const [sending, setSending] = useState(false);
   const [history, setHistory] = useState<AdminBroadcastItem[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const quickEvents = getCachedAppEvents(true).slice(0, 8);
 
   const loadHistory = useCallback(async () => {
     setLoadingHistory(true);
@@ -124,6 +146,9 @@ export function AdminBroadcastSheet({ onClose }: { onClose: () => void }) {
       const created = await createBroadcastAdminClient({
         title: title.trim(),
         body: body.trim(),
+        imageDataUrl: imageDataUrl || undefined,
+        actionLabel: actionLabel.trim() || undefined,
+        actionUrl: actionUrl.trim() || undefined,
         targetMode,
         targetUserIds: targetMode === "users" ? selectedUsers.map((u) => u.userId) : [],
         targetEmails:
@@ -136,6 +161,9 @@ export function AdminBroadcastSheet({ onClose }: { onClose: () => void }) {
       setHistory((prev) => [created, ...prev]);
       setTitle("");
       setBody("");
+      setImageDataUrl("");
+      setActionLabel("");
+      setActionUrl("");
       setSelectedUsers([]);
       setSearchQuery("");
       setWithPoll(false);
@@ -334,6 +362,108 @@ export function AdminBroadcastSheet({ onClose }: { onClose: () => void }) {
                 placeholder="اكتب رسالة الإشعار هنا — ستُترجم تلقائياً حسب لغة كل مستخدم..."
                 className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2 text-xs outline-none focus:border-primary"
               />
+            </div>
+
+            {/* Optional event banner image from phone */}
+            <div className="space-y-2 rounded-2xl border border-border/60 bg-muted/20 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <ImagePlus className="size-4 text-[#9E6E46]" />
+                  <span>صورة الإشعار أو الحدث (اختياري)</span>
+                </span>
+                <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95">
+                  {compressingImg ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <ImagePlus className="size-3.5" />
+                  )}
+                  <span>{imageDataUrl ? "تغيير الصورة" : "من الهاتف"}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!f) return;
+                      setCompressingImg(true);
+                      void compressEventBannerImage(f, 920, 240_000)
+                        .then((url) => {
+                          setImageDataUrl(url);
+                          toast.success("تم تجهيز الصورة للإشعار");
+                        })
+                        .catch((err) => {
+                          toast.error(err instanceof Error ? err.message : "تعذّر رفع الصورة");
+                        })
+                        .finally(() => setCompressingImg(false));
+                    }}
+                  />
+                </label>
+              </div>
+              {imageDataUrl && (
+                <div className="relative overflow-hidden rounded-xl border border-border">
+                  <img
+                    src={imageDataUrl}
+                    alt="معاينة صورة الإشعار"
+                    className="max-h-44 w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setImageDataUrl("")}
+                    aria-label="إزالة الصورة"
+                    className="absolute end-2 top-2 grid size-7 place-items-center rounded-full bg-black/65 text-white"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Optional CTA button linking to an event */}
+            <div className="space-y-2 rounded-2xl border border-border/60 bg-muted/20 p-3">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                <Link2 className="size-4 text-[#9E6E46]" />
+                <span>زر الذهاب للحدث (اختياري)</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={actionLabel}
+                  onChange={(e) => setActionLabel(e.target.value)}
+                  placeholder="نص الزر (مثال: الذهاب للحدث)"
+                  className="h-9 rounded-xl border border-input bg-background px-2.5 text-xs outline-none focus:border-primary"
+                />
+                <input
+                  type="text"
+                  maxLength={160}
+                  dir="ltr"
+                  value={actionUrl}
+                  onChange={(e) => setActionUrl(e.target.value)}
+                  placeholder="/events/..."
+                  className="h-9 rounded-xl border border-input bg-background px-2.5 text-xs outline-none focus:border-primary"
+                />
+              </div>
+              {quickEvents.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {quickEvents.map((ev) => (
+                    <button
+                      key={ev.id}
+                      type="button"
+                      onClick={() => {
+                        setActionLabel((prev) => prev || "الذهاب للحدث");
+                        setActionUrl(`/events/${ev.id}`);
+                        if (!imageDataUrl && ev.decor.bannerImageUrl) {
+                          setImageDataUrl(ev.decor.bannerImageUrl);
+                        }
+                      }}
+                      className="rounded-full border border-[#C99B63]/45 bg-background px-2.5 py-1 text-[10px] font-bold text-foreground hover:border-[#4A3222]"
+                    >
+                      {ev.title}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Optional poll */}

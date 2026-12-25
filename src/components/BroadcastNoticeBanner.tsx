@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { BellRing, Check, LoaderCircle, X } from "lucide-react";
+import { ArrowLeft, BellRing, Check, LoaderCircle, X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
 import {
@@ -12,6 +13,7 @@ import {
 import { usePrefs } from "../lib/prefs";
 import { getUiLangInfo } from "../lib/uiLanguages";
 import { cn } from "../lib/utils";
+import { AppleEmojiText } from "./AppleEmojiText";
 
 export function BroadcastNoticeBanner({ className }: { className?: string }) {
   const { user } = useAuth();
@@ -82,7 +84,7 @@ export function BroadcastNoticeBanner({ className }: { className?: string }) {
                   </h3>
                   {item.body && (
                     <p className="mt-0.5 whitespace-pre-wrap break-words text-[12px] font-medium leading-relaxed text-[#6E523F]">
-                      {item.body}
+                      <AppleEmojiText text={item.body} emojiSize={16} />
                     </p>
                   )}
                 </div>
@@ -97,6 +99,28 @@ export function BroadcastNoticeBanner({ className }: { className?: string }) {
                 <X className="size-3.5" strokeWidth={2.4} />
               </button>
             </div>
+
+            {item.imageDataUrl && (
+              <div className="mt-2.5 overflow-hidden rounded-2xl border border-[#C99B63]/40">
+                <img
+                  src={item.imageDataUrl}
+                  alt={item.title || ""}
+                  className="max-h-56 w-full object-cover"
+                />
+              </div>
+            )}
+
+            {item.actionLabel && item.actionUrl && (
+              <div className="mt-2.5">
+                <Link
+                  to={item.actionUrl}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#4A3222] px-4 text-xs font-extrabold text-[#FAF6EE] shadow-xs transition hover:bg-[#3B2518] active:scale-95"
+                >
+                  <span>{item.actionLabel}</span>
+                  <ArrowLeft className="size-3.5" />
+                </Link>
+              </div>
+            )}
 
             {item.pollOptions.length >= 2 && (
               <div className="mt-3 space-y-1.5 border-t border-[#9E6E46]/20 pt-2.5">

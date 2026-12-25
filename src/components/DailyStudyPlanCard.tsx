@@ -87,7 +87,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
   const [activeSlot, setActiveSlot] = useState<"daily" | "events" | "top">("daily");
   const [niHidden, setNiHidden] = useState<boolean>(() => readNiHidden());
   const [devEvents, setDevEvents] = useState<AppEventConfig[]>(() =>
-    isDev ? getCachedAppEvents(true) : [],
+    getCachedAppEvents(isDev, user),
   );
 
   // Lazy Top 100 leaderboard preview state
@@ -103,12 +103,11 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
   }, []);
 
   useEffect(() => {
-    if (!isDev) return;
     let active = true;
     const sync = () => {
-      if (active) setDevEvents(getCachedAppEvents(true));
+      if (active) setDevEvents(getCachedAppEvents(isDev, user));
     };
-    void listAppEvents(user, true).then(({ events }) => {
+    void listAppEvents(user, isDev).then(({ events }) => {
       if (active) setDevEvents(events);
     });
     window.addEventListener(APP_EVENTS_CHANGE_EVENT, sync);
@@ -288,13 +287,12 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
         </div>
       )}
 
-      {/* Developer-Only 3-Slot Shimmering Bar: المهام اليومية | الأحداث | التوب */}
-      {isDev && (
-        <div
-          role="tablist"
-          aria-label="المهام والأحداث والتوب"
-          className="relative z-10 mt-2.5 grid grid-cols-3 gap-1.5 rounded-[16px] border border-[#9E6E46]/30 bg-[#EFE4D0] p-1"
-        >
+      {/* 3-Slot Shimmering Bar: المهام اليومية | الأحداث | التوب */}
+      <div
+        role="tablist"
+        aria-label="المهام والأحداث والتوب"
+        className="relative z-10 mt-2.5 grid grid-cols-3 gap-1.5 rounded-[16px] border border-[#9E6E46]/30 bg-[#EFE4D0] p-1"
+      >
           <button
             type="button"
             role="tab"
@@ -358,27 +356,30 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
             <span className="relative z-10 truncate">{isAr ? "التوب" : "Top 100"}</span>
           </button>
         </div>
-      )}
 
       {/* TAB: EVENTS (max 3 compact cards on HomePage) */}
-      {isDev && activeSlot === "events" ? (
+      {activeSlot === "events" ? (
         <div className="relative z-10 mt-3 space-y-2">
           {previewEvents.length === 0 ? (
             <div className="rounded-[18px] border border-dashed border-[#C99B63]/70 bg-[#FAF6EE] px-4 py-5 text-center">
               <Sparkles className="mx-auto size-6 text-[#B07A3F]" />
               <p className="mt-1.5 font-display text-[12.5px] font-extrabold text-[#3B2518]">
-                لا توجد أحداث مضافة بعد
+                {isDev ? "لا توجد أحداث مضافة بعد" : "لا توجد أحداث حالياً"}
               </p>
               <p className="mt-0.5 text-[10.5px] font-medium text-[#755B4A]">
-                افتح مصمّم الأحداث لإنشاء حدث مخصّص واختيار شكله وجوائزه.
+                {isDev
+                  ? "افتح مصمّم الأحداث لإنشاء حدث مخصّص واختيار شكله وجوائزه."
+                  : "ستظهر هنا الأحداث اليومية والأسبوعية فور إطلاقها!"}
               </p>
-              <Link
-                to="/dev/events"
-                className="mt-3 inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-[#4A3222] px-3.5 text-[11px] font-extrabold text-[#FAF6EE] transition hover:bg-[#3B2518] active:scale-95"
-              >
-                <span>تصميم أول حدث</span>
-                <ArrowLeft className="size-3" />
-              </Link>
+              {isDev && (
+                <Link
+                  to="/dev/events"
+                  className="mt-3 inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-[#4A3222] px-3.5 text-[11px] font-extrabold text-[#FAF6EE] transition hover:bg-[#3B2518] active:scale-95"
+                >
+                  <span>تصميم أول حدث</span>
+                  <ArrowLeft className="size-3" />
+                </Link>
+              )}
             </div>
           ) : (
             previewEvents.map((ev) => {
@@ -488,19 +489,21 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
               to="/events"
               className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#3B2518] transition hover:text-[#9E6E46]"
             >
-              <span>عرض كل الأحداث وتخصيصها</span>
+              <span>{isDev ? "عرض كل الأحداث وتخصيصها" : "عرض كل الأحداث"}</span>
               <ChevronLeft className="size-3.5 text-[#9E6E46]" strokeWidth={2.4} />
             </Link>
-            <Link
-              to="/dev/events"
-              className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#8D4325] transition hover:text-[#3B2518]"
-            >
-              <span>إدارة الأحداث</span>
-              <ChevronLeft className="size-3" strokeWidth={2.4} />
-            </Link>
+            {isDev && (
+              <Link
+                to="/dev/events"
+                className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#8D4325] transition hover:text-[#3B2518]"
+              >
+                <span>إدارة الأحداث</span>
+                <ChevronLeft className="size-3" strokeWidth={2.4} />
+              </Link>
+            )}
           </div>
         </div>
-      ) : isDev && activeSlot === "top" ? (
+      ) : activeSlot === "top" ? (
         /* TAB: TOP 100 LIVE PREVIEW */
         <div className="relative z-10 mt-3 space-y-2">
           <div className="flex items-center justify-between rounded-[14px] bg-gradient-to-l from-[#3B2518] via-[#4E3120] to-[#633E25] px-3 py-2 text-[#FAF6EE]">

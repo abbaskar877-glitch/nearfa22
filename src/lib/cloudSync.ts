@@ -2590,6 +2590,8 @@ function applyRemoteAccountProfile(fbUid: string, remote: Record<string, unknown
         const nextCust = {
           fontScale:
             typeof remote.fontScale === "number" ? remote.fontScale : curr.fontScale,
+          headingScale:
+            typeof remote.headingScale === "number" ? remote.headingScale : curr.headingScale,
           wallpaperDim:
             typeof remote.wallpaperDim === "number" ? remote.wallpaperDim : curr.wallpaper.dim,
           wallpaperBlur:
@@ -2604,6 +2606,7 @@ function applyRemoteAccountProfile(fbUid: string, remote: Record<string, unknown
         localStorage.setItem(CUSTOMIZATION_KEY, JSON.stringify(nextCust));
         applyCustomizationToDom({
           fontScale: nextCust.fontScale,
+          headingScale: nextCust.headingScale,
           wallpaper: {
             dataUrl: curr.wallpaper.dataUrl,
             dim: nextCust.wallpaperDim,

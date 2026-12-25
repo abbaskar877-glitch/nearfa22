@@ -14,6 +14,22 @@ const MAX_IMAGE_CHARS = 350_000;
 const MAX_THREADS = 1500;
 const MAX_MESSAGES_PER_THREAD = 200;
 
+export const ALLOWED_REACTION_EMOJIS = new Set([
+  "",
+  "❤️",
+  "⭐",
+  "✨",
+  "👍",
+  "🔥",
+  "😂",
+  "👏",
+]);
+
+export interface ServerSupportReactions {
+  user?: string;
+  admin?: string;
+}
+
 export interface ServerSupportMessage {
   messageId: string;
   threadId: string;
@@ -22,6 +38,7 @@ export interface ServerSupportMessage {
   senderRole: "user" | "admin";
   text: string;
   imageDataUrl?: string;
+  reactions?: ServerSupportReactions;
   createdAt: number;
 }
 
@@ -70,7 +87,32 @@ function loadStore(): PersistedSupportStore {
 }
 
 const store: PersistedSupportStore = loadStore();
+const deletedThreadTombstones = new Map<string, number>();
+const TOMBSTONE_TTL_MS = 5 * 60 * 1000;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function isThreadTombstoned(threadId: string): boolean {
+  const at = deletedThreadTombstones.get(threadId);
+  if (!at) return false;
+  if (Date.now() - at > TOMBSTONE_TTL_MS) {
+    deletedThreadTombstones.delete(threadId);
+    return false;
+  }
+  return true;
+}
+
+function sanitizeReactions(raw: unknown): ServerSupportReactions | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: ServerSupportReactions = {};
+  if (typeof obj.user === "string" && obj.user && ALLOWED_REACTION_EMOJIS.has(obj.user)) {
+    out.user = obj.user;
+  }
+  if (typeof obj.admin === "string" && obj.admin && ALLOWED_REACTION_EMOJIS.has(obj.admin)) {
+    out.admin = obj.admin;
+  }
+  return out.user || out.admin ? out : undefined;
+}
 
 function flushPersistNow(): void {
   if (persistTimer) {
@@ -236,6 +278,7 @@ export function appendServerUserSupportMessage(input: {
     updatedAt: now,
   };
 
+  deletedThreadTombstones.delete(threadId);
   store.threads[threadId] = thread;
   flushPersistNow();
   return { ok: true, thread, message };
@@ -339,6 +382,7 @@ export function appendServerDeveloperReply(input: {
     updatedAt: now,
   };
 
+  deletedThreadTombstones.delete(threadId);
   store.threads[threadId] = thread;
   flushPersistNow();
   return { ok: true, thread, message };
@@ -351,6 +395,7 @@ export function upsertMirrorSupportThreads(
   for (const raw of threads) {
     const threadId = typeof raw.threadId === "string" ? raw.threadId.trim() : "";
     if (!THREAD_ID_RE.test(threadId)) continue;
+    if (isThreadTombstoned(threadId)) continue;
     const userId =
       typeof raw.userId === "string" && raw.userId.trim() ? raw.userId.trim() : threadId;
     const incomingUpdated =
@@ -418,6 +463,7 @@ export function upsertMirrorSupportMessages(
 ): number {
   const threadId = threadIdInput.trim();
   if (!THREAD_ID_RE.test(threadId) || !Array.isArray(messages) || messages.length === 0) return 0;
+  if (isThreadTombstoned(threadId)) return 0;
   const list = store.messagesByThread[threadId] ?? [];
   const byId = new Map<string, ServerSupportMessage>();
   for (const m of list) byId.set(m.messageId, m);
@@ -431,9 +477,26 @@ export function upsertMirrorSupportMessages(
     if (!messageId) continue;
     const prev = byId.get(messageId);
     const img = sanitizeImageDataUrl(raw.imageDataUrl);
+    const incomingReactions = sanitizeReactions(raw.reactions);
     if (prev) {
+      let next = prev;
+      let dirty = false;
       if (!prev.imageDataUrl && img) {
-        byId.set(messageId, { ...prev, imageDataUrl: img });
+        next = { ...next, imageDataUrl: img };
+        dirty = true;
+      }
+      if (incomingReactions) {
+        const mergedReactions: ServerSupportReactions = {
+          ...(prev.reactions ?? {}),
+          ...incomingReactions,
+        };
+        if (JSON.stringify(mergedReactions) !== JSON.stringify(prev.reactions ?? {})) {
+          next = { ...next, reactions: mergedReactions };
+          dirty = true;
+        }
+      }
+      if (dirty) {
+        byId.set(messageId, next);
         changed++;
       }
       continue;
@@ -453,6 +516,7 @@ export function upsertMirrorSupportMessages(
       senderRole: raw.senderRole === "admin" ? "admin" : "user",
       text,
       ...(img ? { imageDataUrl: img } : {}),
+      ...(incomingReactions ? { reactions: incomingReactions } : {}),
       createdAt:
         typeof raw.createdAt === "number" && Number.isFinite(raw.createdAt)
           ? raw.createdAt
@@ -500,9 +564,49 @@ export function updateServerSupportThread(
   return next;
 }
 
+export function setServerMessageReaction(
+  threadId: string,
+  messageId: string,
+  role: "user" | "admin",
+  emoji: string,
+): { ok: true; message: ServerSupportMessage } | { ok: false; status: number; error: string } {
+  const cleanThread = threadId.trim();
+  const cleanMsg = messageId.trim();
+  const cleanEmoji = String(emoji ?? "").trim();
+  if (!THREAD_ID_RE.test(cleanThread) || !/^[a-zA-Z0-9_-]{2,64}$/.test(cleanMsg)) {
+    return { ok: false, status: 400, error: "معرّف الرسالة غير صالح." };
+  }
+  if (!ALLOWED_REACTION_EMOJIS.has(cleanEmoji)) {
+    return { ok: false, status: 400, error: "التفاعل غير مدعوم." };
+  }
+  const list = store.messagesByThread[cleanThread];
+  if (!list) {
+    return { ok: false, status: 404, error: "المحادثة غير موجودة." };
+  }
+  const idx = list.findIndex((m) => m.messageId === cleanMsg);
+  if (idx === -1) {
+    return { ok: false, status: 404, error: "الرسالة غير موجودة." };
+  }
+  const current = list[idx];
+  const nextReactions: ServerSupportReactions = { ...(current.reactions ?? {}) };
+  if (!cleanEmoji) {
+    delete nextReactions[role];
+  } else {
+    nextReactions[role] = cleanEmoji;
+  }
+  const updated: ServerSupportMessage = {
+    ...current,
+    reactions: Object.keys(nextReactions).length > 0 ? nextReactions : undefined,
+  };
+  list[idx] = updated;
+  schedulePersist();
+  return { ok: true, message: updated };
+}
+
 export function deleteServerSupportThread(threadId: string): boolean {
   const cleanId = threadId.trim();
   const existed = Boolean(store.threads[cleanId] || store.messagesByThread[cleanId]);
+  deletedThreadTombstones.set(cleanId, Date.now());
   delete store.threads[cleanId];
   delete store.messagesByThread[cleanId];
   if (existed) flushPersistNow();

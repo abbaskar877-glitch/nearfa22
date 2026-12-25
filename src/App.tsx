@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Toaster, toast } from "sonner";
 import { BottomNav, hasBottomNav } from "./components/BottomNav";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -15,6 +15,7 @@ import { getTodayDateKey, recordUserVisit, startUsageTimeTracking } from "./lib/
 import { AuthProvider, useAuth } from "./lib/auth";
 import { PROGRESS_RESTORED_EVENT, startAutoCloudSync } from "./lib/cloudSync";
 import { isDeveloperAdmin, syncNirPassPublicVisibility } from "./lib/communityStories";
+import { syncNirPassConfigFromCloud } from "./lib/nirPassConfig";
 import { useCustomization } from "./lib/customization";
 import { lazyWithRetry } from "./lib/lazyRetry";
 import { syncMyUserOverrides } from "./lib/levelUnlocks";
@@ -243,6 +244,7 @@ function NotFoundPage() {
 
 function AppShell() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const { user, profile, ready: authReady } = useAuth();
   const [showSplash, setShowSplash] = useState(true);
   const [onboardingVersion, setOnboardingVersion] = useState(0);
@@ -254,6 +256,41 @@ function AppShell() {
   const isDevIphonePreview = isDevUser && iphonePreview;
   useLivePresenceTracker(user, profile, pathname);
   const prevLangPairRef = useRef<string | null>(null);
+  const prevAuthUidRef = useRef<string | null | undefined>(undefined);
+  const coldLaunchCheckedRef = useRef(false);
+
+  // On cold launch of the app/tab, avoid dropping users straight into stale /stories or /settings
+  useEffect(() => {
+    if (coldLaunchCheckedRef.current) return;
+    coldLaunchCheckedRef.current = true;
+    try {
+      const hasTabSession = sessionStorage.getItem("nearfa-tab-session-v1") === "1";
+      sessionStorage.setItem("nearfa-tab-session-v1", "1");
+      if (!hasTabSession && (pathname === "/stories" || pathname === "/settings")) {
+        navigate("/", { replace: true });
+      }
+    } catch {
+      if (pathname === "/stories" || pathname === "/settings") {
+        navigate("/", { replace: true });
+      }
+    }
+  }, [navigate, pathname]);
+
+  // Reset route to Home (/) whenever a user signs in or signs out so they never land on stale /settings
+  useEffect(() => {
+    if (!authReady) return;
+    const currentUid = user?.id ?? null;
+    if (prevAuthUidRef.current === undefined) {
+      prevAuthUidRef.current = currentUid;
+      return;
+    }
+    if (prevAuthUidRef.current !== currentUid) {
+      prevAuthUidRef.current = currentUid;
+      if (pathname !== "/") {
+        navigate("/", { replace: true });
+      }
+    }
+  }, [authReady, user?.id, pathname, navigate]);
 
   useEffect(() => {
     applyIphonePreview(isDevIphonePreview);
@@ -272,6 +309,7 @@ function AppShell() {
 
   useEffect(() => {
     void syncNirPassPublicVisibility(true);
+    void syncNirPassConfigFromCloud(false);
     const gift = grantCompensationGiftIfEligible();
     if (gift.granted) {
       setCompGift(gift);
@@ -456,6 +494,7 @@ function AppShell() {
             onComplete={() => {
               setShowSplash(false);
               setOnboardingVersion((v) => v + 1);
+              navigate("/", { replace: true });
             }}
           />
         </Suspense>
@@ -629,6 +668,7 @@ function AppShell() {
             <Route path="/speaking-videos/:videoId" element={<LazyPages.SpeakingVideoPlayerPage />} />
             <Route path="/dev" element={<LazyPages.DevEventsPage />} />
             <Route path="/dev/events" element={<LazyPages.DevEventsPage />} />
+            <Route path="/dev/nir-pass" element={<LazyPages.DevNirPassPage />} />
             <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </FeatureLockGate>

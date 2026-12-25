@@ -59,11 +59,27 @@ export function EventBannerFrame({
         className,
       )}
       style={{
-        backgroundImage,
+        backgroundImage: decor.bannerImageUrl ? undefined : backgroundImage,
+        backgroundColor: decor.bannerImageUrl ? from : undefined,
         borderColor: `${accent}66`,
         color: pal.text,
       }}
     >
+      {/* Custom uploaded banner image (free aspect ratio, preserved shimmer) */}
+      {decor.bannerImageUrl && (
+        <>
+          <img
+            src={decor.bannerImageUrl}
+            alt=""
+            className="pointer-events-none absolute inset-0 size-full object-cover object-center"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/72 via-black/38 to-black/28"
+          />
+        </>
+      )}
+
       {/* Royal arch inner frame */}
       {(style === "royal_arch" || decor.ribbon) && (
         <div

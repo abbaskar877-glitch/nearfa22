@@ -249,6 +249,7 @@ import {
   deleteServerSupportThread,
   getServerSupportThread,
   listAllServerSupportThreads,
+  setServerMessageReaction,
   updateServerSupportThread,
   upsertMirrorSupportMessages,
   upsertMirrorSupportThreads,
@@ -6204,6 +6205,51 @@ async function startServer() {
         typeof body.unreadByAdmin === "boolean" ? body.unreadByAdmin : undefined,
     });
     res.json({ ok: true, thread: updated });
+  });
+
+  app.post("/api/support/messages/:messageId/react", async (req, res) => {
+    const caller = await resolveVerifiedCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ error: caller.error });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const claimed = String(body.threadId ?? "").trim();
+    if (claimed && claimed !== caller.uid) {
+      res.status(403).json({ error: "لا تملك صلاحية التفاعل في محادثة مستخدم آخر." });
+      return;
+    }
+    const result = setServerMessageReaction(
+      caller.uid,
+      req.params.messageId,
+      "user",
+      String(body.emoji ?? ""),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, message: result.message });
+  });
+
+  app.post("/api/admin/support/threads/:threadId/messages/:messageId/react", async (req, res) => {
+    const admin = await verifyDeveloperAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية التفاعل حصرية لمطوّر التطبيق فقط." });
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const result = setServerMessageReaction(
+      req.params.threadId,
+      req.params.messageId,
+      "admin",
+      String(body.emoji ?? ""),
+    );
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, message: result.message });
   });
 
   app.delete("/api/admin/support/threads/:threadId", async (req, res) => {

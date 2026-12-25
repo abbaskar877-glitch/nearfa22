@@ -31,6 +31,9 @@ export interface PublicBroadcastItem {
   id: string;
   title: string;
   body: string;
+  imageDataUrl?: string;
+  actionLabel?: string;
+  actionUrl?: string;
   pollQuestion?: string;
   pollOptions: PublicBroadcastPollOption[];
   totalVotes: number;
@@ -42,6 +45,9 @@ export interface AdminBroadcastItem {
   id: string;
   title: string;
   body: string;
+  imageDataUrl?: string;
+  actionLabel?: string;
+  actionUrl?: string;
   targetMode: BroadcastTargetMode;
   targetUserIds: string[];
   targetEmails: string[];
@@ -148,10 +154,29 @@ function mapBroadcastDocToPublic(
     })
     .filter((x): x is PublicBroadcastPollOption => Boolean(x));
 
+  const imageDataUrl =
+    typeof data.imageDataUrl === "string" &&
+    data.imageDataUrl.length <= 300_000 &&
+    /^data:image\/(jpeg|png|webp);base64,/i.test(data.imageDataUrl)
+      ? data.imageDataUrl
+      : undefined;
+  const actionLabel =
+    typeof data.actionLabel === "string" && data.actionLabel.trim()
+      ? data.actionLabel.trim().slice(0, 60)
+      : undefined;
+  const actionUrl =
+    typeof data.actionUrl === "string" &&
+    data.actionUrl.trim().startsWith("/") &&
+    data.actionUrl.trim().length <= 160
+      ? data.actionUrl.trim()
+      : undefined;
+
   return {
     id,
     title: typeof data.title === "string" ? data.title : "",
     body: typeof data.body === "string" ? data.body : "",
+    ...(imageDataUrl ? { imageDataUrl } : {}),
+    ...(actionLabel && actionUrl ? { actionLabel, actionUrl } : {}),
     pollQuestion: typeof data.pollQuestion === "string" && data.pollQuestion.trim() ? data.pollQuestion.trim() : undefined,
     pollOptions,
     totalVotes: myVote ? 1 : 0,
@@ -435,6 +460,9 @@ export async function listBroadcastsAdminClient(): Promise<AdminBroadcastItem[]>
 export async function createBroadcastAdminClient(payload: {
   title: string;
   body: string;
+  imageDataUrl?: string;
+  actionLabel?: string;
+  actionUrl?: string;
   targetMode: BroadcastTargetMode;
   targetUserIds?: string[];
   targetEmails?: string[];
@@ -447,6 +475,15 @@ export async function createBroadcastAdminClient(payload: {
   if (!title && !body) {
     throw new Error("اكتب عنواناً أو نصاً للإشعار أولاً.");
   }
+  const imageDataUrl =
+    typeof payload.imageDataUrl === "string" &&
+    payload.imageDataUrl.trim().length <= 300_000 &&
+    /^data:image\/(jpeg|png|webp);base64,/i.test(payload.imageDataUrl.trim())
+      ? payload.imageDataUrl.trim()
+      : "";
+  const actionLabel = (payload.actionLabel ?? "").trim().slice(0, 60);
+  const rawActionUrl = (payload.actionUrl ?? "").trim().slice(0, 160);
+  const actionUrl = rawActionUrl.startsWith("/") ? rawActionUrl : "";
 
   const id = makeBroadcastId();
   const targetMode: BroadcastTargetMode = payload.targetMode === "users" ? "users" : "all";
@@ -470,6 +507,8 @@ export async function createBroadcastAdminClient(payload: {
       id,
       title,
       body,
+      ...(imageDataUrl ? { imageDataUrl } : {}),
+      ...(actionLabel && actionUrl ? { actionLabel, actionUrl } : {}),
       targetMode,
       targetUserIds,
       targetEmails,
@@ -486,6 +525,8 @@ export async function createBroadcastAdminClient(payload: {
       id,
       title,
       body,
+      ...(imageDataUrl ? { imageDataUrl } : {}),
+      ...(actionLabel && actionUrl ? { actionLabel, actionUrl } : {}),
       targetMode,
       targetUserIds,
       targetEmails,

@@ -52,6 +52,11 @@ export interface SupportThread {
   updatedAt: number;
 }
 
+export interface SupportMessageReactions {
+  user?: string;
+  admin?: string;
+}
+
 export interface SupportMessage {
   messageId: string;
   threadId: string;
@@ -60,6 +65,7 @@ export interface SupportMessage {
   senderRole: SupportSenderRole;
   text: string;
   imageDataUrl?: string;
+  reactions?: SupportMessageReactions;
   createdAt: number;
 }
 
@@ -153,7 +159,17 @@ function mapThreadDoc(docId: string, data: Record<string, unknown>): SupportThre
   };
 }
 
+function sanitizeReactionsMap(raw: unknown): SupportMessageReactions | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: SupportMessageReactions = {};
+  if (typeof obj.user === "string" && obj.user.trim()) out.user = obj.user.trim();
+  if (typeof obj.admin === "string" && obj.admin.trim()) out.admin = obj.admin.trim();
+  return out.user || out.admin ? out : undefined;
+}
+
 function mapMessageDoc(docId: string, data: Record<string, unknown>): SupportMessage {
+  const reactions = sanitizeReactionsMap(data.reactions);
   return {
     messageId: String(data.messageId ?? docId),
     threadId: String(data.threadId ?? ""),
@@ -164,6 +180,7 @@ function mapMessageDoc(docId: string, data: Record<string, unknown>): SupportMes
     ...(typeof data.imageDataUrl === "string" && data.imageDataUrl
       ? { imageDataUrl: data.imageDataUrl }
       : {}),
+    ...(reactions ? { reactions } : {}),
     createdAt: toEpochMs(data.createdAt),
   };
 }
@@ -198,8 +215,20 @@ function mergeMessages(
     const prev = byId.get(item.messageId);
     if (!prev) {
       byId.set(item.messageId, item);
-    } else if (!prev.imageDataUrl && item.imageDataUrl) {
-      byId.set(item.messageId, item);
+    } else {
+      const mergedReactions =
+        prev.reactions || item.reactions
+          ? { ...(prev.reactions ?? {}), ...(item.reactions ?? {}) }
+          : undefined;
+      byId.set(item.messageId, {
+        ...prev,
+        ...item,
+        imageDataUrl: item.imageDataUrl || prev.imageDataUrl,
+        text: item.text || prev.text,
+        ...(mergedReactions && (mergedReactions.user || mergedReactions.admin)
+          ? { reactions: mergedReactions }
+          : {}),
+      });
     }
   }
   return Array.from(byId.values()).sort((x, y) => x.createdAt - y.createdAt);
@@ -1409,6 +1438,72 @@ export async function sendDeveloperReply(params: {
   return { message: finalMessage, thread: returnedThread };
 }
 
+export async function toggleSupportMessageReaction(params: {
+  user: AuthUser | null;
+  threadId: string;
+  messageId: string;
+  role: SupportSenderRole;
+  emoji: string;
+}): Promise<boolean> {
+  const nextEmoji = params.emoji.trim();
+  const isAdminRole = params.role === "admin";
+  let serverOk = false;
+
+  try {
+    if (isAdminRole) {
+      const res = await fetchWithAdminToken(
+        `/api/admin/support/threads/${encodeURIComponent(params.threadId)}/messages/${encodeURIComponent(params.messageId)}/react`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emoji: nextEmoji }),
+        },
+      );
+      serverOk = res.ok;
+    } else {
+      const identity = resolveSupportThreadIdentity(params.user);
+      const headers = await getOptionalUserBearerHeaders(identity);
+      const res = await fetch(
+        `/api/support/messages/${encodeURIComponent(params.messageId)}/react`,
+        {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ threadId: params.threadId, emoji: nextEmoji }),
+        },
+      );
+      serverOk = res.ok;
+    }
+  } catch {
+    // fallback to Firestore
+  }
+
+  let fsOk = false;
+  if (
+    db &&
+    !isFirestoreQuotaCooldownActive() &&
+    (isAdminRole ||
+      (auth.currentUser?.uid === params.threadId && hasFirebaseCloudAccess(auth.currentUser)))
+  ) {
+    try {
+      const msgRef = doc(db, SUPPORT_COLLECTION, params.threadId, "messages", params.messageId);
+      await updateDoc(msgRef, {
+        [`reactions.${params.role}`]: nextEmoji,
+      });
+      adminMsgsFsCache.delete(params.threadId);
+      myThreadFsCache.delete(params.threadId);
+      fsOk = true;
+    } catch (err) {
+      markFirestoreQuotaExceeded(err);
+    }
+  }
+
+  if (serverOk || fsOk) {
+    adminMsgsFsCache.delete(params.threadId);
+    myThreadFsCache.delete(params.threadId);
+  }
+  return serverOk || fsOk;
+}
+
 export async function deleteSupportThreadAdmin(threadId: string): Promise<void> {
   let serverOk = false;
   try {
@@ -1436,8 +1531,29 @@ export async function deleteSupportThreadAdmin(threadId: string): Promise<void> 
     }
   }
 
+  // Clear all local caches immediately even if one backend already had the thread deleted
+  adminMsgsFsCache.delete(threadId);
+  myThreadFsCache.delete(threadId);
+  myUnreadFsCache.delete(threadId);
+  adminThreadsFsCache = adminThreadsFsCache
+    ? {
+        at: adminThreadsFsCache.at,
+        threads: adminThreadsFsCache.threads.filter((t) => t.threadId !== threadId),
+      }
+    : null;
+  adminUnreadFsCache = adminUnreadFsCache
+    ? {
+        at: adminUnreadFsCache.at,
+        ids: adminUnreadFsCache.ids.filter((id) => id !== threadId),
+      }
+    : null;
+
   if (!serverOk && !fsOk) {
     throw new Error("تعذّر حذف المحادثة حالياً.");
+  }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SUPPORT_UPDATED_EVENT));
   }
 }
 

@@ -34,7 +34,10 @@ import {
   listAppEvents,
   loadUserEventProgress,
   recordEventCheckin,
+  resolveEventForToday,
+  syncAndLoadCollectiveStats,
   type AppEventConfig,
+  type CollectiveStats,
   type EventMilestoneConfig,
   type EventMissionConfig,
   type UserEventProgress,
@@ -133,7 +136,7 @@ export function EventsPage() {
 
   const [tab, setTab] = useState<"current" | "upcoming">("current");
   const [events, setEvents] = useState<AppEventConfig[]>(() =>
-    isDev ? getCachedAppEvents(true) : [],
+    getCachedAppEvents(isDev, user),
   );
   const [progressMap, setProgressMap] = useState<Record<string, UserEventProgress>>({});
   const [loading, setLoading] = useState(true);
@@ -141,6 +144,7 @@ export function EventsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [chestLoot, setChestLoot] = useState<ChestLootOutcome | null>(null);
+  const [collectiveStats, setCollectiveStats] = useState<CollectiveStats | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
@@ -148,13 +152,9 @@ export function EventsPage() {
   }, []);
 
   const loadAll = useCallback(async () => {
-    if (!isDev) {
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     try {
-      const { events: list } = await listAppEvents(user, true);
+      const { events: list } = await listAppEvents(user, isDev);
       setEvents(list);
       const entries = await Promise.all(
         list.map(async (ev) => [ev.id, await loadUserEventProgress(user, ev.id)] as const),
@@ -168,8 +168,7 @@ export function EventsPage() {
   useEffect(() => {
     void loadAll();
     const onChange = () => {
-      if (!isDev) return;
-      const cached = getCachedAppEvents(true);
+      const cached = getCachedAppEvents(isDev, user);
       setEvents(cached);
       setProgressMap((prev) => {
         const next = { ...prev };
@@ -215,6 +214,21 @@ export function EventsPage() {
       progressMap[evId] ?? getCachedEventProgress(evId, user),
     [progressMap, user],
   );
+
+  useEffect(() => {
+    if (!selectedEvent?.collective?.enabled) {
+      setCollectiveStats(null);
+      return;
+    }
+    let active = true;
+    const prog = progressMap[selectedEvent.id] ?? getCachedEventProgress(selectedEvent.id, user);
+    void syncAndLoadCollectiveStats(user, selectedEvent, summary, prog).then((stats) => {
+      if (active) setCollectiveStats(stats);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedEvent, user, summary, progressMap]);
 
   const handleJoinAndOpen = async (ev: AppEventConfig) => {
     const prog = await joinAppEvent(user, ev.id);
@@ -276,28 +290,10 @@ export function EventsPage() {
     }
   };
 
-  if (!isDev) {
-    return (
-      <main className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-6 text-center">
-        <h1 className="text-lg font-extrabold text-foreground">
-          الأحداث والفعاليات غير متاحة حالياً
-        </h1>
-        <p className="mt-2 text-xs text-muted-foreground">
-          هذا القسم مخصّص للمطوّر حالياً وسيتم فتحه للمستخدمين قريباً.
-        </p>
-        <Link
-          to="/"
-          className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-primary px-5 text-xs font-bold text-primary-foreground"
-        >
-          <ArrowRight className="size-4" />
-          <span>العودة للرئيسية</span>
-        </Link>
-      </main>
-    );
-  }
-
   // DETAIL VIEW (/events/:eventId)
   if (eventId) {
+    const resolvedSelected = selectedEvent ? resolveEventForToday(selectedEvent, nowMs) : null;
+    const effectiveSelected = resolvedSelected?.effectiveEvent ?? null;
     return (
       <main className="keep-cream-ink mx-auto min-h-screen max-w-xl bg-[#FAF6EE] px-4 pb-24 pt-5 sm:px-5">
         {loading && !selectedEvent ? (
@@ -305,7 +301,7 @@ export function EventsPage() {
             <LoaderCircle className="size-5 animate-spin text-[#8D4325]" />
             <span>جارٍ تحميل الحدث...</span>
           </div>
-        ) : !selectedEvent ? (
+        ) : !effectiveSelected || !selectedEvent ? (
           <div className="rounded-[24px] border border-[#C9A27C]/45 bg-[#F7F1E3] p-8 text-center">
             <p className="font-display text-base font-black text-[#3B2518]">
               لم يُعثر على هذا الحدث
@@ -319,17 +315,26 @@ export function EventsPage() {
             </Link>
           </div>
         ) : (
-          <EventDetailView
-            event={selectedEvent}
-            progress={getProgress(selectedEvent.id)}
-            summary={summary}
-            nowMs={nowMs}
-            busyId={busyId}
-            onBack={() => navigate("/events")}
-            onCheckin={() => void handleCheckin(selectedEvent)}
-            onClaimMission={(m) => void handleClaimMission(selectedEvent, m)}
-            onClaimMilestone={(ms) => void handleClaimMilestone(selectedEvent, ms)}
-          />
+          <div className="space-y-3">
+            {resolvedSelected?.cycleLabelAr && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#D8A559]/65 bg-[#FDF1D4] px-3 py-1 text-[11px] font-extrabold text-[#6E3B16]">
+                <Clock className="size-3.5" />
+                <span>{resolvedSelected.cycleLabelAr}</span>
+              </div>
+            )}
+            <EventDetailView
+              event={effectiveSelected}
+              progress={getProgress(selectedEvent.id)}
+              summary={summary}
+              collectiveStats={collectiveStats}
+              nowMs={nowMs}
+              busyId={busyId}
+              onBack={() => navigate("/events")}
+              onCheckin={() => void handleCheckin(effectiveSelected)}
+              onClaimMission={(m) => void handleClaimMission(effectiveSelected, m)}
+              onClaimMilestone={(ms) => void handleClaimMilestone(effectiveSelected, ms)}
+            />
+          </div>
         )}
 
         {chestLoot && (
@@ -408,17 +413,21 @@ export function EventsPage() {
           <h1 className="font-display text-2xl font-black tracking-tight text-[#3B2518]">
             الأحداث
           </h1>
-          <span className="rounded-full bg-[#EFE3CC] px-2 py-0.5 text-[10px] font-extrabold text-[#8D4325]">
-            للمطوّر فقط
-          </span>
+          {isDev && (
+            <span className="rounded-full bg-[#EFE3CC] px-2 py-0.5 text-[10px] font-extrabold text-[#8D4325]">
+              وضع المطوّر
+            </span>
+          )}
         </div>
-        <Link
-          to="/dev/events"
-          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#4A3222] px-3.5 text-xs font-extrabold text-[#FAF6EE] shadow-xs transition hover:bg-[#3B2518] active:scale-95 whitespace-nowrap"
-        >
-          <Shield className="size-3.5" />
-          <span>مصمّم الأحداث</span>
-        </Link>
+        {isDev && (
+          <Link
+            to="/dev/events"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#4A3222] px-3.5 text-xs font-extrabold text-[#FAF6EE] shadow-xs transition hover:bg-[#3B2518] active:scale-95 whitespace-nowrap"
+          >
+            <Shield className="size-3.5" />
+            <span>مصمّم الأحداث</span>
+          </Link>
+        )}
       </header>
 
       {/* 2-Tab Switcher: الأحداث الحالية | الأحداث القادمة */}
@@ -467,19 +476,22 @@ export function EventsPage() {
         <div className="rounded-[26px] border border-dashed border-[#C99B63]/75 bg-[#F7F1E3] p-8 text-center">
           <Sparkles className="mx-auto size-10 text-[#B07A3F]" />
           <h2 className="mt-3 font-display text-base font-black text-[#3B2518]">
-            جاهز لإطلاق أول حدث لك
+            {isDev ? "جاهز لإطلاق أول حدث لك" : "لا توجد أحداث متاحة حالياً"}
           </h2>
           <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#755B4A]">
-            من مصمّم الأحداث يمكنك اختيار الاسم والشكل والألوان واللمسات والمهام ومكافآت
-            مسار التقدم، والتحكم بوقت الإطلاق والإيقاف متى شئت.
+            {isDev
+              ? "من مصمّم الأحداث يمكنك اختيار الاسم والشكل والألوان واللمسات والمهام اليومية والأسبوعية المتجددة، أو إرسال حدث مخصّص لمستخدم واحد."
+              : "ستظهر هنا الأحداث اليومية والأسبوعية والموسمية وجوائزها فور إطلاقها. ترقّب التحدي القادم!"}
           </p>
-          <Link
-            to="/dev/events"
-            className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-[#4A3222] px-6 text-xs font-extrabold text-[#FAF6EE] shadow-xs transition hover:bg-[#3B2518] active:scale-95"
-          >
-            <Shield className="size-4" />
-            <span>فتح مصمّم الأحداث</span>
-          </Link>
+          {isDev && (
+            <Link
+              to="/dev/events"
+              className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-[#4A3222] px-6 text-xs font-extrabold text-[#FAF6EE] shadow-xs transition hover:bg-[#3B2518] active:scale-95"
+            >
+              <Shield className="size-4" />
+              <span>فتح مصمّم الأحداث</span>
+            </Link>
+          )}
         </div>
       ) : (
         <div className="space-y-4">

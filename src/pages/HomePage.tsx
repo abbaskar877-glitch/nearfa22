@@ -188,6 +188,7 @@ export function HomePage() {
   const [activeTab, setActiveTab] = useState<HomeTabId>("stories");
   const [niHidden, setNiHidden] = useState(() => readNiHidden());
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [nirComingSoonOpen, setNirComingSoonOpen] = useState(false);
   const [factIdx, setFactIdx] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(() =>
     typeof window !== "undefined" &&
@@ -1146,29 +1147,36 @@ export function HomePage() {
                 <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
               </Link>
             )}
-            {showNirPass && (
-              <Link
-                to="/nir-pass"
-                onMouseEnter={() => prefetchRoute("/nir-pass")}
-                onTouchStart={() => prefetchRoute("/nir-pass")}
-                className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-[11px] font-medium text-reward tabular-nums">
-                    {nirPass.claimableCount > 0
+            <Link
+              to={showNirPass ? "/nir-pass" : "#"}
+              onClick={(e) => {
+                if (!showNirPass) {
+                  e.preventDefault();
+                  setNirComingSoonOpen(true);
+                }
+              }}
+              onMouseEnter={() => {
+                if (showNirPass) prefetchRoute("/nir-pass");
+              }}
+              className="surface flex items-center justify-between gap-2 rounded-2xl px-3 py-3 transition active:scale-[0.99]"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-medium text-reward tabular-nums">
+                  {!showNirPass
+                    ? "قريباً"
+                    : nirPass.claimableCount > 0
                       ? `${nirPass.claimableCount} جائزة جاهزة`
                       : nirPass.claimableMissionsCount > 0
                         ? `${nirPass.claimableMissionsCount} مهمة مكتملة`
                         : `المحطة ${nirPass.currentTier}/30`}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs font-bold sm:text-sm">نير باس المجاني</p>
-                  <p className="mt-0.5 truncate text-[10px] text-muted-foreground sm:text-[11px]">
-                    30 محطة · مهام 25 يوماً
-                  </p>
-                </div>
-                <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
-              </Link>
-            )}
+                </p>
+                <p className="mt-0.5 truncate text-xs font-bold sm:text-sm">نير باس المجاني</p>
+                <p className="mt-0.5 truncate text-[10px] text-muted-foreground sm:text-[11px]">
+                  {showNirPass ? "30 محطة · جوائز الموسم" : "الموسم الأول · ترقّب الإطلاق"}
+                </p>
+              </div>
+              <ArrowLeft className="size-3.5 shrink-0 text-muted-foreground" />
+            </Link>
           </div>
         )}
 
@@ -1647,6 +1655,101 @@ export function HomePage() {
         >
           <DailyStudyPlanCard goals={goals} />
         </div>
+
+        {/* 4.5. Instant Nir Pass Banner placed cleanly ABOVE «هل تعلم» (no flicker!) */}
+        <section aria-label="نير باس" className="mb-4">
+          {showNirPass ? (
+            <Link
+              to="/nir-pass"
+              onMouseEnter={() => prefetchRoute("/nir-pass")}
+              onTouchStart={() => prefetchRoute("/nir-pass")}
+              className="events-shimmer events-shimmer-soft group relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-gradient-to-l from-[#3D2618] via-[#5A3823] to-[#2B1A10] px-4 py-3.5 text-start text-[#FAF6EE] shadow-sm transition active:scale-[0.985]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-[14px] border border-[#F3C37A]/50 bg-[#F3C37A]/15 text-[#F3C37A]">
+                  <Crown className="size-5" strokeWidth={2.1} />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-display text-[14.5px] font-black leading-tight text-[#FAF6EE]">
+                      نير باس
+                    </p>
+                    <span className="rounded-full bg-[#F3C37A] px-2 py-[2px] text-[9.5px] font-black text-[#3B2518] tabular-nums">
+                      {nirPass.claimableCount > 0
+                        ? `${nirPass.claimableCount} جائزة`
+                        : `${nirPass.currentTier}/30`}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] font-semibold text-[#F1DEC2]/90">
+                    {nirPass.seasonTitle}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#F3C37A] px-3 text-[11px] font-black text-[#3B2518] whitespace-nowrap">
+                <span>فتح</span>
+                <ArrowLeft className="size-3.5" />
+              </span>
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setNirComingSoonOpen(true)}
+              className="events-shimmer events-shimmer-soft group relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-gradient-to-l from-[#3D2618] via-[#5A3823] to-[#2B1A10] px-4 py-3.5 text-start text-[#FAF6EE] shadow-sm transition active:scale-[0.985]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-11 shrink-0 place-items-center rounded-[14px] border border-[#F3C37A]/50 bg-[#F3C37A]/15 text-[#F3C37A]">
+                  <Crown className="size-5" strokeWidth={2.1} />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-display text-[14.5px] font-black leading-tight text-[#FAF6EE]">
+                      نير باس
+                    </p>
+                    <span className="rounded-full bg-[#F3C37A]/25 px-2 py-[2px] text-[9.5px] font-extrabold text-[#F3C37A]">
+                      قريباً
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[11px] font-semibold text-[#F1DEC2]/90">
+                    30 محطة جوائز ومهام موسمية مميّزة
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-[#F3C37A]/55 bg-[#F3C37A]/15 px-3 text-[11px] font-extrabold text-[#F3C37A] whitespace-nowrap">
+                <span>قريباً</span>
+              </span>
+            </button>
+          )}
+        </section>
+
+        {nirComingSoonOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="نير باس قريباً"
+            onClick={() => setNirComingSoonOpen(false)}
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-[#2A1B12]/55 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs rounded-[26px] border border-[#C99B63]/65 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-xl"
+            >
+              <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#4A3222] text-[#F3C37A]">
+                <Crown className="size-7" />
+              </span>
+              <h3 className="mt-3 font-display text-lg font-black">نير باس — قريباً!</h3>
+              <p className="mt-1.5 text-xs font-medium leading-relaxed text-[#755B4A]">
+                نعمل الآن على تجهيز جوائز ومهام الموسم الأول لتكون بأفضل شكل. ترقّب الإطلاق قريباً!
+              </p>
+              <button
+                type="button"
+                onClick={() => setNirComingSoonOpen(false)}
+                className="mt-5 h-10 w-full rounded-full bg-[#4A3222] text-xs font-extrabold text-[#FAF6EE] active:scale-95"
+              >
+                حسناً
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* 5. Exact "تعلّم بأن" Scalloped Cloud Banner with Attached Girl Illustration */}
         <section
@@ -2234,16 +2337,14 @@ export function HomePage() {
           >
             <span>القاموس</span>
           </Link>
-          {isDev && (
-            <Link
-              to="/events"
-              onMouseEnter={() => prefetchRoute("/events")}
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
-            >
-              <Trophy className="size-3.5" strokeWidth={2.1} />
-              <span>الفعاليات</span>
-            </Link>
-          )}
+          <Link
+            to="/events"
+            onMouseEnter={() => prefetchRoute("/events")}
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
+          >
+            <Trophy className="size-3.5" strokeWidth={2.1} />
+            <span>الفعاليات</span>
+          </Link>
           <Link
             to="/guide"
             onMouseEnter={() => prefetchRoute("/guide")}

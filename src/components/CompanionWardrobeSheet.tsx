@@ -110,7 +110,51 @@ export function CompanionWardrobeSheet({
     [appearance, previewPatch],
   );
 
-  if (!open || !isAdmin) return null;
+  const isItemVisibleToUser = (requiredBadgeId?: string, rewardId?: string): boolean => {
+    if (isAdmin) return true;
+    if (!requiredBadgeId) return true;
+    if (rewardId && appearance.unlockedRewardIds.includes(rewardId)) return true;
+    return false;
+  };
+
+  if (!open) return null;
+
+  const visibleNaHair = NA_HAIR_PRESETS.filter((hair) =>
+    isItemVisibleToUser(hair.requiredBadgeId, hair.id),
+  );
+  const visibleNaClips = NA_CLIP_PRESETS.filter((clip) =>
+    isItemVisibleToUser(clip.requiredBadgeId, clip.rewardId),
+  );
+  const visibleNaHats = NA_HAT_STYLES.filter((hat) =>
+    isItemVisibleToUser(hat.requiredBadgeId, hat.rewardId),
+  );
+  const visibleNaBodyAcc = NA_BODY_ACCESSORIES.filter((acc) =>
+    isItemVisibleToUser(acc.requiredBadgeId, acc.rewardId),
+  );
+  const visibleNiHats = NI_HAT_STYLES.filter((hat) =>
+    isItemVisibleToUser(hat.requiredBadgeId, hat.rewardId),
+  );
+  const visibleNiHatColors = NI_HAT_COLORS.filter((col) =>
+    isItemVisibleToUser(col.requiredBadgeId, col.id),
+  );
+  const visibleNiNecklaces = NI_NECKLACE_STYLES.filter((neck) =>
+    isItemVisibleToUser(neck.requiredBadgeId, neck.rewardId),
+  );
+  const visibleNiBodyAcc = NI_BODY_ACCESSORIES.filter((acc) =>
+    isItemVisibleToUser(acc.requiredBadgeId, acc.rewardId),
+  );
+  const visibleOutfits = OUTFIT_PRESETS.filter((outfit) =>
+    isItemVisibleToUser(outfit.requiredBadgeId, outfit.id),
+  );
+  const visibleVisors = VISOR_PRESETS.filter((visor) =>
+    isItemVisibleToUser(visor.requiredBadgeId, visor.id),
+  );
+  const visibleAuras = AURA_PRESETS.filter((aura) =>
+    isItemVisibleToUser(aura.requiredBadgeId, aura.rewardId),
+  );
+  const visibleCustomItems = isAdmin
+    ? customItems
+    : customItems.filter((item) => appearance.unlockedRewardIds.includes(item.id));
 
   const tryEquip = (
     unlocked: boolean,
@@ -129,11 +173,16 @@ export function CompanionWardrobeSheet({
   };
 
   const tabs: Array<{ id: WardrobeTab; label: string }> = [
-    { id: "na", label: "شعر ومشبك نا" },
-    { id: "ni", label: "قبعات ني" },
+    { id: "na", label: isAdmin ? "شعر ومشبك نا" : "نا" },
+    { id: "ni", label: isAdmin ? "قبعات ني" : "ني" },
     { id: "style", label: "الأزياء والهالة" },
-    { id: "custom", label: `إضافات AI (${customItems.length})` },
+    ...(isAdmin || visibleCustomItems.length > 0
+      ? [{ id: "custom" as WardrobeTab, label: isAdmin ? `إضافات AI (${visibleCustomItems.length})` : `إضافات (${visibleCustomItems.length})` }]
+      : []),
   ];
+
+  const activeTab: WardrobeTab =
+    tab === "custom" && !isAdmin && visibleCustomItems.length === 0 ? "na" : tab;
 
   return (
     <div
@@ -154,29 +203,33 @@ export function CompanionWardrobeSheet({
           <div>
             <h2 className="text-base font-extrabold text-foreground">خزانة تخصيص نا وني</h2>
             <p className="text-[11px] text-muted-foreground tabular-nums">
-              {previewAsUser
-                ? "معاينة المستخدم: تظهر الأقفال حسب المحصّل فعلياً"
-                : `أوسمتك المفتوحة: ${unlockedCount}/${totalCount} · صلاحية المطوّر مفعّلة`}
+              {!isAdmin
+                ? "المظهر الافتراضي لـ نا وني · تظهر الإضافات المُرسلة لك هنا"
+                : previewAsUser
+                  ? "معاينة المستخدم: تظهر الأقفال حسب المحصّل فعلياً"
+                  : `أوسمتك المفتوحة: ${unlockedCount}/${totalCount} · صلاحية المطوّر مفعّلة`}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setPreviewPatch(null);
-                setPreviewAsUser((v) => !v);
-              }}
-              aria-label="معاينة كمستخدم"
-              className={cn(
-                "inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition active:scale-95",
-                previewAsUser
-                  ? "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                  : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <Eye className="size-3.5" />
-              <span>{previewAsUser ? "وضع المطوّر" : "كمستخدم"}</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewPatch(null);
+                  setPreviewAsUser((v) => !v);
+                }}
+                aria-label="معاينة كمستخدم"
+                className={cn(
+                  "inline-flex h-9 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-bold transition active:scale-95",
+                  previewAsUser
+                    ? "border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Eye className="size-3.5" />
+                <span>{previewAsUser ? "وضع المطوّر" : "كمستخدم"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -270,7 +323,12 @@ export function CompanionWardrobeSheet({
         </div>
 
         {/* Category Tabs */}
-        <nav className="mt-3 grid shrink-0 grid-cols-4 gap-1 px-4">
+        <nav
+          className={cn(
+            "mt-3 grid shrink-0 gap-1 px-4",
+            tabs.length === 3 ? "grid-cols-3" : "grid-cols-4",
+          )}
+        >
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -278,7 +336,7 @@ export function CompanionWardrobeSheet({
               onClick={() => setTab(t.id)}
               className={cn(
                 "min-h-[36px] rounded-xl px-1.5 text-[11px] font-bold transition whitespace-nowrap",
-                tab === t.id
+                activeTab === t.id
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-muted/70 text-muted-foreground hover:text-foreground",
               )}
@@ -290,12 +348,12 @@ export function CompanionWardrobeSheet({
 
         {/* Scrollable Wardrobe Grid */}
         <div className="flex-1 overflow-y-auto px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3">
-          {tab === "na" && (
+          {activeTab === "na" && (
             <div className="space-y-4">
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">ألوان شعر نا</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NA_HAIR_PRESETS.map((hair) => {
+                  {visibleNaHair.map((hair) => {
                     const unlocked = isPresetUnlocked(
                       hair.requiredBadgeId,
                       badges,
@@ -349,7 +407,7 @@ export function CompanionWardrobeSheet({
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">إكسسوارات ومشبك شعر نا</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NA_CLIP_PRESETS.map((clip) => {
+                  {visibleNaClips.map((clip) => {
                     const unlocked = isPresetUnlocked(
                       clip.requiredBadgeId,
                       badges,
@@ -401,9 +459,11 @@ export function CompanionWardrobeSheet({
               </section>
 
               <section>
-                <h3 className="mb-2 text-xs font-bold text-foreground">قبعة نا (جائزة الموسم ١)</h3>
+                <h3 className="mb-2 text-xs font-bold text-foreground">
+                  {isAdmin ? "قبعة نا (جائزة الموسم ١)" : "قبعة نا"}
+                </h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NA_HAT_STYLES.map((hat) => {
+                  {visibleNaHats.map((hat) => {
                     const unlocked = isPresetUnlocked(
                       hat.requiredBadgeId,
                       badges,
@@ -452,9 +512,11 @@ export function CompanionWardrobeSheet({
               </section>
 
               <section>
-                <h3 className="mb-2 text-xs font-bold text-foreground">إكسسوارات جسم نا (وردي)</h3>
+                <h3 className="mb-2 text-xs font-bold text-foreground">
+                  {isAdmin ? "إكسسوارات جسم نا (وردي)" : "إكسسوارات جسم نا"}
+                </h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NA_BODY_ACCESSORIES.map((acc) => {
+                  {visibleNaBodyAcc.map((acc) => {
                     const unlocked = isPresetUnlocked(
                       acc.requiredBadgeId,
                       badges,
@@ -510,12 +572,12 @@ export function CompanionWardrobeSheet({
             </div>
           )}
 
-          {tab === "ni" && (
+          {activeTab === "ni" && (
             <div className="space-y-4">
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">شكل قبعة ني</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NI_HAT_STYLES.map((hat) => {
+                  {visibleNiHats.map((hat) => {
                     const unlocked = isPresetUnlocked(
                       hat.requiredBadgeId,
                       badges,
@@ -566,7 +628,7 @@ export function CompanionWardrobeSheet({
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">لون قبعة ني</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NI_HAT_COLORS.map((col) => {
+                  {visibleNiHatColors.map((col) => {
                     const unlocked = isPresetUnlocked(
                       col.requiredBadgeId,
                       badges,
@@ -618,9 +680,11 @@ export function CompanionWardrobeSheet({
               </section>
 
               <section>
-                <h3 className="mb-2 text-xs font-bold text-foreground">قلادة عنق ني (جائزة الموسم ١)</h3>
+                <h3 className="mb-2 text-xs font-bold text-foreground">
+                  {isAdmin ? "قلادة عنق ني (جائزة الموسم ١)" : "قلادة عنق ني"}
+                </h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NI_NECKLACE_STYLES.map((neck) => {
+                  {visibleNiNecklaces.map((neck) => {
                     const unlocked = isPresetUnlocked(
                       neck.requiredBadgeId,
                       badges,
@@ -669,9 +733,11 @@ export function CompanionWardrobeSheet({
               </section>
 
               <section>
-                <h3 className="mb-2 text-xs font-bold text-foreground">إكسسوارات جسم ني (وردي)</h3>
+                <h3 className="mb-2 text-xs font-bold text-foreground">
+                  {isAdmin ? "إكسسوارات جسم ني (وردي)" : "إكسسوارات جسم ني"}
+                </h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {NI_BODY_ACCESSORIES.map((acc) => {
+                  {visibleNiBodyAcc.map((acc) => {
                     const unlocked = isPresetUnlocked(
                       acc.requiredBadgeId,
                       badges,
@@ -727,12 +793,12 @@ export function CompanionWardrobeSheet({
             </div>
           )}
 
-          {tab === "style" && (
+          {activeTab === "style" && (
             <div className="space-y-4">
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">الأزياء والأطقم (للاثنين)</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {OUTFIT_PRESETS.map((outfit) => {
+                  {visibleOutfits.map((outfit) => {
                     const unlocked = isPresetUnlocked(
                       outfit.requiredBadgeId,
                       badges,
@@ -786,7 +852,7 @@ export function CompanionWardrobeSheet({
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">لون العيون المضيئة</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {VISOR_PRESETS.map((visor) => {
+                  {visibleVisors.map((visor) => {
                     const unlocked = isPresetUnlocked(
                       visor.requiredBadgeId,
                       badges,
@@ -840,7 +906,7 @@ export function CompanionWardrobeSheet({
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">الهالة المحيطة</h3>
                 <div className="grid grid-cols-2 gap-2">
-                  {AURA_PRESETS.map((aura) => {
+                  {visibleAuras.map((aura) => {
                     const unlocked = isPresetUnlocked(
                       aura.requiredBadgeId,
                       badges,
@@ -894,20 +960,22 @@ export function CompanionWardrobeSheet({
             </div>
           )}
 
-          {tab === "custom" && (
+          {activeTab === "custom" && (
             <div className="space-y-2.5">
-              {customItems.length === 0 ? (
+              {visibleCustomItems.length === 0 ? (
                 <div className="rounded-2xl border border-border bg-muted/30 p-6 text-center">
                   <Wand2 className="mx-auto size-7 text-muted-foreground/70" />
                   <p className="mt-2 text-xs font-bold text-foreground">
                     لا توجد إضافات مخصّصة بعد
                   </p>
                   <p className="mt-1 text-[11px] text-muted-foreground">
-                    الإكسسوارات والتصاميم الحصرية من الفعاليات واستوديو المطوّر ستظهر هنا فوراً.
+                    {isAdmin
+                      ? "الإكسسوارات والتصاميم الحصرية من الفعاليات واستوديو المطوّر ستظهر هنا فوراً."
+                      : "أي إضافات أو هدايا تُرسل لك ستظهر هنا تلقائياً."}
                   </p>
                 </div>
               ) : (
-                customItems.map((item) => {
+                visibleCustomItems.map((item) => {
                   const unlocked =
                     effectiveAdmin ||
                     item.unlockSource === "free" ||

@@ -4,6 +4,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
 } from "firebase/firestore";
@@ -53,7 +55,8 @@ export type EventBannerStyle =
   | "night_stars";
 
 export type EventStatus = "draft" | "published" | "paused";
-export type EventVisibility = "dev_only" | "all";
+export type EventVisibility = "dev_only" | "all" | "single_user";
+export type EventRecurrenceMode = "once" | "daily" | "weekly_rotating";
 
 export type EventThemeId =
   | "terracotta"
@@ -114,8 +117,25 @@ export interface EventDecorConfig {
   customFrom?: string;
   customTo?: string;
   customAccent?: string;
+  bannerImageUrl?: string;
   badgeText: string;
   coverAsset: EventCoverAssetId;
+}
+
+export interface EventCollectiveConfig {
+  enabled: boolean;
+  metric: EventMissionMetric;
+  globalTarget: number;
+  minUserContribution: number;
+  reward: EventRewardSpec;
+}
+
+export interface CollectiveStats {
+  total: number;
+  participantsCount: number;
+  qualifiedCount: number;
+  myContribution: number;
+  myQualified: boolean;
 }
 
 export interface EventMissionConfig {
@@ -135,6 +155,13 @@ export interface EventMilestoneConfig {
   reward: EventRewardSpec;
 }
 
+export interface EventDailyDaySchedule {
+  dayNumber: number; // 1..7
+  title?: string;
+  missions: EventMissionConfig[];
+  bonusReward?: EventRewardSpec;
+}
+
 export interface AppEventConfig {
   id: string;
   title: string;
@@ -142,6 +169,11 @@ export interface AppEventConfig {
   eventType: EventCategory;
   status: EventStatus;
   visibility: EventVisibility;
+  targetUserId?: string;
+  targetEmail?: string;
+  targetUserName?: string;
+  recurrence?: EventRecurrenceMode;
+  dailySchedules?: EventDailyDaySchedule[];
   featured: boolean;
   sortOrder: number;
   startsAt: number;
@@ -150,6 +182,7 @@ export interface AppEventConfig {
   decor: EventDecorConfig;
   missions: EventMissionConfig[];
   milestones: EventMilestoneConfig[];
+  collective?: EventCollectiveConfig;
   devNotes: string;
   createdBy: string;
   createdAtMs: number;
@@ -164,6 +197,8 @@ export interface UserEventProgress {
   claimedMissionIds: string[];
   claimedMilestoneIds: string[];
   earnedEventPoints: number;
+  contribution?: number;
+  qualified?: boolean;
   updatedAtMs: number;
 }
 
@@ -506,7 +541,13 @@ export function normalizeEventConfig(raw: Partial<AppEventConfig> & { id?: strin
       ? raw.status
       : "draft";
   const visibility: EventVisibility =
-    raw.visibility === "all" ? "all" : "dev_only";
+    raw.visibility === "all" || raw.visibility === "single_user"
+      ? raw.visibility
+      : "dev_only";
+  const recurrence: EventRecurrenceMode =
+    raw.recurrence === "daily" || raw.recurrence === "weekly_rotating"
+      ? raw.recurrence
+      : "once";
 
   const missions: EventMissionConfig[] = Array.isArray(raw.missions)
     ? raw.missions.slice(0, 12).map((m, idx) => {
@@ -575,9 +616,78 @@ export function normalizeEventConfig(raw: Partial<AppEventConfig> & { id?: strin
     const s = String(v ?? "").trim();
     return /^#[0-9a-fA-F]{6}$/.test(s) ? s : "";
   };
+  const cleanBannerImageUrl = (v: unknown): string => {
+    if (typeof v !== "string") return "";
+    const trimmed = v.trim();
+    if (!trimmed || trimmed.length > 300_000) return "";
+    return /^data:image\/(jpeg|png|webp);base64,/i.test(trimmed) ? trimmed : "";
+  };
+  const rawCollective = raw.collective;
+  const collectiveRewardKind: EventRewardKind =
+    rawCollective?.reward?.kind && validRewards.includes(rawCollective.reward.kind)
+      ? rawCollective.reward.kind
+      : "chestEpic";
+  const collective: EventCollectiveConfig = {
+    enabled: Boolean(rawCollective?.enabled),
+    metric:
+      rawCollective?.metric && validMetrics.includes(rawCollective.metric)
+        ? rawCollective.metric
+        : "stories",
+    globalTarget: clampInt(rawCollective?.globalTarget, 1, 1_000_000, 200),
+    minUserContribution: clampInt(rawCollective?.minUserContribution, 0, 100_000, 2),
+    reward: {
+      kind: collectiveRewardKind,
+      amount:
+        collectiveRewardKind === "none"
+          ? 0
+          : clampInt(rawCollective?.reward?.amount, 1, 5000, 1),
+    },
+  };
 
   const startsAt = clampInt(raw.startsAt, 0, 4102444800000, now);
   const endsAt = clampInt(raw.endsAt, startsAt + 60_000, 4102444800000, now + 7 * 86_400_000);
+
+  const dailySchedules: EventDailyDaySchedule[] = Array.isArray(raw.dailySchedules)
+    ? raw.dailySchedules.slice(0, 7).map((ds, dIdx) => {
+        const dayMissions: EventMissionConfig[] = Array.isArray(ds?.missions)
+          ? ds.missions.slice(0, 6).map((m, idx) => {
+              const metric =
+                m?.metric && validMetrics.includes(m.metric) ? m.metric : "words";
+              const bonusKind =
+                m?.bonusReward?.kind && validRewards.includes(m.bonusReward.kind)
+                  ? m.bonusReward.kind
+                  : "none";
+              return {
+                id: safeId(m?.id, `d${dIdx + 1}m${idx + 1}`),
+                title: String(m?.title ?? "").trim().slice(0, 120) || `مهمة اليوم ${dIdx + 1}`,
+                metric,
+                target: clampInt(m?.target, 1, 10000, 1),
+                points: clampInt(m?.points, 0, 500, 20),
+                bonusReward: {
+                  kind: bonusKind,
+                  amount: bonusKind === "none" ? 0 : clampInt(m?.bonusReward?.amount, 1, 500, 1),
+                },
+                href: String(m?.href ?? "/learn").startsWith("/")
+                  ? String(m?.href).slice(0, 80)
+                  : "/learn",
+              };
+            })
+          : [];
+        const bKind: EventRewardKind =
+          ds?.bonusReward?.kind && validRewards.includes(ds.bonusReward.kind)
+            ? ds.bonusReward.kind
+            : "none";
+        return {
+          dayNumber: clampInt(ds?.dayNumber, 1, 7, dIdx + 1),
+          title: String(ds?.title ?? "").trim().slice(0, 60),
+          missions: dayMissions,
+          bonusReward: {
+            kind: bKind,
+            amount: bKind === "none" ? 0 : clampInt(ds?.bonusReward?.amount, 1, 500, 1),
+          },
+        };
+      })
+    : [];
 
   return {
     id: safeId(raw.id, "evt"),
@@ -586,6 +696,11 @@ export function normalizeEventConfig(raw: Partial<AppEventConfig> & { id?: strin
     eventType,
     status,
     visibility,
+    targetUserId: String(raw.targetUserId ?? "").trim().slice(0, 128),
+    targetEmail: String(raw.targetEmail ?? "").trim().toLowerCase().slice(0, 160),
+    targetUserName: String(raw.targetUserName ?? "").trim().slice(0, 80),
+    recurrence,
+    dailySchedules,
     featured: Boolean(raw.featured),
     sortOrder: clampInt(raw.sortOrder, 0, 9999, 10),
     startsAt,
@@ -602,11 +717,13 @@ export function normalizeEventConfig(raw: Partial<AppEventConfig> & { id?: strin
       customFrom: cleanHex(rawDecor.customFrom),
       customTo: cleanHex(rawDecor.customTo),
       customAccent: cleanHex(rawDecor.customAccent),
+      bannerImageUrl: cleanBannerImageUrl(rawDecor.bannerImageUrl),
       badgeText: String(rawDecor.badgeText ?? "").trim().slice(0, 40),
       coverAsset,
     },
     missions,
     milestones,
+    collective,
     devNotes: String(raw.devNotes ?? "").trim().slice(0, 500),
     createdBy: String(raw.createdBy ?? "dev").slice(0, 128),
     createdAtMs: clampInt(raw.createdAtMs, 0, 4102444800000, now),
@@ -756,12 +873,80 @@ function canUseFirestore(): boolean {
   return Boolean(db && auth?.currentUser && !isFirestoreQuotaCooldownActive());
 }
 
-export function getCachedAppEvents(includeDevOnly = false): AppEventConfig[] {
+function isEventVisibleToUser(ev: AppEventConfig, user: AuthUser | null): boolean {
+  if (ev.status !== "published") return false;
+  if (ev.visibility === "all") return true;
+  if (ev.visibility === "single_user" && user) {
+    const uid = auth?.currentUser?.uid || user.id || "";
+    const email = (auth?.currentUser?.email || user.email || "").trim().toLowerCase();
+    if (ev.targetUserId && uid && ev.targetUserId === uid) return true;
+    if (ev.targetEmail && email && ev.targetEmail.toLowerCase() === email) return true;
+  }
+  return false;
+}
+
+export function resolveEventForToday(
+  ev: AppEventConfig,
+  nowMs = Date.now(),
+): {
+  effectiveEvent: AppEventConfig;
+  cycleLabelAr: string;
+  dayNumber: number;
+  totalDays: number;
+  cycleKey: string;
+} {
+  const mode: EventRecurrenceMode = ev.recurrence || "once";
+  const d = new Date(nowMs);
+  const todayKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+
+  if (mode === "daily") {
+    return {
+      effectiveEvent: ev,
+      cycleLabelAr: "يتكرر يومياً",
+      dayNumber: 1,
+      totalDays: 1,
+      cycleKey: todayKey,
+    };
+  }
+
+  if (mode === "weekly_rotating") {
+    const elapsedDays = Math.max(0, Math.floor((nowMs - ev.startsAt) / 86_400_000));
+    const dayNumber = (elapsedDays % 7) + 1;
+    const sched = (ev.dailySchedules || []).find((s) => s.dayNumber === dayNumber);
+    const effectiveMissions =
+      sched && sched.missions.length > 0 ? sched.missions : ev.missions;
+    return {
+      effectiveEvent: {
+        ...ev,
+        missions: effectiveMissions,
+      },
+      cycleLabelAr: sched?.title
+        ? `اليوم ${dayNumber} من 7 · ${sched.title}`
+        : `اليوم ${dayNumber} من 7`,
+      dayNumber,
+      totalDays: 7,
+      cycleKey: `${todayKey}:d${dayNumber}`,
+    };
+  }
+
+  return {
+    effectiveEvent: ev,
+    cycleLabelAr: "",
+    dayNumber: 1,
+    totalDays: 1,
+    cycleKey: "once",
+  };
+}
+
+export function getCachedAppEvents(
+  includeDevOnly = false,
+  user: AuthUser | null = null,
+): AppEventConfig[] {
   const all = readCachedEvents().sort(
     (a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs,
   );
   if (includeDevOnly) return all;
-  return all.filter((e) => e.status === "published" && e.visibility === "all");
+  return all.filter((e) => isEventVisibleToUser(e, user));
 }
 
 export function getCachedEventProgress(
@@ -788,6 +973,30 @@ function toFirestoreEventDoc(ev: AppEventConfig, isCreate: boolean) {
     eventType: ev.eventType,
     status: ev.status,
     visibility: ev.visibility,
+    ...(ev.targetUserId ? { targetUserId: ev.targetUserId } : {}),
+    ...(ev.targetEmail ? { targetEmail: ev.targetEmail } : {}),
+    ...(ev.targetUserName ? { targetUserName: ev.targetUserName } : {}),
+    recurrence: ev.recurrence || "once",
+    ...(ev.dailySchedules && ev.dailySchedules.length > 0
+      ? {
+          dailySchedules: ev.dailySchedules.slice(0, 7).map((ds) => ({
+            dayNumber: ds.dayNumber,
+            title: ds.title || "",
+            missions: ds.missions.map((m) => ({
+              id: m.id,
+              title: m.title,
+              metric: m.metric,
+              target: m.target,
+              points: m.points,
+              bonusReward: { kind: m.bonusReward.kind, amount: m.bonusReward.amount },
+              href: m.href,
+            })),
+            ...(ds.bonusReward
+              ? { bonusReward: { kind: ds.bonusReward.kind, amount: ds.bonusReward.amount } }
+              : {}),
+          })),
+        }
+      : {}),
     featured: ev.featured,
     sortOrder: ev.sortOrder,
     startsAt: ev.startsAt,
@@ -804,9 +1013,27 @@ function toFirestoreEventDoc(ev: AppEventConfig, isCreate: boolean) {
       customFrom: ev.decor.customFrom || "",
       customTo: ev.decor.customTo || "",
       customAccent: ev.decor.customAccent || "",
+      ...(ev.decor.bannerImageUrl ? { bannerImageUrl: ev.decor.bannerImageUrl } : { bannerImageUrl: "" }),
       badgeText: ev.decor.badgeText,
       coverAsset: ev.decor.coverAsset,
     },
+    ...(ev.collective
+      ? {
+          collective: {
+            enabled: Boolean(ev.collective.enabled),
+            metric: ev.collective.metric,
+            globalTarget: Math.max(1, Math.floor(ev.collective.globalTarget)),
+            minUserContribution: Math.max(0, Math.floor(ev.collective.minUserContribution)),
+            reward: {
+              kind: ev.collective.reward.kind,
+              amount:
+                ev.collective.reward.kind === "none"
+                  ? 0
+                  : Math.max(1, Math.floor(ev.collective.reward.amount || 1)),
+            },
+          },
+        }
+      : {}),
     missions: ev.missions.map((m) => ({
       id: m.id,
       title: m.title,
@@ -842,7 +1069,7 @@ export async function listAppEvents(
   adminMode = false,
 ): Promise<{ events: AppEventConfig[]; source: "cloud" | "local" }> {
   const isDev = adminMode && isDeveloperAdmin(user);
-  const cached = getCachedAppEvents(isDev);
+  const cached = getCachedAppEvents(isDev, user);
 
   if (!canUseFirestore()) {
     return { events: cached, source: "local" };
@@ -854,7 +1081,7 @@ export async function listAppEvents(
     snap.forEach((d) => {
       const data = d.data() as Partial<AppEventConfig>;
       const normalized = normalizeEventConfig({ ...data, id: d.id });
-      if (isDev || (normalized.status === "published" && normalized.visibility === "all")) {
+      if (isDev || isEventVisibleToUser(normalized, user)) {
         list.push(normalized);
       }
     });
@@ -996,11 +1223,142 @@ async function persistUserEventProgress(progress: UserEventProgress): Promise<vo
       claimedMissionIds: progress.claimedMissionIds.slice(0, 20),
       claimedMilestoneIds: progress.claimedMilestoneIds.slice(0, 10),
       earnedEventPoints: Math.min(100000, Math.max(0, Math.floor(progress.earnedEventPoints))),
+      ...(typeof progress.contribution === "number"
+        ? { contribution: Math.min(1_000_000, Math.max(0, Math.floor(progress.contribution))) }
+        : {}),
+      ...(typeof progress.qualified === "boolean" ? { qualified: progress.qualified } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
   }
+}
+
+/**
+ * Compresses any phone image (free aspect ratio) to a Firestore-safe data URL.
+ */
+export async function compressEventBannerImage(
+  file: File,
+  maxSide = 960,
+  maxChars = 250_000,
+): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("اختر ملف صورة صالح من الهاتف.");
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error("حجم الصورة كبير جداً (الحد الأقصى 15MB).");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("تعذّر قراءة الصورة."));
+      el.src = objectUrl;
+    });
+    const ratio = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+    let w = Math.max(1, Math.round(img.width * ratio));
+    let h = Math.max(1, Math.round(img.height * ratio));
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("تعذّر ضغط الصورة في هذا المتصفح.");
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      canvas.width = w;
+      canvas.height = h;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const quality = Math.max(0.45, 0.78 - attempt * 0.08);
+      const webp = canvas.toDataURL("image/webp", quality);
+      if (webp.startsWith("data:image/webp;base64,") && webp.length <= maxChars) {
+        return webp;
+      }
+      const jpeg = canvas.toDataURL("image/jpeg", quality);
+      if (jpeg.length <= maxChars) {
+        return jpeg;
+      }
+      w = Math.max(240, Math.round(w * 0.8));
+      h = Math.max(160, Math.round(h * 0.8));
+    }
+    throw new Error("الصورة كبيرة جداً بعد الضغط — جرّب صورة أصغر.");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function syncAndLoadCollectiveStats(
+  user: AuthUser | null,
+  ev: AppEventConfig,
+  summary: LearningSummary,
+  currentProgress: UserEventProgress,
+): Promise<CollectiveStats> {
+  const col = ev.collective;
+  if (!col || !col.enabled) {
+    return { total: 0, participantsCount: 0, qualifiedCount: 0, myContribution: 0, myQualified: false };
+  }
+  const myValue = Math.max(
+    0,
+    Math.floor(computeEventMetricValue(col.metric, summary, currentProgress.checkins)),
+  );
+  const myQualified = myValue >= Math.max(0, col.minUserContribution);
+  const prevValue = currentProgress.contribution ?? -1;
+  const uid = auth?.currentUser?.uid;
+
+  if (canUseFirestore() && uid && (myValue > prevValue || currentProgress.qualified !== myQualified)) {
+    const updated: UserEventProgress = {
+      ...currentProgress,
+      userId: uid,
+      joinedAt: currentProgress.joinedAt || (myValue > 0 ? Date.now() : 0),
+      contribution: Math.max(myValue, currentProgress.contribution ?? 0),
+      qualified: myQualified,
+      updatedAtMs: Date.now(),
+    };
+    void persistUserEventProgress(updated);
+  }
+
+  let total = myValue;
+  let participantsCount = myValue > 0 ? 1 : 0;
+  let qualifiedCount = myQualified ? 1 : 0;
+
+  if (canUseFirestore()) {
+    try {
+      const snap = await getDocs(
+        query(collection(db, APP_EVENTS_COLLECTION, ev.id, "progress"), limit(300)),
+      );
+      let aggTotal = 0;
+      let aggParticipants = 0;
+      let aggQualified = 0;
+      let sawSelf = false;
+      snap.forEach((d) => {
+        const data = d.data() as Partial<UserEventProgress>;
+        const c = Math.max(0, Number(data.contribution) || 0);
+        const q = Boolean(data.qualified) || c >= Math.max(0, col.minUserContribution);
+        if (d.id === uid) {
+          sawSelf = true;
+          const selfC = Math.max(c, myValue);
+          aggTotal += selfC;
+          if (selfC > 0) aggParticipants += 1;
+          if (selfC >= Math.max(0, col.minUserContribution)) aggQualified += 1;
+        } else {
+          aggTotal += c;
+          if (c > 0) aggParticipants += 1;
+          if (q && c > 0) aggQualified += 1;
+        }
+      });
+      if (!sawSelf && myValue > 0) {
+        aggTotal += myValue;
+        aggParticipants += 1;
+        if (myQualified) aggQualified += 1;
+      }
+      total = aggTotal;
+      participantsCount = aggParticipants;
+      qualifiedCount = aggQualified;
+    } catch (err) {
+      if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+    }
+  }
+
+  return { total, participantsCount, qualifiedCount, myContribution: myValue, myQualified };
 }
 
 export interface GrantedRewardSummary {
