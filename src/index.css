@@ -3858,18 +3858,137 @@ textarea {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Scale large/display headings separately from general body/story text */
+/* Dual Font Size System: Headings/Large Titles vs General App/Story Text */
 :root {
+  --text-xs: calc(0.75rem * var(--app-font-scale, 1));
+  --text-sm: calc(0.875rem * var(--app-font-scale, 1));
+  --text-base: calc(1rem * var(--app-font-scale, 1));
   --text-lg: calc(1.125rem * var(--app-heading-scale, 1));
   --text-xl: calc(1.25rem * var(--app-heading-scale, 1));
   --text-2xl: calc(1.5rem * var(--app-heading-scale, 1));
   --text-3xl: calc(1.875rem * var(--app-heading-scale, 1));
   --text-4xl: calc(2.25rem * var(--app-heading-scale, 1));
+  --text-5xl: calc(3rem * var(--app-heading-scale, 1));
 }
 
-h1,
-h2 {
-  font-size-adjust: none;
+@layer nearfa-scale {
+  html {
+    font-size: 16px;
+  }
+
+  body {
+    font-size: calc(16px * var(--app-font-scale, 1));
+  }
+
+  /* Headings & large titles use headingScale; nested small tags keep fontScale */
+  :is(h1, h2, h3, h4, .studio-hero-title) {
+    --_nf-scale: var(--app-heading-scale, 1);
+  }
+  :is(h1, h2, h3, h4) :not(h1, h2, h3, h4) {
+    --_nf-scale: var(--app-font-scale, 1);
+  }
+
+  /* Bare semantic headings without Tailwind size utilities */
+  h1:not([class*="text-"]) {
+    font-size: calc(22px * var(--app-heading-scale, 1));
+  }
+  h2:not([class*="text-"]) {
+    font-size: calc(18px * var(--app-heading-scale, 1));
+  }
+  h3:not([class*="text-"]) {
+    font-size: calc(16px * var(--app-heading-scale, 1));
+  }
+  h4:not([class*="text-"]) {
+    font-size: calc(15px * var(--app-heading-scale, 1));
+  }
+
+  /* Named text sizes (respect heading scale when on h1..h4 or lg+) */
+  .text-xs { font-size: calc(12px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-sm { font-size: calc(14px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-base { font-size: calc(16px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-lg { font-size: calc(18px * var(--app-heading-scale, 1)); }
+  .text-xl { font-size: calc(20px * var(--app-heading-scale, 1)); }
+  .text-2xl { font-size: calc(24px * var(--app-heading-scale, 1)); }
+  .text-3xl { font-size: calc(30px * var(--app-heading-scale, 1)); }
+  .text-4xl { font-size: calc(36px * var(--app-heading-scale, 1)); }
+  .text-5xl { font-size: calc(48px * var(--app-heading-scale, 1)); }
+
+  /* Hardcoded px utilities across app UI & stories */
+  .text-\[8\.5px\] { font-size: calc(8.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[9px\] { font-size: calc(9px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[9\.5px\] { font-size: calc(9.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[10px\] { font-size: calc(10px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[10\.5px\] { font-size: calc(10.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[11px\] { font-size: calc(11px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[11\.5px\] { font-size: calc(11.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[12px\] { font-size: calc(12px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[12\.5px\] { font-size: calc(12.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[13px\] { font-size: calc(13px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[13\.5px\] { font-size: calc(13.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[14px\] { font-size: calc(14px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[14\.5px\] { font-size: calc(14.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[15px\] { font-size: calc(15px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[15\.5px\] { font-size: calc(15.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[16px\] { font-size: calc(16px * var(--_nf-scale, var(--app-font-scale, 1))); }
+  .text-\[16\.5px\] { font-size: calc(16.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+
+  /* Large pixel utilities scale directly with headingScale */
+  .text-\[17px\] { font-size: calc(17px * var(--app-heading-scale, 1)); }
+  .text-\[17\.5px\] { font-size: calc(17.5px * var(--app-heading-scale, 1)); }
+  .text-\[18px\] { font-size: calc(18px * var(--app-heading-scale, 1)); }
+  .text-\[18\.5px\] { font-size: calc(18.5px * var(--app-heading-scale, 1)); }
+  .text-\[19px\] { font-size: calc(19px * var(--app-heading-scale, 1)); }
+  .text-\[20px\] { font-size: calc(20px * var(--app-heading-scale, 1)); }
+  .text-\[21px\] { font-size: calc(21px * var(--app-heading-scale, 1)); }
+  .text-\[22px\] { font-size: calc(22px * var(--app-heading-scale, 1)); }
+  .text-\[23px\] { font-size: calc(23px * var(--app-heading-scale, 1)); }
+  .text-\[24px\] { font-size: calc(24px * var(--app-heading-scale, 1)); }
+  .text-\[26px\] { font-size: calc(26px * var(--app-heading-scale, 1)); }
+  .text-\[28px\] { font-size: calc(28px * var(--app-heading-scale, 1)); }
+  .text-\[31px\] { font-size: calc(31px * var(--app-heading-scale, 1)); }
+
+  @media (min-width: 640px) {
+    .sm\:text-xs { font-size: calc(12px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-sm { font-size: calc(14px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-base { font-size: calc(16px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-lg { font-size: calc(18px * var(--app-heading-scale, 1)); }
+    .sm\:text-xl { font-size: calc(20px * var(--app-heading-scale, 1)); }
+    .sm\:text-2xl { font-size: calc(24px * var(--app-heading-scale, 1)); }
+    .sm\:text-3xl { font-size: calc(30px * var(--app-heading-scale, 1)); }
+    .sm\:text-4xl { font-size: calc(36px * var(--app-heading-scale, 1)); }
+    .sm\:text-5xl { font-size: calc(48px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[10px\] { font-size: calc(10px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[10\.5px\] { font-size: calc(10.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[11px\] { font-size: calc(11px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[11\.5px\] { font-size: calc(11.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[12px\] { font-size: calc(12px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[12\.5px\] { font-size: calc(12.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[13px\] { font-size: calc(13px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[13\.5px\] { font-size: calc(13.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[14px\] { font-size: calc(14px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[14\.5px\] { font-size: calc(14.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[15px\] { font-size: calc(15px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[15\.5px\] { font-size: calc(15.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[16px\] { font-size: calc(16px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[16\.5px\] { font-size: calc(16.5px * var(--_nf-scale, var(--app-font-scale, 1))); }
+    .sm\:text-\[17px\] { font-size: calc(17px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[18px\] { font-size: calc(18px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[19px\] { font-size: calc(19px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[20px\] { font-size: calc(20px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[22px\] { font-size: calc(22px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[24px\] { font-size: calc(24px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[26px\] { font-size: calc(26px * var(--app-heading-scale, 1)); }
+    .sm\:text-\[28px\] { font-size: calc(28px * var(--app-heading-scale, 1)); }
+  }
+
+  @media (min-width: 1024px) {
+    .lg\:text-\[31px\] { font-size: calc(31px * var(--app-heading-scale, 1)); }
+  }
+
+  /* Keep bottom nav labels compact so they never wrap on small screens */
+  nav[aria-label="التنقل الرئيسي"] span {
+    font-size: calc(10.5px * clamp(0.88, var(--app-font-scale, 1), 1.12));
+  }
 }
 
 /* Lighter GPU compositing on mobile touch devices for instant scroll and tap */

@@ -47,6 +47,7 @@ import { AdminLiveUsersSheet } from "../components/AdminLiveUsersSheet";
 import { AdminUserInspectorSheet } from "../components/AdminUserInspectorSheet";
 import { AiVoicePickerSheet, getVoiceTriggerLabel } from "../components/AiVoicePicker";
 import { DevModChatSheet } from "../components/DevModChatSheet";
+import { openIosHomeScreenGuide } from "../components/IosHomeScreenGuide";
 import { StoryReportsOnlySheet } from "../components/StoryReportsOnlySheet";
 import { fetchModChatUnreadCount } from "../lib/modChat";
 import { lazy, Suspense } from "react";
@@ -513,6 +514,12 @@ export function SettingsPage() {
 
       {/* Group 2: Display & Audio */}
       <SettingsGroup title="المظهر والصوت">
+        <SettingsRow
+          icon={<Palette className="text-primary" />}
+          label="خزانة تخصيص نا وني"
+          value="المظهر، القبعات، الهدايا"
+          onClick={() => setWardrobeOpen(true)}
+        />
         <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
           <div className="flex min-w-0 items-center gap-2.5">
             <IconBox>
@@ -583,14 +590,8 @@ export function SettingsPage() {
             </button>
           </div>
         )}
-        <SettingsRow
-          icon={<Palette className="text-primary" />}
-          label="خزانة تخصيص نا وني"
-          value="المظهر، القبعات، الهدايا"
-          onClick={() => setWardrobeOpen(true)}
-        />
         {/* Dual Font Size Controls — available to ALL users */}
-        <div className="space-y-3 px-3.5 py-3 text-right">
+        <div className="space-y-3 px-3.5 py-3 text-start">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12.5px] font-bold">حجم العناوين والخطوط الكبيرة</span>
@@ -809,6 +810,12 @@ export function SettingsPage() {
             })}
           </div>
         </div>
+        <SettingsRow
+          icon={<Smartphone className="text-primary" />}
+          label="إضافة التطبيق للشاشة الرئيسية"
+          value="خاص للآيفون"
+          onClick={() => openIosHomeScreenGuide()}
+        />
         <ToggleRow
           icon={<Volume2 />}
           label="المؤثرات الصوتية"

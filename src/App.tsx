@@ -7,6 +7,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { FeatureLockGate } from "./components/FeatureLockGate";
 import { GiftClaimModal } from "./components/GiftClaimModal";
 import { IntroSplash } from "./components/IntroSplash";
+import { IosHomeScreenAutoPrompt } from "./components/IosHomeScreenGuide";
 import { MandatoryAuthScreen } from "./components/MandatoryAuthScreen";
 import { SupportLiveAlertBanner } from "./components/SupportLiveAlertBanner";
 import { UiTranslator } from "./components/UiTranslator";
@@ -16,6 +17,7 @@ import { AuthProvider, useAuth } from "./lib/auth";
 import { PROGRESS_RESTORED_EVENT, startAutoCloudSync } from "./lib/cloudSync";
 import { isDeveloperAdmin, syncNirPassPublicVisibility } from "./lib/communityStories";
 import { syncNirPassConfigFromCloud } from "./lib/nirPassConfig";
+import { syncDailyMissionsConfigFromCloud } from "./lib/goalsRewards";
 import { useCustomization } from "./lib/customization";
 import { lazyWithRetry } from "./lib/lazyRetry";
 import { syncMyUserOverrides } from "./lib/levelUnlocks";
@@ -310,6 +312,7 @@ function AppShell() {
   useEffect(() => {
     void syncNirPassPublicVisibility(true);
     void syncNirPassConfigFromCloud(false);
+    void syncDailyMissionsConfigFromCloud(false);
     const gift = grantCompensationGiftIfEligible();
     if (gift.granted) {
       setCompGift(gift);
@@ -541,35 +544,13 @@ function AppShell() {
       </Suspense>
       <ScrollToTop />
       {isDevIphonePreview && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-x-0 top-0 z-[105] mx-auto flex h-11 max-w-[430px] items-center justify-between px-6 text-[11px] font-bold text-foreground/90 md:top-7"
-        >
-          <span className="font-display tabular-nums tracking-tight" dir="ltr">
-            9:41
-          </span>
-          <div className="h-[26px] w-[104px] rounded-full bg-black shadow-md ring-1 ring-white/10" />
-          <div className="flex items-center gap-1.5" dir="ltr">
-            <span className="inline-flex items-end gap-[1.5px]">
-              <span className="h-1.5 w-[2px] rounded-full bg-current" />
-              <span className="h-2 w-[2px] rounded-full bg-current" />
-              <span className="h-2.5 w-[2px] rounded-full bg-current" />
-              <span className="h-3 w-[2px] rounded-full bg-current" />
-            </span>
-            <span className="inline-block h-2.5 w-5 rounded-[3px] border border-current p-[1px]">
-              <span className="block h-full w-4/5 rounded-[1.5px] bg-current" />
-            </span>
-          </div>
-        </div>
-      )}
-      {isDevIphonePreview && (
         <button
           type="button"
           onClick={() => {
             setIphonePreview(false);
             toast.success("تم إنهاء معاينة الآيفون");
           }}
-          className="fixed left-3 top-12 z-[110] rounded-full border border-border bg-card/90 px-2.5 py-1 text-[10px] font-bold text-foreground shadow-sm backdrop-blur-md transition active:scale-95 md:left-4 md:top-4"
+          className="fixed left-3 top-[calc(0.5rem+env(safe-area-inset-top))] z-[110] rounded-full border border-border bg-card/90 px-2.5 py-1 text-[10px] font-bold text-foreground shadow-sm backdrop-blur-md transition active:scale-95 md:left-4 md:top-4"
         >
           إنهاء معاينة الآيفون
         </button>
@@ -577,19 +558,21 @@ function AppShell() {
       <div
         className={
           [
+            "pt-[env(safe-area-inset-top)]",
             hasBottomNav(pathname)
               ? prefs.deviceMode === "tablet"
                 ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
                 : "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
               : "",
             isDevIphonePreview
-              ? "pt-11 md:mx-auto md:my-5 md:min-h-[calc(100dvh-2.5rem)] md:max-w-[430px] md:overflow-x-clip md:rounded-[50px] md:border-[8px] md:border-[#2C2C2E] md:shadow-[0_30px_80px_-20px_rgba(0,0,0,0.65)] md:ring-1 md:ring-white/15"
+              ? "md:pt-4 md:mx-auto md:my-5 md:min-h-[calc(100dvh-2.5rem)] md:max-w-[430px] md:overflow-x-clip md:rounded-[50px] md:border-[8px] md:border-[#2C2C2E] md:shadow-[0_30px_80px_-20px_rgba(0,0,0,0.65)] md:ring-1 md:ring-white/15"
               : "",
           ]
             .filter(Boolean)
             .join(" ")
         }
       >
+        <IosHomeScreenAutoPrompt blocked={showSplash || Boolean(compGift)} />
         <Suspense fallback={<RouteLoadingBar />}>
           <FeatureLockGate>
             <Routes>

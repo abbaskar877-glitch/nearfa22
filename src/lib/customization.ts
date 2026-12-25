@@ -564,24 +564,24 @@ export interface AppCustomizationState {
   homeLayout: HomeLayoutConfig;
 }
 
-export const FONT_SCALE_MIN = 0.85;
-export const FONT_SCALE_MAX = 1.3;
-export const HEADING_SCALE_MIN = 0.8;
-export const HEADING_SCALE_MAX = 1.35;
+export const FONT_SCALE_MIN = 0.8;
+export const FONT_SCALE_MAX = 1.35;
+export const HEADING_SCALE_MIN = 0.75;
+export const HEADING_SCALE_MAX = 1.4;
 
 export const FONT_SCALE_PRESETS: Array<{ value: number; label: string }> = [
-  { value: 0.88, label: "صغير" },
+  { value: 0.85, label: "صغير" },
   { value: 1.0, label: "عادي" },
   { value: 1.08, label: "متوسط" },
-  { value: 1.16, label: "كبير" },
-  { value: 1.26, label: "كبير جداً" },
+  { value: 1.18, label: "كبير" },
+  { value: 1.3, label: "كبير جداً" },
 ];
 
 export const HEADING_SCALE_PRESETS: Array<{ value: number; label: string }> = [
-  { value: 0.85, label: "صغير" },
+  { value: 0.8, label: "صغير" },
   { value: 1.0, label: "عادي" },
-  { value: 1.12, label: "كبير" },
-  { value: 1.25, label: "ضخم" },
+  { value: 1.14, label: "كبير" },
+  { value: 1.28, label: "ضخم" },
 ];
 
 const CUSTOMIZATION_KEY = "nearfa-app-customization-v1";
@@ -790,8 +790,7 @@ export function applyCustomizationToDom(state?: AppCustomizationState) {
   const resolved = state ?? readCustomizationState();
   const clampedFont = clampFontScale(resolved.fontScale);
   const clampedHeading = clampHeadingScale(resolved.headingScale);
-  const px = Math.round(16 * clampedFont * 100) / 100;
-  document.documentElement.style.fontSize = `${px}px`;
+  document.documentElement.style.fontSize = "16px";
   document.documentElement.style.setProperty("--app-font-scale", String(clampedFont));
   document.documentElement.style.setProperty("--app-heading-scale", String(clampedHeading));
   if (resolved.wallpaper.dataUrl) {

@@ -178,11 +178,13 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
             </span>
           </div>
           <p className="mt-0.5 text-[10.5px] font-medium leading-tight text-[#755B4A]">
-            {activePlan
-              ? activePlan.titleAr
-              : isAr
-                ? "خطة مخصصة حسب مستواك"
-                : "Custom daily plan"}
+            {claims.todaySpec.isWeeklySchedule
+              ? `جدول الأسبوع · ${claims.todaySpec.dayLabelAr}`
+              : activePlan
+                ? activePlan.titleAr
+                : isAr
+                  ? "خطة مخصصة حسب مستواك"
+                  : "Custom daily plan"}
           </p>
         </div>
       </div>
@@ -650,6 +652,15 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
                 const meta = TASK_ICON_MAP[task.key] ?? { icon: Route, darkCircle: true };
                 const Icon = meta.icon;
                 const isClaimed = claims.claimedTaskKeys.includes(task.key);
+                const rewardSpec = claims.todaySpec.taskRewards[task.key];
+                const totalTaskXp =
+                  (rewardSpec?.xp ?? 0) +
+                  (rewardSpec?.bonusKind === "xp" ? rewardSpec.bonusAmount : 0);
+                const hasBonusAsset =
+                  rewardSpec &&
+                  rewardSpec.bonusKind !== "none" &&
+                  rewardSpec.bonusKind !== "xp" &&
+                  rewardSpec.bonusAmount > 0;
                 return (
                   <div key={task.key} className="relative flex items-center gap-2">
                     <span
@@ -682,9 +693,26 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
                       )}
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-display text-[12px] font-extrabold leading-tight text-[#3B2518]">
-                          {task.target} {task.unitLabel}
-                        </p>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <p className="truncate font-display text-[12px] font-extrabold leading-tight text-[#3B2518]">
+                            {task.target} {task.unitLabel}
+                          </p>
+                          {(totalTaskXp > 0 || hasBonusAsset) && (
+                            <span
+                              dir="ltr"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE3CC] px-1.5 py-[1px] font-mono text-[9px] font-extrabold text-[#6E4212] tabular-nums"
+                            >
+                              {hasBonusAsset && (
+                                <img
+                                  src={getEventRewardAssetSrc(rewardSpec.bonusKind)}
+                                  alt=""
+                                  className="size-3 object-contain"
+                                />
+                              )}
+                              {totalTaskXp > 0 ? `+${totalTaskXp} XP` : `×${rewardSpec.bonusAmount}`}
+                            </span>
+                          )}
+                        </div>
                         <div className="mt-1 flex items-center gap-1.5">
                           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E5D7C0]">
                             <div
@@ -739,7 +767,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
             </div>
           )}
 
-          {/* Compact Bottom XP Reward Claim Prompt Bar → /goals */}
+          {/* Compact Bottom XP / Reward Claim Prompt Bar → /goals */}
           {claims.hasClaimable && (
             <div className="relative z-10 mt-2.5 flex items-center justify-between gap-2 rounded-[14px] border border-[#D8A559]/75 bg-gradient-to-l from-[#FDF0D1] via-[#FAF2DE] to-[#F7E3B4] px-2.5 py-2 shadow-xs">
               <div className="flex min-w-0 items-center gap-2">
@@ -750,9 +778,13 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
                 />
                 <div className="min-w-0">
                   <p className="truncate font-display text-[11px] font-black leading-tight text-[#4A2B12]">
-                    {isAr
-                      ? `+${claims.claimableTotalXp} XP جاهز للاستلام`
-                      : `+${claims.claimableTotalXp} XP ready`}
+                    {claims.claimableTotalXp > 0
+                      ? isAr
+                        ? `+${claims.claimableTotalXp} XP جاهز للاستلام`
+                        : `+${claims.claimableTotalXp} XP ready`
+                      : isAr
+                        ? "مكافآت يومية جاهزة للاستلام"
+                        : "Daily rewards ready"}
                   </p>
                   <p className="truncate text-[9.5px] font-semibold text-[#7A542B]">
                     {isAr

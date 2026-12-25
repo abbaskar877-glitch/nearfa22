@@ -111,8 +111,9 @@ export function CompanionWardrobeSheet({
   );
 
   const isItemVisibleToUser = (requiredBadgeId?: string, rewardId?: string): boolean => {
-    if (isAdmin) return true;
+    if (effectiveAdmin) return true;
     if (!requiredBadgeId) return true;
+    if (requiredBadgeId.startsWith("nir-pass-s1-t")) return true;
     if (rewardId && appearance.unlockedRewardIds.includes(rewardId)) return true;
     return false;
   };
@@ -152,9 +153,15 @@ export function CompanionWardrobeSheet({
   const visibleAuras = AURA_PRESETS.filter((aura) =>
     isItemVisibleToUser(aura.requiredBadgeId, aura.rewardId),
   );
-  const visibleCustomItems = isAdmin
+  const visibleCustomItems = effectiveAdmin
     ? customItems
     : customItems.filter((item) => appearance.unlockedRewardIds.includes(item.id));
+  const showStyleTab =
+    effectiveAdmin ||
+    visibleOutfits.length > 1 ||
+    visibleVisors.length > 1 ||
+    visibleAuras.length > 1;
+  const showCustomTab = effectiveAdmin || visibleCustomItems.length > 0;
 
   const tryEquip = (
     unlocked: boolean,
@@ -173,16 +180,23 @@ export function CompanionWardrobeSheet({
   };
 
   const tabs: Array<{ id: WardrobeTab; label: string }> = [
-    { id: "na", label: isAdmin ? "شعر ومشبك نا" : "نا" },
-    { id: "ni", label: isAdmin ? "قبعات ني" : "ني" },
-    { id: "style", label: "الأزياء والهالة" },
-    ...(isAdmin || visibleCustomItems.length > 0
-      ? [{ id: "custom" as WardrobeTab, label: isAdmin ? `إضافات AI (${visibleCustomItems.length})` : `إضافات (${visibleCustomItems.length})` }]
+    { id: "na", label: effectiveAdmin ? "شعر ومشبك نا" : "مظهر نا" },
+    { id: "ni", label: effectiveAdmin ? "قبعات ني" : "مظهر ني" },
+    ...(showStyleTab ? [{ id: "style" as WardrobeTab, label: "الأزياء والهالة" }] : []),
+    ...(showCustomTab
+      ? [
+          {
+            id: "custom" as WardrobeTab,
+            label: effectiveAdmin
+              ? `إضافات AI (${visibleCustomItems.length})`
+              : `إضافات (${visibleCustomItems.length})`,
+          },
+        ]
       : []),
   ];
 
   const activeTab: WardrobeTab =
-    tab === "custom" && !isAdmin && visibleCustomItems.length === 0 ? "na" : tab;
+    (tab === "style" && !showStyleTab) || (tab === "custom" && !showCustomTab) ? "na" : tab;
 
   return (
     <div
@@ -204,9 +218,9 @@ export function CompanionWardrobeSheet({
             <h2 className="text-base font-extrabold text-foreground">خزانة تخصيص نا وني</h2>
             <p className="text-[11px] text-muted-foreground tabular-nums">
               {!isAdmin
-                ? "المظهر الافتراضي لـ نا وني · تظهر الإضافات المُرسلة لك هنا"
+                ? "المظهر الافتراضي ومكافآت موسم نير باس"
                 : previewAsUser
-                  ? "معاينة المستخدم: تظهر الأقفال حسب المحصّل فعلياً"
+                  ? "معاينة المستخدم: عناصر الموسم والافتراضي فقط"
                   : `أوسمتك المفتوحة: ${unlockedCount}/${totalCount} · صلاحية المطوّر مفعّلة`}
             </p>
           </div>
@@ -326,7 +340,11 @@ export function CompanionWardrobeSheet({
         <nav
           className={cn(
             "mt-3 grid shrink-0 gap-1 px-4",
-            tabs.length === 3 ? "grid-cols-3" : "grid-cols-4",
+            tabs.length === 2
+              ? "grid-cols-2"
+              : tabs.length === 3
+                ? "grid-cols-3"
+                : "grid-cols-4",
           )}
         >
           {tabs.map((t) => (

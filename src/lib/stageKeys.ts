@@ -642,15 +642,29 @@ export function useStageKeys(lang = "en") {
     };
   }, [refresh]);
 
-  // 1-second live tick whenever timer is active or to catch 15-min boundary
+  // 1-second live tick ONLY while countdown to next free key is active; otherwise check every 30s
+  const needsCountdown = state.keys < FREE_KEYS_CAP;
   useEffect(() => {
+    const intervalMs = needsCountdown ? 1000 : 30_000;
     const id = window.setInterval(() => {
       const ts = Date.now();
-      setNow(ts);
-      setState(readAndSyncStageKeys(ts));
-    }, 1000);
+      const next = readAndSyncStageKeys(ts);
+      if (needsCountdown) {
+        setNow(ts);
+        setState(next);
+      } else {
+        setState((prev) =>
+          prev.keys === next.keys &&
+          prev.goldenKeys === next.goldenKeys &&
+          prev.gems === next.gems &&
+          (prev.vouchers ?? 0) === (next.vouchers ?? 0)
+            ? prev
+            : next,
+        );
+      }
+    }, intervalMs);
     return () => window.clearInterval(id);
-  }, []);
+  }, [needsCountdown]);
 
   const msUntilNextFreeKey = getMsUntilNextFreeKey(state, now);
   const countdownText = formatCountdownMmSs(msUntilNextFreeKey);

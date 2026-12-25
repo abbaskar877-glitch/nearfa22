@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getTodayDateKey } from "./analytics";
+import {
+  DAILY_MISSIONS_CONFIG_EVENT,
+  readCachedDailyMissionsConfig,
+  resolveTodayDailyMissions,
+  syncDailyMissionsConfigFromCloud,
+} from "./goalsRewards";
 import { addAccountBonusXp, awardDailyGoalBonusOnce } from "./levelSystem";
 
 export type CefrCode = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
@@ -902,17 +908,26 @@ export function useGoals(lang = "en") {
   const [progressMap, setProgressMap] = useState<Record<string, GoalsDailyRecord>>(() =>
     readAllGoalsProgress(),
   );
+  const [devMissionsCfg, setDevMissionsCfg] = useState(() =>
+    readCachedDailyMissionsConfig(),
+  );
 
   useEffect(() => {
+    void syncDailyMissionsConfigFromCloud(false);
     const sync = () => {
       setConfig(readGoalsConfig());
       setProgressMap(readAllGoalsProgress());
     };
+    const syncDev = () => {
+      setDevMissionsCfg(readCachedDailyMissionsConfig());
+    };
     sync();
     window.addEventListener(GOALS_CHANGE_EVENT, sync);
+    window.addEventListener(DAILY_MISSIONS_CONFIG_EVENT, syncDev);
     window.addEventListener("storage", sync);
     return () => {
       window.removeEventListener(GOALS_CHANGE_EVENT, sync);
+      window.removeEventListener(DAILY_MISSIONS_CONFIG_EVENT, syncDev);
       window.removeEventListener("storage", sync);
     };
   }, []);
@@ -992,6 +1007,12 @@ export function useGoals(lang = "en") {
 
   const todayRecord = progressMap[makeRecordKey(todayKey, cleanLang)] ?? emptyDailyRecord(todayKey, cleanLang);
 
+  const todayDevSpec = useMemo(
+    () => resolveTodayDailyMissions(devMissionsCfg, config.dailyXpTarget),
+    [devMissionsCfg, config.dailyXpTarget],
+  );
+  const effectiveDailyXpTarget = todayDevSpec.requiredXpTarget;
+
   const weeklyTotals = useMemo(() => {
     let xp = 0;
     let stages = 0;
@@ -1018,7 +1039,7 @@ export function useGoals(lang = "en") {
       }
       const dObj = new Date(`${dk}T12:00:00`);
       const dayShortAr = WEEKDAY_SHORT_AR[dObj.getDay()] ?? "·";
-      const pct = Math.min(100, Math.round((rec.xp / Math.max(1, config.dailyXpTarget)) * 100));
+      const pct = Math.min(100, Math.round((rec.xp / Math.max(1, effectiveDailyXpTarget)) * 100));
       return {
         dateKey: dk,
         dayShortAr,
@@ -1028,13 +1049,17 @@ export function useGoals(lang = "en") {
       };
     });
     return { xp, stages, stories, podcasts, words, sentences, extraCounts, customCounts, days };
-  }, [progressMap, weekKeys, cleanLang, config.dailyXpTarget, todayKey]);
+  }, [progressMap, weekKeys, cleanLang, effectiveDailyXpTarget, todayKey]);
 
   const isWeekly = config.period === "weekly";
   const multiplier = isWeekly ? 7 : 1;
 
   const activeXp = isWeekly ? weeklyTotals.xp : todayRecord.xp;
-  const activeXpTarget = isWeekly ? config.weeklyXpTarget : config.dailyXpTarget;
+  const activeXpTarget = isWeekly
+    ? devMissionsCfg.requiredXpOverride !== null
+      ? devMissionsCfg.requiredXpOverride * 7
+      : config.weeklyXpTarget
+    : effectiveDailyXpTarget;
   const xpPct = Math.min(100, Math.round((activeXp / Math.max(1, activeXpTarget)) * 100));
 
   const activeCounts = isWeekly ? weeklyTotals : todayRecord;
@@ -1142,6 +1167,7 @@ export function useGoals(lang = "en") {
     completedTasksCount,
     totalTasksCount,
     overallPct,
+    hasDevXpOverride: todayDevSpec.hasRequiredXpOverride,
     allDone: xpPct >= 100 && (totalTasksCount === 0 || completedTasksCount === totalTasksCount),
     updateConfig,
     updateTaskTarget,

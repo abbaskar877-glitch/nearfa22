@@ -759,6 +759,58 @@ export function useRealStudyTrackerState(): RealStudyTrackerState {
   return state;
 }
 
+export interface RealStudyMinuteSummary {
+  todayMinutes: number;
+  activeLang: string;
+  isRegisteredUser: boolean;
+  isCloudVerified: boolean;
+  isCloudSynced: boolean;
+  dateKey: string;
+}
+
+export function getRealStudyMinuteSummary(): RealStudyMinuteSummary {
+  const full = getRealStudyTrackerState();
+  return {
+    todayMinutes: Math.floor(Math.max(0, full.todayActiveSeconds) / 60),
+    activeLang: full.activeLang,
+    isRegisteredUser: full.isRegisteredUser,
+    isCloudVerified: full.isCloudVerified,
+    isCloudSynced: full.isCloudSynced,
+    dateKey: full.dateKey,
+  };
+}
+
+export function useRealStudyMinuteSummary(): RealStudyMinuteSummary {
+  const [summary, setSummary] = useState<RealStudyMinuteSummary>(() => getRealStudyMinuteSummary());
+
+  useEffect(() => {
+    const sync = () => {
+      const next = getRealStudyMinuteSummary();
+      setSummary((prev) =>
+        prev.todayMinutes === next.todayMinutes &&
+        prev.activeLang === next.activeLang &&
+        prev.isRegisteredUser === next.isRegisteredUser &&
+        prev.isCloudVerified === next.isCloudVerified &&
+        prev.isCloudSynced === next.isCloudSynced &&
+        prev.dateKey === next.dateKey
+          ? prev
+          : next,
+      );
+    };
+    sync();
+    window.addEventListener(TRACKER_EVENT, sync);
+    window.addEventListener(AUTH_CHANGE_EVENT, sync);
+    window.addEventListener(PREFS_CHANGE_EVENT, sync);
+    return () => {
+      window.removeEventListener(TRACKER_EVENT, sync);
+      window.removeEventListener(AUTH_CHANGE_EVENT, sync);
+      window.removeEventListener(PREFS_CHANGE_EVENT, sync);
+    };
+  }, []);
+
+  return summary;
+}
+
 let inFlightHydration: Promise<void> | null = null;
 let hydratedKey = "";
 

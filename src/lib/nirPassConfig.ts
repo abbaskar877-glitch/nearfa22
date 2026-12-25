@@ -71,6 +71,9 @@ export interface NirPassEditableConfig {
   updatedAtMs: number;
 }
 
+export const NIR_PASS_DEFAULT_START_DATE = "2026-12-25";
+export const NIR_PASS_DEFAULT_END_DATE = "2027-02-01";
+
 function addDaysToDateKey(dateKey: string, days: number): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
   if (!m) return getTodayDateKey();
@@ -82,7 +85,7 @@ function addDaysToDateKey(dateKey: string, days: number): string {
 export function diffDateKeysInclusiveDays(startKey: string, endKey: string): number {
   const s = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startKey);
   const e = /^(\d{4})-(\d{2})-(\d{2})$/.exec(endKey);
-  if (!s || !e) return 28;
+  if (!s || !e) return 39;
   const sMs = Date.UTC(Number(s[1]), Number(s[2]) - 1, Number(s[3]));
   const eMs = Date.UTC(Number(e[1]), Number(e[2]) - 1, Number(e[3]));
   return Math.max(1, Math.min(365, Math.round((eMs - sMs) / 86_400_000) + 1));
@@ -93,16 +96,14 @@ export function isValidDateKeyStr(v: unknown): v is string {
 }
 
 export function getDefaultNirPassConfig(): NirPassEditableConfig {
-  const start = getTodayDateKey();
-  const end = addDaysToDateKey(start, 27);
   return {
     publishedForAll: false,
     seasonId: "s1-free",
     seasonTitle: "الموسم الأول · نير باس المجاني",
     seasonSubtitle: "30 محطة جوائز ومهام يومية وأسبوعية متجدّدة",
     seasonNotes: "",
-    startDateKey: start,
-    endDateKey: end,
+    startDateKey: NIR_PASS_DEFAULT_START_DATE,
+    endDateKey: NIR_PASS_DEFAULT_END_DATE,
     tierOverrides: {},
     customDailyMissions: [],
     customWeeklyMissions: [],
@@ -167,9 +168,16 @@ export function normalizeNirPassConfig(raw: unknown): NirPassEditableConfig {
   if (!raw || typeof raw !== "object") return def;
   const obj = raw as Record<string, unknown>;
 
-  const startDateKey = isValidDateKeyStr(obj.startDateKey) ? obj.startDateKey : def.startDateKey;
-  const endDateKey = isValidDateKeyStr(obj.endDateKey) ? obj.endDateKey : def.endDateKey;
-  const safeEnd = endDateKey >= startDateKey ? endDateKey : addDaysToDateKey(startDateKey, 27);
+  const hasExplicitUpdate = Math.max(0, Math.floor(Number(obj.updatedAtMs) || 0)) > 0;
+  const startDateKey =
+    hasExplicitUpdate && isValidDateKeyStr(obj.startDateKey)
+      ? obj.startDateKey
+      : def.startDateKey;
+  const endDateKey =
+    hasExplicitUpdate && isValidDateKeyStr(obj.endDateKey)
+      ? obj.endDateKey
+      : def.endDateKey;
+  const safeEnd = endDateKey >= startDateKey ? endDateKey : addDaysToDateKey(startDateKey, 38);
 
   const tierOverrides: Record<number, NirPassTierOverride> = {};
   if (obj.tierOverrides && typeof obj.tierOverrides === "object") {

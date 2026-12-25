@@ -20,7 +20,7 @@ import {
   markFirestoreQuotaExceeded,
 } from "./firebase";
 import { addAccountBonusXp } from "./levelSystem";
-import { rollMysteryChestLoot, type ChestLootOutcome } from "./nirPass";
+import { grantNirPassCardCharges, rollMysteryChestLoot, type ChestLootOutcome } from "./nirPass";
 import { REWARD_ASSETS } from "./rewardAssets";
 import {
   addGems,
@@ -349,6 +349,7 @@ export const EVENT_ROUTE_OPTIONS: Array<{ href: string; labelAr: string }> = [
   { href: "/words?tab=sentences", labelAr: "الجمل" },
   { href: "/review", labelAr: "المراجعة السريعة" },
   { href: "/learn", labelAr: "المسار الرئيسي" },
+  { href: "/oxford-path", labelAr: "مسار أوكسفورد" },
   { href: "/listening", labelAr: "الاستماع" },
   { href: "/podcasts", labelAr: "البودكاست" },
   { href: "/grammar", labelAr: "القواعد" },
@@ -467,7 +468,7 @@ export function computeEventMetricValue(
     case "reviews":
       return Math.max(0, summary.reviewsDone);
     case "stories":
-      return Math.max(0, summary.cartoonScenesDone + summary.levelZeroDone);
+      return Math.max(0, summary.storiesRead ?? (summary.cartoonScenesDone + summary.levelZeroDone));
     case "streak":
       return Math.max(0, summary.streakDays);
     case "checkin":
@@ -1527,9 +1528,24 @@ export function grantEventRewardNow(reward: EventRewardSpec): GrantedRewardSumma
         xpGranted: 0,
       };
     case "cardGreen":
+      addVouchers(amount);
+      grantNirPassCardCharges({ reroll: amount });
+      return {
+        labelAr: formatEventRewardLabel(reward),
+        rewardKind: reward.kind,
+        xpGranted: 0,
+      };
     case "cardRed":
+      addVouchers(amount);
+      grantNirPassCardCharges({ boost: amount });
+      return {
+        labelAr: formatEventRewardLabel(reward),
+        rewardKind: reward.kind,
+        xpGranted: 0,
+      };
     case "cardGold":
       addVouchers(amount);
+      grantNirPassCardCharges({ goldBoost: amount });
       return {
         labelAr: formatEventRewardLabel(reward),
         rewardKind: reward.kind,
@@ -1552,6 +1568,7 @@ export async function joinAppEvent(
     updatedAtMs: Date.now(),
   };
   await persistUserEventProgress(next);
+  emitEventsChange();
   return next;
 }
 
@@ -1568,6 +1585,7 @@ export async function recordEventCheckin(
     updatedAtMs: Date.now(),
   };
   await persistUserEventProgress(next);
+  emitEventsChange();
   return next;
 }
 
@@ -1591,6 +1609,7 @@ export async function claimEventMission(
     updatedAtMs: Date.now(),
   };
   await persistUserEventProgress(next);
+  emitEventsChange();
   return { progress: next, granted };
 }
 
@@ -1625,5 +1644,6 @@ export async function claimEventMilestone(
     updatedAtMs: Date.now(),
   };
   await persistUserEventProgress(next);
+  emitEventsChange();
   return { progress: next, granted };
 }

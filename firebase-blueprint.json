@@ -1177,6 +1177,23 @@
         "eventId", "userId", "joinedAt", "checkins",
         "claimedMissionIds", "claimedMilestoneIds", "earnedEventPoints", "updatedAt"
       ]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Publicly readable developer-managed global configurations for Nir Pass ('nir_pass') and Daily Missions Rewards ('daily_missions').",
+      "type": "object",
+      "properties": {
+        "scheduleMode": { "type": "string", "enum": ["uniform", "weekly_7_days"] },
+        "requiredXpOverride": { "type": ["integer", "null"] },
+        "uniformTaskRewards": { "type": "object" },
+        "uniformMilestones": { "type": "array" },
+        "weeklyDays": { "type": "array" },
+        "publishedForAll": { "type": "boolean" },
+        "updatedAtMs": { "type": "integer" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -1295,6 +1312,10 @@
     "/app_events/{eventId}/progress/{userId}": {
       "schema": { "$ref": "#/entities/AppEventProgress" },
       "description": "Owner-scoped participation progress and claimed missions/milestones for an event."
+    },
+    "/app_config/{docId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Publicly readable global app configs ('nir_pass' and 'daily_missions') writable exclusively by the primary developer admin."
     }
   }
 }

@@ -546,12 +546,12 @@ export function NirPassPage() {
             <button
               type="button"
               onClick={() => {
-                developerGrantPassPoints(600);
-                toast.success("أُضيفت +600 نقطة للمعاينة.");
+                developerGrantPassPoints(1000);
+                toast.success("أُضيفت +1,000 نقطة للمعاينة.");
               }}
               className="rounded-xl border border-[#D4BFA2] bg-[#FCF8EF] px-2.5 py-1.5 text-[11px] font-bold text-[#4A2D18] transition hover:bg-[#EFE4D0]"
             >
-              +600 ن
+              +1,000 ن
             </button>
             <button
               type="button"
@@ -893,10 +893,10 @@ export function NirPassPage() {
             {snapshot.legendVault.maxTierReached && (
               <section className="flex items-center justify-between gap-3 rounded-2xl border border-[#C9944A]/70 bg-[#FBF2DC] px-4 py-3">
                 <div>
-                  <p className="text-[13px] font-black text-[#5C3A0B]">صندوق الأساطير</p>
+                  <p className="text-[13px] font-black text-[#5C3A0B]">صندوق ما بعد ٣٠</p>
                   <p className="text-[11px] font-semibold text-[#8A6126]">
-                    كل {POST_30_VAULT_STEP_POINTS} ن · {snapshot.legendVault.extraPointsIntoNext}/
-                    {POST_30_VAULT_STEP_POINTS}
+                    كل {POST_30_VAULT_STEP_POINTS.toLocaleString("en-US")} ن · {snapshot.legendVault.extraPointsIntoNext.toLocaleString("en-US")}/
+                    {POST_30_VAULT_STEP_POINTS.toLocaleString("en-US")}
                   </p>
                 </div>
                 <button
@@ -1139,7 +1139,6 @@ export function NirPassPage() {
           onClick={() => setLootModal(null)}
         >
           <div
-            dir="rtl"
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-xs rounded-3xl border border-[#D8C2A2] bg-[#FCF8EF] p-5 text-center shadow-xl"
           >
@@ -1172,10 +1171,16 @@ export function NirPassPage() {
                       ? REWARD_ASSETS.keyGolden
                       : lootModal.primaryKind === "normal_keys"
                         ? REWARD_ASSETS.keyNormal
-                        : REWARD_ASSETS.xpBadge
+                        : lootModal.primaryKind === "card_green"
+                          ? REWARD_ASSETS.cardGreen
+                          : lootModal.primaryKind === "card_red"
+                            ? REWARD_ASSETS.cardRed
+                            : lootModal.primaryKind === "card_gold"
+                              ? REWARD_ASSETS.cardGold
+                              : REWARD_ASSETS.xpBadge
                 }
                 alt="الجائزة"
-                className="size-12 object-contain drop-shadow-sm"
+                className="size-14 object-contain drop-shadow-sm"
               />
               <ul className="space-y-1 text-[14px] font-black text-[#3B2518]">
                 {lootModal.items.map((item, i) => (

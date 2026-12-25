@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { readMedProgress } from "./activeSpecialty";
 import { readTotalAccountXp } from "./levelSystem";
 import { readLevelZeroProgress } from "./levelZero";
+import { readOxfordProgress } from "./oxfordData";
 import { getCompletedStages, type LangProgress } from "./path";
 import { readSchoolProgress } from "./schoolProgress";
 import {
@@ -71,6 +72,7 @@ export interface LearningSummary {
   schoolMastered: number;
   reviewsDone: number;
   cartoonScenesDone: number;
+  storiesRead?: number;
 }
 
 function readPathStats(lang: string): {
@@ -162,23 +164,58 @@ export function getLearningSummary(lang = "en"): LearningSummary {
   const streakDays = computeConsecutiveStreak(days);
   const pathStats = readPathStats(lang);
   const medStats = readSpecialtyStats(lang);
+  const ox = readOxfordProgress(lang);
   const lz = readLevelZeroProgress(lang);
   const school = readSchoolProgress(lang);
   const reviewsDone = readReviewedCount(lang);
   const cartoonScenesDone = readCartoonScenesDone(lang);
   const accountXp = readTotalAccountXp();
 
+  const oxUnitsCount = Object.keys(ox.completedUnits ?? {}).length;
+  const oxReviewsCount = Object.keys(ox.completedReviews ?? {}).length;
+  const oxStoriesCount = Object.keys(ox.completedStories ?? {}).length;
+  const oxStagesCount = oxUnitsCount + oxReviewsCount;
+  const oxStars =
+    Object.values(ox.completedUnits ?? {}).reduce(
+      (sum, item) => sum + (Number(item?.stars) || 0),
+      0,
+    ) +
+    Object.values(ox.completedReviews ?? {}).reduce(
+      (sum, item) => sum + (Number(item?.stars) || 0),
+      0,
+    );
+
   const lzStars = Object.values(lz.stars ?? {}).reduce((sum, v) => sum + (Number(v) || 0), 0);
   const wordsLearned =
     pathStats.completedStages * 20 +
     medStats.stages * 20 +
+    oxUnitsCount * 5 +
     (lz.masteredWords?.length ?? 0) +
     reviewsDone;
 
   const schoolDone = school.masteredIds.length + school.understoodIds.length;
-  const completedStages = pathStats.completedStages + medStats.stages;
+  const completedStages = pathStats.completedStages + medStats.stages + oxStagesCount;
+  let goalsStories = 0;
+  try {
+    const rawGoals = JSON.parse(localStorage.getItem("nearfa-goals-progress-v1") ?? "{}") as Record<
+      string,
+      { lang?: string; stories?: number }
+    >;
+    if (rawGoals && typeof rawGoals === "object") {
+      for (const rec of Object.values(rawGoals)) {
+        if (rec && (rec.lang || "en") === lang) {
+          goalsStories += Math.max(0, Number(rec.stories) || 0);
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const storiesRead =
+    oxStoriesCount + goalsStories + lz.completedIds.length + cartoonScenesDone;
   const completedTasks =
     completedStages +
+    oxStoriesCount +
     lz.completedIds.length +
     school.masteredIds.length +
     reviewsDone +
@@ -191,12 +228,13 @@ export function getLearningSummary(lang = "en"): LearningSummary {
     completedStages,
     completedTasks,
     specialtyStages: medStats.stages,
-    totalStars: pathStats.stars + medStats.stars + lzStars,
-    xp: Math.max(pathStats.xp, accountXp),
+    totalStars: pathStats.stars + medStats.stars + lzStars + oxStars,
+    xp: Math.max(pathStats.xp, accountXp, ox.xp),
     levelZeroDone: lz.completedIds.length,
     schoolMastered: schoolDone,
     reviewsDone,
     cartoonScenesDone,
+    storiesRead,
   };
 }
 
@@ -553,17 +591,21 @@ export function useAchievements(lang = "en") {
     const sync = () => setSummary(getLearningSummary(lang));
     sync();
     window.addEventListener("lugha-sync", sync);
+    window.addEventListener("lugha-oxford-change", sync);
     window.addEventListener(ACTIVITY_EVENT, sync);
     window.addEventListener("lugha-school-progress-change", sync);
     window.addEventListener("lugha-review-sync", sync);
     window.addEventListener("nearfa-xp-level-change", sync);
+    window.addEventListener("nearfa-goals-change", sync);
     window.addEventListener("storage", sync);
     return () => {
       window.removeEventListener("lugha-sync", sync);
+      window.removeEventListener("lugha-oxford-change", sync);
       window.removeEventListener(ACTIVITY_EVENT, sync);
       window.removeEventListener("lugha-school-progress-change", sync);
       window.removeEventListener("lugha-review-sync", sync);
       window.removeEventListener("nearfa-xp-level-change", sync);
+      window.removeEventListener("nearfa-goals-change", sync);
       window.removeEventListener("storage", sync);
     };
   }, [lang]);

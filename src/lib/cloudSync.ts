@@ -2346,7 +2346,7 @@ function collectLocalAccountProfile(fbUid: string, syncCode?: string | null): Co
   }
 
   const cust = readCustomizationState();
-  const fontScale = Math.round(Math.min(1.25, Math.max(0.85, cust.fontScale)) * 100) / 100;
+  const fontScale = Math.round(Math.min(1.35, Math.max(0.8, cust.fontScale)) * 100) / 100;
   const wallpaperDim = Math.round(Math.min(0.85, Math.max(0.15, cust.wallpaper.dim)) * 100) / 100;
   const wallpaperBlur = Boolean(cust.wallpaper.blur);
   const homeLayout = cust.homeLayout;
@@ -2390,7 +2390,7 @@ function buildAccountProfilePayload(
     nameCustom: Boolean(profile.nameCustom),
     avatarCustom: Boolean(profile.avatarCustom),
     emailCustom: Boolean(profile.emailCustom),
-    fontScale: Math.round(Math.min(1.3, Math.max(0.8, Number(profile.fontScale) || 1)) * 100) / 100,
+    fontScale: Math.round(Math.min(1.35, Math.max(0.8, Number(profile.fontScale) || 1)) * 100) / 100,
     wallpaperDim: Math.round(Math.min(0.9, Math.max(0.1, Number(profile.wallpaperDim) || 0.45)) * 100) / 100,
     wallpaperBlur: Boolean(profile.wallpaperBlur),
     profileUpdatedAt: Math.max(0, Math.floor(Number(profile.profileUpdatedAt) || Date.now())),

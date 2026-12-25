@@ -445,8 +445,7 @@ export function DevNirPassPage() {
 
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { l: "7 أيام", d: 6 },
-                    { l: "14 يوماً", d: 13 },
+                    { l: "موسم الإطلاق (39 يوماً)", d: 38 },
                     { l: "28 يوماً", d: 27 },
                     { l: "شهر (30 يوماً)", d: 29 },
                     { l: "شهرين (60 يوماً)", d: 59 },
@@ -616,21 +615,21 @@ export function DevNirPassPage() {
                 "تتكرر يومياً طوال فترة الموسم",
                 "customDailyMissions",
                 "cd",
-                40,
+                180,
               )}
               {renderMissionGroupEditor(
                 "المهام الأسبوعية الإضافية",
                 "تظهر ضمن مهام الأسبوع بنقاط أكبر",
                 "customWeeklyMissions",
                 "cw",
-                200,
+                1200,
               )}
               {renderMissionGroupEditor(
                 "المهام الخاصة والموسمية",
                 "تحديات خاصة للموسم الحالي",
                 "customSpecialMissions",
                 "cs",
-                300,
+                1200,
               )}
             </div>
           )}

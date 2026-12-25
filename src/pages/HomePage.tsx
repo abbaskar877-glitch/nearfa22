@@ -84,7 +84,6 @@ import {
   isRuleUnlockedWithOverrides,
   useUserFeatureOverrides,
 } from "../lib/levelUnlocks";
-import { useStageKeys } from "../lib/stageKeys";
 import {
   DEFAULT_MEDICAL_SPECIALTIES,
   getLocalizedDomainLabel,
@@ -115,7 +114,11 @@ import {
   usePrefs,
 } from "../lib/prefs";
 import { medicalSpecialtiesQuery, podcastsListQuery, storiesQuery } from "../lib/queries";
-import { formatLeaderboardHours, useRealStudyTrackerState } from "../lib/realStudyTracker";
+import {
+  formatLeaderboardHours,
+  useRealStudyMinuteSummary,
+  useRealStudyTrackerState,
+} from "../lib/realStudyTracker";
 import { useReviewStore, useTodayStudiedStore } from "../lib/reviewStore";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { useActiveSpecialty } from "../lib/activeSpecialty";
@@ -175,14 +178,13 @@ export function HomePage() {
     const rule = getFeatureRuleForPath(to);
     return !isRuleUnlockedWithOverrides(rule?.id ?? null, accountLevel, rule?.requiredLevel ?? 1, featureOverrides);
   };
-  const stageKeys = useStageKeys(prefs.active);
   const langInfo = getLangInfo(prefs.active);
   const uiLangInfo = getUiLangInfo(prefs.uiLang);
   const { progress } = usePathProgress(prefs.active);
   const { dueCount, totalCount } = useReviewStore(prefs.active);
   const { todayTotalCount, todayUnreviewedCount } = useTodayStudiedStore(prefs.active);
   const placementResult = usePlacementResult(prefs.active);
-  const studyTracker = useRealStudyTrackerState();
+  const studyTracker = useRealStudyMinuteSummary();
   const appStats = useAppUserStats();
   const { customization } = useCustomization();
   const [activeTab, setActiveTab] = useState<HomeTabId>("stories");
@@ -220,12 +222,12 @@ export function HomePage() {
   const started = progress.next > 0;
   const completedStages = getCompletedStages(progress);
   const learnedWordsCount = completedStages.length * 10;
-  const todayMinutes = Math.floor(Math.max(0, studyTracker.todayActiveSeconds) / 60);
+  const todayMinutes = studyTracker.todayMinutes;
   const hasWallpaper = Boolean(customization.wallpaper.dataUrl);
   const goals = useGoals(prefs.active);
   const activityStreak = useMemo(
     () => computeConsecutiveStreak(readActivityDays(prefs.active)),
-    [prefs.active, studyTracker.todayActiveSeconds],
+    [prefs.active],
   );
 
   const userPathLevel = Math.max(0, Math.min(5, nodeInfo.level));
@@ -1290,8 +1292,6 @@ export function HomePage() {
 
         {activeTab === "top300" && (
           <Top300HomeCard
-            todayActiveSeconds={studyTracker.todayActiveSeconds}
-            isRegisteredUser={studyTracker.isRegisteredUser}
             globalDailyUsageSeconds={appStats.dailyUsageSeconds}
             showGlobalUsage={isDev}
             onGoogleSignIn={signInWithGoogle}
@@ -1664,11 +1664,13 @@ export function HomePage() {
               onMouseEnter={() => prefetchRoute("/nir-pass")}
               onTouchStart={() => prefetchRoute("/nir-pass")}
               aria-label="الموسم الأول - نير باس المجاني"
-              className="group relative block overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 hover:border-[#E5CB8A] active:scale-[0.985]"
+              className="group relative block min-h-[124px] overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 hover:border-[#E5CB8A] active:scale-[0.985]"
             >
               <img
                 src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
                 alt="الموسم الأول - نير باس المجاني"
+                decoding="async"
+                fetchPriority="high"
                 className="block h-auto w-full transition-transform duration-200 group-hover:scale-[1.01]"
               />
               {(nirPass.currentTier > 0 || nirPass.claimableCount > 0) && (
@@ -1688,11 +1690,13 @@ export function HomePage() {
               type="button"
               onClick={() => setNirComingSoonOpen(true)}
               aria-label="الموسم الأول - نير باس المجاني (قريباً)"
-              className="group relative block w-full overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] text-start shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 active:scale-[0.985]"
+              className="group relative block min-h-[124px] w-full overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] text-start shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 active:scale-[0.985]"
             >
               <img
                 src={assetUrl("/assets/aistudio/1797797604019_99c51323.jpg")}
                 alt="الموسم الأول - نير باس المجاني"
+                decoding="async"
+                fetchPriority="high"
                 className="block h-auto w-full"
               />
               <span className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-full border border-[#F1CFA0]/75 bg-[#2A180E]/90 px-2.5 py-1 text-[10.5px] font-extrabold text-[#F4D3A3]">
@@ -4571,18 +4575,15 @@ function SpecialtiesShowcase({
 }
 
 function Top300HomeCard({
-  todayActiveSeconds,
-  isRegisteredUser,
   globalDailyUsageSeconds,
   showGlobalUsage = false,
   onGoogleSignIn,
 }: {
-  todayActiveSeconds: number;
-  isRegisteredUser: boolean;
   globalDailyUsageSeconds: number | null;
   showGlobalUsage?: boolean;
   onGoogleSignIn: () => Promise<string | null>;
 }) {
+  const { todayActiveSeconds, isRegisteredUser } = useRealStudyTrackerState();
   const [busy, setBusy] = useState(false);
 
   return (
