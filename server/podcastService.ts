@@ -636,6 +636,25 @@ const seedById = new Map<string, PodcastTopicSeed>(
 
 const episodeMemoryCache = new Map<string, PodcastEpisodeFull>();
 
+function isEpisodeSubstantiallyUntranslated(
+  baseEpisode: PodcastEpisodeFull,
+  candidate: PodcastEpisodeFull | null | undefined,
+): boolean {
+  if (!candidate || !Array.isArray(candidate.lines) || candidate.lines.length === 0) {
+    return true;
+  }
+  const total = Math.min(baseEpisode.lines.length, candidate.lines.length);
+  if (total === 0) return true;
+  let sameCount = 0;
+  for (let i = 0; i < total; i++) {
+    const a = (baseEpisode.lines[i]?.text || "").trim().toLowerCase();
+    const b = (candidate.lines[i]?.text || "").trim().toLowerCase();
+    if (a && a === b) sameCount++;
+  }
+  // If >= 70% of dialogue lines stayed identical to English, translation failed
+  return sameCount / total >= 0.7;
+}
+
 async function localizeEpisodeToTargetLang(
   baseEpisode: PodcastEpisodeFull,
   rawLang: string,
@@ -647,7 +666,12 @@ async function localizeEpisodeToTargetLang(
 
   const memKey = `${norm}:${baseEpisode.id}`;
   const mem = episodeMemoryCache.get(memKey);
-  if (mem) return mem;
+  if (mem) {
+    if (!isEpisodeSubstantiallyUntranslated(baseEpisode, mem)) {
+      return mem;
+    }
+    episodeMemoryCache.delete(memKey);
+  }
 
   const diskFile = cachePath(norm, "podcasts", `${baseEpisode.id}.json`);
   const onDisk = readJsonFile<PodcastEpisodeFull>(diskFile);
@@ -658,16 +682,30 @@ async function localizeEpisodeToTargetLang(
         (l) => /[\u3040-\u30ff\u4e00-\u9faf]/.test(l.pron || "") || l.text.includes("殴"),
       ),
     );
-  if (onDisk && Array.isArray(onDisk.lines) && onDisk.lines.length > 0 && !staleJapaneseCache) {
+  const staleUntranslatedCache =
+    Boolean(onDisk) && isEpisodeSubstantiallyUntranslated(baseEpisode, onDisk);
+  if (
+    onDisk &&
+    Array.isArray(onDisk.lines) &&
+    onDisk.lines.length > 0 &&
+    !staleJapaneseCache &&
+    !staleUntranslatedCache
+  ) {
     episodeMemoryCache.set(memKey, onDisk);
     return onDisk;
   }
 
   const uniqueTexts = new Set<string>();
-  uniqueTexts.add(baseEpisode.title);
-  for (const ch of baseEpisode.chapters) uniqueTexts.add(ch.titleEn);
-  for (const l of baseEpisode.lines) uniqueTexts.add(l.text);
-  for (const v of baseEpisode.vocabHighlights) uniqueTexts.add(v.term);
+  if (baseEpisode.title.trim()) uniqueTexts.add(baseEpisode.title.trim());
+  for (const ch of baseEpisode.chapters) {
+    if (ch.titleEn.trim()) uniqueTexts.add(ch.titleEn.trim());
+  }
+  for (const l of baseEpisode.lines) {
+    if (l.text.trim()) uniqueTexts.add(l.text.trim());
+  }
+  for (const v of baseEpisode.vocabHighlights) {
+    if (v.term.trim()) uniqueTexts.add(v.term.trim());
+  }
 
   const translatedMap = await translateUniqueStrings([...uniqueTexts], norm);
 
@@ -725,8 +763,10 @@ async function localizeEpisodeToTargetLang(
     vocabHighlights: localizedHighlights,
   };
 
-  writeJsonFile(diskFile, localized);
-  episodeMemoryCache.set(memKey, localized);
+  if (!isEpisodeSubstantiallyUntranslated(baseEpisode, localized)) {
+    writeJsonFile(diskFile, localized);
+    episodeMemoryCache.set(memKey, localized);
+  }
   return localized;
 }
 
@@ -887,22 +927,37 @@ export async function getPodcastsListResponse(opts: {
 
   let filtered = ALL_TOPIC_SEEDS.map((seed) => buildSummaryFromSeed(seed, british));
 
-  const normLang = normalizeTargetLang(lang);
-  if (isTargetForeignLang(normLang)) {
-    const titleList = filtered.map((e) => e.title);
-    const translatedTitles = await translateUniqueStrings(titleList, normLang);
-    filtered = filtered.map((e) => ({
-      ...e,
-      title: translatedTitles.get(e.title.trim())?.text || e.title,
-    }));
-  }
-
-  filtered = await applyUiLangToSummaryList(filtered, lang, uiLang);
-
   if (levelFilter !== -1) {
     filtered = filtered.filter((e) => e.level === levelFilter);
   }
-  if (search) {
+
+  const normLang = normalizeTargetLang(lang);
+  const start = page * pageSize;
+
+  let items: PodcastEpisodeSummary[];
+  let total: number;
+
+  if (!search) {
+    total = filtered.length;
+    items = filtered.slice(start, start + pageSize);
+    if (isTargetForeignLang(normLang) && items.length > 0) {
+      const titleList = items.map((e) => e.title.trim()).filter(Boolean);
+      const translatedTitles = await translateUniqueStrings(titleList, normLang);
+      items = items.map((e) => ({
+        ...e,
+        title: translatedTitles.get(e.title.trim())?.text || e.title,
+      }));
+    }
+    items = await applyUiLangToSummaryList(items, lang, uiLang);
+  } else {
+    if (isTargetForeignLang(normLang) && filtered.length > 0) {
+      const titleList = filtered.map((e) => e.title.trim()).filter(Boolean);
+      const translatedTitles = await translateUniqueStrings(titleList, normLang);
+      filtered = filtered.map((e) => ({
+        ...e,
+        title: translatedTitles.get(e.title.trim())?.text || e.title,
+      }));
+    }
     filtered = filtered.filter(
       (e) =>
         e.title.toLowerCase().includes(search) ||
@@ -911,11 +966,10 @@ export async function getPodcastsListResponse(opts: {
         e.topicTagAr.toLowerCase().includes(search) ||
         e.cefrCode.toLowerCase().includes(search),
     );
+    total = filtered.length;
+    items = filtered.slice(start, start + pageSize);
+    items = await applyUiLangToSummaryList(items, lang, uiLang);
   }
-
-  const total = filtered.length;
-  const start = page * pageSize;
-  const items = filtered.slice(start, start + pageSize);
 
   return {
     items,

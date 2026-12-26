@@ -453,7 +453,7 @@ async function loadLangOxfordStoriesMap(
 
 const STATIC_TR_MEM = new Map<string, Map<string, string>>();
 const STATIC_TR_STORAGE_PREFIX = 'nearfa-static-tr-v1:';
-const STATIC_TR_MAX_CACHE = 400;
+const STATIC_TR_MAX_CACHE = 1200;
 
 function getClientTranslateTargetCode(lang: string): string {
   const clean = lang.trim().toLowerCase().replace(/_/g, '-');
@@ -2842,8 +2842,23 @@ export async function resolveStaticApiFallback(
     }
 
     if (path === '/api/podcasts') {
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       const data = await loadJson<{
-        catalog: { items: Array<{ level?: number; [k: string]: unknown }>; totalEpisodes: number; levelCounts: Record<string, number> };
+        catalog: {
+          items: Array<{
+            id?: string;
+            level?: number;
+            cefrCode?: string;
+            title?: string;
+            arabicTitle?: string;
+            descriptionAr?: string;
+            topicTagAr?: string;
+            [k: string]: unknown;
+          }>;
+          totalEpisodes: number;
+          levelCounts: Record<string, number>;
+        };
       }>(nativeFetch, 'podcasts.json');
       const level = Number(q.get('level') ?? -1);
       const search = (q.get('search') ?? '').trim().toLowerCase();
@@ -2854,8 +2869,48 @@ export async function resolveStaticApiFallback(
         if (!search) return true;
         return JSON.stringify(it).toLowerCase().includes(search);
       });
+      const sliced = filtered.slice(page * pageSize, (page + 1) * pageSize);
+      const needTargetTr = lang !== 'en';
+      const needUiTr = uiBase !== 'ar' && uiBase !== 'en';
+      let items = sliced;
+      if (needTargetTr || uiBase !== 'ar') {
+        const [targetTrans, uiTrans] = await Promise.all([
+          needTargetTr ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+          needUiTr ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+        ]);
+        const enTitles = sliced.map((it) => String(it.title ?? ''));
+        const [tMap, uMap] = await Promise.all([
+          needTargetTr
+            ? resolveExactOrBatchMap(enTitles, lang, targetTrans)
+            : Promise.resolve(new Map<string, [string, string]>()),
+          needUiTr
+            ? resolveExactOrBatchMap(enTitles, uiBase, uiTrans)
+            : Promise.resolve(new Map<string, [string, string]>()),
+        ]);
+        items = sliced.map((it) => {
+          const enTitle = String(it.title ?? '');
+          const cleanKey = enTitle.trim();
+          const nextTitle = needTargetTr ? tMap.get(cleanKey)?.[0] || enTitle : enTitle;
+          if (uiBase === 'ar') {
+            return { ...it, title: nextTitle };
+          }
+          const cefrFallback = String(it.cefrCode ?? '');
+          const nextArabicTitle =
+            uiBase === 'en' ? enTitle : uMap.get(cleanKey)?.[0] || enTitle;
+          const descRaw = String(it.descriptionAr ?? '');
+          const tagRaw = String(it.topicTagAr ?? '');
+          const isArabicUi = uiBase === 'fa' || uiBase === 'ur' || uiBase === 'ps';
+          return {
+            ...it,
+            title: nextTitle,
+            arabicTitle: !isArabicUi && /[\u0600-\u06FF]/.test(nextArabicTitle) ? enTitle : nextArabicTitle,
+            descriptionAr: !isArabicUi && /[\u0600-\u06FF]/.test(descRaw) ? enTitle : descRaw,
+            topicTagAr: !isArabicUi && /[\u0600-\u06FF]/.test(tagRaw) ? cefrFallback : tagRaw,
+          };
+        });
+      }
       return jsonResponse({
-        items: filtered.slice(page * pageSize, (page + 1) * pageSize),
+        items,
         total: filtered.length,
         totalEpisodes: data.catalog.totalEpisodes,
         levelCounts: data.catalog.levelCounts,
@@ -2866,12 +2921,125 @@ export async function resolveStaticApiFallback(
     const podMatch = path.match(/^\/api\/podcasts\/([^/]+)$/);
     if (podMatch) {
       const id = decodeURIComponent(podMatch[1]);
-      const data = await loadJson<{ detailsById: Record<string, unknown> }>(
-        nativeFetch,
-        'podcasts.json',
-      );
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      const data = await loadJson<{
+        detailsById: Record<
+          string,
+          {
+            title?: string;
+            arabicTitle?: string;
+            descriptionAr?: string;
+            topicTagAr?: string;
+            cefrCode?: string;
+            chapters?: Array<{ titleEn?: string; titleAr?: string; [k: string]: unknown }>;
+            lines?: Array<{ text?: string; pron?: string; translation?: string; [k: string]: unknown }>;
+            vocabHighlights?: Array<{ term?: string; pron?: string; translation?: string; [k: string]: unknown }>;
+            [k: string]: unknown;
+          }
+        >;
+      }>(nativeFetch, 'podcasts.json');
       const found = data.detailsById[id];
-      return found ? jsonResponse(found) : jsonResponse({ error: 'الحلقة غير موجودة' }, 404);
+      if (!found) return jsonResponse({ error: 'الحلقة غير موجودة' }, 404);
+      const needTargetTr = lang !== 'en';
+      const needUiTr = uiBase !== 'ar' && uiBase !== 'en';
+      if (!needTargetTr && uiBase === 'ar') {
+        return jsonResponse(found);
+      }
+      const [targetTrans, uiTrans] = await Promise.all([
+        needTargetTr ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        needUiTr ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
+      const enPool: string[] = [];
+      if (found.title) enPool.push(found.title);
+      for (const ch of found.chapters ?? []) {
+        if (ch.titleEn) enPool.push(ch.titleEn);
+      }
+      for (const l of found.lines ?? []) {
+        if (l.text) enPool.push(l.text);
+      }
+      for (const v of found.vocabHighlights ?? []) {
+        if (v.term) enPool.push(v.term);
+      }
+      const [tMap, uMap] = await Promise.all([
+        needTargetTr
+          ? resolveExactOrBatchMap(enPool, lang, targetTrans)
+          : Promise.resolve(new Map<string, [string, string]>()),
+        needUiTr
+          ? resolveExactOrBatchMap(enPool, uiBase, uiTrans)
+          : Promise.resolve(new Map<string, [string, string]>()),
+      ]);
+      const isArabicUi = uiBase === 'ar' || uiBase === 'fa' || uiBase === 'ur' || uiBase === 'ps';
+      const pickUi = (enSrc: string, arVal: string): string => {
+        if (uiBase === 'ar') return arVal;
+        if (uiBase === 'en') return enSrc;
+        const mapped = uMap.get(enSrc.trim())?.[0];
+        if (mapped) return mapped;
+        return !isArabicUi && /[\u0600-\u06FF]/.test(arVal) ? enSrc : arVal;
+      };
+      const enTitle = String(found.title ?? '');
+      const nextTitle = needTargetTr ? tMap.get(enTitle.trim())?.[0] || enTitle : enTitle;
+      const descRaw = String(found.descriptionAr ?? '');
+      const tagRaw = String(found.topicTagAr ?? '');
+      const cefrFallback = String(found.cefrCode ?? '');
+      return jsonResponse({
+        ...found,
+        title: nextTitle,
+        arabicTitle: pickUi(enTitle, String(found.arabicTitle ?? '')),
+        descriptionAr:
+          uiBase === 'ar'
+            ? descRaw
+            : !isArabicUi && /[\u0600-\u06FF]/.test(descRaw)
+              ? enTitle
+              : descRaw,
+        topicTagAr:
+          uiBase === 'ar'
+            ? tagRaw
+            : !isArabicUi && /[\u0600-\u06FF]/.test(tagRaw)
+              ? cefrFallback
+              : tagRaw,
+        chapters: (found.chapters ?? []).map((ch) => {
+          const chEn = String(ch.titleEn ?? '');
+          const nextChEn = needTargetTr ? tMap.get(chEn.trim())?.[0] || chEn : chEn;
+          return {
+            ...ch,
+            titleEn: nextChEn,
+            titleAr: pickUi(chEn, String(ch.titleAr ?? '')),
+          };
+        }),
+        lines: (found.lines ?? []).map((l) => {
+          const lineEn = String(l.text ?? '');
+          const tPair = needTargetTr ? tMap.get(lineEn.trim()) : undefined;
+          const nextText = tPair?.[0] || lineEn;
+          const rawPron = needTargetTr
+            ? nextText !== lineEn
+              ? tPair?.[1] || ''
+              : String(l.pron ?? '')
+            : String(l.pron ?? '');
+          return {
+            ...l,
+            text: nextText,
+            pron: localizeClientPhonetic(rawPron, nextText, lang, { uiLang: uiBase }),
+            translation: pickUi(lineEn, String(l.translation ?? '')),
+          };
+        }),
+        vocabHighlights: (found.vocabHighlights ?? []).map((v) => {
+          const termEn = String(v.term ?? '');
+          const tPair = needTargetTr ? tMap.get(termEn.trim()) : undefined;
+          const nextTerm = tPair?.[0] || termEn;
+          const rawPron = needTargetTr
+            ? nextTerm !== termEn
+              ? tPair?.[1] || ''
+              : String(v.pron ?? '')
+            : String(v.pron ?? '');
+          return {
+            ...v,
+            term: nextTerm,
+            pron: localizeClientPhonetic(rawPron, nextTerm, lang, { uiLang: uiBase }),
+            translation: pickUi(termEn, String(v.translation ?? '')),
+          };
+        }),
+      });
     }
 
     // ── Events, Cosmetics, Real Cartoons Languages ────────────────────────────
