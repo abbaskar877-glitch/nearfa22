@@ -1046,30 +1046,37 @@ export async function synthesizeWithGoogleTranslateTts(
   const job = (async (): Promise<TtsAudioResult> => {
     const buffers: Buffer[] = [];
     for (const chunk of chunks) {
-      const url = new URL("https://translate.google.com/translate_tts");
-      url.searchParams.set("ie", "UTF-8");
-      url.searchParams.set("client", "tw-ob");
-      url.searchParams.set("tl", tl);
-      url.searchParams.set("q", chunk);
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      try {
-        const resp = await fetch(url.toString(), {
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-            Accept: "audio/mpeg,audio/*;q=0.9,*/*;q=0.8",
-          },
-          signal: controller.signal,
-        });
-        if (!resp.ok) throw new Error(`GTTS HTTP ${resp.status}`);
-        const arr = await resp.arrayBuffer();
-        if (arr.byteLength < 128) throw new Error("GTTS empty audio");
-        buffers.push(Buffer.from(arr));
-      } finally {
-        clearTimeout(timer);
+      const endpoints = [
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`,
+        `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`,
+      ];
+      let chunkBuffer: Buffer | null = null;
+      for (const endpoint of endpoints) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        try {
+          const resp = await fetch(endpoint, {
+            headers: {
+              "User-Agent":
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+              Accept: "audio/mpeg,audio/*;q=0.9,*/*;q=0.8",
+            },
+            signal: controller.signal,
+          });
+          if (!resp.ok) continue;
+          const arr = await resp.arrayBuffer();
+          if (arr.byteLength >= 128) {
+            chunkBuffer = Buffer.from(arr);
+            break;
+          }
+        } catch {
+          // try next endpoint
+        } finally {
+          clearTimeout(timer);
+        }
       }
+      if (!chunkBuffer) throw new Error("GTTS unavailable");
+      buffers.push(chunkBuffer);
     }
 
     const result: TtsAudioResult = {

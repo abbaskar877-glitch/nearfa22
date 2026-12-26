@@ -4155,6 +4155,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     const text = String(req.query.q ?? req.query.text ?? "").trim();
     const lang = String(req.query.tl ?? req.query.lang ?? "en");
     const rate = Number(req.query.rate ?? 1.0);
@@ -4206,6 +4207,7 @@ async function startServer() {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     const text = String(req.query.q ?? req.query.text ?? "").trim().slice(0, 240);
     const rawLang = String(req.query.tl ?? req.query.lang ?? "en").trim().toLowerCase().replace(/_/g, "-");
     if (!text) {
