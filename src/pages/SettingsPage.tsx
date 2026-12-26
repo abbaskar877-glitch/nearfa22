@@ -911,7 +911,11 @@ export function SettingsPage() {
               {signingOut ? <LoaderCircle className="animate-spin" /> : <LogOut />}
             </IconBox>
             <span className="flex-1 text-[13px] font-medium">
-              {signingOut ? "جارٍ تسجيل الخروج..." : "تسجيل الخروج"}
+              {user.id === "guest"
+                ? "تسجيل الدخول / إنشاء حساب"
+                : signingOut
+                  ? "جارٍ تسجيل الخروج..."
+                  : "تسجيل الخروج"}
             </span>
           </button>
         )}

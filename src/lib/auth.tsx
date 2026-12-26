@@ -149,9 +149,9 @@ function mapEmailAuthError(code: string): string {
     case "auth/wrong-password":
       return "كلمة المرور غير مطابقة لهذا البريد. تحقق منها أو اضغط «نسيت كلمة المرور؟» لتعيين كلمة جديدة.";
     case "auth/invalid-credential":
-      return "تعذّر التحقق من البريد وكلمة المرور (قد تكون كلمة المرور غير مطابقة، أو الحساب مسجّل عبر Google، أو لم يُنشأ بعد).";
+      return "تعذّر الدخول بهذه البيانات: قد تكون كلمة المرور غير مطابقة، أو أن البريد مسجّل عبر Google ولا يملك كلمة مرور خاصة بالتطبيق. اضغط «المتابعة بحساب Google» أو «تعيين / استعادة كلمة المرور».";
     case "auth/email-already-in-use":
-      return "هذا البريد الإلكتروني مسجّل مسبقاً في النظام! ادخل به عبر Google أو أرسل رابط تعيين كلمة المرور لبريدك.";
+      return "هذا البريد الإلكتروني مسجّل مسبقاً (غالباً عبر Google أو بكلمة مرور أخرى). اضغط «المتابعة بحساب Google» أو أرسل رابط تعيين كلمة مرور جديدة لبريدك.";
     case "auth/weak-password":
       return "كلمة المرور قصيرة؛ استخدم 6 أحرف أو أرقام على الأقل.";
     case "auth/too-many-requests":
@@ -198,7 +198,7 @@ export interface AuthUser {
   id: string;
   email: string;
   phoneNumber?: string;
-  provider?: "google" | "email" | "phone";
+  provider?: "google" | "email" | "phone" | "guest";
   emailCustom?: boolean;
 }
 
@@ -238,6 +238,7 @@ interface AuthContextValue {
     code: string,
     displayName?: string,
   ) => Promise<string | null>;
+  enterWithoutAccount: () => void;
   signOut: () => Promise<void>;
   saveProfile: (input: {
     name: string;
@@ -249,15 +250,42 @@ interface AuthContextValue {
 }
 
 const AUTH_STORAGE_KEY = "lugha-local-auth";
+const SESSION_GUEST_KEY = "nearfa-guest-session-v1";
 const PROFILE_OVERRIDES_KEY = "nearfa-profile-overrides";
 const LAST_GOOGLE_UID_KEY = "nearfa-last-google-uid";
 const PROFILE_UPDATED_AT_KEY = "nearfa-profile-updated-at";
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function isGuestSessionFlagged(): boolean {
+  try {
+    return typeof sessionStorage !== "undefined" && sessionStorage.getItem(SESSION_GUEST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setGuestSessionFlagged(active: boolean) {
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    if (active) sessionStorage.setItem(SESSION_GUEST_KEY, "1");
+    else sessionStorage.removeItem(SESSION_GUEST_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function readStoredAuth(): { user: AuthUser | null; profile: UserProfile | null } {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (!raw) return { user: null, profile: null };
+    if (!raw) {
+      if (isGuestSessionFlagged()) {
+        return {
+          user: { id: "guest", email: "", provider: "guest" },
+          profile: { name: "زائر nearfa" },
+        };
+      }
+      return { user: null, profile: null };
+    }
     const parsed = JSON.parse(raw);
     return {
       user: parsed.user ?? null,
@@ -361,13 +389,17 @@ function mergeFirebaseUser(
   const hasPasswordProvider = fbUser.providerData.some((p) => p?.providerId === "password");
   const hasGoogleProvider = fbUser.providerData.some((p) => p?.providerId === "google.com");
 
+  const fallbackProvider =
+    sameExistingUser?.user?.provider && sameExistingUser.user.provider !== "guest"
+      ? sameExistingUser.user.provider
+      : "email";
   const resolvedProvider: "google" | "email" | "phone" = hasGoogleProvider
     ? "google"
     : hasPasswordProvider
       ? "email"
       : hasPhoneProvider
         ? "phone"
-        : sameExistingUser?.user?.provider ?? "email";
+        : fallbackProvider;
 
   const nextUser: AuthUser = {
     id: fbUser.uid,
@@ -481,7 +513,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const initialStored = readStoredAuth();
   const hasValidStored = Boolean(
     initialStored.user &&
-      initialStored.user.id !== "guest" &&
       initialStored.user.id !== "learner@nearfa.app" &&
       initialStored.user.id !== "learner.google@gmail.com",
   );
@@ -496,6 +527,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
   const commitFirebaseUser = useCallback((fbUser: FirebaseUser, preferredName?: string) => {
+    setGuestSessionFlagged(false);
     const { nextUser, nextProfile } = mergeFirebaseUser(fbUser, preferredName);
     setUser(nextUser);
     setProfile(nextProfile);
@@ -617,6 +649,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const currentStored = readStoredAuth();
           if (
             currentStored.user &&
+            currentStored.user.id !== "guest" &&
             !/^u_[a-zA-Z0-9_-]{8,78}$/.test(currentStored.user.id)
           ) {
             writeStoredAuth(null, null);
@@ -750,6 +783,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       token: string;
       expiresAt?: number;
     }) => {
+      setGuestSessionFlagged(false);
       try {
         localStorage.setItem(QUICK_UID_KEY, data.uid);
       } catch {
@@ -917,7 +951,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (lastFirebaseCode === "auth/invalid-credential") {
-        return "تعذّر التحقق من البريد وكلمة المرور: قد تكون كلمة المرور غير مطابقة، أو الحساب مسجّل عبر Google، أو لم يتم إنشاؤه بعد.";
+        return "تعذّر الدخول بهذه البيانات: قد تكون كلمة المرور غير مطابقة، أو أن البريد مسجّل عبر Google ولا يملك كلمة مرور خاصة بالتطبيق. اضغط «المتابعة بحساب Google» أو «تعيين / استعادة كلمة المرور».";
       }
 
       if (!auth) {
@@ -1048,7 +1082,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (firebaseCode === "auth/email-already-in-use") {
-        return "هذا البريد الإلكتروني مسجّل مسبقاً! إذا كنت دخلت به عبر Google اضغط «المتابعة بحساب Google» بالأسفل، أو اضغط «إرسال رابط تعيين كلمة المرور» لتعيين كلمة مرور جديدة والدخول فوراً.";
+        return "هذا البريد الإلكتروني مسجّل مسبقاً (غالباً عبر Google أو بكلمة مرور أخرى). اضغط «المتابعة بحساب Google» بالأسفل، أو اضغط «تعيين / استعادة كلمة المرور» للدخول بكلمة مرور.";
       }
 
       if (!auth) {
@@ -1160,21 +1194,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [clearRecaptcha, commitFirebaseUser],
   );
 
+  const enterWithoutAccount = useCallback(() => {
+    setGuestSessionFlagged(true);
+    writeStoredAuth(null, null);
+    const guestUser: AuthUser = { id: "guest", email: "", provider: "guest" };
+    const guestProfile: UserProfile = { name: "زائر nearfa" };
+    setUser(guestUser);
+    setProfile(guestProfile);
+    setReady(true);
+    emitAuthChanged();
+  }, []);
+
   const signOut = useCallback(async () => {
     signingOutRef.current = true;
+    setGuestSessionFlagged(false);
     clearRecaptcha("nearfa-phone-recaptcha");
     try {
       cancelPendingCloudSyncAndBumpEpoch();
 
-      if (auth.currentUser) {
+      if (auth?.currentUser) {
         await flushCloudProgressBeforeSignOut(1500).catch(() => {});
       }
 
       try {
-        await Promise.race([
-          fbSignOut(auth),
-          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
-        ]);
+        if (auth) {
+          await Promise.race([
+            fbSignOut(auth),
+            new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+          ]);
+        }
       } catch {
         // ignore
       }
@@ -1339,6 +1387,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         sendPasswordReset,
         startPhoneAuth,
         confirmPhoneAuthCode,
+        enterWithoutAccount,
         signOut,
         saveProfile,
       }}

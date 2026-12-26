@@ -54,6 +54,7 @@ const LazyNiCompanion = lazyWithRetry(() =>
 );
 
 function hasCompletedOnboardingFast(uid: string): boolean {
+  if (uid === "guest") return true;
   try {
     const raw = localStorage.getItem(`nearfa-onboarding-v1:${uid}`);
     if (!raw) return false;

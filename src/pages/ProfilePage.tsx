@@ -451,7 +451,7 @@ export function ProfilePage() {
               </div>
             </div>
 
-            {!user && ready && (
+            {(!user || user.id === "guest") && ready && (
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
@@ -461,12 +461,12 @@ export function ProfilePage() {
                     const err = await signInWithGoogle();
                     setAuthBusy(false);
                     if (err) toast.error(err);
-                    else toast.success("تم ربط Google بنجاح");
+                    else toast.success("تم ربط Google وحفظ تقدّمك بنجاح");
                   }}
                   className="h-10 rounded-xl bg-google px-3.5 text-xs font-bold text-google-foreground border border-google-border hover:opacity-95 whitespace-nowrap"
                 >
                   {authBusy ? <LoaderCircle className="size-4 animate-spin" /> : <GoogleMark />}
-                  <span>دخول عبر Google</span>
+                  <span>حفظ التقدّم بحساب Google</span>
                 </Button>
               </div>
             )}

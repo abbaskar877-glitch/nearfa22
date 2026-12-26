@@ -11,9 +11,7 @@ import {
   Lock,
   Mail,
   Search,
-  ShieldCheck,
   User,
-  UserPlus,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,9 +25,6 @@ import {
 import {
   initGoogleIdentityPicker,
   promptGoogleOneTapPicker,
-  readSavedDeviceAccountHints,
-  renderGooglePersonalizedButton,
-  type SavedDeviceGoogleHint,
 } from "../lib/googleGsi";
 import type { NiMood } from "../lib/niCompanion";
 import { usePrefs } from "../lib/prefs";
@@ -69,6 +64,7 @@ export function MandatoryAuthScreen() {
     signInWithEmail,
     signUpWithEmail,
     sendPasswordReset,
+    enterWithoutAccount,
   } = useAuth();
   const [prefs, updatePrefs] = usePrefs();
 
@@ -76,7 +72,6 @@ export function MandatoryAuthScreen() {
   const activeUiInfo = getUiLangInfo(activeUiCode);
   const isEn = activeUiCode === "en" || activeUiCode.startsWith("en-");
   const isRtl = activeUiInfo.dir === "rtl";
-  const isOtherSelected = activeUiCode !== "ar" && !isEn;
 
   const [showLangModal, setShowLangModal] = useState(false);
   const [langQuery, setLangQuery] = useState("");
@@ -89,7 +84,7 @@ export function MandatoryAuthScreen() {
     setLangQuery("");
   };
 
-  const [authMode, setAuthMode] = useState<"signup" | "signin">("signup");
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -101,9 +96,6 @@ export function MandatoryAuthScreen() {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedHost, setCopiedHost] = useState(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-  const [savedHints] = useState<SavedDeviceGoogleHint[]>(() => readSavedDeviceAccountHints());
-  const [gsiReady, setGsiReady] = useState(false);
-  const gsiButtonRef = useRef<HTMLDivElement | null>(null);
   const gsiHandledRef = useRef(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(() => {
@@ -132,6 +124,7 @@ export function MandatoryAuthScreen() {
   const currentHost = typeof window !== "undefined" ? window.location.hostname : "";
   const isUnauthorizedDomainError = Boolean(errorMsg && errorMsg.includes("Authorized domains"));
 
+  // Silently surface native Google One-Tap phone account chooser if available
   useEffect(() => {
     if (inAppInfo.isInApp) return;
     let cancelled = false;
@@ -151,8 +144,8 @@ export function MandatoryAuthScreen() {
               } else {
                 toast.success(
                   isEn
-                    ? "Signed in with Google successfully!"
-                    : "أهلاً بك! تم تسجيل الدخول بحساب Google بنجاح",
+                    ? "Signed in with Google!"
+                    : "تم تسجيل الدخول بحساب Google بنجاح",
                 );
               }
             })
@@ -162,21 +155,12 @@ export function MandatoryAuthScreen() {
         },
       });
       if (!ok || cancelled) return;
-      const box = gsiButtonRef.current;
-      if (box) {
-        const rendered = renderGooglePersonalizedButton(box, {
-          width: box.clientWidth || 350,
-          locale: isEn ? "en" : "ar",
-        });
-        if (rendered) setGsiReady(true);
-      }
-      // Surface on-device Google account chooser sheet automatically if available
       void promptGoogleOneTapPicker();
     })();
     return () => {
       cancelled = true;
     };
-  }, [inAppInfo.isInApp, isEn, savedHints, signInWithGoogleCredential]);
+  }, [inAppInfo.isInApp, isEn, signInWithGoogleCredential]);
 
   const [niMood, setNiMood] = useState<NiMood>("wave");
   const [naMood, setNaMood] = useState<NiMood>("dance");
@@ -193,10 +177,10 @@ export function MandatoryAuthScreen() {
     const initialW = stageRef.current?.clientWidth || 380;
 
     const ni: TopRoamerState = {
-      x: Math.max(54, initialW * 0.24),
-      y: 16,
+      x: Math.max(54, initialW * 0.25),
+      y: 12,
       vx: 0,
-      targetX: Math.max(58, initialW * 0.3),
+      targetX: Math.max(58, initialW * 0.31),
       turnY: 16,
       targetTurnY: 16,
       pauseUntil: performance.now() + 1400,
@@ -205,10 +189,10 @@ export function MandatoryAuthScreen() {
     };
 
     const na: TopRoamerState = {
-      x: Math.min(initialW - 54, initialW * 0.76),
-      y: 18,
+      x: Math.min(initialW - 54, initialW * 0.75),
+      y: 14,
       vx: 0,
-      targetX: Math.min(initialW - 58, initialW * 0.7),
+      targetX: Math.min(initialW - 58, initialW * 0.69),
       turnY: -16,
       targetTurnY: -16,
       pauseUntil: performance.now() + 2000,
@@ -313,14 +297,14 @@ export function MandatoryAuthScreen() {
       const hopOffset =
         now < r.stuntUntil && r.stuntKind === "hop"
           ? -Math.abs(Math.sin(t * 10 + phaseOffset)) * 14
-          : Math.sin(t * 3.1 + phaseOffset) * 3.5;
-      const safeY = Math.max(4, Math.min(22, r.y + hopOffset));
+          : Math.sin(t * 3.1 + phaseOffset) * 3;
+      const safeY = Math.max(2, Math.min(18, r.y + hopOffset));
       const tiltZ = Math.max(-7, Math.min(7, r.vx * 0.08));
       const depthScale = 0.96 + Math.sin(t * 1.1 + phaseOffset) * 0.04;
 
       const node = who === "ni" ? niWrapRef.current : naWrapRef.current;
       if (node) {
-        node.style.transform = `translate3d(${(r.x - 38).toFixed(1)}px, ${safeY.toFixed(1)}px, 0) perspective(820px) rotateY(${r.turnY.toFixed(1)}deg) rotateZ(${tiltZ.toFixed(1)}deg) scale(${depthScale.toFixed(3)})`;
+        node.style.transform = `translate3d(${(r.x - 34).toFixed(1)}px, ${safeY.toFixed(1)}px, 0) perspective(820px) rotateY(${r.turnY.toFixed(1)}deg) rotateZ(${tiltZ.toFixed(1)}deg) scale(${depthScale.toFixed(3)})`;
       }
 
       return desiredMood;
@@ -381,21 +365,25 @@ export function MandatoryAuthScreen() {
     }
   };
 
-  const handleGoogleSignIn = async (loginHint?: string) => {
+  const handleGoogleSignIn = async () => {
     if (busyGoogle || busySubmit) return;
     setErrorMsg(null);
     setInfoMsg(null);
     setBusyGoogle(true);
     setTemporaryReaction("think", "think");
     try {
-      const err = await signInWithGoogle(loginHint);
+      const err = await signInWithGoogle();
       if (err) {
         setErrorMsg(err);
         setTemporaryReaction("sad", "comfort", 2000);
         toast.error(err);
       } else {
         setTemporaryReaction("celebrate", "celebrate", 2500);
-        toast.success("أهلاً بك! تم تسجيل الدخول بحساب Google الموثّق بنجاح");
+        toast.success(
+          isEn
+            ? "Signed in with Google successfully!"
+            : "تم تسجيل الدخول بحساب Google بنجاح",
+        );
       }
     } finally {
       setBusyGoogle(false);
@@ -420,8 +408,8 @@ export function MandatoryAuthScreen() {
           setTemporaryReaction("celebrate", "celebrate", 2500);
           toast.success(
             isEn
-              ? "Account created! Your progress is now safely synced."
-              : "تم إنشاء حسابك وحفظ تقدّمك في السحابة بنجاح!",
+              ? "Account created! Your progress is now saved."
+              : "تم إنشاء حسابك وحفظ تقدّمك بنجاح",
           );
         }
       } else {
@@ -434,31 +422,9 @@ export function MandatoryAuthScreen() {
           toast.success(
             isEn
               ? "Signed in! Welcome back."
-              : "تم تسجيل الدخول واسترجاع حسابك بنجاح!",
+              : "تم تسجيل الدخول بنجاح",
           );
         }
-      }
-    } finally {
-      setBusySubmit(false);
-    }
-  };
-
-  const handleCreateDirectlyFromSignIn = async () => {
-    if (busySubmit || busyGoogle) return;
-    setErrorMsg(null);
-    setInfoMsg(null);
-    setBusySubmit(true);
-    setAuthMode("signup");
-    try {
-      const err = await signUpWithEmail(fullName, email, password);
-      if (err) {
-        setErrorMsg(err);
-      } else {
-        toast.success(
-          isEn
-            ? "Account created! Welcome to nearfa."
-            : "تم إنشاء حسابك بهذا البريد وحفظ تقدّمك بنجاح!",
-        );
       }
     } finally {
       setBusySubmit(false);
@@ -475,182 +441,152 @@ export function MandatoryAuthScreen() {
       if (err) {
         setErrorMsg(err);
       } else {
-        setInfoMsg("تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني إن كان مسجّلاً بكلمة مرور.");
-        toast.success("تفقد بريدك الإلكتروني لتغيير كلمة المرور");
+        setInfoMsg(
+          isEn
+            ? "A password setup / reset link has been sent to your email. Check your inbox (and Spam)."
+            : "تم إرسال رابط تعيين / استعادة كلمة المرور إلى بريدك الإلكتروني (تفقد البريد الوارد والرسائل غير المرغوب فيها).",
+        );
+        toast.success(isEn ? "Check your email inbox" : "تفقد بريدك الإلكتروني");
       }
     } finally {
       setBusyReset(false);
     }
   };
 
+  const handleGuestContinue = () => {
+    if (busyGoogle || busySubmit) return;
+    enterWithoutAccount();
+  };
+
   return (
     <div
       dir={activeUiInfo.dir}
-      className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-x-hidden bg-[#FAF6EE] px-4 py-6 text-[#3B2518] selection:bg-[#9E6E46]/20"
+      className="relative flex min-h-[100dvh] w-full flex-col items-center justify-center overflow-x-hidden bg-[#FAF6EE] px-4 py-5 text-[#3B2518] selection:bg-[#9E6E46]/20"
       style={{ colorScheme: "light" }}
     >
-      {/* Layered Warm Cream & Espresso Ambient Depth */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div
-          className="absolute -top-36 left-1/2 h-[440px] w-[660px] -translate-x-1/2 rounded-full opacity-70 blur-3xl"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(158,110,70,0.20) 0%, rgba(239,230,213,0.75) 50%, rgba(250,246,238,0) 76%)",
-          }}
-        />
-        <div
-          className="absolute -bottom-44 right-1/4 h-[380px] w-[520px] rounded-full opacity-55 blur-3xl"
-          style={{
-            background:
-              "radial-gradient(circle, rgba(74,50,34,0.12) 0%, rgba(158,110,70,0.08) 50%, rgba(250,246,238,0) 76%)",
-          }}
-        />
-      </div>
-
-      <div className="relative z-10 w-full max-w-[430px]">
-        {/* Top App Language Selector */}
-        <div
-          aria-label={isEn ? "Choose language" : "اختيار اللغة"}
-          className="mb-3 flex flex-wrap items-center justify-center gap-1.5"
-        >
-          <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3]/95 p-1 shadow-[0_8px_22px_-16px_rgba(59,37,24,0.45)] backdrop-blur-xs">
-            <button
-              type="button"
-              data-no-ui-translate="true"
-              onClick={() => handleSelectUiLang("ar")}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition active:scale-95",
-                activeUiCode === "ar"
-                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
-                  : "text-[#5B4030] hover:bg-[#EFE6D5]",
-              )}
-            >
-              <span>🇮🇶</span>
-              <span>العربية</span>
-            </button>
-            <button
-              type="button"
-              data-no-ui-translate="true"
-              onClick={() => handleSelectUiLang("en")}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition active:scale-95",
-                isEn
-                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
-                  : "text-[#5B4030] hover:bg-[#EFE6D5]",
-              )}
-            >
-              <span>🇺🇸</span>
-              <span>English</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowLangModal(true)}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition active:scale-95",
-                isOtherSelected
-                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
-                  : "text-[#5B4030] hover:bg-[#EFE6D5]",
-              )}
-            >
-              {isOtherSelected ? (
-                <span data-no-ui-translate="true" className="inline-flex items-center gap-1">
-                  <span>{activeUiInfo.flag}</span>
-                  <span className="max-w-[96px] truncate">{activeUiInfo.native}</span>
-                </span>
-              ) : (
-                <>
-                  <Globe className="size-3.5" />
-                  <span data-no-ui-translate="true">
-                    {isEn ? "More" : "المزيد"}
-                  </span>
-                </>
-              )}
-              <ChevronDown className="size-3 opacity-80" />
-            </button>
-          </div>
-        </div>
-
-        <header className="mb-1 text-center">
-          <div className="inline-flex items-center gap-2.5">
-            <span className="font-display text-2xl font-extrabold tracking-tight text-[#3B2518]">
-              nearfa
-            </span>
-            <span className="h-4 w-px bg-[#9E6E46]/45" aria-hidden="true" />
-            <span className="text-xs font-semibold text-[#755B4A]">
-              {isEn ? "Learn languages smartly" : "تعلّم اللغات بذكاء"}
-            </span>
-          </div>
+      <div className="relative z-10 w-full max-w-[400px]">
+        {/* Minimal Single-Row Header */}
+        <header className="mb-1 flex items-center justify-between gap-4 px-1">
+          <span className="font-display text-xl font-extrabold tracking-tight text-[#3B2518] whitespace-nowrap">
+            nearfa
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowLangModal(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3 text-xs font-bold text-[#4A3222] transition hover:bg-[#EFE6D5] active:scale-95 whitespace-nowrap"
+          >
+            <Globe className="size-3.5 text-[#8C5E3A]" />
+            <span data-no-ui-translate="true">{activeUiInfo.native}</span>
+            <ChevronDown className="size-3 opacity-75" />
+          </button>
         </header>
 
-        {/* Dedicated Upper Stage for Ni & Na */}
+        {/* Compact Ni & Na Mascot Stage */}
         <div
           ref={stageRef}
           aria-hidden="true"
-          className="pointer-events-none relative mx-auto mb-2 h-[96px] w-full select-none overflow-visible"
+          className="pointer-events-none relative mx-auto mb-1 h-[78px] w-full select-none overflow-visible"
         >
           <div
             ref={niWrapRef}
             onClick={() => stuntTriggerRef.current?.("ni")}
             style={{ transformStyle: "preserve-3d" }}
-            className="pointer-events-auto absolute top-0 left-0 cursor-pointer will-change-transform drop-shadow-[0_10px_16px_rgba(59,37,24,0.20)]"
+            className="pointer-events-auto absolute top-0 left-0 cursor-pointer will-change-transform drop-shadow-[0_8px_14px_rgba(59,37,24,0.18)]"
           >
-            <NiRobot character="ni" mood={niMood} size={76} external3d />
+            <NiRobot character="ni" mood={niMood} size={68} external3d />
           </div>
 
           <div
             ref={naWrapRef}
             onClick={() => stuntTriggerRef.current?.("na")}
             style={{ transformStyle: "preserve-3d" }}
-            className="pointer-events-auto absolute top-0 left-0 cursor-pointer will-change-transform drop-shadow-[0_10px_16px_rgba(59,37,24,0.20)]"
+            className="pointer-events-auto absolute top-0 left-0 cursor-pointer will-change-transform drop-shadow-[0_8px_14px_rgba(59,37,24,0.18)]"
           >
-            <NiRobot character="na" mood={naMood} size={76} external3d />
+            <NiRobot character="na" mood={naMood} size={68} external3d />
           </div>
         </div>
 
-        {/* Clean Warm Cream & Espresso Auth Card — Email Sign Up, Sign In & Google */}
-        <section className="rounded-[28px] border border-[#9E6E46]/40 bg-[#F7F1E3] p-5 sm:p-6 shadow-[0_24px_60px_-28px_rgba(59,37,24,0.32)]">
+        {/* Clean Single-Surface Card */}
+        <section className="rounded-3xl border border-[#9E6E46]/35 bg-[#F7F1E3] p-5 sm:p-6 shadow-[0_18px_44px_-24px_rgba(59,37,24,0.28)]">
           <div className="mb-4 text-center">
-            <h1 className="font-display text-[22px] font-extrabold leading-snug tracking-tight text-[#3B2518]">
-              {authMode === "signup"
+            <h1 className="font-display text-xl font-extrabold tracking-tight text-[#3B2518] text-balance">
+              {authMode === "signin"
                 ? isEn
-                  ? "Create your account"
-                  : "أنشئ حسابك وابدأ التعلّم"
+                  ? "Sign in to nearfa"
+                  : "تسجيل الدخول"
                 : isEn
-                  ? "Sign in to your account"
-                  : "تسجيل الدخول"}
+                  ? "Create your account"
+                  : "إنشاء حساب جديد"}
             </h1>
-            <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#755B4A]">
+            <p className="mt-1 text-xs text-[#755B4A]">
               {isEn
-                ? "Your progress, XP, and vocabulary are synced automatically to the cloud across all your devices."
-                : "تقدّمك ومستواك ونجومك تُحفظ تلقائياً في السحابة وتعود لك على أي جهاز."}
+                ? "Save your XP, missions, and progress across all devices"
+                : "احفظ تقدّمك ومهامك ومستواك على جميع أجهزتك"}
             </p>
           </div>
 
-          {/* Clear Segmented Mode Tabs */}
+          {/* Primary Google Sign-In (Single Clean Button) */}
+          <button
+            type="button"
+            disabled={busyGoogle || busySubmit}
+            onClick={() => void handleGoogleSignIn()}
+            className="flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-4 text-[13px] font-extrabold text-[#3B2518] transition hover:bg-white active:scale-[0.985] disabled:opacity-70"
+          >
+            {busyGoogle ? (
+              <LoaderCircle className="size-4 animate-spin text-[#4A3222]" />
+            ) : (
+              <svg
+                aria-hidden="true"
+                width="17"
+                height="17"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                className="shrink-0"
+              >
+                <path
+                  fill="#4285F4"
+                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                />
+              </svg>
+            )}
+            <span className="whitespace-nowrap">
+              {busyGoogle
+                ? isEn
+                  ? "Opening Google..."
+                  : "جارٍ فتح حسابات Google..."
+                : isEn
+                  ? "Continue with Google"
+                  : "المتابعة بحساب Google"}
+            </span>
+          </button>
+
+          {/* Clean Hairline Divider */}
+          <div className="my-4 flex items-center gap-3">
+            <span className="h-px flex-1 bg-[#9E6E46]/25" aria-hidden="true" />
+            <span className="text-[11px] font-bold text-[#8A735F]">
+              {isEn ? "or with email" : "أو بالبريد الإلكتروني"}
+            </span>
+            <span className="h-px flex-1 bg-[#9E6E46]/25" aria-hidden="true" />
+          </div>
+
+          {/* Segmented Mode Switch */}
           <div
             role="tablist"
-            aria-label={isEn ? "Authentication mode" : "طريقة الدخول"}
-            className="mb-4 grid grid-cols-2 gap-1 rounded-2xl border border-[#9E6E46]/30 bg-[#EFE6D5] p-1"
+            aria-label={isEn ? "Email mode" : "وضع البريد"}
+            className="mb-4 grid grid-cols-2 gap-1 rounded-2xl border border-[#9E6E46]/25 bg-[#EFE6D5] p-1"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === "signup"}
-              onClick={() => {
-                setAuthMode("signup");
-                setErrorMsg(null);
-                setInfoMsg(null);
-              }}
-              className={cn(
-                "inline-flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition",
-                authMode === "signup"
-                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
-                  : "text-[#6E523F] hover:text-[#3B2518]",
-              )}
-            >
-              <UserPlus className="size-3.5" />
-              <span>{isEn ? "Create Account" : "إنشاء حساب جديد"}</span>
-            </button>
             <button
               type="button"
               role="tab"
@@ -661,20 +597,38 @@ export function MandatoryAuthScreen() {
                 setInfoMsg(null);
               }}
               className={cn(
-                "inline-flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition",
+                "flex h-10 items-center justify-center rounded-xl text-xs font-extrabold transition whitespace-nowrap",
                 authMode === "signin"
                   ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
                   : "text-[#6E523F] hover:text-[#3B2518]",
               )}
             >
-              <span>{isEn ? "Sign In" : "لديّ حساب"}</span>
+              {isEn ? "I have an account" : "لديّ حساب"}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "signup"}
+              onClick={() => {
+                setAuthMode("signup");
+                setErrorMsg(null);
+                setInfoMsg(null);
+              }}
+              className={cn(
+                "flex h-10 items-center justify-center rounded-xl text-xs font-extrabold transition whitespace-nowrap",
+                authMode === "signup"
+                  ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs"
+                  : "text-[#6E523F] hover:text-[#3B2518]",
+              )}
+            >
+              {isEn ? "Create account" : "إنشاء حساب جديد"}
             </button>
           </div>
 
           {infoMsg && (
             <div
               role="status"
-              className="mb-4 rounded-2xl border border-[#3E7B58]/35 bg-[#EEF7F1] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#255A3D]"
+              className="mb-3.5 rounded-2xl border border-[#3E7B58]/35 bg-[#EEF7F1] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#255A3D]"
             >
               {infoMsg}
             </div>
@@ -683,225 +637,81 @@ export function MandatoryAuthScreen() {
           {errorMsg && (
             <div
               role="alert"
-              className="mb-4 rounded-2xl border border-[#A63A3A]/35 bg-[#FDF2EF] px-3.5 py-3 text-xs font-medium leading-relaxed text-[#7B2323]"
+              className="mb-3.5 rounded-2xl border border-[#A63A3A]/35 bg-[#FDF2EF] px-3.5 py-3 text-xs font-medium leading-relaxed text-[#7B2323]"
             >
               <p>{errorMsg}</p>
               <div className="mt-2.5 flex flex-wrap gap-2">
-                {(errorMsg.includes("حساب Google") || errorMsg.includes("مسجّل مسبقاً")) && (
+                {(errorMsg.includes("Google") || errorMsg.includes("مسجّل مسبقاً")) && (
                   <button
                     type="button"
                     disabled={busyGoogle}
                     onClick={() => void handleGoogleSignIn()}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95 disabled:opacity-60"
+                    className="inline-flex h-9 items-center rounded-xl bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
                   >
-                    <span>{isEn ? "Continue with Google" : "المتابعة بحساب Google"}</span>
+                    {isEn ? "Continue with Google" : "المتابعة بحساب Google"}
                   </button>
                 )}
-                {(errorMsg.includes("تعيين كلمة المرور") ||
-                  errorMsg.includes("كلمة المرور غير مطابقة") ||
-                  errorMsg.includes("كلمة المرور غير صحيحة") ||
-                  errorMsg.includes("مسجّل مسبقاً") ||
-                  errorMsg.includes("auth/invalid-credential") ||
-                  errorMsg.includes("تعذّر التحقق")) && (
+                {(errorMsg.includes("كلمة المرور") || errorMsg.includes("مسجّل مسبقاً")) && (
                   <button
                     type="button"
                     disabled={busyReset}
                     onClick={() => void handleForgotPassword()}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#9E6E46]/45 bg-white px-3 text-[11px] font-bold text-[#3B2518] transition active:scale-95 disabled:opacity-60"
+                    className="inline-flex h-9 items-center rounded-xl border border-[#9E6E46]/45 bg-white px-3 text-[11px] font-bold text-[#3B2518] transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
                   >
-                    <span>
-                      {busyReset
-                        ? isEn
-                          ? "Sending..."
-                          : "جارٍ الإرسال..."
-                        : isEn
-                          ? "Send password setup / reset link"
-                          : "إرسال رابط تعيين / استعادة كلمة المرور"}
-                    </span>
+                    {busyReset
+                      ? isEn
+                        ? "Sending..."
+                        : "جارٍ الإرسال..."
+                      : isEn
+                        ? "Send password reset link"
+                        : "تعيين / استعادة كلمة المرور"}
                   </button>
                 )}
-                {authMode === "signin" &&
-                  (errorMsg.includes("إنشاء حساب جديد") || errorMsg.includes("لم يتم إنشاؤه بعد")) && (
-                    <button
-                      type="button"
-                      disabled={busySubmit}
-                      onClick={() => void handleCreateDirectlyFromSignIn()}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#7B2323]/25 bg-white px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95 disabled:opacity-60"
-                    >
-                      <span>{isEn ? "Create account with this email" : "إنشاء حساب بهذا البريد"}</span>
-                    </button>
-                  )}
+                {authMode === "signin" && errorMsg.includes("لا يوجد حساب") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("signup");
+                      setErrorMsg(null);
+                    }}
+                    className="inline-flex h-9 items-center rounded-xl border border-[#7B2323]/30 bg-white px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95 whitespace-nowrap"
+                  >
+                    {isEn ? "Create new account" : "إنشاء حساب جديد"}
+                  </button>
+                )}
                 {isUnauthorizedDomainError && currentHost && (
                   <button
                     type="button"
                     onClick={() => void handleCopyText(currentHost, "host")}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#7B2323] px-3 text-[11px] font-bold text-white transition active:scale-95"
+                    className="inline-flex h-9 items-center gap-1 rounded-xl bg-[#7B2323] px-3 text-[11px] font-bold text-white transition active:scale-95 whitespace-nowrap"
                   >
                     {copiedHost ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    <span>
-                      {copiedHost
-                        ? isEn
-                          ? "Copied"
-                          : "تم النسخ"
-                        : isEn
-                          ? `Copy ${currentHost}`
-                          : `نسخ ${currentHost}`}
-                    </span>
+                    <span>{copiedHost ? (isEn ? "Copied" : "تم النسخ") : currentHost}</span>
                   </button>
                 )}
                 {inAppInfo.isInApp && (
                   <button
                     type="button"
                     onClick={() => void handleCopyText(window.location.href, "url")}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#7B2323]/30 bg-white/80 px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95"
+                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#7B2323]/30 bg-white px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95 whitespace-nowrap"
                   >
                     {copiedUrl ? <Check className="size-3" /> : <Copy className="size-3" />}
-                    <span>
-                      {copiedUrl
-                        ? isEn
-                          ? "Copied"
-                          : "تم النسخ"
-                        : isEn
-                          ? "Open in Safari / Chrome"
-                          : "نسخ الرابط لـ Safari / Chrome"}
-                    </span>
+                    <span>{isEn ? "Copy link" : "نسخ الرابط"}</span>
                   </button>
                 )}
               </div>
             </div>
           )}
 
-          {/* Saved Accounts on This Device (1-tap quick picker) */}
-          {savedHints.length > 0 && (
-            <div className="mb-3.5 rounded-2xl border border-[#9E6E46]/30 bg-[#EFE6D5]/75 p-2.5">
-              <p className="mb-2 px-1 text-[11px] font-bold text-[#5B4030]">
-                {isEn ? "Your accounts on this device" : "حساباتك المسجّلة على هذا الجهاز"}
-              </p>
-              <div className="flex flex-col gap-1.5">
-                {savedHints.map((hint) => (
-                  <button
-                    key={hint.email}
-                    type="button"
-                    disabled={busyGoogle || busySubmit}
-                    onClick={() => {
-                      if (hint.provider === "google") {
-                        void handleGoogleSignIn(hint.email);
-                      } else {
-                        setEmail(hint.email);
-                        setAuthMode("signin");
-                        setErrorMsg(null);
-                      }
-                    }}
-                    className="flex items-center justify-between gap-2.5 rounded-xl border border-[#9E6E46]/25 bg-[#FAF6EE] px-3 py-2 text-start transition hover:bg-white active:scale-[0.99]"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      {hint.avatarSrc ? (
-                        <img
-                          src={hint.avatarSrc}
-                          alt=""
-                          className="size-7 shrink-0 rounded-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#4A3222] text-[11px] font-extrabold text-[#FAF6EE]">
-                          {(hint.name || hint.email).slice(0, 1).toUpperCase()}
-                        </span>
-                      )}
-                      <div className="min-w-0">
-                        {hint.name && (
-                          <p className="truncate text-xs font-extrabold text-[#3B2518]">{hint.name}</p>
-                        )}
-                        <p dir="ltr" className="truncate text-[11px] font-medium text-[#755B4A]">
-                          {hint.email}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="shrink-0 rounded-lg bg-[#EFE6D5] px-2 py-0.5 text-[10px] font-extrabold text-[#4A3222]">
-                      {hint.provider === "google"
-                        ? "Google"
-                        : isEn
-                          ? "Fill email"
-                          : "اختيار"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Official Google Identity Personalized Button (auto-surfaces phone's Google accounts) */}
-          {!inAppInfo.isInApp && (
-            <div className={cn("w-full", gsiReady ? "mb-2.5 flex justify-center" : "h-0 overflow-hidden")}>
-              <div ref={gsiButtonRef} className="flex w-full justify-center" />
-            </div>
-          )}
-
-          {/* 1-Tap Google Account Picker Button (no loginHint lock so phone surfaces all Google accounts) */}
-          <button
-            type="button"
-            disabled={busyGoogle || busySubmit}
-            onClick={() => void handleGoogleSignIn()}
-            className="flex h-[48px] w-full items-center justify-center gap-2.5 rounded-2xl border border-[#9E6E46]/45 bg-[#FAF6EE] px-4 text-xs font-extrabold text-[#3B2518] transition hover:bg-[#EFE6D5] active:scale-[0.985] disabled:opacity-70"
-          >
-            {busyGoogle ? (
-              <LoaderCircle className="size-4 animate-spin text-[#4A3222]" />
-            ) : (
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-white shadow-xs">
-                <svg
-                  aria-hidden="true"
-                  width="15"
-                  height="15"
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    fill="#4285F4"
-                    d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                  />
-                </svg>
-              </span>
-            )}
-            <span>
-              {busyGoogle
-                ? isEn
-                  ? "Opening Google accounts..."
-                  : "جارٍ فتح حسابات Google..."
-                : isEn
-                  ? "Continue with Google (Choose account)"
-                  : "المتابعة بحساب Google (اختر من جهازك)"}
-            </span>
-          </button>
-
-          {/* Calm Divider */}
-          <div className="my-4 flex items-center gap-3">
-            <span className="h-px flex-1 bg-[#9E6E46]/25" aria-hidden="true" />
-            <span className="text-[11px] font-bold text-[#8A735F]">
-              {isEn ? "or with email" : "أو بالبريد الإلكتروني"}
-            </span>
-            <span className="h-px flex-1 bg-[#9E6E46]/25" aria-hidden="true" />
-          </div>
-
-          {/* Real Email + Password Form */}
+          {/* Clean Email Form */}
           <form onSubmit={handleEmailAuthSubmit} noValidate method="post" className="space-y-3">
             {authMode === "signup" && (
               <div>
                 <label
                   htmlFor="nearfa-auth-name"
-                  className="mb-1.5 block text-xs font-bold text-[#4A3222]"
+                  className="mb-1 block text-xs font-bold text-[#4A3222]"
                 >
-                  {isEn ? "Your name (optional)" : "الاسم (اختياري)"}
+                  {isEn ? "Name (optional)" : "الاسم (اختياري)"}
                 </label>
                 <div className="relative">
                   <User
@@ -920,7 +730,7 @@ export function MandatoryAuthScreen() {
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder={isEn ? "e.g. Ali Mohammed" : "مثال: علي محمد"}
                     className={cn(
-                      "h-11 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none",
+                      "h-12 w-full rounded-2xl border border-[#9E6E46]/35 bg-[#FAF6EE] text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none",
                       isRtl ? "pr-10 pl-3.5" : "pr-3.5 pl-10",
                     )}
                   />
@@ -931,9 +741,9 @@ export function MandatoryAuthScreen() {
             <div>
               <label
                 htmlFor="nearfa-auth-email"
-                className="mb-1.5 block text-xs font-bold text-[#4A3222]"
+                className="mb-1 block text-xs font-bold text-[#4A3222]"
               >
-                {isEn ? "Email address" : "البريد الإلكتروني"}
+                {isEn ? "Email" : "البريد الإلكتروني"}
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
@@ -950,13 +760,13 @@ export function MandatoryAuthScreen() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@gmail.com"
-                  className="h-11 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-3.5 pl-10 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                  className="h-12 w-full rounded-2xl border border-[#9E6E46]/35 bg-[#FAF6EE] pr-3.5 pl-10 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <div className="mb-1.5 flex items-center justify-between gap-2">
+              <div className="mb-1 flex items-center justify-between gap-2">
                 <label
                   htmlFor="nearfa-auth-password"
                   className="text-xs font-bold text-[#4A3222]"
@@ -975,12 +785,12 @@ export function MandatoryAuthScreen() {
                         ? "Sending..."
                         : "جارٍ الإرسال..."
                       : isEn
-                        ? "Forgot password?"
+                        ? "Forgot / set password?"
                         : "نسيت كلمة المرور؟"}
                   </button>
                 ) : (
-                  <span className="text-[10.5px] font-medium text-[#8A735F]">
-                    {isEn ? "At least 6 characters" : "6 أحرف أو أرقام على الأقل"}
+                  <span className="text-[11px] font-medium text-[#8A735F]">
+                    {isEn ? "6+ characters" : "6 أحرف أو أرقام على الأقل"}
                   </span>
                 )}
               </div>
@@ -996,7 +806,7 @@ export function MandatoryAuthScreen() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="h-11 w-full rounded-2xl border border-[#9E6E46]/40 bg-[#FAF6EE] pr-10 pl-10 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
+                  className="h-12 w-full rounded-2xl border border-[#9E6E46]/35 bg-[#FAF6EE] pr-11 pl-10 text-left text-sm font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -1010,7 +820,7 @@ export function MandatoryAuthScreen() {
                         ? "Show password"
                         : "إظهار كلمة المرور"
                   }
-                  className="absolute top-1/2 right-3 -translate-y-1/2 text-[#755B4A] hover:text-[#3B2518]"
+                  className="absolute top-1/2 right-2 flex size-9 -translate-y-1/2 items-center justify-center rounded-xl text-[#755B4A] hover:text-[#3B2518]"
                 >
                   {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
@@ -1022,10 +832,10 @@ export function MandatoryAuthScreen() {
               disabled={busySubmit || busyGoogle}
               onMouseEnter={() => setTemporaryReaction("happy", "happy")}
               onMouseLeave={releaseReaction}
-              className="mt-1 flex h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-5 text-sm font-extrabold text-[#FAF6EE] shadow-[0_14px_28px_-14px_rgba(59,37,24,0.58)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-70"
+              className="mt-1 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-5 text-sm font-extrabold text-[#FAF6EE] shadow-[0_12px_24px_-12px_rgba(59,37,24,0.55)] transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-70"
             >
               {busySubmit && <LoaderCircle className="size-4 animate-spin text-[#FAF6EE]" />}
-              <span>
+              <span className="whitespace-nowrap">
                 {busySubmit
                   ? authMode === "signup"
                     ? isEn
@@ -1036,8 +846,8 @@ export function MandatoryAuthScreen() {
                       : "جارٍ تسجيل الدخول..."
                   : authMode === "signup"
                     ? isEn
-                      ? "Create Account & Start"
-                      : "إنشاء الحساب والبدء"
+                      ? "Create Account"
+                      : "إنشاء الحساب"
                     : isEn
                       ? "Sign In"
                       : "تسجيل الدخول"}
@@ -1046,48 +856,42 @@ export function MandatoryAuthScreen() {
           </form>
 
           {inAppInfo.isInApp && (
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#9E6E46]/30 bg-[#EFE6D5]/70 px-3 py-2 text-[11px] text-[#5B4030]">
+            <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#9E6E46]/20 pt-3 text-[11px] text-[#5B4030]">
               <span className="inline-flex items-center gap-1.5">
                 <ExternalLink className="size-3.5 shrink-0 text-[#8C5E3A]" />
                 <span>
                   {isEn
-                    ? `${inAppInfo.name} may block Google — email registration works directly or open in Safari/Chrome`
-                    : `داخل ${inAppInfo.name} يعمل التسجيل بالبريد مباشرة أو انسخ الرابط لـ Safari/Chrome`}
+                    ? `${inAppInfo.name} blocks Google popups — use email or copy link for Safari/Chrome`
+                    : `داخل ${inAppInfo.name}: استخدم البريد أو انسخ الرابط لـ Safari/Chrome`}
                 </span>
               </span>
               <button
                 type="button"
                 onClick={() => void handleCopyText(window.location.href, "url")}
-                className="shrink-0 font-extrabold text-[#4A3222] underline"
+                className="shrink-0 font-extrabold text-[#4A3222] underline whitespace-nowrap"
               >
                 {copiedUrl ? (isEn ? "Copied" : "نُسخ") : isEn ? "Copy link" : "نسخ الرابط"}
               </button>
             </div>
           )}
-
-          {/* Compact Trust Facts */}
-          <div className="mt-4 grid grid-cols-1 gap-1.5 rounded-2xl border border-[#9E6E46]/25 bg-[#EFE6D5]/65 p-3 text-[11px] font-medium text-[#5B4030]">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="size-3.5 shrink-0 text-[#3E7B58]" />
-              <span>
-                {isEn
-                  ? "Automatic cloud save for your XP, levels, missions, and vocabulary from step one"
-                  : "حفظ سحابي تلقائي لتقدّمك ومهامك ونجومك ومفرداتك من أول لحظة"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Check className="size-3.5 shrink-0 text-[#3E7B58]" />
-              <span>
-                {isEn
-                  ? "Your account restores all your learning progress across any phone or browser"
-                  : "حسابك يسترجع كامل تقدمك ومهامك على أي جهاز تدخل منه"}
-              </span>
-            </div>
-          </div>
         </section>
+
+        {/* Guest Access Below Card (Progress Not Saved) */}
+        <div className="mt-3.5 text-center">
+          <button
+            type="button"
+            disabled={busyGoogle || busySubmit}
+            onClick={handleGuestContinue}
+            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-2xl px-4 py-2 text-xs font-bold text-[#6E523F] transition hover:bg-[#EFE6D5]/70 hover:text-[#3B2518] active:scale-[0.99] disabled:opacity-60"
+          >
+            {isEn
+              ? "Continue without an account (Progress will not be saved)"
+              : "الدخول بلا إنشاء حساب (لن يتم حفظ التقدّم)"}
+          </button>
+        </div>
       </div>
 
-      {/* All App Languages Picker Modal */}
+      {/* App Language Picker Modal */}
       {showLangModal && (
         <div
           role="dialog"
@@ -1098,7 +902,7 @@ export function MandatoryAuthScreen() {
         >
           <div
             dir={activeUiInfo.dir}
-            className="flex max-h-[82dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-[26px] border border-[#9E6E46]/40 bg-[#FAF6EE] text-[#3B2518] shadow-[0_28px_70px_-24px_rgba(59,37,24,0.55)]"
+            className="flex max-h-[82dvh] w-full max-w-[400px] flex-col overflow-hidden rounded-[26px] border border-[#9E6E46]/40 bg-[#FAF6EE] text-[#3B2518] shadow-[0_28px_70px_-24px_rgba(59,37,24,0.55)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b border-[#9E6E46]/25 bg-[#F7F1E3] px-4 py-3.5">
@@ -1114,7 +918,7 @@ export function MandatoryAuthScreen() {
                 type="button"
                 onClick={() => setShowLangModal(false)}
                 aria-label={isEn ? "Close" : "إغلاق"}
-                className="grid size-8 place-items-center rounded-xl text-[#5B4030] transition hover:bg-[#EFE6D5]"
+                className="grid size-9 place-items-center rounded-xl text-[#5B4030] transition hover:bg-[#EFE6D5]"
               >
                 <X className="size-4" />
               </button>
@@ -1133,7 +937,7 @@ export function MandatoryAuthScreen() {
                   autoFocus
                   value={langQuery}
                   onChange={(e) => setLangQuery(e.target.value)}
-                  placeholder={isEn ? "Search language or country..." : "ابحث عن اللغة أو البلد..."}
+                  placeholder={isEn ? "Search language..." : "ابحث عن اللغة..."}
                   className={cn(
                     "h-10 w-full rounded-xl border border-[#9E6E46]/35 bg-[#F7F1E3] text-xs font-medium text-[#3B2518] placeholder:text-[#9A806E] focus:border-[#4A3222] focus:outline-none",
                     isRtl ? "pr-9 pl-3" : "pr-3 pl-9",

@@ -774,12 +774,36 @@ export function sanitizeForFirestore<T>(input: T): T {
   return null as T;
 }
 
+function isGuestSessionActive(): boolean {
+  try {
+    if (auth.currentUser && !auth.currentUser.isAnonymous && hasFirebaseCloudAccess(auth.currentUser)) {
+      return false;
+    }
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { user?: AuthUser | null };
+      if (
+        parsed.user?.id &&
+        parsed.user.id !== "guest" &&
+        parsed.user.id !== "learner@nearfa.app" &&
+        parsed.user.id !== "learner.google@gmail.com"
+      ) {
+        return false;
+      }
+    }
+    return typeof sessionStorage !== "undefined" && sessionStorage.getItem("nearfa-guest-session-v1") === "1";
+  } catch {
+    return false;
+  }
+}
+
 function getEffectiveSyncIdentity(): {
   user: AuthUser | null;
   fbUid: string | null;
   isGoogleCloud: boolean;
   ownerKey: string;
   accountEmail: string | null;
+  isGuest: boolean;
 } {
   let localUser: AuthUser | null = null;
   try {
@@ -801,7 +825,12 @@ function getEffectiveSyncIdentity(): {
 
   const fb = auth.currentUser;
   const isGoogleCloud = Boolean(fb && fb.uid && hasFirebaseCloudAccess(fb));
-  const ownerKey = isGoogleCloud && fb ? fb.uid : localUser?.id || getOrCreateQuickUid();
+  const isGuest = !isGoogleCloud && !localUser && isGuestSessionActive();
+  const ownerKey = isGuest
+    ? "guest"
+    : isGoogleCloud && fb
+      ? fb.uid
+      : localUser?.id || getOrCreateQuickUid();
   const accountEmail =
     isGoogleCloud && fb
       ? fb.email || localUser?.email || null
@@ -815,6 +844,7 @@ function getEffectiveSyncIdentity(): {
     isGoogleCloud,
     ownerKey,
     accountEmail,
+    isGuest,
   };
 }
 
@@ -2496,6 +2526,10 @@ function applyRemoteAccountProfile(fbUid: string, remote: Record<string, unknown
         ? (JSON.parse(rawAuth) as { user?: AuthUser | null; profile?: UserProfile | null })
         : {};
       const fbProviders = auth.currentUser?.providerData ?? [];
+      const fallbackCloudProvider =
+        parsedAuth.user?.provider && parsedAuth.user.provider !== "guest"
+          ? parsedAuth.user.provider
+          : "google";
       const resolvedProvider: "google" | "email" | "phone" = fbProviders.some(
         (p) => p?.providerId === "google.com",
       )
@@ -2504,7 +2538,7 @@ function applyRemoteAccountProfile(fbUid: string, remote: Record<string, unknown
           ? "email"
           : fbProviders.some((p) => p?.providerId === "phone") || Boolean(auth.currentUser?.phoneNumber)
             ? "phone"
-            : parsedAuth.user?.provider ?? "google";
+            : fallbackCloudProvider;
 
       const resolvedCoverSrc = coverSrc ?? undefined;
       const nextUser: AuthUser = {
@@ -3135,7 +3169,17 @@ function toEpochMsSafe(val: unknown): number {
 async function executeSyncCloudProgress(reason: string): Promise<boolean> {
   ensureThrottleCacheLoaded();
   const myEpoch = syncSessionEpoch;
-  const { fbUid, isGoogleCloud, ownerKey, accountEmail } = getEffectiveSyncIdentity();
+  const { fbUid, isGoogleCloud, ownerKey, accountEmail, isGuest } = getEffectiveSyncIdentity();
+  if (isGuest) {
+    setSyncState({
+      status: "idle",
+      isGoogleCloud: false,
+      ownerKey: "guest",
+      accountEmail: null,
+      errorMessage: null,
+    });
+    return true;
+  }
   const meta = readSyncMeta();
   const nowMs = Date.now();
 
