@@ -1,13 +1,27 @@
 import React, { useState } from "react";
-import { Check, Film, FolderPlus, Layers, Lock, Unlock, X } from "lucide-react";
 import {
+  Check,
+  Film,
+  FolderPlus,
+  Image as ImageIcon,
+  Layers,
+  Lock,
+  Palette,
+  Sparkles,
+  Unlock,
+  X,
+} from "lucide-react";
+import {
+  COURSE_ART_VARIANTS,
   COURSE_CATEGORIES,
   COURSE_COVER_PRESETS,
   type Course,
+  type CourseArtVariant,
   type CourseLesson,
   type CourseSection,
 } from "../lib/coursesStore";
 import { cn } from "../lib/utils";
+import { CourseEditorialArt } from "./CourseEditorialArt";
 
 export function CourseFormModal({
   initialCourse,
@@ -21,9 +35,15 @@ export function CourseFormModal({
     subtitle: string;
     description: string;
     instructor: string;
+    instructorRole: string;
     category: string;
     levelBadge: string;
     thumbnailUrl: string;
+    artVariant: CourseArtVariant;
+    useEditorialArt: boolean;
+    featured: boolean;
+    rating: number;
+    enrolledCount: number;
   }) => void;
   onClose: () => void;
 }) {
@@ -31,12 +51,26 @@ export function CourseFormModal({
   const [subtitle, setSubtitle] = useState(initialCourse?.subtitle ?? "");
   const [description, setDescription] = useState(initialCourse?.description ?? "");
   const [instructor, setInstructor] = useState(initialCourse?.instructor ?? "فريق نيرفا");
+  const [instructorRole, setInstructorRole] = useState(
+    initialCourse?.instructorRole ?? "مدرّب معتمد",
+  );
   const [category, setCategory] = useState(
     initialCourse?.category ?? COURSE_CATEGORIES[0],
   );
-  const [levelBadge, setLevelBadge] = useState(initialCourse?.levelBadge ?? "A1 – B2");
+  const [levelBadge, setLevelBadge] = useState(initialCourse?.levelBadge ?? "A2 – B2");
+  const [useEditorialArt, setUseEditorialArt] = useState(
+    initialCourse?.useEditorialArt ?? true,
+  );
+  const [artVariant, setArtVariant] = useState<CourseArtVariant>(
+    initialCourse?.artVariant ?? "arches",
+  );
   const [thumbnailUrl, setThumbnailUrl] = useState(
     initialCourse?.thumbnailUrl ?? COURSE_COVER_PRESETS[0].url,
+  );
+  const [featured, setFeatured] = useState(Boolean(initialCourse?.featured));
+  const [rating, setRating] = useState(String(initialCourse?.rating ?? 4.9));
+  const [enrolledCount, setEnrolledCount] = useState(
+    String(initialCourse?.enrolledCount ?? 0),
   );
   const [error, setError] = useState<string | null>(null);
 
@@ -46,15 +80,28 @@ export function CourseFormModal({
       setError("أدخل عنوان الكورس أولاً.");
       return;
     }
+    const parsedRating = Number(rating);
+    const cleanRating =
+      Number.isFinite(parsedRating) && parsedRating > 0
+        ? Math.min(5, Math.max(1, Number(parsedRating.toFixed(1))))
+        : 4.9;
+    const cleanEnrolled = Math.max(0, Math.floor(Number(enrolledCount) || 0));
+
     onSave({
       id: initialCourse?.id,
       title: title.trim(),
       subtitle: subtitle.trim(),
       description: description.trim(),
       instructor: instructor.trim() || "فريق نيرفا",
+      instructorRole: instructorRole.trim() || "مدرّب معتمد",
       category: category.trim() || COURSE_CATEGORIES[0],
       levelBadge: levelBadge.trim() || "جميع المستويات",
       thumbnailUrl: thumbnailUrl.trim() || COURSE_COVER_PRESETS[0].url,
+      artVariant,
+      useEditorialArt,
+      featured,
+      rating: cleanRating,
+      enrolledCount: cleanEnrolled,
     });
   };
 
@@ -69,18 +116,18 @@ export function CourseFormModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-lg animate-rise flex-col overflow-hidden rounded-t-3xl border border-border bg-card text-card-foreground shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[92dvh] w-full max-w-xl animate-rise flex-col overflow-hidden rounded-t-3xl border border-border bg-card text-card-foreground shadow-2xl sm:rounded-3xl"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-2xl bg-[#231914] text-[#E5B885]">
               <Layers className="size-4.5" />
             </span>
             <div>
               <h2 className="font-display text-base font-extrabold">
                 {initialCourse ? "تعديل بيانات الكورس" : "إضافة كورس جديد"}
               </h2>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[11px] font-medium text-muted-foreground">
                 للمطوّر فقط · يُحفظ محلياً للمعاينة والتجربة
               </p>
             </div>
@@ -113,8 +160,8 @@ export function CourseFormModal({
                 setTitle(e.target.value);
                 setError(null);
               }}
-              placeholder="مثال: أساسيات المحادثة الاحترافية"
-              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-primary"
+              placeholder="مثال: هندسة المحادثة اليومية"
+              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
             />
           </div>
 
@@ -126,8 +173,8 @@ export function CourseFormModal({
               type="text"
               value={subtitle}
               onChange={(e) => setSubtitle(e.target.value)}
-              placeholder="مثال: من القواعد العملية إلى الطلاقة اليومية"
-              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-primary"
+              placeholder="مثال: من التفكير المباشر إلى حوار واثق وطبيعي"
+              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
             />
           </div>
 
@@ -140,10 +187,25 @@ export function CourseFormModal({
                 type="text"
                 value={instructor}
                 onChange={(e) => setInstructor(e.target.value)}
-                placeholder="مثال: د. سارة العلي"
-                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-primary"
+                placeholder="مثال: أ. ليلى العاني"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
               />
             </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-foreground">
+                التخصّص أو الصفة
+              </label>
+              <input
+                type="text"
+                value={instructorRole}
+                onChange={(e) => setInstructorRole(e.target.value)}
+                placeholder="مثال: مدرّبة نطق ومحادثة"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="mb-1.5 block text-xs font-bold text-foreground">
                 المستوى
@@ -152,8 +214,36 @@ export function CourseFormModal({
                 type="text"
                 value={levelBadge}
                 onChange={(e) => setLevelBadge(e.target.value)}
-                placeholder="مثال: A2 – B2"
-                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-primary"
+                placeholder="A2 – B2"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-xs outline-none focus:border-[#B86A3D]"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-foreground">
+                التقييم (5)
+              </label>
+              <input
+                type="number"
+                dir="ltr"
+                step="0.1"
+                min={1}
+                max={5}
+                value={rating}
+                onChange={(e) => setRating(e.target.value)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 font-mono text-xs tabular-nums outline-none focus:border-[#B86A3D]"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-foreground">
+                عدد الطلاب
+              </label>
+              <input
+                type="number"
+                dir="ltr"
+                min={0}
+                value={enrolledCount}
+                onChange={(e) => setEnrolledCount(e.target.value)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 font-mono text-xs tabular-nums outline-none focus:border-[#B86A3D]"
               />
             </div>
           </div>
@@ -171,9 +261,9 @@ export function CourseFormModal({
                     type="button"
                     onClick={() => setCategory(cat)}
                     className={cn(
-                      "rounded-lg border px-3 py-1.5 text-xs font-semibold transition whitespace-nowrap",
+                      "min-h-[34px] rounded-xl border px-3 text-xs font-semibold transition whitespace-nowrap",
                       active
-                        ? "border-primary bg-primary text-primary-foreground"
+                        ? "border-[#231914] bg-[#231914] text-[#FAF4EC] dark:border-[#E5B885] dark:bg-[#E5B885] dark:text-[#231914]"
                         : "border-border bg-background text-muted-foreground hover:text-foreground",
                     )}
                   >
@@ -184,48 +274,146 @@ export function CourseFormModal({
             </div>
           </div>
 
+          {/* Cover Picker: Editorial Art vs Photo */}
           <div>
-            <label className="mb-1.5 block text-xs font-bold text-foreground">
-              صورة الغلاف (اختر تصميماً جاهزاً أو الصق رابط صورة)
-            </label>
-            <div className="mb-2 grid grid-cols-3 gap-2">
-              {COURSE_COVER_PRESETS.map((preset) => {
-                const selected = thumbnailUrl === preset.url;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setThumbnailUrl(preset.url)}
-                    className={cn(
-                      "group relative aspect-video overflow-hidden rounded-xl border transition",
-                      selected
-                        ? "border-primary ring-2 ring-primary/35"
-                        : "border-border opacity-80 hover:opacity-100",
-                    )}
-                  >
-                    <img
-                      src={preset.url}
-                      alt={preset.label}
-                      className="size-full object-cover"
-                    />
-                    {selected && (
-                      <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-primary text-primary-foreground shadow">
-                        <Check className="size-3" />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-foreground">غلاف الكورس</label>
+              <div className="inline-flex rounded-xl border border-border bg-muted/60 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setUseEditorialArt(true)}
+                  className={cn(
+                    "inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition whitespace-nowrap",
+                    useEditorialArt
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Palette className="size-3" />
+                  <span>تصميم فني</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUseEditorialArt(false)}
+                  className={cn(
+                    "inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition whitespace-nowrap",
+                    !useEditorialArt
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <ImageIcon className="size-3" />
+                  <span>صورة / رابط</span>
+                </button>
+              </div>
             </div>
-            <input
-              type="url"
-              dir="ltr"
-              value={thumbnailUrl}
-              onChange={(e) => setThumbnailUrl(e.target.value)}
-              placeholder="https://cdn.example.com/course-cover.jpg"
-              className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs outline-none focus:border-primary"
-            />
+
+            {useEditorialArt ? (
+              <div className="grid grid-cols-3 gap-2.5">
+                {COURSE_ART_VARIANTS.map((item) => {
+                  const selected = artVariant === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setArtVariant(item.id)}
+                      className={cn(
+                        "group relative overflow-hidden rounded-xl border text-right transition",
+                        selected
+                          ? "border-[#B86A3D] ring-2 ring-[#B86A3D]/35"
+                          : "border-border opacity-85 hover:opacity-100",
+                      )}
+                    >
+                      <div className="aspect-video w-full overflow-hidden">
+                        <CourseEditorialArt
+                          variant={item.id}
+                          tone={featured ? "dark" : "light"}
+                        />
+                      </div>
+                      <div className="bg-background/95 px-2 py-1.5">
+                        <p className="truncate text-[10.5px] font-bold text-foreground">
+                          {item.label}
+                        </p>
+                      </div>
+                      {selected && (
+                        <span className="absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-[#B86A3D] text-white shadow">
+                          <Check className="size-3" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-2">
+                  {COURSE_COVER_PRESETS.map((preset) => {
+                    const selected = thumbnailUrl === preset.url;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setThumbnailUrl(preset.url)}
+                        className={cn(
+                          "group relative aspect-video overflow-hidden rounded-xl border transition",
+                          selected
+                            ? "border-[#B86A3D] ring-2 ring-[#B86A3D]/35"
+                            : "border-border opacity-80 hover:opacity-100",
+                        )}
+                      >
+                        <img
+                          src={preset.url}
+                          alt={preset.label}
+                          referrerPolicy="no-referrer"
+                          className="size-full object-cover"
+                        />
+                        {selected && (
+                          <span className="absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full bg-[#B86A3D] text-white shadow">
+                            <Check className="size-3" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={thumbnailUrl}
+                  onChange={(e) => setThumbnailUrl(e.target.value)}
+                  placeholder="https://cdn.example.com/course-cover.jpg"
+                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs outline-none focus:border-[#B86A3D]"
+                />
+              </div>
+            )}
           </div>
+
+          {/* Featured Hero Toggle */}
+          <button
+            type="button"
+            onClick={() => setFeatured((v) => !v)}
+            className={cn(
+              "flex min-h-[48px] w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-right transition",
+              featured
+                ? "border-[#B86A3D]/55 bg-[#231914] text-[#FAF4EC]"
+                : "border-border bg-background/70 text-foreground hover:bg-muted/40",
+            )}
+          >
+            <span className="flex items-center gap-2 text-xs font-bold">
+              <Sparkles
+                className={cn("size-4", featured ? "text-[#E5B885]" : "text-muted-foreground")}
+              />
+              <span>إبراز الكورس في الواجهة الرئيسية للمنصة</span>
+            </span>
+            <span
+              className={cn(
+                "text-[11px] font-bold whitespace-nowrap",
+                featured ? "text-[#E5B885]" : "text-muted-foreground",
+              )}
+            >
+              {featured ? "مميز الآن" : "غير مميز"}
+            </span>
+          </button>
 
           <div>
             <label className="mb-1.5 block text-xs font-bold text-foreground">
@@ -236,14 +424,14 @@ export function CourseFormModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="نبذة عن محاور الكورس وما سيتعلّمه الطالب..."
-              className="w-full rounded-xl border border-input bg-background p-3 text-sm outline-none focus:border-primary"
+              className="w-full rounded-xl border border-input bg-background p-3 text-sm outline-none focus:border-[#B86A3D]"
             />
           </div>
 
           <div className="flex items-center gap-2 pt-2">
             <button
               type="submit"
-              className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-primary px-5 text-sm font-extrabold text-primary-foreground transition active:scale-[0.98]"
+              className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-[#231914] px-5 text-sm font-extrabold text-[#FAF4EC] transition hover:opacity-95 active:scale-[0.98] dark:bg-[#B86A3D] dark:text-white"
             >
               {initialCourse ? "حفظ التعديلات" : "إنشاء الكورس"}
             </button>
@@ -263,6 +451,8 @@ export function CourseFormModal({
 
 export function LessonFormModal({
   sections,
+  courses,
+  defaultCourseId,
   initialLesson,
   defaultSectionId,
   onSave,
@@ -270,10 +460,13 @@ export function LessonFormModal({
   onClose,
 }: {
   sections: CourseSection[];
+  courses?: Course[];
+  defaultCourseId?: string;
   initialLesson?: CourseLesson | null;
   defaultSectionId?: string;
   onSave: (data: {
     id?: string;
+    courseId?: string;
     title: string;
     description: string;
     videoUrl: string;
@@ -281,9 +474,17 @@ export function LessonFormModal({
     sectionId: string;
     locked: boolean;
   }) => void;
-  onCreateSection?: (title: string) => string | null;
+  onCreateSection?: (title: string, courseId?: string) => string | null;
   onClose: () => void;
 }) {
+  const [selectedCourseId, setSelectedCourseId] = useState(
+    defaultCourseId ?? courses?.[0]?.id ?? "",
+  );
+  const effectiveSections =
+    courses && courses.length > 0
+      ? (courses.find((c) => c.id === selectedCourseId)?.sections ?? sections)
+      : sections;
+
   const [title, setTitle] = useState(initialLesson?.title ?? "");
   const [videoUrl, setVideoUrl] = useState(initialLesson?.videoUrl ?? "");
   const [description, setDescription] = useState(initialLesson?.description ?? "");
@@ -294,12 +495,18 @@ export function LessonFormModal({
     initialLesson?.durationSec ? String(initialLesson.durationSec % 60) : "",
   );
   const [sectionId, setSectionId] = useState(
-    initialLesson?.sectionId ?? defaultSectionId ?? sections[0]?.id ?? "",
+    initialLesson?.sectionId ?? defaultSectionId ?? effectiveSections[0]?.id ?? "",
   );
   const [newSectionTitle, setNewSectionTitle] = useState("");
   const [addingSection, setAddingSection] = useState(false);
   const [locked, setLocked] = useState(Boolean(initialLesson?.locked));
   const [error, setError] = useState<string | null>(null);
+
+  const handleCourseChange = (nextCourseId: string) => {
+    setSelectedCourseId(nextCourseId);
+    const nextCourse = courses?.find((c) => c.id === nextCourseId);
+    setSectionId(nextCourse?.sections[0]?.id ?? "");
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -316,17 +523,18 @@ export function LessonFormModal({
 
     let finalSectionId = sectionId;
     if (addingSection && newSectionTitle.trim() && onCreateSection) {
-      const createdId = onCreateSection(newSectionTitle.trim());
+      const createdId = onCreateSection(newSectionTitle.trim(), selectedCourseId || undefined);
       if (createdId) finalSectionId = createdId;
     }
 
     onSave({
       id: initialLesson?.id,
+      courseId: selectedCourseId || undefined,
       title: title.trim(),
       description: description.trim(),
       videoUrl: videoUrl.trim(),
       durationSec: mins * 60 + secs,
-      sectionId: finalSectionId || sections[0]?.id || "sec-default",
+      sectionId: finalSectionId || effectiveSections[0]?.id || "sec-default",
       locked,
     });
   };
@@ -335,25 +543,25 @@ export function LessonFormModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={initialLesson ? "تعديل الدرس" : "إضافة درس جديد"}
+      aria-label={initialLesson ? "تعديل الدرس" : "رفع حلقة / درس جديد"}
       dir="rtl"
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:items-center sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-lg animate-rise flex-col overflow-hidden rounded-t-3xl border border-border bg-card text-card-foreground shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[92dvh] w-full max-w-lg animate-rise flex-col overflow-hidden rounded-t-3xl border border-border bg-card text-card-foreground shadow-2xl sm:rounded-3xl"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-2xl bg-[#231914] text-[#E5B885]">
               <Film className="size-4.5" />
             </span>
             <div>
               <h2 className="font-display text-base font-extrabold">
                 {initialLesson ? "تعديل بيانات الدرس" : "إضافة درس / حلقة جديدة"}
               </h2>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[11px] font-medium text-muted-foreground">
                 يدعم روابط Cloudflare R2 و Backblaze B2 و MP4 / WebM / HLS
               </p>
             </div>
@@ -375,6 +583,25 @@ export function LessonFormModal({
             </p>
           )}
 
+          {courses && courses.length > 0 && !initialLesson && (
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-foreground">
+                اختر الكورس *
+              </label>
+              <select
+                value={selectedCourseId}
+                onChange={(e) => handleCourseChange(e.target.value)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-[#B86A3D]"
+              >
+                {courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div>
             <label className="mb-1.5 block text-xs font-bold text-foreground">
               رابط الفيديو الخارجي المباشر *
@@ -388,10 +615,10 @@ export function LessonFormModal({
                 setError(null);
               }}
               placeholder="https://pub-xxx.r2.dev/lessons/lesson-01.mp4"
-              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 font-mono text-xs outline-none focus:border-primary"
+              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 font-mono text-xs outline-none focus:border-[#B86A3D]"
             />
             <p className="mt-1 text-[11px] text-muted-foreground">
-              تأكد من تفعيل CORS في مزوّد التخزين (R2 / B2) لكي يعمل البث من المتصفح بسلاسة.
+              تأكد من تفعيل CORS في مزوّد التخزين (R2 / B2) لكي يعمل البث بسلاسة.
             </p>
           </div>
 
@@ -406,8 +633,8 @@ export function LessonFormModal({
                 setTitle(e.target.value);
                 setError(null);
               }}
-              placeholder="مثال: الحلقة ١ — تكوين الجمل اليومية بثقة"
-              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-primary"
+              placeholder="مثال: الدرس ٤ — تركيب الجمل وبناء الحوار اليومي"
+              className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
             />
           </div>
 
@@ -423,8 +650,8 @@ export function LessonFormModal({
                 max={600}
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(e.target.value)}
-                placeholder="05"
-                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 font-mono text-sm tabular-nums outline-none focus:border-primary"
+                placeholder="18"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 font-mono text-sm tabular-nums outline-none focus:border-[#B86A3D]"
               />
             </div>
             <div>
@@ -439,7 +666,7 @@ export function LessonFormModal({
                 value={durationSeconds}
                 onChange={(e) => setDurationSeconds(e.target.value)}
                 placeholder="30"
-                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 font-mono text-sm tabular-nums outline-none focus:border-primary"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 font-mono text-sm tabular-nums outline-none focus:border-[#B86A3D]"
               />
             </div>
           </div>
@@ -451,7 +678,7 @@ export function LessonFormModal({
                 <button
                   type="button"
                   onClick={() => setAddingSection((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9E522B] hover:underline dark:text-[#E5B885]"
                 >
                   <FolderPlus className="size-3.5" />
                   <span>{addingSection ? "اختيار فصل موجود" : "إنشاء فصل جديد"}</span>
@@ -464,15 +691,15 @@ export function LessonFormModal({
                 value={newSectionTitle}
                 onChange={(e) => setNewSectionTitle(e.target.value)}
                 placeholder="اسم الفصل الجديد..."
-                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-primary"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
               />
             ) : (
               <select
                 value={sectionId}
                 onChange={(e) => setSectionId(e.target.value)}
-                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-[#B86A3D]"
               >
-                {sections.map((sec) => (
+                {effectiveSections.map((sec) => (
                   <option key={sec.id} value={sec.id}>
                     {sec.title}
                   </option>
@@ -490,7 +717,7 @@ export function LessonFormModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="ماذا سيتعلم الطالب في هذا الفيديو؟"
-              className="w-full rounded-xl border border-input bg-background p-3 text-sm outline-none focus:border-primary"
+              className="w-full rounded-xl border border-input bg-background p-3 text-sm outline-none focus:border-[#B86A3D]"
             />
           </div>
 
@@ -507,7 +734,7 @@ export function LessonFormModal({
               )}
               <span>{locked ? "حالة الدرس: مقفل (للمعاينة)" : "حالة الدرس: مفتوح ومتاح"}</span>
             </span>
-            <span className="text-[11px] font-semibold text-primary">
+            <span className="text-[11px] font-bold text-[#9E522B] dark:text-[#E5B885]">
               {locked ? "فتح الدرس" : "قفل للمعاينة"}
             </span>
           </button>
@@ -515,7 +742,7 @@ export function LessonFormModal({
           <div className="flex items-center gap-2 pt-2">
             <button
               type="submit"
-              className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-primary px-5 text-sm font-extrabold text-primary-foreground transition active:scale-[0.98]"
+              className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-[#231914] px-5 text-sm font-extrabold text-[#FAF4EC] transition hover:opacity-95 active:scale-[0.98] dark:bg-[#B86A3D] dark:text-white"
             >
               {initialLesson ? "حفظ تعديلات الدرس" : "إضافة الدرس للكورس"}
             </button>

@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  BookmarkPlus,
+  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  CheckCircle2,
   Edit3,
   FolderPlus,
   ListOrdered,
   Lock,
-  Play,
+  MessageSquare,
   Plus,
+  Settings2,
   Shield,
   Trash2,
   Unlock,
@@ -18,12 +21,15 @@ import {
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CourseFormModal, LessonFormModal } from "../components/CourseBuilderModals";
+import { CourseMessagesDrawer } from "../components/CourseMessagesDrawer";
 import { CourseVideoPlayer } from "../components/CourseVideoPlayer";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
+  addLessonNote,
   computeCourseStats,
   deleteLessonFromCourse,
+  deleteLessonNote,
   formatCourseTotalDuration,
   formatVideoTimestamp,
   moveLessonInCourse,
@@ -38,13 +44,21 @@ import {
 } from "../lib/coursesStore";
 import { cn } from "../lib/utils";
 
-type CurriculumMode = "sections" | "episodes";
+type CurriculumMode = "episodes" | "sections";
+
+function getInitials(name?: string | null): string {
+  const clean = (name || "").trim();
+  if (!clean) return "أ";
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return `${parts[0][0]}${parts[1][0]}`;
+}
 
 export function CourseDetailPage() {
   const { courseId = "" } = useParams<{ courseId: string }>();
-  const { user } = useAuth();
-  const isDev = isDeveloperAdmin(user);
-  const { courses, progressMap } = useCoursesCatalog();
+  const { user, profile } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  const { courses, progressMap, messagesMap, notesMap } = useCoursesCatalog();
 
   const course = useMemo(
     () => courses.find((c) => c.id === courseId) ?? null,
@@ -53,8 +67,16 @@ export function CourseDetailPage() {
   const progress = course ? progressMap[course.id] : undefined;
 
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
-  const [curriculumMode, setCurriculumMode] = useState<CurriculumMode>("sections");
+  const [curriculumMode, setCurriculumMode] = useState<CurriculumMode>("episodes");
+  const [manageMode, setManageMode] = useState(false);
   const [editingCourse, setEditingCourse] = useState(false);
+  const [messagesOpen, setMessagesOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const currentTimeSecRef = useRef(0);
+  const [seekToRequest, setSeekToRequest] = useState<{
+    sec: number;
+    nonce: number;
+  } | null>(null);
   const [lessonModalState, setLessonModalState] = useState<
     | { open: false }
     | { open: true; lesson: CourseLesson | null; defaultSectionId?: string }
@@ -90,7 +112,7 @@ export function CourseDetailPage() {
         </h1>
         <Link
           to="/"
-          className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-primary px-5 text-xs font-extrabold text-primary-foreground transition active:scale-95"
+          className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] transition active:scale-95 dark:bg-[#B86A3D] dark:text-white"
         >
           العودة للرئيسية
         </Link>
@@ -110,7 +132,7 @@ export function CourseDetailPage() {
         </p>
         <Link
           to="/courses"
-          className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-primary px-5 text-xs font-extrabold text-primary-foreground"
+          className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
         >
           العودة لقائمة الكورسات
         </Link>
@@ -129,26 +151,41 @@ export function CourseDetailPage() {
       ? course.lessons[activeIdx + 1]
       : null;
 
-  const activeSectionTitle = activeLesson
-    ? course.sections.find((s) => s.id === activeLesson.sectionId)?.title ?? ""
-    : "";
   const isActiveCompleted = activeLesson ? completedSet.has(activeLesson.id) : false;
   const savedLessonPos = activeLesson
     ? progress?.lessonPositions[activeLesson.id]?.positionSec ?? 0
     : 0;
+  const activeNotes = activeLesson
+    ? [...(notesMap[`${course.id}::${activeLesson.id}`] ?? [])].sort(
+        (a, b) => a.timestampSec - b.timestampSec,
+      )
+    : [];
 
   const handleSelectLesson = (lesson: CourseLesson) => {
     setSelectedLessonId(lesson.id);
     setCourseLastLesson(course.id, lesson.id);
+    currentTimeSecRef.current = progress?.lessonPositions[lesson.id]?.positionSec ?? 0;
     if (lesson.locked) {
-      toast.info("تنبيه مطوّر: هذا الدرس مضبوط كمقفل أمام الطلاب — يمكنك فتحه من زر القفل.");
+      toast.info("تنبيه مطوّر: هذا الدرس مضبوط كمقفل أمام الطلاب — يمكنك فتحه من وضع الإدارة.");
     }
+  };
+
+  const handleAddNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeLesson || !noteDraft.trim()) return;
+    addLessonNote({
+      courseId: course.id,
+      lessonId: activeLesson.id,
+      timestampSec: currentTimeSecRef.current,
+      text: noteDraft.trim(),
+    });
+    setNoteDraft("");
+    toast.success("تم حفظ الملاحظة عند التوقيت الحالي");
   };
 
   const renderLessonRow = (lesson: CourseLesson, globalIndex: number) => {
     const isActive = activeLesson?.id === lesson.id;
     const isDone = completedSet.has(lesson.id);
-    const savedPos = progress?.lessonPositions[lesson.id]?.positionSec ?? 0;
     const displayDur = Math.max(
       lesson.durationSec,
       progress?.lessonPositions[lesson.id]?.durationSec ?? 0,
@@ -158,136 +195,144 @@ export function CourseDetailPage() {
       <div
         key={lesson.id}
         className={cn(
-          "flex flex-col gap-2.5 p-3.5 transition sm:flex-row sm:items-center sm:justify-between",
-          isActive ? "bg-primary/10" : "hover:bg-muted/45",
+          "relative transition",
+          isActive
+            ? "bg-[#B86A3D]/10 dark:bg-[#B86A3D]/16"
+            : "hover:bg-muted/45",
         )}
       >
-        <button
-          type="button"
-          onClick={() => handleSelectLesson(lesson)}
-          className="flex min-w-0 flex-1 items-start gap-3 text-right"
-        >
+        {/* Subtle thin right active indicator */}
+        {isActive && (
           <span
-            className={cn(
-              "grid size-9 shrink-0 place-items-center rounded-xl font-mono text-xs font-extrabold tabular-nums transition",
-              isDone
-                ? "bg-success text-success-foreground"
-                : isActive
-                  ? "bg-primary text-primary-foreground"
-                  : lesson.locked
-                    ? "bg-muted text-muted-foreground"
-                    : "bg-secondary text-secondary-foreground",
-            )}
-          >
-            {isDone ? (
-              <CheckCircle2 className="size-4.5" />
-            ) : lesson.locked ? (
-              <Lock className="size-4" />
-            ) : isActive ? (
-              <Play className="size-4 fill-current" />
-            ) : (
-              String(globalIndex + 1).padStart(2, "0")
-            )}
-          </span>
+            aria-hidden="true"
+            className="absolute inset-y-2 right-0 w-[3px] rounded-l-full bg-[#B86A3D]"
+          />
+        )}
 
-          <div className="min-w-0 flex-1">
-            <p
+        <div className="flex items-start gap-3 px-4 py-3.5">
+          <button
+            type="button"
+            onClick={() => handleSelectLesson(lesson)}
+            className="flex min-w-0 flex-1 items-start gap-3 text-right"
+          >
+            <span
+              dir="ltr"
               className={cn(
-                "text-[13.5px] leading-snug font-bold",
-                isActive ? "text-primary" : "text-foreground",
+                "mt-0.5 shrink-0 font-mono text-xs font-extrabold tabular-nums",
+                isActive
+                  ? "text-[#9E522B] dark:text-[#E5B885]"
+                  : lesson.locked
+                    ? "text-muted-foreground/55"
+                    : "text-muted-foreground",
               )}
             >
-              {lesson.title}
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-              <span>
-                {isDone
-                  ? "تمت المشاهدة"
-                  : isActive
-                    ? "قيد التشغيل"
-                    : lesson.locked
-                      ? "مقفل"
-                      : "متاح"}
-              </span>
-              {displayDur > 0 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span dir="ltr" className="font-mono tabular-nums">
-                    {formatVideoTimestamp(displayDur)}
-                  </span>
-                </>
-              )}
-              {savedPos > 2 && !isDone && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-primary tabular-nums">
-                    توقف عند {formatVideoTimestamp(savedPos)}
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-        </button>
+              {String(globalIndex + 1).padStart(2, "0")}
+            </span>
 
-        {/* Dev Quick Controls */}
-        <div className="flex shrink-0 items-center justify-end gap-1">
-          <button
-            type="button"
-            disabled={globalIndex === 0}
-            onClick={() => moveLessonInCourse(course.id, lesson.id, "up")}
-            aria-label="تحريك للأعلى"
-            title="تحريك للأعلى"
-            className="grid size-8 place-items-center rounded-lg border border-border bg-background text-muted-foreground transition hover:text-foreground disabled:opacity-35"
-          >
-            <ChevronUp className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={globalIndex === course.lessons.length - 1}
-            onClick={() => moveLessonInCourse(course.id, lesson.id, "down")}
-            aria-label="تحريك للأسفل"
-            title="تحريك للأسفل"
-            className="grid size-8 place-items-center rounded-lg border border-border bg-background text-muted-foreground transition hover:text-foreground disabled:opacity-35"
-          >
-            <ChevronDown className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              upsertLessonInCourse(course.id, {
-                ...lesson,
-                locked: !lesson.locked,
-              });
-              toast.success(lesson.locked ? "تم فتح الدرس" : "تم قفل الدرس للمعاينة");
-            }}
-            aria-label={lesson.locked ? "فتح الدرس" : "قفل الدرس"}
-            title={lesson.locked ? "فتح الدرس" : "قفل الدرس"}
-            className="grid size-8 place-items-center rounded-lg border border-border bg-background text-muted-foreground transition hover:text-foreground"
-          >
-            {lesson.locked ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setLessonModalState({ open: true, lesson })}
-            aria-label="تعديل الدرس"
-            title="تعديل الدرس"
-            className="grid size-8 place-items-center rounded-lg border border-border bg-background text-muted-foreground transition hover:text-foreground"
-          >
-            <Edit3 className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              deleteLessonFromCourse(course.id, lesson.id);
-              toast.success("تم حذف الدرس");
-            }}
-            aria-label="حذف الدرس"
-            title="حذف الدرس"
-            className="grid size-8 place-items-center rounded-lg border border-border bg-background text-destructive transition hover:bg-destructive/10"
-          >
-            <Trash2 className="size-3.5" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start gap-1.5">
+                {lesson.locked && !isDone && (
+                  <Lock className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/65" />
+                )}
+                <p
+                  className={cn(
+                    "text-[13.5px] leading-snug font-bold",
+                    isActive
+                      ? "text-foreground"
+                      : lesson.locked
+                        ? "text-muted-foreground"
+                        : "text-foreground/90",
+                  )}
+                >
+                  {lesson.title}
+                </p>
+              </div>
+
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                {isDone ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#9E522B] dark:text-[#E5B885]">
+                    <Check className="size-3" />
+                    <span>مكتمل</span>
+                  </span>
+                ) : isActive ? (
+                  <span className="font-semibold text-[#9E522B] dark:text-[#E5B885]">
+                    قيد التشغيل
+                  </span>
+                ) : lesson.locked ? (
+                  <span>مقفل</span>
+                ) : (
+                  <span>متاح</span>
+                )}
+              </div>
+            </div>
+
+            {displayDur > 0 && (
+              <span
+                dir="ltr"
+                className="mt-0.5 shrink-0 font-mono text-[11.5px] font-semibold text-muted-foreground tabular-nums"
+              >
+                {formatVideoTimestamp(displayDur)}
+              </span>
+            )}
           </button>
         </div>
+
+        {/* Admin controls shown cleanly only when manageMode is enabled */}
+        {manageMode && (
+          <div className="flex items-center justify-end gap-1 border-t border-border/60 bg-background/50 px-3 py-2">
+            <button
+              type="button"
+              disabled={globalIndex === 0}
+              onClick={() => moveLessonInCourse(course.id, lesson.id, "up")}
+              aria-label="تحريك للأعلى"
+              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground disabled:opacity-35"
+            >
+              <ChevronUp className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={globalIndex === course.lessons.length - 1}
+              onClick={() => moveLessonInCourse(course.id, lesson.id, "down")}
+              aria-label="تحريك للأسفل"
+              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground disabled:opacity-35"
+            >
+              <ChevronDown className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                upsertLessonInCourse(course.id, {
+                  ...lesson,
+                  locked: !lesson.locked,
+                });
+                toast.success(lesson.locked ? "تم فتح الدرس" : "تم قفل الدرس");
+              }}
+              aria-label={lesson.locked ? "فتح الدرس" : "قفل الدرس"}
+              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground"
+            >
+              {lesson.locked ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLessonModalState({ open: true, lesson })}
+              aria-label="تعديل الدرس"
+              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground"
+            >
+              <Edit3 className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                deleteLessonFromCourse(course.id, lesson.id);
+                toast.success("تم حذف الدرس");
+              }}
+              aria-label="حذف الدرس"
+              className="grid size-8 place-items-center rounded-lg border border-border bg-card text-destructive hover:bg-destructive/10"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </div>
+        )}
       </div>
     );
   };
@@ -295,69 +340,63 @@ export function CourseDetailPage() {
   return (
     <main
       dir="rtl"
-      className="mx-auto min-h-screen max-w-6xl px-4 pb-28 pt-4 text-foreground sm:px-6 sm:pt-6"
+      className="mx-auto min-h-screen w-full max-w-6xl overflow-x-clip px-4 pb-28 pt-4 text-foreground sm:px-6 sm:pt-6"
     >
-      {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+      {/* Calm Minimal Header */}
+      <header className="flex items-center justify-between gap-3 pb-4">
         <div className="flex min-w-0 items-center gap-3">
           <Link
             to="/courses"
-            aria-label="العودة للكورسات"
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-card text-foreground transition hover:bg-muted active:scale-95"
+            aria-label="العودة"
+            className="grid size-10 shrink-0 place-items-center rounded-2xl border border-border bg-card text-foreground transition hover:bg-muted active:scale-95"
           >
             <ArrowRight className="size-4.5" />
           </Link>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-              <span className="font-bold text-primary">للمطوّر فقط</span>
-              <span aria-hidden="true">·</span>
-              <span>{course.category}</span>
-              <span aria-hidden="true">·</span>
-              <span>{course.instructor}</span>
-            </div>
-            <h1 className="truncate font-display text-lg font-extrabold tracking-tight sm:text-xl">
+            <p className="font-display text-sm font-extrabold leading-tight text-foreground">
+              العودة
+            </p>
+            <p className="truncate text-[11.5px] font-medium text-muted-foreground">
               {course.title}
-            </h1>
+            </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <span className="hidden text-[11px] font-bold text-[#9E522B] dark:text-[#E5B885] sm:inline whitespace-nowrap">
+            للمطوّر فقط
+          </span>
           <button
             type="button"
-            onClick={() => setEditingCourse(true)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-bold text-foreground transition hover:bg-muted active:scale-95 whitespace-nowrap"
+            onClick={() => setManageMode((v) => !v)}
+            className={cn(
+              "inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition whitespace-nowrap",
+              manageMode
+                ? "border-[#231914] bg-[#231914] text-[#FAF4EC] dark:border-[#E5B885] dark:bg-[#E5B885] dark:text-[#231914]"
+                : "border-border bg-card text-foreground hover:bg-muted",
+            )}
           >
-            <Edit3 className="size-3.5" />
-            <span>تعديل الكورس</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setLessonModalState({
-                open: true,
-                lesson: null,
-                defaultSectionId: activeLesson?.sectionId ?? course.sections[0]?.id,
-              })
-            }
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-extrabold text-primary-foreground transition hover:opacity-95 active:scale-95 whitespace-nowrap"
-          >
-            <Plus className="size-4" />
-            <span>إضافة درس</span>
+            <Settings2 className="size-3.5" />
+            <span>{manageMode ? "إنهاء الإدارة" : "إدارة"}</span>
           </button>
         </div>
       </header>
 
-      {/* Main Content Split: Video & Controls + Curriculum */}
-      <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-        {/* Left/Top Theater Column */}
-        <div className="space-y-4 lg:col-span-7">
+      {/* Main Split: Theater + Curriculum */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        {/* Video Theater & Notes */}
+        <div className="space-y-5 lg:col-span-7">
           {activeLesson ? (
             <>
               <CourseVideoPlayer
                 src={activeLesson.videoUrl}
-                poster={course.thumbnailUrl}
+                poster={course.useEditorialArt ? undefined : course.thumbnailUrl}
                 title={activeLesson.title}
                 initialPositionSec={savedLessonPos}
+                seekToRequest={seekToRequest}
+                onTimeChange={(sec) => {
+                  currentTimeSecRef.current = sec;
+                }}
                 onProgressSave={(pos, dur) =>
                   saveLessonPlaybackPosition(course.id, activeLesson.id, pos, dur)
                 }
@@ -370,21 +409,16 @@ export function CourseDetailPage() {
                 }
               />
 
-              {/* Current Lesson Details & Actions */}
-              <section
-                aria-label="تفاصيل الدرس الحالي"
-                className="rounded-2xl border border-border bg-card p-4 sm:p-5"
-              >
-                <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <span className="font-bold text-primary tabular-nums">
-                    الدرس {activeIdx + 1} من {course.lessons.length}
+              {/* Headline & Quiet Metadata */}
+              <div>
+                <h1 className="font-display text-xl font-extrabold leading-snug tracking-tight text-foreground sm:text-2xl">
+                  {activeLesson.title}
+                </h1>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <span className="grid size-6 place-items-center rounded-full bg-[#231914] text-[10px] font-bold text-[#E5B885]">
+                    {getInitials(course.instructor)}
                   </span>
-                  {activeSectionTitle && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{activeSectionTitle}</span>
-                    </>
-                  )}
+                  <span className="font-bold text-foreground/90">{course.instructor}</span>
                   {activeLesson.durationSec > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
@@ -393,18 +427,28 @@ export function CourseDetailPage() {
                       </span>
                     </>
                   )}
+                  <span aria-hidden="true">·</span>
+                  <span>{course.category}</span>
                 </div>
 
-                <h2 className="mt-2 font-display text-lg font-extrabold leading-snug text-foreground">
-                  {activeLesson.title}
-                </h2>
                 {activeLesson.description && (
-                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+                  <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                     {activeLesson.description}
                   </p>
                 )}
 
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+                {/* Balanced Dual Action Buttons */}
+                <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={!nextLesson}
+                    onClick={() => nextLesson && handleSelectLesson(nextLesson)}
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#231914] px-5 text-sm font-extrabold text-[#FAF4EC] shadow-xs transition hover:opacity-95 active:scale-[0.98] disabled:opacity-40 dark:bg-[#B86A3D] dark:text-white"
+                  >
+                    <span>الدرس التالي</span>
+                    <ArrowLeft className="size-4" />
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -416,21 +460,28 @@ export function CourseDetailPage() {
                       );
                     }}
                     className={cn(
-                      "inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-xs font-extrabold transition active:scale-[0.98] whitespace-nowrap",
+                      "inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border px-5 text-sm font-extrabold transition active:scale-[0.98]",
                       isActiveCompleted
-                        ? "border border-success/40 bg-success/12 text-success"
-                        : "bg-primary text-primary-foreground shadow-xs",
+                        ? "border-[#B86A3D]/60 bg-[#B86A3D]/12 text-[#9E522B] dark:text-[#E5B885]"
+                        : "border-border bg-card text-foreground hover:border-[#B86A3D]/50",
                     )}
                   >
-                    <CheckCircle2 className="size-4" />
-                    <span>{isActiveCompleted ? "مكتمل (إلغاء)" : "تحديد كمكتمل"}</span>
+                    {isActiveCompleted ? (
+                      <CheckCircle2 className="size-4.5" />
+                    ) : (
+                      <Check className="size-4.5" />
+                    )}
+                    <span>{isActiveCompleted ? "تم الإكمال" : "تحديد كمكتمل"}</span>
                   </button>
+                </div>
 
+                {/* Quiet Secondary Links */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                   <button
                     type="button"
                     disabled={!prevLesson}
                     onClick={() => prevLesson && handleSelectLesson(prevLesson)}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-4 text-xs font-bold text-foreground transition hover:bg-muted disabled:opacity-40 whitespace-nowrap"
+                    className="inline-flex items-center gap-1 text-muted-foreground transition hover:text-foreground disabled:opacity-35"
                   >
                     <ArrowRight className="size-3.5" />
                     <span>الدرس السابق</span>
@@ -438,18 +489,92 @@ export function CourseDetailPage() {
 
                   <button
                     type="button"
-                    disabled={!nextLesson}
-                    onClick={() => nextLesson && handleSelectLesson(nextLesson)}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-4 text-xs font-bold text-foreground transition hover:bg-muted disabled:opacity-40 whitespace-nowrap"
+                    onClick={() => setMessagesOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-[#9E522B] transition hover:underline dark:text-[#E5B885]"
                   >
-                    <span>الدرس التالي</span>
-                    <ArrowLeft className="size-3.5" />
+                    <MessageSquare className="size-3.5" />
+                    <span>مراسلة الأستاذ</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Timestamped Lesson Notes */}
+              <section
+                aria-label="ملاحظاتي على الدرس"
+                className="rounded-3xl border border-border bg-card p-4 sm:p-5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-sm font-extrabold sm:text-base">
+                    ملاحظاتي على الدرس
+                  </h2>
+                  <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                    {activeNotes.length} ملاحظات
+                  </span>
+                </div>
+
+                <form onSubmit={handleAddNote} className="mt-3 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    placeholder="دوّن جملة أو فكرة عند لحظة الفيديو الحالية..."
+                    className="h-11 flex-1 rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!noteDraft.trim()}
+                    className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[#231914] px-4 text-xs font-extrabold text-[#FAF4EC] transition active:scale-95 disabled:opacity-40 dark:bg-[#B86A3D] dark:text-white whitespace-nowrap"
+                  >
+                    <BookmarkPlus className="size-4" />
+                    <span className="hidden sm:inline">حفظ</span>
+                  </button>
+                </form>
+
+                {activeNotes.length > 0 && (
+                  <ul className="mt-3 divide-y divide-border/70">
+                    {activeNotes.map((note) => (
+                      <li
+                        key={note.id}
+                        className="flex items-start justify-between gap-3 py-2.5 first:pt-1 last:pb-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSeekToRequest({
+                              sec: note.timestampSec,
+                              nonce: Date.now(),
+                            })
+                          }
+                          className="flex min-w-0 flex-1 items-start gap-2.5 text-right transition hover:opacity-85"
+                        >
+                          <span
+                            dir="ltr"
+                            className="mt-0.5 shrink-0 rounded-lg bg-[#B86A3D]/14 px-2 py-0.5 font-mono text-[11px] font-bold text-[#9E522B] tabular-nums dark:text-[#E5B885]"
+                          >
+                            {formatVideoTimestamp(note.timestampSec)}
+                          </span>
+                          <span className="text-xs leading-relaxed text-foreground">
+                            {note.text}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            deleteLessonNote(course.id, activeLesson.id, note.id)
+                          }
+                          aria-label="حذف الملاحظة"
+                          className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             </>
           ) : (
-            <div className="flex aspect-video flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card p-6 text-center">
+            <div className="flex aspect-video flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-card p-6 text-center">
               <p className="font-display text-base font-extrabold">
                 لا توجد دروس في هذا الكورس بعد
               </p>
@@ -465,7 +590,7 @@ export function CourseDetailPage() {
                     defaultSectionId: course.sections[0]?.id,
                   })
                 }
-                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-5 text-xs font-extrabold text-primary-foreground"
+                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
               >
                 <Plus className="size-4" />
                 <span>إضافة أول درس</span>
@@ -474,108 +599,141 @@ export function CourseDetailPage() {
           )}
         </div>
 
-        {/* Right/Bottom Curriculum List Column */}
+        {/* Clean Numbered Curriculum Column */}
         <section
-          aria-label="منهج الكورس والدروس"
+          aria-label="قائمة الدروس"
           className="space-y-3 lg:col-span-5"
         >
-          <div className="rounded-2xl border border-border bg-card p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-base font-extrabold">محتوى الكورس</h2>
-                <p className="mt-0.5 text-[11.5px] font-medium text-muted-foreground tabular-nums">
-                  {stats.completedLessons} من {stats.totalLessons} دروس مكتملة · {stats.percent}%
-                </p>
-              </div>
-
-              <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/70 p-1">
-                <button
-                  type="button"
-                  onClick={() => setCurriculumMode("sections")}
-                  className={cn(
-                    "min-h-[32px] rounded-lg px-2.5 text-[11px] font-bold transition whitespace-nowrap",
-                    curriculumMode === "sections"
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  فصول
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurriculumMode("episodes")}
-                  className={cn(
-                    "inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition whitespace-nowrap",
-                    curriculumMode === "episodes"
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <ListOrdered className="size-3" />
-                  <span>مرقّمة</span>
-                </button>
-              </div>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div>
+              <h2 className="font-display text-base font-extrabold sm:text-lg">
+                قائمة الدروس
+                <span className="ms-1.5 text-xs font-semibold text-muted-foreground tabular-nums">
+                  ({stats.totalLessons} حلقة)
+                </span>
+              </h2>
             </div>
 
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+            <div className="flex items-center gap-2">
+              <span className="text-[11.5px] font-medium text-muted-foreground tabular-nums">
+                تم إكمال {stats.completedLessons} من {stats.totalLessons}
+              </span>
+            </div>
+          </div>
+
+          {/* Slim Progress Track + View Toggle */}
+          <div className="flex items-center justify-between gap-3 px-1">
+            <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-muted">
               <div
-                className="h-full rounded-full bg-primary transition-all duration-300"
+                className="h-full rounded-full bg-[#B86A3D] transition-all duration-300"
                 style={{ width: `${stats.percent}%` }}
               />
             </div>
 
-            {/* Inline Quick Section Creator */}
-            {addingSectionTitle !== null ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!addingSectionTitle.trim()) return;
-                  upsertCourseSection(course.id, { title: addingSectionTitle.trim() });
-                  setAddingSectionTitle(null);
-                  toast.success("تمت إضافة الفصل الجديد");
-                }}
-                className="mt-3 flex items-center gap-2 border-t border-border pt-3"
+            <div className="inline-flex shrink-0 rounded-xl border border-border bg-muted/65 p-0.5">
+              <button
+                type="button"
+                onClick={() => setCurriculumMode("episodes")}
+                className={cn(
+                  "inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2.5 text-[11px] font-bold transition whitespace-nowrap",
+                  curriculumMode === "episodes"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
               >
-                <input
-                  type="text"
-                  value={addingSectionTitle}
-                  onChange={(e) => setAddingSectionTitle(e.target.value)}
-                  placeholder="اسم الفصل الجديد..."
-                  className="h-9 flex-1 rounded-lg border border-input bg-background px-3 text-xs outline-none focus:border-primary"
-                />
+                <ListOrdered className="size-3" />
+                <span>مرقّمة</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurriculumMode("sections")}
+                className={cn(
+                  "min-h-[28px] rounded-lg px-2.5 text-[11px] font-bold transition whitespace-nowrap",
+                  curriculumMode === "sections"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                فصول
+              </button>
+            </div>
+          </div>
+
+          {/* Admin Toolbar (visible only in manageMode) */}
+          {manageMode && (
+            <div className="space-y-2 rounded-2xl border border-dashed border-[#B86A3D]/45 bg-card p-3.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  type="submit"
-                  className="h-9 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground"
+                  type="button"
+                  onClick={() =>
+                    setLessonModalState({
+                      open: true,
+                      lesson: null,
+                      defaultSectionId: activeLesson?.sectionId ?? course.sections[0]?.id,
+                    })
+                  }
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#231914] px-3 text-xs font-bold text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
                 >
-                  حفظ
+                  <Plus className="size-3.5" />
+                  <span>إضافة درس</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAddingSectionTitle(null)}
-                  className="h-9 rounded-lg border border-border px-2.5 text-xs font-semibold text-muted-foreground"
+                  onClick={() => setEditingCourse(true)}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground"
                 >
-                  إلغاء
+                  <Edit3 className="size-3.5" />
+                  <span>تعديل الكورس</span>
                 </button>
-              </form>
-            ) : (
-              <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setAddingSectionTitle("")}
-                  className="inline-flex items-center gap-1 font-bold text-primary hover:underline"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-bold text-foreground"
                 >
                   <FolderPlus className="size-3.5" />
-                  <span>إضافة فصل جديد</span>
+                  <span>فصل جديد</span>
                 </button>
-                <span className="text-muted-foreground tabular-nums">
-                  {formatCourseTotalDuration(stats.totalDurationSec)}
-                </span>
               </div>
-            )}
-          </div>
 
+              {addingSectionTitle !== null && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!addingSectionTitle.trim()) return;
+                    upsertCourseSection(course.id, { title: addingSectionTitle.trim() });
+                    setAddingSectionTitle(null);
+                    toast.success("تمت إضافة الفصل الجديد");
+                  }}
+                  className="flex items-center gap-2 pt-1"
+                >
+                  <input
+                    type="text"
+                    value={addingSectionTitle}
+                    onChange={(e) => setAddingSectionTitle(e.target.value)}
+                    placeholder="اسم الفصل الجديد..."
+                    className="h-9 flex-1 rounded-lg border border-input bg-background px-3 text-xs outline-none focus:border-[#B86A3D]"
+                  />
+                  <button
+                    type="submit"
+                    className="h-9 rounded-lg bg-[#B86A3D] px-3 text-xs font-bold text-white"
+                  >
+                    حفظ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddingSectionTitle(null)}
+                    className="h-9 rounded-lg border border-border px-2.5 text-xs font-semibold text-muted-foreground"
+                  >
+                    إلغاء
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+
+          {/* Curriculum List */}
           {curriculumMode === "episodes" ? (
-            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+            <div className="divide-y divide-border/80 overflow-hidden rounded-3xl border border-border bg-card">
               {course.lessons.map((lesson, idx) => renderLessonRow(lesson, idx))}
             </div>
           ) : (
@@ -587,9 +745,9 @@ export function CourseDetailPage() {
                 return (
                   <div
                     key={section.id}
-                    className="overflow-hidden rounded-2xl border border-border bg-card"
+                    className="overflow-hidden rounded-3xl border border-border bg-card"
                   >
-                    <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
+                    <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-muted/35 px-4 py-3">
                       <h3 className="text-xs font-extrabold text-foreground sm:text-sm">
                         {section.title}
                       </h3>
@@ -597,21 +755,22 @@ export function CourseDetailPage() {
                         <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
                           {sectionLessons.length} دروس
                         </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLessonModalState({
-                              open: true,
-                              lesson: null,
-                              defaultSectionId: section.id,
-                            })
-                          }
-                          aria-label={`إضافة درس في ${section.title}`}
-                          title="إضافة درس هنا"
-                          className="grid size-7 place-items-center rounded-lg border border-border bg-background text-primary transition hover:bg-primary/10"
-                        >
-                          <Plus className="size-3.5" />
-                        </button>
+                        {manageMode && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLessonModalState({
+                                open: true,
+                                lesson: null,
+                                defaultSectionId: section.id,
+                              })
+                            }
+                            aria-label={`إضافة درس في ${section.title}`}
+                            className="grid size-7 place-items-center rounded-lg border border-border bg-background text-[#9E522B] dark:text-[#E5B885]"
+                          >
+                            <Plus className="size-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -620,7 +779,7 @@ export function CourseDetailPage() {
                         لا توجد دروس في هذا الفصل بعد.
                       </div>
                     ) : (
-                      <div className="divide-y divide-border">
+                      <div className="divide-y divide-border/80">
                         {sectionLessons.map((lesson) => {
                           const globalIdx = course.lessons.findIndex(
                             (l) => l.id === lesson.id,
@@ -668,6 +827,17 @@ export function CourseDetailPage() {
             setLessonModalState({ open: false });
             toast.success(data.id ? "تم تحديث الدرس" : "تمت إضافة الدرس بنجاح");
           }}
+        />
+      )}
+
+      {messagesOpen && (
+        <CourseMessagesDrawer
+          role="student"
+          courses={[course]}
+          messagesMap={messagesMap}
+          initialCourseId={course.id}
+          studentName={profile?.name?.trim() || "متعلّم نيرفا"}
+          onClose={() => setMessagesOpen(false)}
         />
       )}
     </main>
