@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getTodayDateKey } from "./analytics";
-import { useAuth } from "./auth";
 import {
   readCompanionAppearance,
   unlockCustomRewards,
 } from "./companionAppearance";
 import { GOALS_CHANGE_EVENT, readAllGoalsProgress } from "./goals";
 import { addAccountBonusXp } from "./levelSystem";
-import { checkIsModeratorAdmin } from "./moderationAdmin";
 import { playNiCheerSfx } from "./niSounds";
 import { getRealStudyTrackerState } from "./realStudyTracker";
 import {
@@ -1703,10 +1701,10 @@ export function ensureNirPassSeasonInitialized(): NirPassStoreState {
 
 export function computeNirPassSnapshot(
   state = readNirPassState(),
-  options?: { isAdmin?: boolean },
+  _options?: { isAdmin?: boolean },
 ): NirPassSnapshot {
   const liveCfg = readCachedNirPassConfig();
-  const isDevUnlocked = Boolean(options?.isAdmin);
+  const isDevUnlocked = false;
   const todayKey = getTodayDateKey();
   const effectiveStartKey = liveCfg.startDateKey || state.seasonStartDateKey;
   const effectiveTotalDays = liveCfg.startDateKey && liveCfg.endDateKey
@@ -2566,13 +2564,12 @@ export function claimNirPassTier(
     return { ok: false, reason: "invalid_tier", messageAr: "المحطة غير موجودة." };
   }
 
-  const isDev = Boolean(options?.isAdmin);
   const state = ensureNirPassSeasonInitialized();
   if (state.claimedTiers.includes(tierNumber)) {
     return { ok: false, reason: "already_claimed", messageAr: "تم استلام هذه الجائزة مسبقاً." };
   }
 
-  if (!isDev && state.passPoints < def.requiredPoints) {
+  if (state.passPoints < def.requiredPoints) {
     const rem = (def.requiredPoints - state.passPoints).toLocaleString("en-US");
     return {
       ok: false,
@@ -2610,33 +2607,27 @@ export function claimNirPassTier(
       ];
   const mysteryTier = def.reward.mysteryTier;
 
-  let grantableNormalKeys = normalKeys;
-  let overflowKeyXp = 0;
+  const grantableNormalKeys = normalKeys;
+  const overflowKeyXp = 0;
 
   if (normalKeys > 0) {
-    if (!isDev) {
-      if (keysState.keys >= MAX_KEYS) {
-        return {
-          ok: false,
-          reason: "keys_full",
-          messageAr: `رصيد المفاتيح العادية ممتلئ (${MAX_KEYS}/${MAX_KEYS}) — افتح مرحلة أولاً حتى لا تضيع الجائزة.`,
-        };
-      }
-      if (keysState.keys + normalKeys > MAX_KEYS) {
-        return {
-          ok: false,
-          reason: "keys_full",
-          messageAr: `رصيدك الحالي ${keysState.keys}/${MAX_KEYS} مفتاحاً — افتح مرحلة أولاً لتتسع لـ +${normalKeys} مفاتيح كاملة.`,
-        };
-      }
-    } else {
-      const room = Math.max(0, MAX_KEYS - keysState.keys);
-      grantableNormalKeys = Math.min(normalKeys, room);
-      overflowKeyXp = (normalKeys - grantableNormalKeys) * 80;
+    if (keysState.keys >= MAX_KEYS) {
+      return {
+        ok: false,
+        reason: "keys_full",
+        messageAr: `رصيد المفاتيح العادية ممتلئ (${MAX_KEYS}/${MAX_KEYS}) — افتح مرحلة أولاً حتى لا تضيع الجائزة.`,
+      };
+    }
+    if (keysState.keys + normalKeys > MAX_KEYS) {
+      return {
+        ok: false,
+        reason: "keys_full",
+        messageAr: `رصيدك الحالي ${keysState.keys}/${MAX_KEYS} مفتاحاً — افتح مرحلة أولاً لتتسع لـ +${normalKeys} مفاتيح كاملة.`,
+      };
     }
   }
 
-  if (!isDev && goldenKeys > 0 && keysState.goldenKeys + goldenKeys > MAX_GOLDEN_KEYS) {
+  if (goldenKeys > 0 && keysState.goldenKeys + goldenKeys > MAX_GOLDEN_KEYS) {
     return {
       ok: false,
       reason: "golden_keys_full",
@@ -2824,21 +2815,8 @@ export function developerResetPassProgress(): void {
 }
 
 export function useNirPass(): NirPassSnapshot {
-  const { user } = useAuth();
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void checkIsModeratorAdmin(user).then((ok) => {
-      if (active) setIsAdmin(ok);
-    });
-    return () => {
-      active = false;
-    };
-  }, [user]);
-
   const [snapshot, setSnapshot] = useState<NirPassSnapshot>(() =>
-    computeNirPassSnapshot(readNirPassState(), { isAdmin: false }),
+    computeNirPassSnapshot(readNirPassState()),
   );
   const lastStudyMinuteRef = useRef<number>(
     Math.floor(Math.max(0, getRealStudyTrackerState().todayActiveSeconds) / 60),
@@ -2848,8 +2826,8 @@ export function useNirPass(): NirPassSnapshot {
     lastStudyMinuteRef.current = Math.floor(
       Math.max(0, getRealStudyTrackerState().todayActiveSeconds) / 60,
     );
-    setSnapshot(computeNirPassSnapshot(readNirPassState(), { isAdmin }));
-  }, [isAdmin]);
+    setSnapshot(computeNirPassSnapshot(readNirPassState()));
+  }, []);
 
   useEffect(() => {
     ensureNirPassSeasonInitialized();
@@ -2858,7 +2836,7 @@ export function useNirPass(): NirPassSnapshot {
       const nextMin = Math.floor(Math.max(0, getRealStudyTrackerState().todayActiveSeconds) / 60);
       if (nextMin !== lastStudyMinuteRef.current) {
         lastStudyMinuteRef.current = nextMin;
-        setSnapshot(computeNirPassSnapshot(readNirPassState(), { isAdmin }));
+        setSnapshot(computeNirPassSnapshot(readNirPassState()));
       }
     };
     window.addEventListener(NIR_PASS_EVENT, refresh);
@@ -2881,7 +2859,7 @@ export function useNirPass(): NirPassSnapshot {
       window.removeEventListener("nearfa-real-study-update", onStudyTick);
       window.removeEventListener("storage", refresh);
     };
-  }, [refresh, isAdmin]);
+  }, [refresh]);
 
   return snapshot;
 }

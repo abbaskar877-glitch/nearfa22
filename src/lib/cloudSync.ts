@@ -3139,6 +3139,8 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
   const isExplicitWrite =
     reason === "manual" ||
     reason === "profile-save" ||
+    reason === "email-signup" ||
+    reason === "google-upgrade" ||
     reason === "before-signout" ||
     reason === "visibility-hidden" ||
     reason === "pagehide" ||
@@ -3168,14 +3170,20 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
   const shouldAttemptFsWrite = Boolean(
     isGoogleCloud &&
       fbUid &&
-      isExplicitWrite &&
       (reason === "profile-save" ||
+        reason === "email-signup" ||
+        reason === "google-upgrade" ||
+        reason === "manual" ||
         reason === "before-signout" ||
         reason === "generate-code" ||
         reason === "restore-code" ||
         reason === "restore-previous-db" ||
         reason === "import-json" ||
-        (isDirty && (reason === "visibility-hidden" || reason === "pagehide" || (reason === "periodic-60m" && sixtyMinElapsed)))),
+        (reason === "auth-or-online" && !meta.remoteExistsByUid?.[fbUid]) ||
+        (isDirty &&
+          (reason === "visibility-hidden" ||
+            reason === "pagehide" ||
+            (reason === "periodic-60m" && sixtyMinElapsed)))),
   );
 
   if (!shouldPullCloud && !shouldAttemptFsWrite) {
@@ -3403,8 +3411,9 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
   const dirtyAfterPull = Boolean(
     !unchangedFromLastFsWrite &&
       (reason === "profile-save" ||
+        reason === "email-signup" ||
+        !remoteUnifiedExists ||
         refreshedMeta.isDirty ||
-        (shouldPullCloud && !remoteUnifiedExists && hasMeaningfulProgress(merged)) ||
         (shouldPullCloud && remotePayloadHash && remotePayloadHash !== mergedHash)),
   );
 
@@ -3413,6 +3422,10 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
       fbUid &&
       dirtyAfterPull &&
       (reason === "profile-save" ||
+        reason === "email-signup" ||
+        reason === "google-upgrade" ||
+        reason === "manual" ||
+        (reason === "auth-or-online" && !remoteUnifiedExists) ||
         reason === "before-signout" ||
         reason === "generate-code" ||
         reason === "restore-code" ||

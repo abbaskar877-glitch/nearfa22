@@ -379,9 +379,7 @@ export function NirPassPage() {
   }
 
   const handleClaimTier = (tier: NirPassTierStatus) => {
-    const opts: { isAdmin?: boolean; chosenOptionId?: string } = {
-      isAdmin: snapshot.isDeveloperUnlocked,
-    };
+    const opts: { chosenOptionId?: string } = {};
     if (tier.reward.choiceOptions && tier.reward.choiceOptions.length > 0) {
       opts.chosenOptionId = pickedOptionByTier[tier.tier] ?? tier.reward.choiceOptions[0].id;
     }
@@ -397,7 +395,7 @@ export function NirPassPage() {
   };
 
   const handleClaimAllTiers = () => {
-    const res = claimAllUnlockedNirPassTiers({ isAdmin: snapshot.isDeveloperUnlocked });
+    const res = claimAllUnlockedNirPassTiers();
     if (res.claimedTiers.length === 0) {
       toast.info("لا توجد جوائز تلقائية متاحة (الجوائز الاختيارية تُستلم يدوياً).");
       return;

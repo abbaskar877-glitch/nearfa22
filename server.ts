@@ -896,6 +896,7 @@ async function startServer() {
       return;
     }
     res.json({
+      ok: true,
       uid: result.uid,
       email: result.email,
       name: result.name,
@@ -922,6 +923,7 @@ async function startServer() {
       return;
     }
     res.json({
+      ok: true,
       uid: result.uid,
       email: result.email,
       name: result.name,

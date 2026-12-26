@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
   browserLocalPersistence,
+  createUserWithEmailAndPassword,
   getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -139,25 +140,25 @@ function mapGoogleAuthError(code: string): string {
 function mapEmailAuthError(code: string): string {
   switch (code) {
     case "auth/invalid-email":
-      return "صيغة البريد الإلكتروني غير صحيحة.";
+      return "صيغة البريد الإلكتروني غير صحيحة (مثال: name@gmail.com).";
     case "auth/user-not-found":
     case "auth/wrong-password":
     case "auth/invalid-credential":
-      return "هذا البريد غير مسجّل بكلمة مرور أو تم إنشاؤه عبر Google. اضغط «المتابعة بحساب Google» بالأعلى للدخول مباشرة بنفس حسابك وتقدّمك.";
+      return "البريد الإلكتروني أو كلمة المرور غير صحيحة. تأكد منهما، أو اختر «إنشاء حساب جديد» إذا كانت هذه أول مرة لك (وإن سبق وسجّلت عبر Google فادخل بحساب Google).";
     case "auth/email-already-in-use":
-      return "هذا البريد الإلكتروني مسجّل بالفعل. ادخل عبر Google أو سجّل الدخول بكلمة المرور السابقة.";
+      return "هذا البريد الإلكتروني مسجّل مسبقاً. انتقل إلى «تسجيل الدخول» وأدخل كلمة المرور، أو ادخل بحساب Google إن كنت استخدمته سابقاً.";
     case "auth/weak-password":
       return "كلمة المرور ضعيفة جداً؛ استخدم 6 أحرف أو أرقام على الأقل.";
     case "auth/too-many-requests":
       return "تم إرسال محاولات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.";
     case "auth/operation-not-allowed":
-      return "الدخول بكلمة المرور غير مفعّل. استخدم «المتابعة بحساب Google» للدخول بحسابك الحقيقي الموثّق.";
+      return "تسجيل الدخول وإنشاء الحساب بالبريد غير مفعّل بعد في Firebase Authentication (فعّل Email/Password من Firebase Console ← Sign-in method). يمكنك أيضاً المتابعة بحساب Google.";
     case "auth/network-request-failed":
       return "تعذّر الاتصال بالشبكة. تحقق من الإنترنت وحاول مجدداً.";
     case "auth/user-disabled":
       return "تم إيقاف هذا الحساب من الإدارة.";
     default:
-      return "تعذّر إتمام العملية. يمكنك الدخول مباشرة بحساب Google الحقيقي الموثّق.";
+      return "تعذّر إتمام العملية. تحقق من البريد وكلمة المرور والاتصال بالإنترنت ثم حاول مجدداً.";
   }
 }
 
@@ -485,6 +486,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Instant boot when local session exists so the app NEVER stalls on a blank loading spinner!
   const [ready, setReady] = useState<boolean>(() => hasValidStored);
   const signingOutRef = useRef(false);
+  const pendingSignupNameRef = useRef<string | null>(null);
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
   const commitFirebaseUser = useCallback((fbUser: FirebaseUser, preferredName?: string) => {
@@ -596,7 +598,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (fbUser && !fbUser.isAnonymous) {
-          commitFirebaseUser(fbUser);
+          commitFirebaseUser(fbUser, pendingSignupNameRef.current || undefined);
         } else {
           const currentStored = readStoredAuth();
           if (
@@ -728,6 +730,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           try {
             const res = await signInWithEmailAndPassword(auth, cleanEmail, candidatePwd);
             commitFirebaseUser(res.user);
+            await syncCloudProgressNow("email-password").catch(() => false);
             return null;
           } catch (err) {
             const code =
@@ -778,7 +781,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 token?: string;
                 expiresAt?: number;
               };
-              if (data?.ok && data.uid && data.token) {
+              if (data?.uid && data.token) {
                 try {
                   localStorage.setItem(QUICK_UID_KEY, data.uid);
                 } catch {
@@ -806,6 +809,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setUser(legacyUser);
                 setProfile(legacyProfile);
                 emitAuthChanged();
+                await syncCloudProgressNow("email-password").catch(() => false);
                 return null;
               }
             }
@@ -825,10 +829,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signUpWithEmail = useCallback(
-    async (_name: string, _email: string, _password: string): Promise<string | null> => {
-      return "تم إيقاف إنشاء الحسابات بالبريد غير الموثّق لمنع الحسابات الوهمية وحماية تقدّمك. استخدم «المتابعة بحساب Google» لإنشاء حساب حقيقي موثّق.";
+    async (name: string, email: string, password: string): Promise<string | null> => {
+      const cleanName = stripInvisibleChars(name || "").trim().slice(0, 40);
+      if (cleanName.length < 2) {
+        return "اكتب اسمك الكامل (حرفان على الأقل).";
+      }
+
+      const cleanEmail = normalizeEmailInput(email);
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        return "أدخل بريداً إلكترونياً صحيحاً (مثل name@gmail.com).";
+      }
+
+      const cleanPassword = stripInvisibleChars(password || "");
+      if (cleanPassword.length < 6) {
+        return "كلمة المرور يجب أن تتكون من 6 أحرف أو أرقام على الأقل.";
+      }
+      if (cleanPassword.length > 72) {
+        return "كلمة المرور طويلة جداً (72 حرفاً كحد أقصى).";
+      }
+
+      if (!auth) {
+        return "خدمة إنشاء الحساب السحابي غير متاحة حالياً.";
+      }
+
+      pendingSignupNameRef.current = cleanName;
+      try {
+        const res = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+        await updateProfile(res.user, { displayName: cleanName }).catch(() => {});
+        writeProfileOverride(res.user.uid, {
+          name: cleanName,
+          email: res.user.email || cleanEmail,
+          nameCustom: true,
+        });
+        markProfileChangesDirty();
+        commitFirebaseUser(res.user, cleanName);
+        await syncCloudProgressNow("email-signup").catch(() => false);
+        return null;
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        return mapEmailAuthError(code);
+      } finally {
+        pendingSignupNameRef.current = null;
+      }
     },
-    [],
+    [commitFirebaseUser],
   );
 
   const sendPasswordReset = useCallback(async (email: string): Promise<string | null> => {
