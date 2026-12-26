@@ -681,7 +681,7 @@ function EventsProtectedQuickGrid({
           key={item.to}
           to={item.to}
           {...hoverPrefetch(item.to)}
-          className="group flex min-h-[70px] items-center gap-2.5 rounded-[18px] border border-[#9E6E46]/32 bg-[#F7F1E3] p-3 text-[#3B2518] transition hover:-translate-y-0.5 hover:border-[#9E6E46]/70 hover:bg-[#FAF6EE] active:scale-[0.98]"
+          className="group flex min-h-[70px] min-w-0 items-center gap-2.5 overflow-hidden rounded-[18px] border border-[#9E6E46]/32 bg-[#F7F1E3] p-3 text-[#3B2518] transition hover:-translate-y-0.5 hover:border-[#9E6E46]/70 hover:bg-[#FAF6EE] active:scale-[0.98]"
         >
           <TileIcon3D name={item.icon} size="sm" />
           <div className="min-w-0">

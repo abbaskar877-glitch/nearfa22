@@ -214,7 +214,7 @@ export const ConversationsGrowthShowcase = React.memo(
 
             const textCard = (
               <div
-                className={`flex min-h-[104px] flex-1 flex-col justify-center rounded-[22px] border border-[#D4B38E]/80 bg-[#FBF6EC] py-3.5 shadow-[inset_0_0_24px_rgba(201,155,99,0.12),0_10px_22px_-16px_rgba(59,37,24,0.28)] transition duration-200 group-hover:border-[#9E6E46] group-hover:bg-[#FDF9F1] sm:min-h-[118px] sm:py-4 ${
+                className={`flex min-h-[104px] min-w-0 flex-1 flex-col justify-center rounded-[22px] border border-[#D4B38E]/80 bg-[#FBF6EC] py-3.5 shadow-[inset_0_0_24px_rgba(201,155,99,0.12),0_10px_22px_-16px_rgba(59,37,24,0.28)] transition duration-200 group-hover:border-[#9E6E46] group-hover:bg-[#FDF9F1] sm:min-h-[118px] sm:py-4 ${
                   isLeft
                     ? "pr-4 pl-8 text-right sm:pr-6 sm:pl-10"
                     : "pr-8 pl-4 text-left sm:pr-10 sm:pl-6"

@@ -586,7 +586,7 @@ function AppShell() {
       <div
         className={
           [
-            "pt-[env(safe-area-inset-top)]",
+            "w-full overflow-x-clip pt-[env(safe-area-inset-top)]",
             hasBottomNav(pathname)
               ? prefs.deviceMode === "tablet"
                 ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"

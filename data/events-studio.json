@@ -8,8 +8,8 @@
       "eventType": "daily",
       "metric": "tasks",
       "targetCount": 2,
-      "startsAt": 1798225908176,
-      "endsAt": 1798315908176,
+      "startsAt": 1798281993822,
+      "endsAt": 1798371993822,
       "active": true,
       "coopProgress": 0,
       "participantsCount": 14,
@@ -19,8 +19,8 @@
         "badgeTitleAr": "بطل السبرنت اليومي"
       },
       "createdBy": "system",
-      "createdAt": 1798229508176,
-      "updatedAt": 1798229508176
+      "createdAt": 1798285593822,
+      "updatedAt": 1798285593822
     },
     {
       "id": "evt-weekly-crown",
@@ -29,8 +29,8 @@
       "eventType": "weekly",
       "metric": "words",
       "targetCount": 25,
-      "startsAt": 1798225908176,
-      "endsAt": 1798834308176,
+      "startsAt": 1798281993822,
+      "endsAt": 1798890393822,
       "active": true,
       "coopProgress": 0,
       "participantsCount": 28,
@@ -41,8 +41,8 @@
         "badgeTitleAr": "متحدّي الأسبوع"
       },
       "createdBy": "system",
-      "createdAt": 1798229508176,
-      "updatedAt": 1798229508176
+      "createdAt": 1798285593822,
+      "updatedAt": 1798285593822
     },
     {
       "id": "evt-monthly-coop",
@@ -54,8 +54,8 @@
       "coopGoal": 200,
       "coopProgress": 42,
       "participantsCount": 42,
-      "startsAt": 1798225908176,
-      "endsAt": 1800648708176,
+      "startsAt": 1798281993822,
+      "endsAt": 1800704793822,
       "active": true,
       "reward": {
         "xp": 750,
@@ -64,8 +64,8 @@
         "badgeTitleAr": "حامي بستان nearfa"
       },
       "createdBy": "system",
-      "createdAt": 1798229508176,
-      "updatedAt": 1798229508176
+      "createdAt": 1798285593822,
+      "updatedAt": 1798285593822
     }
   ],
   "cosmetics": [
@@ -105,7 +105,7 @@
         }
       ],
       "createdBy": "system",
-      "createdAt": 1798229508176
+      "createdAt": 1798285593822
     },
     {
       "id": "na-sakura-crown",
@@ -166,9 +166,9 @@
         }
       ],
       "createdBy": "system",
-      "createdAt": 1798229508176
+      "createdAt": 1798285593822
     }
   ],
   "userProgressByEvent": {},
-  "hmac": "d6ca41912f09acd27a6e4a3bc88219af93d4122b63af680950ec8cc08f203a21"
+  "hmac": "21349d461c76eefc9b12da26e85c59e8916ac2a8d70faf8b03148a9526c34bee"
 }

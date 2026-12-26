@@ -2993,11 +2993,23 @@ a.surface:active,
 }
 
 html, body {
+  max-width: 100%;
+  overflow-x: clip;
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: pan-x pan-y;
+  touch-action: pan-y;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+#root {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.overflow-x-auto,
+.overflow-x-scroll {
+  touch-action: pan-x pan-y;
 }
 
 /* ============================================================================

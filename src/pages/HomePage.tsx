@@ -1456,7 +1456,7 @@ export function HomePage() {
     ];
 
     return (
-      <main className="mx-auto min-h-screen max-w-xl px-4 pb-24 pt-3 md:max-w-3xl lg:max-w-5xl lg:px-8">
+      <main className="mx-auto min-h-screen w-full max-w-xl overflow-x-clip px-4 pb-24 pt-3 md:max-w-3xl lg:max-w-5xl lg:px-8">
         {/* 1. Minimal Top Header: User Avatar + Name | Compact Language Pill | Dev-Only Vouchers & Gems */}
         <header
           style={{ "--stagger-idx": 0 } as React.CSSProperties}
@@ -1909,8 +1909,8 @@ export function HomePage() {
           style={{ "--stagger-idx": 6 } as React.CSSProperties}
           className="stagger-in mb-5"
         >
-          <div className="mb-2.5 flex items-center justify-between gap-2 px-0.5">
-            <div className="flex items-center gap-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h2 className="font-display text-[15px] font-extrabold text-[#3B2518]">القصص</h2>
               <span
                 dir="ltr"
@@ -2033,8 +2033,8 @@ export function HomePage() {
           style={{ "--stagger-idx": 7 } as React.CSSProperties}
           className="stagger-in mb-4"
         >
-          <div className="mb-2.5 flex items-center justify-between gap-2 px-0.5">
-            <div className="flex items-center gap-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <h2 className="font-display text-[15px] font-extrabold text-[#3B2518]">البودكاست</h2>
               <span
                 dir="ltr"
@@ -2186,7 +2186,7 @@ export function HomePage() {
                 key={item.id}
                 type="button"
                 onClick={() => toast.info(`${item.title} ستتوفر قريباً`)}
-                className="group flex min-h-[76px] items-center gap-2.5 rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/60 active:scale-[0.98]"
+                className="group flex min-h-[76px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/60 active:scale-[0.98]"
               >
                 <TileIcon3D name={item.iconName} size="sm" />
                 <span className="min-w-0 flex-1">
@@ -2249,7 +2249,7 @@ export function HomePage() {
     const nirTotalBadge = nirPass.claimableCount + nirPass.claimableMissionsCount;
 
     return (
-      <main className="mx-auto min-h-screen max-w-xl px-4 pb-16 pt-0 md:max-w-3xl lg:max-w-6xl lg:px-8">
+      <main className="mx-auto min-h-screen w-full max-w-xl overflow-x-clip px-4 pb-16 pt-0 md:max-w-3xl lg:max-w-6xl lg:px-8">
         {/* 1. Full-Bleed Dark Ink Top Header (#1D1C2B) with Organic Scalloped SVG Wave */}
         <header
           style={{ "--stagger-idx": 0 } as React.CSSProperties}
@@ -2905,7 +2905,7 @@ export function HomePage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-md px-4 pb-10 pt-3 md:max-w-3xl lg:max-w-5xl lg:px-6">
+    <main className="mx-auto min-h-screen w-full max-w-md overflow-x-clip px-4 pb-10 pt-3 md:max-w-3xl lg:max-w-5xl lg:px-6">
       {/* Top Hero Header Card adapted to active Home Design Preset */}
       {isStudioAppDesign(designId) ? (
         <StudioHomeHero

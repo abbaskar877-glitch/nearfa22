@@ -815,7 +815,7 @@ async function startServer() {
   const ttsLimiter = createRateLimiter({
     name: "tts",
     windowMs: 5 * 60_000,
-    max: 120,
+    max: 600,
   });
   const syncCodeLimiter = createRateLimiter({
     name: "sync-code",
