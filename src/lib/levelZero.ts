@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { getTodayDateKey } from "./analytics";
 import { markDailyRoutineStep } from "./dailyRoutine";
+import { recordGoalActivity } from "./goals";
 import { LEVEL_ZERO_LESSONS } from "./levelZeroData";
 import { scopedStorageKey } from "./prefs";
 import { recordStudyActivity } from "./studyActivity";
@@ -92,6 +94,7 @@ export function useLevelZeroProgress(lang = "en") {
       });
       recordStudyActivity(lang);
       markDailyRoutineStep("lesson", lang);
+      recordGoalActivity(lang, { stages: 1, xp: 25 }, `lz:${lessonId}:${getTodayDateKey()}`);
     },
     [lang, save],
   );
@@ -112,7 +115,10 @@ export function useLevelZeroProgress(lang = "en") {
       if (added) set.add(wordId);
       else set.delete(wordId);
       save({ ...curr, masteredWords: [...set] });
-      if (added) recordStudyActivity(lang);
+      if (added) {
+        recordStudyActivity(lang);
+        recordGoalActivity(lang, { words: 1, xp: 5 }, `lz-w:${wordId}`);
+      }
     },
     [lang, save],
   );

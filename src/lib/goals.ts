@@ -183,6 +183,7 @@ export interface GoalsDailyRecord {
   podcasts: number;
   words: number;
   sentences: number;
+  reviews: number;
   extraCounts: Record<string, number>;
   customCounts: Record<string, number>;
   completedKeys: string[];
@@ -488,6 +489,7 @@ function emptyDailyRecord(dateKey = getTodayDateKey(), lang = "en"): GoalsDailyR
     podcasts: 0,
     words: 0,
     sentences: 0,
+    reviews: 0,
     extraCounts: {},
     customCounts: {},
     completedKeys: [],
@@ -527,6 +529,7 @@ function normalizeDailyRecord(
     podcasts: clampInt(obj.podcasts, 0, 500, 0),
     words: clampInt(obj.words, 0, 5000, 0),
     sentences: clampInt(obj.sentences, 0, 5000, 0),
+    reviews: clampInt(obj.reviews, 0, 5000, 0),
     extraCounts: normalizeCountDict(obj.extraCounts, 500),
     customCounts: normalizeCountDict(obj.customCounts, 1000),
     completedKeys: Array.isArray(obj.completedKeys)
@@ -586,7 +589,7 @@ function writeAllGoalsProgress(map: Record<string, GoalsDailyRecord>, emit = tru
 
 export function recordGoalActivity(
   lang = "en",
-  delta: Partial<Record<GoalTaskKey | "xp", number>>,
+  delta: Partial<Record<GoalTaskKey | "xp" | "reviews", number>>,
   dedupeKey?: string,
 ) {
   if (typeof window === "undefined") return;
@@ -609,6 +612,7 @@ export function recordGoalActivity(
   const addedPodcasts = Math.floor(Number(delta.podcasts) || 0);
   const addedWords = Math.floor(Number(delta.words) || 0);
   const addedSentences = Math.floor(Number(delta.sentences) || 0);
+  const addedReviews = Math.floor(Number(delta.reviews) || 0);
 
   all[key] = {
     ...curr,
@@ -618,6 +622,7 @@ export function recordGoalActivity(
     podcasts: Math.max(0, curr.podcasts + addedPodcasts),
     words: Math.max(0, curr.words + addedWords),
     sentences: Math.max(0, curr.sentences + addedSentences),
+    reviews: Math.max(0, (curr.reviews ?? 0) + addedReviews),
     completedKeys: nextKeys,
     updatedAt: Date.now(),
   };
@@ -633,7 +638,8 @@ export function recordGoalActivity(
       Math.max(0, addedStories) * 75 +
       Math.max(0, addedPodcasts) * 65 +
       Math.max(0, addedWords) * 15 +
-      Math.max(0, addedSentences) * 15;
+      Math.max(0, addedSentences) * 15 +
+      Math.max(0, addedReviews) * 8;
     const finalBonus = calibratedXp > 0 ? calibratedXp : Math.max(0, addedXp);
     if (finalBonus > 0) {
       addAccountBonusXp(finalBonus);
@@ -814,6 +820,7 @@ export function mergeGoalsProgress(
         podcasts: Math.max(loc.podcasts, rem.podcasts),
         words: Math.max(loc.words, rem.words),
         sentences: Math.max(loc.sentences, rem.sentences),
+        reviews: Math.max(loc.reviews ?? 0, rem.reviews ?? 0),
         extraCounts: mergeCountDicts(loc.extraCounts, rem.extraCounts),
         customCounts: mergeCountDicts(loc.customCounts, rem.customCounts),
         completedKeys: Array.from(new Set([...loc.completedKeys, ...rem.completedKeys])).slice(-150),
@@ -1020,6 +1027,7 @@ export function useGoals(lang = "en") {
     let podcasts = 0;
     let words = 0;
     let sentences = 0;
+    let reviews = 0;
     const extraCounts: Record<string, number> = {};
     const customCounts: Record<string, number> = {};
 
@@ -1031,6 +1039,7 @@ export function useGoals(lang = "en") {
       podcasts += rec.podcasts;
       words += rec.words;
       sentences += rec.sentences;
+      reviews += rec.reviews ?? 0;
       for (const [ek, ev] of Object.entries(rec.extraCounts)) {
         extraCounts[ek] = (extraCounts[ek] ?? 0) + ev;
       }
@@ -1048,7 +1057,7 @@ export function useGoals(lang = "en") {
         isToday: dk === todayKey,
       };
     });
-    return { xp, stages, stories, podcasts, words, sentences, extraCounts, customCounts, days };
+    return { xp, stages, stories, podcasts, words, sentences, reviews, extraCounts, customCounts, days };
   }, [progressMap, weekKeys, cleanLang, effectiveDailyXpTarget, todayKey]);
 
   const isWeekly = config.period === "weekly";

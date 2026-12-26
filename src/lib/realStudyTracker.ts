@@ -27,8 +27,8 @@ import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
 const TOP300_DEV_EMAILS = new Set(["ak44801991@gmail.com", "ab4141ai@gmail.com"]);
 const LB_FS_WRITE_META_KEY = "nearfa-fs-lb-write-meta-v1";
-const LB_FS_WRITE_INTERVAL_MS = 60 * 60 * 1000;
-const LB_FS_READ_TODAY_TTL_MS = 60 * 60 * 1000;
+const LB_FS_WRITE_INTERVAL_MS = 30 * 60 * 1000;
+const LB_FS_READ_TODAY_TTL_MS = 30 * 60 * 1000;
 const LB_FS_READ_PAST_TTL_MS = 24 * 60 * 60 * 1000;
 const LB_FS_CACHE_PREFIX = "nearfa-top300-fs-raw-v1:";
 const LB_PERIOD_CACHE_PREFIX = "nearfa-top300-period-v1:";

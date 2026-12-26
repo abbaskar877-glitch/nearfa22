@@ -4,6 +4,7 @@ import {
   readCompanionAppearance,
   unlockCustomRewards,
 } from "./companionAppearance";
+import { DAILY_ROUTINE_EVENT, readAllDailyRoutines } from "./dailyRoutine";
 import { GOALS_CHANGE_EVENT, readAllGoalsProgress } from "./goals";
 import { addAccountBonusXp } from "./levelSystem";
 import { playNiCheerSfx } from "./niSounds";
@@ -854,6 +855,7 @@ function readRangeActivityTotals(
   let words = 0;
   let sentences = 0;
   let xp = 0;
+  let goalReviews = 0;
   const activeDatesSet = new Set<string>();
 
   for (const rec of Object.values(goalsMap)) {
@@ -864,22 +866,33 @@ function readRangeActivityTotals(
     words += rec.words;
     sentences += rec.sentences;
     xp += rec.xp;
+    goalReviews += rec.reviews ?? 0;
     if (
       rec.stages > 0 ||
       rec.stories > 0 ||
       rec.podcasts > 0 ||
       rec.words > 0 ||
       rec.sentences > 0 ||
+      (rec.reviews ?? 0) > 0 ||
       rec.xp > 0
     ) {
       activeDatesSet.add(rec.dateKey);
     }
   }
 
+  let routineReviews = 0;
+  for (const routine of Object.values(readAllDailyRoutines())) {
+    if (!routine || routine.dateKey < startDateKey || routine.dateKey > endDateKey) continue;
+    routineReviews += routine.reviewsCount ?? 0;
+    if (routine.lessonDone || routine.immersionDone || routine.reviewsCount > 0) {
+      activeDatesSet.add(routine.dateKey);
+    }
+  }
+
   const startMs = dateKeyToDayStartMs(startDateKey);
   const endMs = dateKeyToDayEndMs(endDateKey);
 
-  let reviews = 0;
+  let srsReviews = 0;
   try {
     const rawReviews = JSON.parse(localStorage.getItem("lugha-srs-review-v1") ?? "[]");
     if (Array.isArray(rawReviews)) {
@@ -887,7 +900,7 @@ function readRangeActivityTotals(
         if (!item || typeof item !== "object") continue;
         const ts = Number((item as { lastReviewedAt?: unknown }).lastReviewedAt);
         if (Number.isFinite(ts) && ts >= startMs && ts <= endMs) {
-          reviews += 1;
+          srsReviews += 1;
           activeDatesSet.add(formatDateKeyLocal(new Date(ts)));
         }
       }
@@ -925,7 +938,7 @@ function readRangeActivityTotals(
     words,
     sentences,
     xp,
-    reviews,
+    reviews: Math.max(srsReviews, goalReviews, routineReviews),
     activeDays: activeDatesSet.size,
     todayMinutes,
   };
@@ -1819,7 +1832,14 @@ export function computeNirPassSnapshot(
     let total = 0;
     for (const rec of Object.values(goalsByDateMap)) {
       if (!rec || rec.dateKey < startKey || rec.dateKey > endKey) continue;
-      total += rec.completedKeys?.length || 0;
+      const inferredTasks =
+        (rec.stages || 0) +
+        (rec.stories || 0) +
+        (rec.podcasts || 0) +
+        (rec.reviews ?? 0) +
+        ((rec.words || 0) >= 5 ? 1 : 0) +
+        ((rec.sentences || 0) >= 5 ? 1 : 0);
+      total += Math.max(rec.completedKeys?.length || 0, inferredTasks);
     }
     return total;
   };
@@ -1840,10 +1860,10 @@ export function computeNirPassSnapshot(
         current = Math.max(0, Math.floor(totals.xp || 0));
         break;
       case "words":
-        current = Math.max(0, Math.floor(totals.words || 0));
+        current = Math.max(0, Math.floor((totals.words || 0) + (totals.sentences || 0)));
         break;
       case "stories":
-        current = Math.max(0, Math.floor(totals.stories || 0));
+        current = Math.max(0, Math.floor((totals.stories || 0) + (totals.podcasts || 0)));
         break;
       case "stages":
         current = Math.max(0, Math.floor(totals.stages || 0));
@@ -2846,6 +2866,7 @@ export function useNirPass(): NirPassSnapshot {
     window.addEventListener("lugha-sync", refresh);
     window.addEventListener("lugha-review-sync", refresh);
     window.addEventListener("lugha-activity-change", refresh);
+    window.addEventListener(DAILY_ROUTINE_EVENT, refresh);
     window.addEventListener("nearfa-real-study-update", onStudyTick);
     window.addEventListener("storage", refresh);
     return () => {
@@ -2856,6 +2877,7 @@ export function useNirPass(): NirPassSnapshot {
       window.removeEventListener("lugha-sync", refresh);
       window.removeEventListener("lugha-review-sync", refresh);
       window.removeEventListener("lugha-activity-change", refresh);
+      window.removeEventListener(DAILY_ROUTINE_EVENT, refresh);
       window.removeEventListener("nearfa-real-study-update", onStudyTick);
       window.removeEventListener("storage", refresh);
     };

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { getTodayDateKey } from "./analytics";
 import { markDailyRoutineStep } from "./dailyRoutine";
+import { recordGoalActivity } from "./goals";
 import { scopedStorageKey } from "./prefs";
 import { recordStudyActivity } from "./studyActivity";
 
@@ -69,6 +71,13 @@ export function saveLessonScore(lessonId: string, pct: number, lang = "en") {
     lang,
   );
   markDailyRoutineStep("lesson", lang);
+  if (pct >= 50) {
+    recordGoalActivity(
+      lang,
+      { stages: 1, xp: Math.max(15, Math.round(pct / 4)) },
+      `school:${lessonId}:${getTodayDateKey()}`,
+    );
+  }
 }
 
 export function toggleSchoolRead(itemId: string, lang = "en") {
@@ -92,7 +101,8 @@ export function toggleSchoolUnderstood(itemId: string, lang = "en") {
   const current = readSchoolProgress(lang);
   const understoodSet = new Set(current.understoodIds);
   const readSet = new Set(current.readIds);
-  if (understoodSet.has(itemId)) {
+  const added = !understoodSet.has(itemId);
+  if (!added) {
     understoodSet.delete(itemId);
   } else {
     understoodSet.add(itemId);
@@ -106,6 +116,9 @@ export function toggleSchoolUnderstood(itemId: string, lang = "en") {
     },
     lang,
   );
+  if (added) {
+    recordGoalActivity(lang, { words: 1, xp: 5 }, `school-u:${itemId}`);
+  }
 }
 
 export function computeCheckStats(

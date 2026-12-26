@@ -33,6 +33,7 @@ import {
   type AdminUserDirectoryItem,
 } from "../lib/adminUserInspector";
 import { useAuth } from "../lib/auth";
+import { syncCloudProgressNow } from "../lib/cloudSync";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import { sendDirectMessageToUserAdmin } from "../lib/developerChat";
 import {
@@ -114,6 +115,8 @@ export function AdminUserInspectorSheet({
   const [unlockedFeaturesInput, setUnlockedFeaturesInput] = useState<string[]>([]);
   const [actionBusy, setActionBusy] = useState(false);
 
+  const [syncingNow, setSyncingNow] = useState(false);
+
   const loadDirectory = useCallback(async () => {
     setLoadingDir(true);
     try {
@@ -129,6 +132,24 @@ export function AdminUserInspectorSheet({
       setLoadingDir(false);
     }
   }, []);
+
+  const handleDeveloperManualSync = async () => {
+    if (syncingNow) return;
+    setSyncingNow(true);
+    try {
+      await syncCloudProgressNow("manual");
+      if (selectedUserId) {
+        await loadInspectedUser(selectedUserId, selectedHint);
+      } else {
+        await loadDirectory();
+      }
+      toast.success("تمت مزامنة أرقام المهام والحسابات بنجاح.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّرت المزامنة الآن.");
+    } finally {
+      setSyncingNow(false);
+    }
+  };
 
   const loadInspectedUser = useCallback(
     async (
@@ -414,12 +435,12 @@ export function AdminUserInspectorSheet({
               <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={loadingDir}
-                  onClick={() => void loadDirectory()}
-                  aria-label="تحديث القائمة"
-                  className="grid size-9 place-items-center rounded-full bg-muted transition active:scale-95 disabled:opacity-60"
+                  disabled={loadingDir || syncingNow}
+                  onClick={() => void handleDeveloperManualSync()}
+                  className="inline-flex h-9 items-center gap-1 rounded-full bg-primary px-2.5 text-[11px] font-bold text-primary-foreground transition active:scale-95 disabled:opacity-60"
                 >
-                  <RefreshCw className={cn("size-4", loadingDir && "animate-spin")} />
+                  <RefreshCw className={cn("size-3.5", (loadingDir || syncingNow) && "animate-spin")} />
+                  <span>مزامنة الآن</span>
                 </button>
                 <button
                   type="button"
@@ -585,6 +606,22 @@ export function AdminUserInspectorSheet({
                                   </span>
                                 </>
                               )}
+                              {u.nirPassPoints > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                    باس {u.nirPassTier}/30 ({u.nirPassPoints.toLocaleString("en-US")})
+                                  </span>
+                                </>
+                              )}
+                              {u.goalsTodayXp > 0 && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                                    مهام اليوم: {u.goalsTodayXp} XP
+                                  </span>
+                                </>
+                              )}
                             </div>
                           </div>
                         </button>
@@ -644,12 +681,12 @@ export function AdminUserInspectorSheet({
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  disabled={loadingInspect}
-                  onClick={() => void loadInspectedUser(selectedUserId, selectedHint)}
-                  aria-label="تحديث البيانات"
-                  className="grid size-9 place-items-center rounded-full bg-muted transition active:scale-95 disabled:opacity-60"
+                  disabled={loadingInspect || syncingNow}
+                  onClick={() => void handleDeveloperManualSync()}
+                  className="inline-flex h-9 items-center gap-1 rounded-full bg-primary px-2.5 text-[11px] font-bold text-primary-foreground transition active:scale-95 disabled:opacity-60"
                 >
-                  <RefreshCw className={cn("size-4", loadingInspect && "animate-spin")} />
+                  <RefreshCw className={cn("size-3.5", (loadingInspect || syncingNow) && "animate-spin")} />
+                  <span>مزامنة</span>
                 </button>
                 <button
                   type="button"
@@ -862,6 +899,29 @@ export function AdminUserInspectorSheet({
                     <div className="mt-1.5 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
                       <span>الستريك الحالي: <b className="text-foreground tabular-nums">{inspected.dailyCheckInStreak}</b></span>
                       <span>آخر تسجيل: <b className="text-foreground tabular-nums">{inspected.dailyCheckInLastDate ?? "لم يسجّل بعد"}</b></span>
+                    </div>
+                  </div>
+
+                  {/* Missions & Nir Pass Live Progress */}
+                  <div className="rounded-2xl border border-amber-500/25 bg-amber-500/8 p-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="flex items-center gap-1.5 font-bold text-foreground">
+                        <Crown className="size-3.5 text-amber-600 dark:text-amber-400" />
+                        تقدّم المهام ونير باس
+                      </span>
+                      <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                        المحطة {inspected.nirPassTier}/30
+                      </span>
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+                      <span>نقاط نير باس: <b className="text-foreground tabular-nums">{inspected.nirPassPoints.toLocaleString("en-US")}</b></span>
+                      <span>مهام باس مُسلَّمة: <b className="text-foreground tabular-nums">{inspected.nirPassClaimedMissions.toLocaleString("en-US")}</b></span>
+                      <span>XP المهام اليوم: <b className="text-foreground tabular-nums">{inspected.goalsTodayXp.toLocaleString("en-US")}</b></span>
+                      <span>مراحل اليوم: <b className="text-foreground tabular-nums">{inspected.goalsTodayStages}</b></span>
+                      <span>كلمات وجمل اليوم: <b className="text-foreground tabular-nums">{inspected.goalsTodayWordsSentences}</b></span>
+                      <span>قصص وبودكاست اليوم: <b className="text-foreground tabular-nums">{inspected.goalsTodayStoriesPodcasts}</b></span>
+                      <span>مراجعات اليوم: <b className="text-foreground tabular-nums">{inspected.goalsTodayReviews}</b></span>
+                      <span>أيام المهام النشطة: <b className="text-foreground tabular-nums">{inspected.goalsActiveDays}</b></span>
                     </div>
                   </div>
 

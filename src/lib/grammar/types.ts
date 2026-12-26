@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { getTodayDateKey } from "../analytics";
+import { markDailyRoutineStep } from "../dailyRoutine";
+import { recordGoalActivity } from "../goals";
+import { recordStudyActivity } from "../studyActivity";
 
 export type GrammarLevelCode = "A1" | "A2" | "B1" | "B2" | "C1" | "C2";
 
@@ -132,7 +136,8 @@ export function useGrammarProgress(lang: string) {
     (ruleId: string) => {
       const current = readGrammarStore();
       const prev = new Set(current.masteredByLang[lang] ?? []);
-      if (prev.has(ruleId)) {
+      const added = !prev.has(ruleId);
+      if (!added) {
         prev.delete(ruleId);
       } else {
         prev.add(ruleId);
@@ -144,6 +149,11 @@ export function useGrammarProgress(lang: string) {
           [lang]: Array.from(prev),
         },
       });
+      if (added) {
+        recordStudyActivity(lang);
+        markDailyRoutineStep("lesson", lang);
+        recordGoalActivity(lang, { stages: 1, xp: 20 }, `grammar-m:${ruleId}`);
+      }
     },
     [lang],
   );
@@ -169,6 +179,11 @@ export function useGrammarProgress(lang: string) {
           },
         },
       });
+      if (pct >= 60) {
+        recordStudyActivity(lang);
+        markDailyRoutineStep("lesson", lang);
+        recordGoalActivity(lang, { stages: 1, xp: 25 }, `grammar-q:${ruleId}:${getTodayDateKey()}`);
+      }
     },
     [lang],
   );

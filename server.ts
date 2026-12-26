@@ -6905,7 +6905,10 @@ async function startServer() {
     return cleaned;
   }
 
-  function extractSnapshotSummary(snapshot: Record<string, unknown> | null | undefined) {
+  function extractSnapshotSummary(
+    snapshot: Record<string, unknown> | null | undefined,
+    todayKey = getTodayDateKeyServer(),
+  ) {
     if (!snapshot || typeof snapshot !== "object") {
       return {
         displayName: "",
@@ -6925,6 +6928,16 @@ async function startServer() {
         reviewCount: 0,
         storiesReadCount: 0,
         activeDaysCount: 0,
+        nirPassPoints: 0,
+        nirPassTier: 0,
+        nirPassClaimedMissions: 0,
+        goalsTodayXp: 0,
+        goalsTodayStages: 0,
+        goalsTodayWordsSentences: 0,
+        goalsTodayStoriesPodcasts: 0,
+        goalsTodayReviews: 0,
+        goalsTotalXp: 0,
+        goalsActiveDays: 0,
         languagesDetail: [] as Array<{
           lang: string;
           completedStages: number;
@@ -7058,6 +7071,94 @@ async function startServer() {
         ? rawCheckIn.lastClaimDate
         : null;
 
+    const cartoonProgress =
+      snapshot.cartoonProgress && typeof snapshot.cartoonProgress === "object"
+        ? (snapshot.cartoonProgress as Record<string, unknown>)
+        : {};
+    const nirPassObj =
+      cartoonProgress["nearfa-nir-pass-v1"] &&
+      typeof cartoonProgress["nearfa-nir-pass-v1"] === "object"
+        ? (cartoonProgress["nearfa-nir-pass-v1"] as Record<string, unknown>)
+        : {};
+    const nirPassPoints = Math.max(0, Math.floor(Number(nirPassObj.passPoints) || 0));
+    const nirPassTier = Math.min(30, Math.floor(nirPassPoints / 1000));
+    const nirPassClaimedMissions = Array.isArray(nirPassObj.claimedMissionKeys)
+      ? nirPassObj.claimedMissionKeys.length
+      : 0;
+
+    const goalsObj =
+      cartoonProgress["nearfa-goals-progress-v1"] &&
+      typeof cartoonProgress["nearfa-goals-progress-v1"] === "object"
+        ? (cartoonProgress["nearfa-goals-progress-v1"] as Record<string, unknown>)
+        : {};
+    const routineObj =
+      snapshot.dailyRoutine && typeof snapshot.dailyRoutine === "object"
+        ? (snapshot.dailyRoutine as Record<string, unknown>)
+        : {};
+
+    let goalsTodayXp = 0;
+    let goalsTodayStages = 0;
+    let goalsTodayWordsSentences = 0;
+    let goalsTodayStoriesPodcasts = 0;
+    let goalsTodayReviews = 0;
+    let goalsTotalXp = 0;
+    const goalsActiveDates = new Set<string>();
+
+    for (const [gk, rawRec] of Object.entries(goalsObj)) {
+      if (!rawRec || typeof rawRec !== "object") continue;
+      const rec = rawRec as Record<string, unknown>;
+      const dk =
+        typeof rec.dateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rec.dateKey)
+          ? rec.dateKey
+          : gk.split("::")[0] || "";
+      const gXp = Math.max(0, Math.floor(Number(rec.xp) || 0));
+      const gStages = Math.max(0, Math.floor(Number(rec.stages) || 0));
+      const gStories = Math.max(0, Math.floor(Number(rec.stories) || 0));
+      const gPodcasts = Math.max(0, Math.floor(Number(rec.podcasts) || 0));
+      const gWords = Math.max(0, Math.floor(Number(rec.words) || 0));
+      const gSentences = Math.max(0, Math.floor(Number(rec.sentences) || 0));
+      const gReviews = Math.max(0, Math.floor(Number(rec.reviews) || 0));
+
+      goalsTotalXp += gXp;
+      if (
+        dk &&
+        (gXp > 0 ||
+          gStages > 0 ||
+          gStories > 0 ||
+          gPodcasts > 0 ||
+          gWords > 0 ||
+          gSentences > 0 ||
+          gReviews > 0)
+      ) {
+        goalsActiveDates.add(dk);
+      }
+      if (dk === todayKey) {
+        goalsTodayXp += gXp;
+        goalsTodayStages += gStages;
+        goalsTodayWordsSentences += gWords + gSentences;
+        goalsTodayStoriesPodcasts += gStories + gPodcasts;
+        goalsTodayReviews += gReviews;
+      }
+    }
+
+    let routineReviewsToday = 0;
+    for (const [rk, rawRt] of Object.entries(routineObj)) {
+      if (!rawRt || typeof rawRt !== "object") continue;
+      const rt = rawRt as Record<string, unknown>;
+      const dk =
+        typeof rt.dateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rt.dateKey)
+          ? rt.dateKey
+          : rk.split("::")[0] || "";
+      const rev = Math.max(0, Math.floor(Number(rt.reviewsCount) || 0));
+      if (dk && (Boolean(rt.lessonDone) || Boolean(rt.immersionDone) || rev > 0)) {
+        goalsActiveDates.add(dk);
+      }
+      if (dk === todayKey) {
+        routineReviewsToday += rev;
+      }
+    }
+    goalsTodayReviews = Math.max(goalsTodayReviews, routineReviewsToday);
+
     return {
       displayName,
       avatarUrl,
@@ -7079,6 +7180,16 @@ async function startServer() {
       reviewCount: Math.max(reviewItems.length, Math.floor(Number(summary.reviewCount) || 0)),
       storiesReadCount: Object.keys(storyPositions).length,
       activeDaysCount: allDays.size,
+      nirPassPoints,
+      nirPassTier,
+      nirPassClaimedMissions,
+      goalsTodayXp,
+      goalsTodayStages,
+      goalsTodayWordsSentences,
+      goalsTodayStoriesPodcasts,
+      goalsTodayReviews,
+      goalsTotalXp,
+      goalsActiveDays: goalsActiveDates.size,
       languagesDetail,
     };
   }
@@ -7090,7 +7201,10 @@ async function startServer() {
       return;
     }
 
-    const todayKey = getTodayDateKeyServer();
+    const rawDateKey = typeof req.query.dateKey === "string" ? req.query.dateKey.trim() : "";
+    const todayKey = /^\d{4}-\d{2}-\d{2}$/.test(rawDateKey)
+      ? rawDateKey
+      : getTodayDateKeyServer();
     const map = new Map<
       string,
       {
@@ -7107,6 +7221,16 @@ async function startServer() {
         dailyCheckInStreak: number;
         dailyCheckInLastDate: string | null;
         dailyCheckInTotal: number;
+        nirPassPoints: number;
+        nirPassTier: number;
+        nirPassClaimedMissions: number;
+        goalsTodayXp: number;
+        goalsTodayStages: number;
+        goalsTodayWordsSentences: number;
+        goalsTodayStoriesPodcasts: number;
+        goalsTodayReviews: number;
+        goalsTotalXp: number;
+        goalsActiveDays: number;
         overrideLevel: number | null;
         unlockAllFeatures: boolean;
         unlockedFeatures: string[];
@@ -7144,6 +7268,16 @@ async function startServer() {
           dailyCheckInStreak: 0,
           dailyCheckInLastDate: null,
           dailyCheckInTotal: 0,
+          nirPassPoints: 0,
+          nirPassTier: 0,
+          nirPassClaimedMissions: 0,
+          goalsTodayXp: 0,
+          goalsTodayStages: 0,
+          goalsTodayWordsSentences: 0,
+          goalsTodayStoriesPodcasts: 0,
+          goalsTodayReviews: 0,
+          goalsTotalXp: 0,
+          goalsActiveDays: 0,
           overrideLevel: null,
           unlockAllFeatures: false,
           unlockedFeatures: [],
@@ -7224,7 +7358,7 @@ async function startServer() {
       if (!v.key || v.key.startsWith("NF-")) continue;
       const u = ensure(v.key);
       if (!u) continue;
-      const parsed = extractSnapshotSummary(v.snapshot);
+      const parsed = extractSnapshotSummary(v.snapshot, todayKey);
       if (parsed.displayName && u.displayName === "متعلّم nearfa") u.displayName = parsed.displayName;
       if (parsed.avatarUrl && !u.avatarUrl) u.avatarUrl = parsed.avatarUrl;
       if (parsed.coverSrc && !u.coverSrc) u.coverSrc = parsed.coverSrc;
@@ -7235,6 +7369,16 @@ async function startServer() {
       u.streakDays = Math.max(u.streakDays, parsed.streakDays);
       u.dailyCheckInStreak = Math.max(u.dailyCheckInStreak, parsed.dailyCheckInStreak);
       u.dailyCheckInTotal = Math.max(u.dailyCheckInTotal, parsed.dailyCheckInTotal);
+      u.nirPassPoints = Math.max(u.nirPassPoints, parsed.nirPassPoints);
+      u.nirPassTier = Math.max(u.nirPassTier, parsed.nirPassTier);
+      u.nirPassClaimedMissions = Math.max(u.nirPassClaimedMissions, parsed.nirPassClaimedMissions);
+      u.goalsTodayXp = Math.max(u.goalsTodayXp, parsed.goalsTodayXp);
+      u.goalsTodayStages = Math.max(u.goalsTodayStages, parsed.goalsTodayStages);
+      u.goalsTodayWordsSentences = Math.max(u.goalsTodayWordsSentences, parsed.goalsTodayWordsSentences);
+      u.goalsTodayStoriesPodcasts = Math.max(u.goalsTodayStoriesPodcasts, parsed.goalsTodayStoriesPodcasts);
+      u.goalsTodayReviews = Math.max(u.goalsTodayReviews, parsed.goalsTodayReviews);
+      u.goalsTotalXp = Math.max(u.goalsTotalXp, parsed.goalsTotalXp);
+      u.goalsActiveDays = Math.max(u.goalsActiveDays, parsed.goalsActiveDays);
       if (!u.dailyCheckInLastDate && parsed.dailyCheckInLastDate) {
         u.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
       }
@@ -7262,8 +7406,12 @@ async function startServer() {
       return;
     }
 
+    const rawDateKey = typeof req.query.dateKey === "string" ? req.query.dateKey.trim() : "";
+    const inspectDateKey = /^\d{4}-\d{2}-\d{2}$/.test(rawDateKey)
+      ? rawDateKey
+      : getTodayDateKeyServer();
     const vaultRec = loadProgressFromVault(cleanUid);
-    const parsed = extractSnapshotSummary(vaultRec?.snapshot);
+    const parsed = extractSnapshotSummary(vaultRec?.snapshot, inspectDateKey);
     const study = getUserRecentStudyHistory(cleanUid);
     const sub = getServerSubscription(cleanUid);
     const ban = getServerAuthorBan(cleanUid);
@@ -7317,6 +7465,16 @@ async function startServer() {
       storiesReadCount: parsed.storiesReadCount,
       publishedStoriesCount: stories.length,
       activeDaysCount: parsed.activeDaysCount,
+      nirPassPoints: parsed.nirPassPoints,
+      nirPassTier: parsed.nirPassTier,
+      nirPassClaimedMissions: parsed.nirPassClaimedMissions,
+      goalsTodayXp: parsed.goalsTodayXp,
+      goalsTodayStages: parsed.goalsTodayStages,
+      goalsTodayWordsSentences: parsed.goalsTodayWordsSentences,
+      goalsTodayStoriesPodcasts: parsed.goalsTodayStoriesPodcasts,
+      goalsTodayReviews: parsed.goalsTodayReviews,
+      goalsTotalXp: parsed.goalsTotalXp,
+      goalsActiveDays: parsed.goalsActiveDays,
       languagesDetail: parsed.languagesDetail,
       todayStudySeconds: Math.max(
         study.todaySeconds,

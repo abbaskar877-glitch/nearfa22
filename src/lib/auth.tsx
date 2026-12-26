@@ -8,6 +8,7 @@ import {
   RecaptchaVerifier,
   sendPasswordResetEmail,
   setPersistence,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signInWithPopup,
@@ -33,13 +34,15 @@ import {
   getDeviceQuickProof,
   getVerifiedCallerAuthHeaders,
 } from "./callerAuth";
+import { rememberDeviceAccountHint } from "./googleGsi";
 
-function buildGoogleProvider(): GoogleAuthProvider {
+function buildGoogleProvider(loginHint?: string): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   provider.addScope("email");
   provider.addScope("profile");
   provider.setCustomParameters({
     prompt: "select_account",
+    ...(loginHint ? { login_hint: loginHint } : {}),
   });
   return provider;
 }
@@ -142,17 +145,19 @@ function mapEmailAuthError(code: string): string {
     case "auth/invalid-email":
       return "صيغة البريد الإلكتروني غير صحيحة (مثال: name@gmail.com).";
     case "auth/user-not-found":
+      return "لا يوجد حساب بكلمة مرور مسجّل بهذا البريد بعد. اضغط «إنشاء حساب جديد» أو ادخل بحساب Google.";
     case "auth/wrong-password":
+      return "كلمة المرور غير مطابقة لهذا البريد. تحقق منها أو اضغط «نسيت كلمة المرور؟» لتعيين كلمة جديدة.";
     case "auth/invalid-credential":
-      return "البريد الإلكتروني أو كلمة المرور غير صحيحة. تأكد منهما، أو اختر «إنشاء حساب جديد» إذا كانت هذه أول مرة لك (وإن سبق وسجّلت عبر Google فادخل بحساب Google).";
+      return "تعذّر التحقق من البريد وكلمة المرور (قد تكون كلمة المرور غير مطابقة، أو الحساب مسجّل عبر Google، أو لم يُنشأ بعد).";
     case "auth/email-already-in-use":
-      return "هذا البريد الإلكتروني مسجّل مسبقاً. انتقل إلى «تسجيل الدخول» وأدخل كلمة المرور، أو ادخل بحساب Google إن كنت استخدمته سابقاً.";
+      return "هذا البريد الإلكتروني مسجّل مسبقاً في النظام! ادخل به عبر Google أو أرسل رابط تعيين كلمة المرور لبريدك.";
     case "auth/weak-password":
-      return "كلمة المرور ضعيفة جداً؛ استخدم 6 أحرف أو أرقام على الأقل.";
+      return "كلمة المرور قصيرة؛ استخدم 6 أحرف أو أرقام على الأقل.";
     case "auth/too-many-requests":
       return "تم إرسال محاولات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.";
     case "auth/operation-not-allowed":
-      return "تسجيل الدخول وإنشاء الحساب بالبريد غير مفعّل بعد في Firebase Authentication (فعّل Email/Password من Firebase Console ← Sign-in method). يمكنك أيضاً المتابعة بحساب Google.";
+      return "خدمة الدخول بالبريد تتطلب التفعيل أو المتابعة بحساب Google.";
     case "auth/network-request-failed":
       return "تعذّر الاتصال بالشبكة. تحقق من الإنترنت وحاول مجدداً.";
     case "auth/user-disabled":
@@ -219,7 +224,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   profile: UserProfile | null;
   ready: boolean;
-  signInWithGoogle: () => Promise<string | null>;
+  signInWithGoogle: (loginHint?: string) => Promise<string | null>;
+  signInWithGoogleCredential: (idToken: string) => Promise<string | null>;
   signInWithEmail: (email: string, password: string) => Promise<string | null>;
   signUpWithEmail: (name: string, email: string, password: string) => Promise<string | null>;
   sendPasswordReset: (email: string) => Promise<string | null>;
@@ -494,6 +500,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(nextUser);
     setProfile(nextProfile);
     writeStoredAuth(nextUser, nextProfile);
+    if (nextUser.email && (nextUser.provider === "google" || nextUser.provider === "email")) {
+      rememberDeviceAccountHint({
+        email: nextUser.email,
+        name: nextProfile.name,
+        avatarSrc: fbUser.photoURL || undefined,
+        provider: nextUser.provider,
+      });
+    }
     emitAuthChanged();
     return { nextUser, nextProfile };
   }, []);
@@ -624,102 +638,177 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [commitFirebaseUser]);
 
-  const signInWithGoogle = useCallback(async (): Promise<string | null> => {
-    if (!auth) {
-      return "خدمة تسجيل الدخول بحساب Google غير متاحة حالياً.";
-    }
-    try {
-      sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
-    } catch {
-      // ignore
-    }
-
-    const inApp = detectInAppBrowser();
-    if (inApp.isInApp) {
-      return mapGoogleAuthError("in-app-browser");
-    }
-
-    const provider = buildGoogleProvider();
-    const isTopWindow = typeof window !== "undefined" && window.self === window.top;
-    const mobile = isMobileBrowser();
-    const redirectTried = (() => {
-      try {
-        return sessionStorage.getItem(REDIRECT_TRIED_SESSION_KEY) === "1";
-      } catch {
-        return false;
+  const signInWithGoogleCredential = useCallback(
+    async (idToken: string): Promise<string | null> => {
+      if (!auth || !idToken) {
+        return "خدمة تسجيل الدخول بحساب Google غير متاحة حالياً.";
       }
-    })();
-
-    const tryRedirect = async (): Promise<string | null> => {
       try {
-        sessionStorage.setItem(REDIRECT_TRIED_SESSION_KEY, "1");
+        const cred = GoogleAuthProvider.credential(idToken);
+        const result = await signInWithCredential(auth, cred);
+        commitFirebaseUser(result.user);
+        await syncCloudProgressNow("google-signin").catch(() => false);
+        return null;
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        return mapGoogleAuthError(code);
+      }
+    },
+    [commitFirebaseUser],
+  );
+
+  const signInWithGoogle = useCallback(
+    async (loginHint?: string): Promise<string | null> => {
+      if (!auth) {
+        return "خدمة تسجيل الدخول بحساب Google غير متاحة حالياً.";
+      }
+      try {
+        sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
       } catch {
         // ignore
       }
+
+      const inApp = detectInAppBrowser();
+      if (inApp.isInApp) {
+        return mapGoogleAuthError("in-app-browser");
+      }
+
+      const provider = buildGoogleProvider(loginHint);
+      const isTopWindow = typeof window !== "undefined" && window.self === window.top;
+      const mobile = isMobileBrowser();
+      const redirectTried = (() => {
+        try {
+          return sessionStorage.getItem(REDIRECT_TRIED_SESSION_KEY) === "1";
+        } catch {
+          return false;
+        }
+      })();
+
+      const tryRedirect = async (): Promise<string | null> => {
+        try {
+          sessionStorage.setItem(REDIRECT_TRIED_SESSION_KEY, "1");
+        } catch {
+          // ignore
+        }
+        try {
+          await signInWithRedirect(auth, provider);
+          return null;
+        } catch (redirErr) {
+          try {
+            sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+          } catch {
+            // ignore
+          }
+          const redirCode =
+            typeof redirErr === "object" && redirErr !== null && "code" in redirErr
+              ? String((redirErr as { code?: unknown }).code)
+              : "";
+          return mapGoogleAuthError(redirCode);
+        }
+      };
+
+      const popupStartedAt = Date.now();
       try {
-        await signInWithRedirect(auth, provider);
-        return null;
-      } catch (redirErr) {
+        const result = await signInWithPopup(auth, provider);
         try {
           sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
         } catch {
           // ignore
         }
-        const redirCode =
-          typeof redirErr === "object" && redirErr !== null && "code" in redirErr
-            ? String((redirErr as { code?: unknown }).code)
+        commitFirebaseUser(result.user);
+        return null;
+      } catch (err) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
             : "";
-        return mapGoogleAuthError(redirCode);
+        const instantClose = Date.now() - popupStartedAt < 750;
+        if (
+          isTopWindow &&
+          !redirectTried &&
+          (code === "auth/popup-blocked" ||
+            code === "auth/operation-not-supported-in-this-environment" ||
+            code === "auth/cancelled-popup-request" ||
+            (mobile && instantClose && code === "auth/popup-closed-by-user"))
+        ) {
+          return await tryRedirect();
+        }
+        return mapGoogleAuthError(code);
       }
-    };
+    },
+    [commitFirebaseUser],
+  );
 
-    const popupStartedAt = Date.now();
-    try {
-      const result = await signInWithPopup(auth, provider);
+  const commitExpressEmailAccount = useCallback(
+    async (data: {
+      uid: string;
+      email: string;
+      name: string;
+      token: string;
+      expiresAt?: number;
+    }) => {
       try {
-        sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+        localStorage.setItem(QUICK_UID_KEY, data.uid);
       } catch {
         // ignore
       }
-      commitFirebaseUser(result.user);
-      return null;
-    } catch (err) {
-      const code =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code?: unknown }).code)
-          : "";
-      const instantClose = Date.now() - popupStartedAt < 750;
-      if (
-        isTopWindow &&
-        !redirectTried &&
-        (code === "auth/popup-blocked" ||
-          code === "auth/operation-not-supported-in-this-environment" ||
-          code === "auth/cancelled-popup-request" ||
-          (mobile && instantClose && code === "auth/popup-closed-by-user"))
-      ) {
-        return await tryRedirect();
-      }
-      return mapGoogleAuthError(code);
-    }
-  }, [commitFirebaseUser]);
+      cacheVerifiedQuickToken(
+        data.uid,
+        data.token,
+        Number(data.expiresAt) || Date.now() + 24 * 60 * 60 * 1000,
+      );
+      const nextUser: AuthUser = {
+        id: data.uid,
+        email: data.email,
+        provider: "email",
+      };
+      const existingOv = readProfileOverride(data.uid);
+      const nextProfile: UserProfile = {
+        name: existingOv?.name || data.name || "متعلّم nearfa",
+        avatarSrc: existingOv?.avatarSrc,
+        coverSrc: existingOv?.coverSrc === null ? undefined : existingOv?.coverSrc,
+        avatarCustom: existingOv?.avatarCustom,
+        nameCustom: existingOv?.nameCustom,
+      };
+      writeStoredAuth(nextUser, nextProfile);
+      rememberDeviceAccountHint({
+        email: nextUser.email,
+        name: nextProfile.name,
+        provider: "email",
+      });
+      setUser(nextUser);
+      setProfile(nextProfile);
+      emitAuthChanged();
+      await syncCloudProgressNow("email-password").catch(() => false);
+    },
+    [],
+  );
+
+  const buildPasswordCandidates = (rawPassword: string): string[] => {
+    const rawStripped = stripInvisibleChars(rawPassword || "");
+    const trimmedStripped = rawStripped.trim();
+    const asciiTrimmed = toAsciiDigits(trimmedStripped);
+    const asciiRaw = toAsciiDigits(rawStripped);
+    return Array.from(
+      new Set(
+        [rawPassword, rawStripped, asciiRaw, trimmedStripped, asciiTrimmed].filter(
+          (c) => typeof c === "string" && c.length >= 6,
+        ),
+      ),
+    );
+  };
 
   const signInWithEmail = useCallback(
     async (email: string, password: string): Promise<string | null> => {
       const cleanEmail = normalizeEmailInput(email);
       if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        return "أدخل بريداً إلكترونياً صحيحاً.";
+        return "أدخل بريداً إلكترونياً صحيحاً (مثال: name@gmail.com).";
       }
 
-      const rawStripped = stripInvisibleChars(password || "");
-      const trimmedStripped = rawStripped.trim();
-      const asciiTrimmed = toAsciiDigits(trimmedStripped);
-      const candidates = Array.from(
-        new Set(
-          [password, rawStripped, trimmedStripped, asciiTrimmed].filter(
-            (c) => typeof c === "string" && c.length >= 6,
-          ),
-        ),
-      );
+      const candidates = buildPasswordCandidates(password);
       if (candidates.length === 0) {
         return "أدخل كلمة مرور مكونة من 6 أحرف على الأقل.";
       }
@@ -749,17 +838,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const canTryLegacyServer =
+      const canTryExpressServer =
         !auth ||
         lastFirebaseCode === "auth/invalid-credential" ||
         lastFirebaseCode === "auth/wrong-password" ||
         lastFirebaseCode === "auth/user-not-found" ||
-        lastFirebaseCode === "auth/operation-not-allowed";
+        lastFirebaseCode === "auth/operation-not-allowed" ||
+        lastFirebaseCode === "auth/network-request-failed" ||
+        lastFirebaseCode === "auth/too-many-requests" ||
+        lastFirebaseCode === "auth/internal-error";
 
-      if (canTryLegacyServer && typeof fetch === "function") {
+      let serverCode = "";
+      let serverError = "";
+      if (canTryExpressServer && typeof fetch === "function") {
         for (const candidatePwd of candidates) {
           const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 3000);
+          const timer = window.setTimeout(() => controller.abort(), 3500);
           try {
             const res = await fetch("/api/auth/email/login", {
               method: "POST",
@@ -772,7 +866,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               signal: controller.signal,
             });
             const ct = res.headers.get("content-type") || "";
-            if (res.ok && ct.includes("application/json")) {
+            if (ct.includes("application/json")) {
               const data = (await res.json()) as {
                 ok?: boolean;
                 uid?: string;
@@ -780,41 +874,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 name?: string;
                 token?: string;
                 expiresAt?: number;
+                code?: string;
+                error?: string;
               };
-              if (data?.uid && data.token) {
-                try {
-                  localStorage.setItem(QUICK_UID_KEY, data.uid);
-                } catch {
-                  // ignore
-                }
-                cacheVerifiedQuickToken(
-                  data.uid,
-                  data.token,
-                  Number(data.expiresAt) || Date.now() + 24 * 60 * 60 * 1000,
-                );
-                const legacyUser: AuthUser = {
-                  id: data.uid,
+              if (res.ok && data?.uid && data.token) {
+                await commitExpressEmailAccount({
+                  uid: data.uid,
                   email: data.email || cleanEmail,
-                  provider: "email",
-                };
-                const existingOv = readProfileOverride(data.uid);
-                const legacyProfile: UserProfile = {
-                  name: existingOv?.name || data.name || "متعلّم nearfa",
-                  avatarSrc: existingOv?.avatarSrc,
-                  coverSrc: existingOv?.coverSrc === null ? undefined : existingOv?.coverSrc,
-                  avatarCustom: existingOv?.avatarCustom,
-                  nameCustom: existingOv?.nameCustom,
-                };
-                writeStoredAuth(legacyUser, legacyProfile);
-                setUser(legacyUser);
-                setProfile(legacyProfile);
-                emitAuthChanged();
-                await syncCloudProgressNow("email-password").catch(() => false);
+                  name: data.name || cleanEmail.split("@")[0] || "متعلّم nearfa",
+                  token: data.token,
+                  expiresAt: data.expiresAt,
+                });
                 return null;
+              }
+              serverCode = data.code || "";
+              serverError = data.error || "";
+              if (serverCode === "RATE_LIMITED" || serverCode === "INVALID_EMAIL") {
+                return serverError;
+              }
+              if (serverCode === "EMAIL_NOT_FOUND") {
+                break;
               }
             }
           } catch {
-            // Express unavailable (e.g. static hosting) or timed out — fall through to Firebase error
             break;
           } finally {
             window.clearTimeout(timer);
@@ -822,25 +904,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (!auth) return "خدمة تسجيل الدخول غير متاحة حالياً.";
+      if (serverCode === "WRONG_PASSWORD") {
+        return serverError || "كلمة المرور غير مطابقة لهذا البريد. تحقق منها أو اضغط «إرسال رابط تعيين كلمة المرور» بالأسفل.";
+      }
+
+      if (lastFirebaseCode === "auth/user-not-found") {
+        return "لا يوجد حساب بكلمة مرور لهذا البريد بعد — اضغط «إنشاء حساب جديد بنفس البيانات» أو ادخل بحساب Google إذا كنت سجّلت به سابقاً.";
+      }
+
+      if (lastFirebaseCode === "auth/wrong-password") {
+        return "كلمة المرور غير صحيحة لهذا البريد الإلكتروني. تحقق منها أو اضغط «إرسال رابط تعيين كلمة المرور».";
+      }
+
+      if (lastFirebaseCode === "auth/invalid-credential") {
+        return "تعذّر التحقق من البريد وكلمة المرور: قد تكون كلمة المرور غير مطابقة، أو الحساب مسجّل عبر Google، أو لم يتم إنشاؤه بعد.";
+      }
+
+      if (!auth) {
+        return serverError || "تعذّر تسجيل الدخول حالياً. تأكد من اتصالك بالإنترنت ثم حاول مجدداً.";
+      }
       return mapEmailAuthError(lastFirebaseCode);
     },
-    [commitFirebaseUser],
+    [commitExpressEmailAccount, commitFirebaseUser],
   );
 
   const signUpWithEmail = useCallback(
     async (name: string, email: string, password: string): Promise<string | null> => {
-      const cleanName = stripInvisibleChars(name || "").trim().slice(0, 40);
-      if (cleanName.length < 2) {
-        return "اكتب اسمك الكامل (حرفان على الأقل).";
-      }
-
       const cleanEmail = normalizeEmailInput(email);
       if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
         return "أدخل بريداً إلكترونياً صحيحاً (مثل name@gmail.com).";
       }
 
-      const cleanPassword = stripInvisibleChars(password || "");
+      const rawName = stripInvisibleChars(name || "").trim().slice(0, 40);
+      const fallbackName =
+        cleanEmail.split("@")[0]?.replace(/[._-]+/g, " ").trim().slice(0, 40) || "متعلّم nearfa";
+      const cleanName = rawName.length >= 2 ? rawName : fallbackName;
+
+      const candidates = buildPasswordCandidates(password);
+      const cleanPassword = candidates[0] || "";
       if (cleanPassword.length < 6) {
         return "كلمة المرور يجب أن تتكون من 6 أحرف أو أرقام على الأقل.";
       }
@@ -848,34 +949,114 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return "كلمة المرور طويلة جداً (72 حرفاً كحد أقصى).";
       }
 
-      if (!auth) {
-        return "خدمة إنشاء الحساب السحابي غير متاحة حالياً.";
+      let firebaseCode = "";
+      if (auth) {
+        pendingSignupNameRef.current = cleanName;
+        try {
+          const res = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
+          await updateProfile(res.user, { displayName: cleanName }).catch(() => {});
+          writeProfileOverride(res.user.uid, {
+            name: cleanName,
+            email: res.user.email || cleanEmail,
+            nameCustom: Boolean(rawName.length >= 2),
+          });
+          markProfileChangesDirty();
+          commitFirebaseUser(res.user, cleanName);
+          await syncCloudProgressNow("email-signup").catch(() => false);
+          return null;
+        } catch (err) {
+          firebaseCode =
+            typeof err === "object" && err !== null && "code" in err
+              ? String((err as { code?: unknown }).code)
+              : "";
+
+          // If this email already exists and password matches, sign them straight in seamlessly!
+          if (firebaseCode === "auth/email-already-in-use") {
+            for (const candidatePwd of candidates) {
+              try {
+                const signInRes = await signInWithEmailAndPassword(auth, cleanEmail, candidatePwd);
+                commitFirebaseUser(signInRes.user);
+                await syncCloudProgressNow("email-password").catch(() => false);
+                return null;
+              } catch {
+                // try next password variant or Express
+              }
+            }
+          }
+        } finally {
+          pendingSignupNameRef.current = null;
+        }
       }
 
-      pendingSignupNameRef.current = cleanName;
-      try {
-        const res = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
-        await updateProfile(res.user, { displayName: cleanName }).catch(() => {});
-        writeProfileOverride(res.user.uid, {
-          name: cleanName,
-          email: res.user.email || cleanEmail,
-          nameCustom: true,
-        });
-        markProfileChangesDirty();
-        commitFirebaseUser(res.user, cleanName);
-        await syncCloudProgressNow("email-signup").catch(() => false);
-        return null;
-      } catch (err) {
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code?: unknown }).code)
-            : "";
-        return mapEmailAuthError(code);
-      } finally {
-        pendingSignupNameRef.current = null;
+      const canFallbackToExpress =
+        !auth ||
+        firebaseCode === "auth/operation-not-allowed" ||
+        firebaseCode === "auth/network-request-failed" ||
+        firebaseCode === "auth/internal-error" ||
+        firebaseCode === "auth/too-many-requests" ||
+        firebaseCode === "auth/email-already-in-use";
+
+      if (canFallbackToExpress && typeof fetch === "function") {
+        const endpoint =
+          firebaseCode === "auth/email-already-in-use"
+            ? "/api/auth/email/login"
+            : "/api/auth/email/register";
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 4500);
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: cleanName,
+              email: cleanEmail,
+              password: cleanPassword,
+              deviceProof: getDeviceQuickProof(),
+            }),
+            signal: controller.signal,
+          });
+          const ct = res.headers.get("content-type") || "";
+          if (ct.includes("application/json")) {
+            const data = (await res.json()) as {
+              ok?: boolean;
+              uid?: string;
+              email?: string;
+              name?: string;
+              token?: string;
+              expiresAt?: number;
+              error?: string;
+            };
+            if (res.ok && data?.uid && data.token) {
+              await commitExpressEmailAccount({
+                uid: data.uid,
+                email: data.email || cleanEmail,
+                name: data.name || cleanName,
+                token: data.token,
+                expiresAt: data.expiresAt,
+              });
+              return null;
+            }
+            if (firebaseCode !== "auth/email-already-in-use" && data?.error) {
+              return data.error;
+            }
+          }
+        } catch {
+          // Express unreachable — fall through to Firebase error below
+        } finally {
+          window.clearTimeout(timer);
+        }
       }
+
+      if (firebaseCode === "auth/email-already-in-use") {
+        return "هذا البريد الإلكتروني مسجّل مسبقاً! إذا كنت دخلت به عبر Google اضغط «المتابعة بحساب Google» بالأسفل، أو اضغط «إرسال رابط تعيين كلمة المرور» لتعيين كلمة مرور جديدة والدخول فوراً.";
+      }
+
+      if (!auth) {
+        return "خدمة إنشاء الحساب غير متاحة حالياً. تأكد من الإنترنت وحاول مجدداً.";
+      }
+      return mapEmailAuthError(firebaseCode);
     },
-    [commitFirebaseUser],
+    [commitExpressEmailAccount, commitFirebaseUser],
   );
 
   const sendPasswordReset = useCallback(async (email: string): Promise<string | null> => {
@@ -1152,6 +1333,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         ready,
         signInWithGoogle,
+        signInWithGoogleCredential,
         signInWithEmail,
         signUpWithEmail,
         sendPasswordReset,

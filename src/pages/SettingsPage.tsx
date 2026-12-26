@@ -1581,6 +1581,8 @@ function AccountSection() {
     );
   }
 
+  const isQuickLocalAccount = Boolean(user?.id?.startsWith("u_"));
+
   return (
     <section className="surface mt-3 overflow-hidden rounded-2xl">
       <Link
@@ -1621,6 +1623,21 @@ function AccountSection() {
           <ChevronLeft className="size-3.5" />
         </span>
       </Link>
+      {isQuickLocalAccount && (
+        <div className="border-t border-border bg-secondary/40 p-2.5">
+          <GoogleButton
+            busy={busy}
+            label="ربط بحساب Google الآن (لحفظ التقدّم نهائياً)"
+            onClick={async () => {
+              setBusy(true);
+              const err = await signInWithGoogle();
+              setBusy(false);
+              if (err) toast.error(err);
+              else toast.success("تم ربط حساب Google ونقل تقدّمك بنجاح");
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 }

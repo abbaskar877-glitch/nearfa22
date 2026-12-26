@@ -42,7 +42,7 @@ export const APP_EVENTS_CHANGE_EVENT = "nearfa-app-events-change";
 
 const EVENTS_CACHE_KEY = "nearfa-app-events-cache-v1";
 const EVENTS_SYNC_AT_KEY = "nearfa-app-events-sync-at-v1";
-const EVENTS_SYNC_TTL_MS = 60 * 60_000;
+const EVENTS_SYNC_TTL_MS = 30 * 60_000;
 const EVENTS_PROGRESS_CACHE_KEY = "nearfa-app-events-progress-v1";
 const EVENTS_PROGRESS_SYNC_AT_KEY = "nearfa-app-events-progress-sync-at-v1";
 const EVENTS_PROGRESS_SYNC_TTL_MS = 15 * 60_000;

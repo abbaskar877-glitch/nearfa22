@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { getTodayDateKey } from "./analytics";
 import { markDailyRoutineStep } from "./dailyRoutine";
+import { recordGoalActivity } from "./goals";
 import { recordStudyActivity } from "./studyActivity";
 import { TWO_HANDED_SYSTEMS } from "./signLanguages/twoHandedAlphabets";
 import { EUROPEAN_SYSTEMS } from "./signLanguages/europeanAlphabets";
@@ -1683,6 +1685,7 @@ export function useSignLanguageProgress() {
     writeSignProgress({ ...curr, masteredIds: nextIds });
     if (!exists) {
       recordStudyActivity("sign-language");
+      recordGoalActivity("en", { words: 1, xp: 5 }, `sign:${signId}`);
     }
   }, []);
 
@@ -1703,6 +1706,7 @@ export function useSignLanguageProgress() {
     });
     markDailyRoutineStep("lesson");
     recordStudyActivity("sign-language");
+    recordGoalActivity("en", { stages: 1, xp: 25 }, `sign-mod:${moduleId}:${getTodayDateKey()}`);
   }, []);
 
   return {

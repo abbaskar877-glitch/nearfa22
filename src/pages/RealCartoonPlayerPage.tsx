@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Layers, LoaderCircle, RefreshCw, Subtitles }
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { RealCartoonVideoPlayer } from "../components/RealCartoonVideoPlayer";
 import { Button } from "../components/ui/button";
+import { getTodayDateKey } from "../lib/analytics";
 import {
   buildUnifiedEpisodeTimeline,
   CARTOONS_STAGE_SIZE,
@@ -14,6 +15,7 @@ import {
   type RealCartoonEpisodeFull,
 } from "../lib/cartoons";
 import { markDailyRoutineStep } from "../lib/dailyRoutine";
+import { recordGoalActivity } from "../lib/goals";
 import { emitNiEvent } from "../lib/niCompanion";
 import { scopedStorageKey, usePrefs } from "../lib/prefs";
 import { realCartoonEpisodeQuery } from "../lib/queries";
@@ -207,6 +209,7 @@ function RealCartoonPlayerPageInner() {
       // ignore storage errors
     }
     markDailyRoutineStep("immersion", lang);
+    recordGoalActivity(lang, { stories: 1, xp: 30 }, `cartoon:${id}:${getTodayDateKey()}`);
     emitNiEvent("stage_complete", "الحلقة الكرتونية");
     if (autoAdvance && episode.nextId) {
       navigate(`/real-cartoon/${episode.nextId}`, { state: { autoPlay: true } });

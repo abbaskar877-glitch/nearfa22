@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { getTodayDateKey } from "./analytics";
 import { markDailyRoutineStep } from "./dailyRoutine";
+import { recordGoalActivity } from "./goals";
 import { scopedStorageKey } from "./prefs";
 import { recordStudyActivity } from "./studyActivity";
 
@@ -29,6 +31,7 @@ export function saveMedStars(specialty: string, unit: number, stars: number, lan
     setActiveSpecialtyId(specialty, lang);
     recordStudyActivity(lang);
     markDailyRoutineStep("lesson", lang);
+    recordGoalActivity(lang, { stages: 1, xp: 25 }, `med:${specialty}:${unit}:${getTodayDateKey()}`);
     window.dispatchEvent(new Event("lugha-sync"));
   } catch {
     // ignore

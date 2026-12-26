@@ -24,7 +24,9 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { Button } from "../components/ui/button";
+import { getTodayDateKey } from "../lib/analytics";
 import { markDailyRoutineStep } from "../lib/dailyRoutine";
+import { recordGoalActivity } from "../lib/goals";
 import {
   getClipPosterUrl,
   getMovieStreamUrl,
@@ -555,6 +557,7 @@ export function MoviePlayerPage() {
     markCompleted(clip.id);
     markDailyRoutineStep("immersion", lang);
     recordStudyActivity(lang);
+    recordGoalActivity(lang, { stories: 1, xp: 30 }, `movie:${clip.id}:${getTodayDateKey()}`);
     emitNiEvent("progress_step", "أتممت مشهد فيلم جديد! 🎬");
     toast.success("تم تسجيل إتمام المشهد!");
   };

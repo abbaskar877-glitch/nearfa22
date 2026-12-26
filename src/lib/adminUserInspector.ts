@@ -38,6 +38,16 @@ export interface AdminUserDirectoryItem {
   dailyCheckInStreak: number;
   dailyCheckInLastDate: string | null;
   dailyCheckInTotal: number;
+  nirPassPoints: number;
+  nirPassTier: number;
+  nirPassClaimedMissions: number;
+  goalsTodayXp: number;
+  goalsTodayStages: number;
+  goalsTodayWordsSentences: number;
+  goalsTodayStoriesPodcasts: number;
+  goalsTodayReviews: number;
+  goalsTotalXp: number;
+  goalsActiveDays: number;
   overrideLevel: number | null;
   unlockAllFeatures: boolean;
   unlockedFeatures: string[];
@@ -75,6 +85,16 @@ export interface AdminInspectedUser {
   dailyCheckInStreak: number;
   dailyCheckInLastDate: string | null;
   dailyCheckInTotal: number;
+  nirPassPoints: number;
+  nirPassTier: number;
+  nirPassClaimedMissions: number;
+  goalsTodayXp: number;
+  goalsTodayStages: number;
+  goalsTodayWordsSentences: number;
+  goalsTodayStoriesPodcasts: number;
+  goalsTodayReviews: number;
+  goalsTotalXp: number;
+  goalsActiveDays: number;
   overrideLevel: number | null;
   unlockAllFeatures: boolean;
   unlockedFeatures: string[];
@@ -118,7 +138,10 @@ function toMs(val: unknown): number {
   return 0;
 }
 
-function extractProgressDocSummary(data: Record<string, unknown>) {
+function extractProgressDocSummary(
+  data: Record<string, unknown>,
+  todayKey = getTodayDateKey(),
+) {
   const activeLang = typeof data.activeLang === "string" ? data.activeLang : "en";
   const learningLangs = Array.isArray(data.learningLangs)
     ? data.learningLangs.filter((x): x is string => typeof x === "string")
@@ -212,6 +235,94 @@ function extractProgressDocSummary(data: Record<string, unknown>) {
       ? rawCheckIn.lastClaimDate
       : null;
 
+  const cartoonProgress =
+    data.cartoonProgress && typeof data.cartoonProgress === "object"
+      ? (data.cartoonProgress as Record<string, unknown>)
+      : {};
+  const nirPassObj =
+    cartoonProgress["nearfa-nir-pass-v1"] &&
+    typeof cartoonProgress["nearfa-nir-pass-v1"] === "object"
+      ? (cartoonProgress["nearfa-nir-pass-v1"] as Record<string, unknown>)
+      : {};
+  const nirPassPoints = Math.max(0, Math.floor(Number(nirPassObj.passPoints) || 0));
+  const nirPassTier = Math.min(30, Math.floor(nirPassPoints / 1000));
+  const nirPassClaimedMissions = Array.isArray(nirPassObj.claimedMissionKeys)
+    ? nirPassObj.claimedMissionKeys.length
+    : 0;
+
+  const goalsObj =
+    cartoonProgress["nearfa-goals-progress-v1"] &&
+    typeof cartoonProgress["nearfa-goals-progress-v1"] === "object"
+      ? (cartoonProgress["nearfa-goals-progress-v1"] as Record<string, unknown>)
+      : {};
+  const routineObj =
+    data.dailyRoutine && typeof data.dailyRoutine === "object"
+      ? (data.dailyRoutine as Record<string, unknown>)
+      : {};
+
+  let goalsTodayXp = 0;
+  let goalsTodayStages = 0;
+  let goalsTodayWordsSentences = 0;
+  let goalsTodayStoriesPodcasts = 0;
+  let goalsTodayReviews = 0;
+  let goalsTotalXp = 0;
+  const goalsActiveDates = new Set<string>();
+
+  for (const [gk, rawRec] of Object.entries(goalsObj)) {
+    if (!rawRec || typeof rawRec !== "object") continue;
+    const rec = rawRec as Record<string, unknown>;
+    const dk =
+      typeof rec.dateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rec.dateKey)
+        ? rec.dateKey
+        : gk.split("::")[0] || "";
+    const gXp = Math.max(0, Math.floor(Number(rec.xp) || 0));
+    const gStages = Math.max(0, Math.floor(Number(rec.stages) || 0));
+    const gStories = Math.max(0, Math.floor(Number(rec.stories) || 0));
+    const gPodcasts = Math.max(0, Math.floor(Number(rec.podcasts) || 0));
+    const gWords = Math.max(0, Math.floor(Number(rec.words) || 0));
+    const gSentences = Math.max(0, Math.floor(Number(rec.sentences) || 0));
+    const gReviews = Math.max(0, Math.floor(Number(rec.reviews) || 0));
+
+    goalsTotalXp += gXp;
+    if (
+      dk &&
+      (gXp > 0 ||
+        gStages > 0 ||
+        gStories > 0 ||
+        gPodcasts > 0 ||
+        gWords > 0 ||
+        gSentences > 0 ||
+        gReviews > 0)
+    ) {
+      goalsActiveDates.add(dk);
+    }
+    if (dk === todayKey) {
+      goalsTodayXp += gXp;
+      goalsTodayStages += gStages;
+      goalsTodayWordsSentences += gWords + gSentences;
+      goalsTodayStoriesPodcasts += gStories + gPodcasts;
+      goalsTodayReviews += gReviews;
+    }
+  }
+
+  let routineReviewsToday = 0;
+  for (const [rk, rawRt] of Object.entries(routineObj)) {
+    if (!rawRt || typeof rawRt !== "object") continue;
+    const rt = rawRt as Record<string, unknown>;
+    const dk =
+      typeof rt.dateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rt.dateKey)
+        ? rt.dateKey
+        : rk.split("::")[0] || "";
+    const rev = Math.max(0, Math.floor(Number(rt.reviewsCount) || 0));
+    if (dk && (Boolean(rt.lessonDone) || Boolean(rt.immersionDone) || rev > 0)) {
+      goalsActiveDates.add(dk);
+    }
+    if (dk === todayKey) {
+      routineReviewsToday += rev;
+    }
+  }
+  goalsTodayReviews = Math.max(goalsTodayReviews, routineReviewsToday);
+
   return {
     activeLang,
     learningLangs: Array.from(new Set(learningLangs.length > 0 ? learningLangs : [activeLang])),
@@ -224,6 +335,16 @@ function extractProgressDocSummary(data: Record<string, unknown>) {
     dailyCheckInStreak,
     dailyCheckInLastDate,
     dailyCheckInTotal,
+    nirPassPoints,
+    nirPassTier,
+    nirPassClaimedMissions,
+    goalsTodayXp,
+    goalsTodayStages,
+    goalsTodayWordsSentences,
+    goalsTodayStoriesPodcasts,
+    goalsTodayReviews,
+    goalsTotalXp,
+    goalsActiveDays: goalsActiveDates.size,
     reviewCount: Math.max(reviewItems.length, Math.floor(Number(summary.reviewCount) || 0)),
     storiesReadCount: Object.keys(storyPositions).length,
     activeDaysCount: allDays.size,
@@ -269,9 +390,12 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
   let serverOk = false;
   let serverErrMsg: string | null = null;
 
+  const todayKey = getTodayDateKey();
   try {
     const [usersRes, liveRes] = await Promise.allSettled([
-      fetchWithAdminToken("/api/admin/users", { cache: "no-store" }),
+      fetchWithAdminToken(`/api/admin/users?dateKey=${encodeURIComponent(todayKey)}`, {
+        cache: "no-store",
+      }),
       fetchWithAdminToken("/api/admin/live-users", { cache: "no-store" }),
     ]);
 
@@ -283,16 +407,27 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
         const payload = (await res.json()) as { users?: AdminUserDirectoryItem[] };
         if (Array.isArray(payload.users)) {
           for (const u of payload.users) {
+            const p = u as Partial<AdminUserDirectoryItem>;
             byUid.set(u.userId, {
               ...u,
-              level: Math.max(1, Math.floor(Number((u as Partial<AdminUserDirectoryItem>).level) || 1)),
-              dailyCheckInStreak: Math.max(0, Math.floor(Number((u as Partial<AdminUserDirectoryItem>).dailyCheckInStreak) || 0)),
-              dailyCheckInLastDate: (u as Partial<AdminUserDirectoryItem>).dailyCheckInLastDate ?? null,
-              dailyCheckInTotal: Math.max(0, Math.floor(Number((u as Partial<AdminUserDirectoryItem>).dailyCheckInTotal) || 0)),
-              overrideLevel: (u as Partial<AdminUserDirectoryItem>).overrideLevel ?? null,
-              unlockAllFeatures: Boolean((u as Partial<AdminUserDirectoryItem>).unlockAllFeatures),
-              unlockedFeatures: Array.isArray((u as Partial<AdminUserDirectoryItem>).unlockedFeatures)
-                ? ((u as Partial<AdminUserDirectoryItem>).unlockedFeatures as string[])
+              level: Math.max(1, Math.floor(Number(p.level) || 1)),
+              dailyCheckInStreak: Math.max(0, Math.floor(Number(p.dailyCheckInStreak) || 0)),
+              dailyCheckInLastDate: p.dailyCheckInLastDate ?? null,
+              dailyCheckInTotal: Math.max(0, Math.floor(Number(p.dailyCheckInTotal) || 0)),
+              nirPassPoints: Math.max(0, Math.floor(Number(p.nirPassPoints) || 0)),
+              nirPassTier: Math.max(0, Math.floor(Number(p.nirPassTier) || 0)),
+              nirPassClaimedMissions: Math.max(0, Math.floor(Number(p.nirPassClaimedMissions) || 0)),
+              goalsTodayXp: Math.max(0, Math.floor(Number(p.goalsTodayXp) || 0)),
+              goalsTodayStages: Math.max(0, Math.floor(Number(p.goalsTodayStages) || 0)),
+              goalsTodayWordsSentences: Math.max(0, Math.floor(Number(p.goalsTodayWordsSentences) || 0)),
+              goalsTodayStoriesPodcasts: Math.max(0, Math.floor(Number(p.goalsTodayStoriesPodcasts) || 0)),
+              goalsTodayReviews: Math.max(0, Math.floor(Number(p.goalsTodayReviews) || 0)),
+              goalsTotalXp: Math.max(0, Math.floor(Number(p.goalsTotalXp) || 0)),
+              goalsActiveDays: Math.max(0, Math.floor(Number(p.goalsActiveDays) || 0)),
+              overrideLevel: p.overrideLevel ?? null,
+              unlockAllFeatures: Boolean(p.unlockAllFeatures),
+              unlockedFeatures: Array.isArray(p.unlockedFeatures)
+                ? (p.unlockedFeatures as string[])
                 : [],
             });
           }
@@ -338,6 +473,16 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
                 dailyCheckInStreak: 0,
                 dailyCheckInLastDate: null,
                 dailyCheckInTotal: 0,
+                nirPassPoints: 0,
+                nirPassTier: 0,
+                nirPassClaimedMissions: 0,
+                goalsTodayXp: 0,
+                goalsTodayStages: 0,
+                goalsTodayWordsSentences: 0,
+                goalsTodayStoriesPodcasts: 0,
+                goalsTodayReviews: 0,
+                goalsTotalXp: 0,
+                goalsActiveDays: 0,
                 overrideLevel: null,
                 unlockAllFeatures: false,
                 unlockedFeatures: [],
@@ -396,7 +541,7 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
         const data = d.data() as Record<string, unknown>;
         const uid = String(data.userId ?? d.id);
         if (!VALID_UID_RE.test(uid)) return;
-        const parsed = extractProgressDocSummary(data);
+        const parsed = extractProgressDocSummary(data, todayKey);
         const nm = sanitizeName(data.displayName || data.nameCustom) || "متعلّم nearfa";
         const avatar =
           typeof data.avatarSrc === "string" && data.avatarSrc
@@ -422,6 +567,16 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
             dailyCheckInStreak: parsed.dailyCheckInStreak,
             dailyCheckInLastDate: parsed.dailyCheckInLastDate,
             dailyCheckInTotal: parsed.dailyCheckInTotal,
+            nirPassPoints: parsed.nirPassPoints,
+            nirPassTier: parsed.nirPassTier,
+            nirPassClaimedMissions: parsed.nirPassClaimedMissions,
+            goalsTodayXp: parsed.goalsTodayXp,
+            goalsTodayStages: parsed.goalsTodayStages,
+            goalsTodayWordsSentences: parsed.goalsTodayWordsSentences,
+            goalsTodayStoriesPodcasts: parsed.goalsTodayStoriesPodcasts,
+            goalsTodayReviews: parsed.goalsTodayReviews,
+            goalsTotalXp: parsed.goalsTotalXp,
+            goalsActiveDays: parsed.goalsActiveDays,
             overrideLevel: null,
             unlockAllFeatures: false,
             unlockedFeatures: [],
@@ -441,6 +596,16 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
           prev.streakDays = Math.max(prev.streakDays, parsed.streakDays);
           prev.dailyCheckInStreak = Math.max(prev.dailyCheckInStreak, parsed.dailyCheckInStreak);
           prev.dailyCheckInTotal = Math.max(prev.dailyCheckInTotal, parsed.dailyCheckInTotal);
+          prev.nirPassPoints = Math.max(prev.nirPassPoints, parsed.nirPassPoints);
+          prev.nirPassTier = Math.max(prev.nirPassTier, parsed.nirPassTier);
+          prev.nirPassClaimedMissions = Math.max(prev.nirPassClaimedMissions, parsed.nirPassClaimedMissions);
+          prev.goalsTodayXp = Math.max(prev.goalsTodayXp, parsed.goalsTodayXp);
+          prev.goalsTodayStages = Math.max(prev.goalsTodayStages, parsed.goalsTodayStages);
+          prev.goalsTodayWordsSentences = Math.max(prev.goalsTodayWordsSentences, parsed.goalsTodayWordsSentences);
+          prev.goalsTodayStoriesPodcasts = Math.max(prev.goalsTodayStoriesPodcasts, parsed.goalsTodayStoriesPodcasts);
+          prev.goalsTodayReviews = Math.max(prev.goalsTodayReviews, parsed.goalsTodayReviews);
+          prev.goalsTotalXp = Math.max(prev.goalsTotalXp, parsed.goalsTotalXp);
+          prev.goalsActiveDays = Math.max(prev.goalsActiveDays, parsed.goalsActiveDays);
           if (!prev.dailyCheckInLastDate && parsed.dailyCheckInLastDate) {
             prev.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
           }
@@ -481,6 +646,16 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
             dailyCheckInStreak: 0,
             dailyCheckInLastDate: null,
             dailyCheckInTotal: 0,
+            nirPassPoints: 0,
+            nirPassTier: 0,
+            nirPassClaimedMissions: 0,
+            goalsTodayXp: 0,
+            goalsTodayStages: 0,
+            goalsTodayWordsSentences: 0,
+            goalsTodayStoriesPodcasts: 0,
+            goalsTodayReviews: 0,
+            goalsTotalXp: 0,
+            goalsActiveDays: 0,
             overrideLevel: null,
             unlockAllFeatures: false,
             unlockedFeatures: [],
@@ -523,6 +698,16 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
             dailyCheckInStreak: 0,
             dailyCheckInLastDate: null,
             dailyCheckInTotal: 0,
+            nirPassPoints: 0,
+            nirPassTier: 0,
+            nirPassClaimedMissions: 0,
+            goalsTodayXp: 0,
+            goalsTodayStages: 0,
+            goalsTodayWordsSentences: 0,
+            goalsTodayStoriesPodcasts: 0,
+            goalsTodayReviews: 0,
+            goalsTotalXp: 0,
+            goalsActiveDays: 0,
             overrideLevel: null,
             unlockAllFeatures: false,
             unlockedFeatures: [],
@@ -592,6 +777,16 @@ export async function inspectUserAccountAdmin(
     dailyCheckInStreak: 0,
     dailyCheckInLastDate: null,
     dailyCheckInTotal: 0,
+    nirPassPoints: 0,
+    nirPassTier: 0,
+    nirPassClaimedMissions: 0,
+    goalsTodayXp: 0,
+    goalsTodayStages: 0,
+    goalsTodayWordsSentences: 0,
+    goalsTodayStoriesPodcasts: 0,
+    goalsTodayReviews: 0,
+    goalsTotalXp: 0,
+    goalsActiveDays: 0,
     overrideLevel: null,
     unlockAllFeatures: false,
     unlockedFeatures: [],
@@ -617,9 +812,10 @@ export async function inspectUserAccountAdmin(
   let serverOk = false;
   let serverErrMsg: string | null = null;
   try {
-    const res = await fetchWithAdminToken(`/api/admin/users/${encodeURIComponent(cleanUid)}/inspect`, {
-      cache: "no-store",
-    });
+    const res = await fetchWithAdminToken(
+      `/api/admin/users/${encodeURIComponent(cleanUid)}/inspect?dateKey=${encodeURIComponent(todayKey)}`,
+      { cache: "no-store" },
+    );
     if (res.ok) {
       serverOk = true;
       const srv = (await res.json()) as Partial<AdminInspectedUser>;
@@ -701,7 +897,7 @@ export async function inspectUserAccountAdmin(
           const cleanNm = sanitizeName(rawData.displayName || rawData.nameCustom);
           if (cleanNm) base.displayName = cleanNm;
         }
-        const parsed = extractProgressDocSummary(rawData);
+        const parsed = extractProgressDocSummary(rawData, todayKey);
         base.activeLang = parsed.activeLang || base.activeLang;
         base.learningLangs = Array.from(new Set([...base.learningLangs, ...parsed.learningLangs]));
         base.dailyGoal = Math.max(base.dailyGoal, parsed.dailyGoal);
@@ -712,6 +908,16 @@ export async function inspectUserAccountAdmin(
         base.streakDays = Math.max(base.streakDays, parsed.streakDays);
         base.dailyCheckInStreak = Math.max(base.dailyCheckInStreak, parsed.dailyCheckInStreak);
         base.dailyCheckInTotal = Math.max(base.dailyCheckInTotal, parsed.dailyCheckInTotal);
+        base.nirPassPoints = Math.max(base.nirPassPoints, parsed.nirPassPoints);
+        base.nirPassTier = Math.max(base.nirPassTier, parsed.nirPassTier);
+        base.nirPassClaimedMissions = Math.max(base.nirPassClaimedMissions, parsed.nirPassClaimedMissions);
+        base.goalsTodayXp = Math.max(base.goalsTodayXp, parsed.goalsTodayXp);
+        base.goalsTodayStages = Math.max(base.goalsTodayStages, parsed.goalsTodayStages);
+        base.goalsTodayWordsSentences = Math.max(base.goalsTodayWordsSentences, parsed.goalsTodayWordsSentences);
+        base.goalsTodayStoriesPodcasts = Math.max(base.goalsTodayStoriesPodcasts, parsed.goalsTodayStoriesPodcasts);
+        base.goalsTodayReviews = Math.max(base.goalsTodayReviews, parsed.goalsTodayReviews);
+        base.goalsTotalXp = Math.max(base.goalsTotalXp, parsed.goalsTotalXp);
+        base.goalsActiveDays = Math.max(base.goalsActiveDays, parsed.goalsActiveDays);
         if (parsed.dailyCheckInLastDate) {
           base.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
         }

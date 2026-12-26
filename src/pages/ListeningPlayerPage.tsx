@@ -4,8 +4,10 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { RealCartoonVideoPlayer } from "../components/RealCartoonVideoPlayer";
 import { Button } from "../components/ui/button";
+import { getTodayDateKey } from "../lib/analytics";
 import { buildUnifiedEpisodeTimeline } from "../lib/cartoons";
 import { markDailyRoutineStep } from "../lib/dailyRoutine";
+import { recordGoalActivity } from "../lib/goals";
 import { emitNiEvent } from "../lib/niCompanion";
 import { scopedStorageKey, usePrefs } from "../lib/prefs";
 import { listeningEpisodeQuery } from "../lib/queries";
@@ -50,6 +52,7 @@ function ListeningPlayerPageInner() {
       // ignore storage errors
     }
     markDailyRoutineStep("immersion", lang);
+    recordGoalActivity(lang, { podcasts: 1, xp: 30 }, `listening:${id}:${getTodayDateKey()}`);
     emitNiEvent("stage_complete", "مقطع إستماع");
     if (autoAdvance && episode.nextId) {
       navigate(`/listening/${episode.nextId}`, { state: { autoPlay: true } });

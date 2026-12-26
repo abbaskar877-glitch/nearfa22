@@ -18,6 +18,7 @@ import {
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
+import { recordGoalActivity } from "../lib/goals";
 import {
   getLangInfo,
   getTargetTextDir,
@@ -26,6 +27,7 @@ import {
   usePrefs,
 } from "../lib/prefs";
 import { addOrUpdateReviewItem } from "../lib/reviewStore";
+import { recordStudyActivity } from "../lib/studyActivity";
 import { cn } from "../lib/utils";
 
 type LabTab = "irregular" | "tenses" | "phrasal";
@@ -573,6 +575,7 @@ export function VerbsMasterLabPage() {
   }, [pvQuizIdx, pvQuizItem, expressionsList]);
 
   const toggleMastered = (key: string) => {
+    const wasMastered = Boolean(masteryByLang[lang]?.[key]);
     setMasteryByLang((prev) => {
       const current = prev[lang] ?? {};
       const next = {
@@ -582,6 +585,10 @@ export function VerbsMasterLabPage() {
       saveVerbMasteryMap(next);
       return next;
     });
+    if (!wasMastered) {
+      recordStudyActivity(lang);
+      recordGoalActivity(lang, { words: 1, xp: 5 }, `verb:${lang}:${key}`);
+    }
   };
 
   const handleCheckDrill = () => {
@@ -590,6 +597,7 @@ export function VerbsMasterLabPage() {
     const v3Ok = matchesForm(v3Input, drillVerb.v3);
     setDrillChecked({ v2Ok, v3Ok });
     if (v2Ok && v3Ok) {
+      const wasMastered = Boolean(masteryByLang[lang]?.[drillVerb.v1]);
       setDrillStreak((s) => s + 1);
       setMasteryByLang((prev) => {
         const current = prev[lang] ?? {};
@@ -600,6 +608,10 @@ export function VerbsMasterLabPage() {
         saveVerbMasteryMap(next);
         return next;
       });
+      recordStudyActivity(lang);
+      if (!wasMastered) {
+        recordGoalActivity(lang, { words: 1, xp: 8 }, `verb:${lang}:${drillVerb.v1}`);
+      }
       speak(
         `${cleanSpeechForm(drillVerb.v1)}, ${cleanSpeechForm(drillVerb.v2)}, ${cleanSpeechForm(drillVerb.v3)}`,
         lang,

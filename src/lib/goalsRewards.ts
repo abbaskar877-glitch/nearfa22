@@ -23,7 +23,7 @@ const DAILY_CLAIMS_EVENT = "nearfa-daily-mission-claims-change";
 export const DAILY_MISSIONS_CONFIG_CACHE_KEY = "nearfa-daily-missions-config-v1";
 export const DAILY_MISSIONS_CONFIG_EVENT = "nearfa-daily-missions-config-change";
 const DAILY_MISSIONS_SYNC_AT_KEY = "nearfa-daily-missions-sync-at-v1";
-const DAILY_MISSIONS_SYNC_TTL_MS = 60 * 60_000;
+const DAILY_MISSIONS_SYNC_TTL_MS = 30 * 60_000;
 
 export type DailyGoalRewardKey = "stages" | "stories" | "podcasts" | "words" | "sentences";
 export type DailyScheduleMode = "uniform" | "weekly_7_days";

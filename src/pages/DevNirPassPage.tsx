@@ -8,14 +8,21 @@ import {
   EyeOff,
   LoaderCircle,
   Plus,
+  RefreshCw,
   Save,
   Shield,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  fetchAdminUsersDirectory,
+  type AdminUserDirectoryItem,
+} from "../lib/adminUserInspector";
 import { useAuth } from "../lib/auth";
+import { syncCloudProgressNow } from "../lib/cloudSync";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import { NIR_PASS_TIERS } from "../lib/nirPass";
 import {
@@ -90,6 +97,33 @@ export function DevNirPassPage() {
   const [config, setConfig] = useState<NirPassEditableConfig>(() => readCachedNirPassConfig());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [directoryStats, setDirectoryStats] = useState<AdminUserDirectoryItem[]>([]);
+  const [syncingStats, setSyncingStats] = useState(false);
+  const [lastStatsSyncAt, setLastStatsSyncAt] = useState<number>(0);
+
+  const refreshUsersMissionStats = async (manual = false) => {
+    setSyncingStats(true);
+    try {
+      if (manual) {
+        await Promise.all([
+          syncCloudProgressNow("manual"),
+          syncNirPassConfigFromCloud(true).then((fresh) => setConfig(fresh)),
+        ]);
+      }
+      const items = await fetchAdminUsersDirectory();
+      setDirectoryStats(items);
+      setLastStatsSyncAt(Date.now());
+      if (manual) {
+        toast.success("تمت مزامنة أرقام المهام ونير باس لجميع المتعلمين.");
+      }
+    } catch (err) {
+      if (manual) {
+        toast.error(err instanceof Error ? err.message : "تعذّرت مزامنة أرقام المستخدمين الآن.");
+      }
+    } finally {
+      setSyncingStats(false);
+    }
+  };
 
   useEffect(() => {
     if (!isDev) {
@@ -97,13 +131,21 @@ export function DevNirPassPage() {
       return;
     }
     let active = true;
-    void syncNirPassConfigFromCloud(true)
-      .then((fresh) => {
+    void Promise.all([
+      syncNirPassConfigFromCloud(true).then((fresh) => {
         if (active) setConfig(fresh);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      }),
+      fetchAdminUsersDirectory()
+        .then((items) => {
+          if (active) {
+            setDirectoryStats(items);
+            setLastStatsSyncAt(Date.now());
+          }
+        })
+        .catch(() => {}),
+    ]).finally(() => {
+      if (active) setLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -388,6 +430,61 @@ export function DevNirPassPage() {
         </div>
       ) : (
         <div className="space-y-4">
+          {/* Developer Real-Time Mission & Nir Pass Sync Summary */}
+          <section className="rounded-[22px] border border-[#C9A27C]/55 bg-[#F7F1E3] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Users className="size-4 text-[#8D4325]" />
+                <div>
+                  <h2 className="font-display text-xs font-black text-[#3B2518]">
+                    أرقام تقدّم المستخدمين بالمهام
+                  </h2>
+                  <p className="text-[10.5px] font-medium text-[#755B4A]">
+                    يتزامن تلقائياً كل 30 دقيقة أو فوراً للمطوّر
+                    {lastStatsSyncAt > 0
+                      ? ` · آخر مزامنة: ${new Date(lastStatsSyncAt).toLocaleTimeString("ar-IQ", { hour: "2-digit", minute: "2-digit" })}`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={syncingStats}
+                onClick={() => void refreshUsersMissionStats(true)}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#4A3222] px-3 text-[11px] font-extrabold text-[#FAF6EE] transition active:scale-95 disabled:opacity-60"
+              >
+                <RefreshCw className={cn("size-3.5", syncingStats && "animate-spin")} />
+                <span>مزامنة الآن</span>
+              </button>
+            </div>
+            <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-center">
+              <div className="rounded-xl border border-[#C9A27C]/35 bg-[#FAF6EE] px-1.5 py-2">
+                <p className="text-[10px] font-semibold text-[#755B4A]">متعلمو الباس</p>
+                <p className="mt-0.5 text-xs font-black text-[#3B2518] tabular-nums">
+                  {directoryStats.filter((u) => u.nirPassPoints > 0).length}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#C9A27C]/35 bg-[#FAF6EE] px-1.5 py-2">
+                <p className="text-[10px] font-semibold text-[#755B4A]">مجموع النقاط</p>
+                <p className="mt-0.5 text-xs font-black text-[#8D4325] tabular-nums">
+                  {directoryStats.reduce((s, u) => s + u.nirPassPoints, 0).toLocaleString("en-US")}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#C9A27C]/35 bg-[#FAF6EE] px-1.5 py-2">
+                <p className="text-[10px] font-semibold text-[#755B4A]">أعلى محطة</p>
+                <p className="mt-0.5 text-xs font-black text-[#3B2518] tabular-nums">
+                  {directoryStats.reduce((m, u) => Math.max(m, u.nirPassTier), 0)}/30
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#C9A27C]/35 bg-[#FAF6EE] px-1.5 py-2">
+                <p className="text-[10px] font-semibold text-[#755B4A]">XP مهام اليوم</p>
+                <p className="mt-0.5 text-xs font-black text-emerald-700 tabular-nums">
+                  {directoryStats.reduce((s, u) => s + u.goalsTodayXp, 0).toLocaleString("en-US")}
+                </p>
+              </div>
+            </div>
+          </section>
+
           {tab === "season" && (
             <section className="space-y-3 rounded-[22px] border border-[#C9A27C]/50 bg-[#F7F1E3] p-4">
               <div className="flex items-center gap-2">

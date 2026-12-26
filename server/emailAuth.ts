@@ -27,15 +27,20 @@ const BLOCKED_FAKE_DOMAINS = new Set([
   "example.com",
   "example.org",
   "example.net",
-  "test.com",
   "test.local",
-  "fake.com",
   "invalid.com",
   "localhost",
-  "a.com",
-  "b.com",
-  "asdf.com",
 ]);
+
+function normalizeServerEmailInput(raw: string): string {
+  return String(raw || "")
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "")
+    .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06F0))
+    .normalize("NFKC")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
 
 let accountsCache: Map<string, StoredEmailAccount> | null = null;
 let accountsFileMtimeMs = -1;
@@ -128,12 +133,12 @@ function verifyPasswordHash(password: string, salt: string, storedHex: string): 
 }
 
 export function validateRealEmailAddress(raw: string): { ok: true; email: string } | { ok: false; error: string } {
-  const email = raw.trim().toLowerCase();
+  const email = normalizeServerEmailInput(raw);
   if (!email || email.length > 120 || !STRICT_EMAIL_RE.test(email)) {
     return { ok: false, error: "يرجى إدخال بريد إلكتروني صحيح وحقيقي (مثل name@gmail.com)." };
   }
   const [local, domain] = email.split("@");
-  if (!local || local.length < 2 || !domain) {
+  if (!local || local.length < 1 || !domain) {
     return { ok: false, error: "البريد الإلكتروني قصير جداً أو غير صالح." };
   }
   const parts = domain.split(".");
@@ -156,15 +161,14 @@ export function registerEmailAccount(params: {
 }):
   | { ok: true; uid: string; email: string; name: string; token: string; expiresAt: number }
   | { ok: false; status: number; code?: string; error: string } {
-  const cleanName = params.name.trim().slice(0, 40);
-  if (cleanName.length < 2) {
-    return { ok: false, status: 400, code: "INVALID_NAME", error: "يرجى كتابة اسمك الحقيقي (حرفان على الأقل)." };
-  }
-
   const emailCheck = validateRealEmailAddress(params.email);
   if (!emailCheck.ok) {
     return { ok: false, status: 400, code: "INVALID_EMAIL", error: emailCheck.error };
   }
+
+  const rawCleanName = params.name.trim().slice(0, 40);
+  const derivedFallback = emailCheck.email.split("@")[0].replace(/[._-]+/g, " ").trim().slice(0, 40);
+  const cleanName = rawCleanName.length >= 2 ? rawCleanName : derivedFallback || "متعلّم nearfa";
 
   const password = params.password;
   if (typeof password !== "string" || password.length < 6 || password.length > 72) {
@@ -172,12 +176,31 @@ export function registerEmailAccount(params: {
   }
 
   const map = ensureAccountsLoaded();
-  if (map.has(emailCheck.email)) {
+  const existingAcct = map.get(emailCheck.email);
+  if (existingAcct) {
+    if (verifyPasswordHash(password, existingAcct.salt, existingAcct.passwordHash)) {
+      const existingSession = claimOrVerifyQuickSession({
+        uid: existingAcct.uid,
+        proof: existingAcct.sessionProof,
+        secondaryProof: params.deviceProof,
+        clientIp: params.clientIp,
+      });
+      if (existingSession.ok) {
+        return {
+          ok: true,
+          uid: existingAcct.uid,
+          email: existingAcct.email,
+          name: existingAcct.name,
+          token: existingSession.token,
+          expiresAt: existingSession.expiresAt,
+        };
+      }
+    }
     return {
       ok: false,
       status: 409,
       code: "EMAIL_EXISTS",
-      error: "هذا البريد الإلكتروني مسجّل مسبقاً. انتقل إلى «تسجيل الدخول» وأدخل كلمة المرور الخاصة بك.",
+      error: "هذا البريد الإلكتروني مسجّل مسبقاً بكلمة مرور مختلفة. انتقل إلى «تسجيل الدخول» أو استعد كلمة المرور.",
     };
   }
 

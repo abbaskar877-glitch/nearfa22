@@ -14,7 +14,7 @@ export const NIR_PASS_CONFIG_CACHE_KEY = "nearfa-nir-pass-config-v1";
 export const NIR_PASS_CONFIG_EVENT = "nearfa-nir-pass-config-change";
 const NIR_PASS_PUBLIC_CACHE_KEY = "nearfa-nir-pass-public-v1";
 const NIR_PASS_SYNC_AT_KEY = "nearfa-nir-pass-sync-at-v1";
-const NIR_PASS_SYNC_TTL_MS = 60 * 60_000;
+const NIR_PASS_SYNC_TTL_MS = 30 * 60_000;
 
 export type NirPassEditableRewardKind =
   | "xp"

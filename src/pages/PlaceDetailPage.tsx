@@ -19,6 +19,7 @@ import {
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
+import { recordGoalActivity } from "../lib/goals";
 import {
   getLangInfo,
   getLocalizedLangName,
@@ -28,6 +29,7 @@ import {
   usePrefs,
 } from "../lib/prefs";
 import { addOrUpdateReviewItem } from "../lib/reviewStore";
+import { recordStudyActivity } from "../lib/studyActivity";
 import {
   getPlaceIcon,
   loadPlaceProgress,
@@ -226,8 +228,9 @@ export function PlaceDetailPage() {
     tab === "words" ? placeMeta?.wordCount || 0 : placeMeta?.sentenceCount || 0;
 
   const toggleMastered = (id: string) => {
+    const key = tab === "words" ? "masteredWords" : "masteredSentences";
+    const wasMastered = progress[key].includes(id);
     setProgress((prev) => {
-      const key = tab === "words" ? "masteredWords" : "masteredSentences";
       const list = prev[key];
       const exists = list.includes(id);
       const nextList = exists ? list.filter((x) => x !== id) : [...list, id];
@@ -235,6 +238,14 @@ export function PlaceDetailPage() {
       savePlaceProgress(activeLang, placeId, next);
       return next;
     });
+    if (!wasMastered) {
+      recordStudyActivity(activeLang);
+      recordGoalActivity(
+        activeLang,
+        tab === "words" ? { words: 1, xp: 5 } : { sentences: 1, xp: 8 },
+        `place:${placeId}:${tab}:${id}`,
+      );
+    }
   };
 
   const toggleSaveToReview = (

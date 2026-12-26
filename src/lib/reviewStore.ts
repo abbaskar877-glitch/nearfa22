@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { incrementDailyReviewCount } from "./dailyRoutine";
+import { recordGoalActivity } from "./goals";
 import { recordStudyActivity } from "./studyActivity";
 
 export type ReviewSourceType =
@@ -328,6 +329,7 @@ export function reviewItemWithSRS(id: string, grade: SRSGrade) {
   saveReviewItems(next);
   recordStudyActivity(reviewedLang);
   incrementDailyReviewCount(reviewedLang, 1);
+  recordGoalActivity(reviewedLang, { reviews: 1, xp: 5 });
 }
 
 export function formatDaysArabic(days: number): string {
@@ -654,15 +656,20 @@ export function markTodayStudiedItemReviewed(id: string, needsSrsPractice = fals
   const dateKey = getLocalDateKey();
   const items = loadTodayStudiedItems(dateKey);
   let targetItem: TodayStudiedItem | undefined;
+  let wasAlreadyReviewed = false;
   const next = items.map((item) => {
     if (item.id !== id) return item;
     targetItem = item;
+    wasAlreadyReviewed = Boolean(item.reviewedToday);
     return { ...item, reviewedToday: true };
   });
   saveTodayStudiedItems(next);
   if (targetItem) {
     recordStudyActivity(targetItem.lang);
     incrementDailyReviewCount(targetItem.lang, 1);
+    if (!wasAlreadyReviewed) {
+      recordGoalActivity(targetItem.lang, { reviews: 1, xp: 5 }, `today-rev:${targetItem.id}`);
+    }
     if (needsSrsPractice) {
       addOrUpdateReviewItem(
         {

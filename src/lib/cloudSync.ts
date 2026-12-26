@@ -264,7 +264,7 @@ let queuedSyncReason: string | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 const CLOUD_PULL_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours minimum between automatic cloud pulls
-const DIRTY_BATCH_WRITE_INTERVAL_MS = 60 * 60 * 1000; // 60 minutes minimum between automatic foreground dirty writes
+const DIRTY_BATCH_WRITE_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes minimum between automatic foreground dirty writes
 const EXPRESS_VAULT_DEBOUNCE_MS = 20_000;
 const MILESTONE_COMPLETED_EVENT = "nearfa-milestone-completed";
 const STUDY_LOCAL_KEY = "nearfa-real-study-daily";
@@ -481,7 +481,20 @@ function enforceFirestoreCaps(snap: CloudProgressSnapshot): CloudProgressSnapsho
   }
 
   const cartoonProgress: Record<string, Record<string, unknown>> = {};
-  for (const [k, v] of Object.entries(snap.cartoonProgress ?? {}).slice(0, 200)) {
+  const priorityKeys = [
+    "nearfa-goals-progress-v1",
+    "nearfa-nir-pass-v1",
+    "nearfa-user-tasks-v1",
+    "nearfa-ni-state-v1",
+    "nearfa-extra-prefs-v1",
+  ];
+  const orderedEntries = [
+    ...priorityKeys
+      .filter((k) => Boolean(snap.cartoonProgress?.[k]))
+      .map((k) => [k, snap.cartoonProgress[k]] as const),
+    ...Object.entries(snap.cartoonProgress ?? {}).filter(([k]) => !priorityKeys.includes(k)),
+  ].slice(0, 200);
+  for (const [k, v] of orderedEntries) {
     if (v && typeof v === "object" && !Array.isArray(v)) {
       cartoonProgress[k] = v;
     }
@@ -3134,17 +3147,21 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
     reason === "import-json" ||
     reason === "google-upgrade" ||
     reason === "pin-signin" ||
-    reason === "email-password";
+    reason === "email-password" ||
+    reason === "email-signup" ||
+    reason === "quick-start";
 
   const isExplicitWrite =
     reason === "manual" ||
     reason === "profile-save" ||
     reason === "email-signup" ||
+    reason === "email-password" ||
+    reason === "quick-start" ||
     reason === "google-upgrade" ||
     reason === "before-signout" ||
     reason === "visibility-hidden" ||
     reason === "pagehide" ||
-    reason === "periodic-60m" ||
+    reason === "periodic-30m" ||
     reason === "generate-code" ||
     reason === "restore-code" ||
     reason === "restore-previous-db" ||
@@ -3164,9 +3181,18 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
       (isExplicitPull || localCacheEmpty || isFreshSignInSession || isCooldownExpired),
   );
 
+  const shouldRunExpressVault = Boolean(
+    !isGoogleCloud &&
+      (isExplicitPull || isExplicitWrite || localCacheEmpty || isCooldownExpired),
+  );
+
   // Skip everything cleanly (0 reads, 0 writes) if not pulling AND no write trigger applies
   const isDirty = Boolean(meta.isDirty);
-  const sixtyMinElapsed = nowMs - (meta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS;
+  const lastWriteOrSyncAt = Math.max(
+    meta.lastFsWriteAt || 0,
+    !isGoogleCloud ? meta.lastSyncedAt || 0 : 0,
+  );
+  const thirtyMinElapsed = nowMs - lastWriteOrSyncAt >= DIRTY_BATCH_WRITE_INTERVAL_MS;
   const shouldAttemptFsWrite = Boolean(
     isGoogleCloud &&
       fbUid &&
@@ -3183,10 +3209,10 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         (isDirty &&
           (reason === "visibility-hidden" ||
             reason === "pagehide" ||
-            (reason === "periodic-60m" && sixtyMinElapsed)))),
+            (reason === "periodic-30m" && thirtyMinElapsed)))),
   );
 
-  if (!shouldPullCloud && !shouldAttemptFsWrite) {
+  if (!shouldPullCloud && !shouldAttemptFsWrite && !shouldRunExpressVault) {
     setSyncState({
       status: typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "synced",
       isGoogleCloud,
@@ -3376,7 +3402,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
       reason !== "progress-event" &&
       reason !== "visibility-hidden" &&
       reason !== "pagehide" &&
-      reason !== "periodic-60m" &&
+      reason !== "periodic-30m" &&
       (merged.summary.completedStages > beforeStages ||
         merged.summary.xp > beforeXp ||
         merged.reviewItems.length > beforeReviews)
@@ -3397,7 +3423,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
     }
   }
 
-  // 3) Strict Dirty Check + Tab-Hide / 60-Min Batched Write to single doc `users/{fbUid}`
+  // 3) Strict Dirty Check + Tab-Hide / 30-Min Batched Write to single doc `users/{fbUid}`
   const refreshedMeta = readSyncMeta();
   const profile = fbUid ? collectLocalAccountProfile(fbUid, foundSyncCode) : null;
   const fullUnifiedFingerprint = computeMeaningfulSyncFingerprint(merged, profile);
@@ -3433,7 +3459,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         reason === "import-json" ||
         reason === "visibility-hidden" ||
         reason === "pagehide" ||
-        (reason === "periodic-60m" &&
+        (reason === "periodic-30m" &&
           nowMs - (refreshedMeta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS)),
   );
 
@@ -3581,8 +3607,12 @@ export function notifyLessonOrMilestoneCompleted(): void {
   if (changed) {
     scheduleExpressVaultBackup();
     const meta = readSyncMeta();
-    if (meta.isDirty && Date.now() - (meta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS) {
-      void syncCloudProgressNow("periodic-60m");
+    const lastSyncAt = Math.max(
+      meta.lastFsWriteAt || 0,
+      !getEffectiveSyncIdentity().isGoogleCloud ? meta.lastSyncedAt || 0 : 0,
+    );
+    if (meta.isDirty && Date.now() - lastSyncAt >= DIRTY_BATCH_WRITE_INTERVAL_MS) {
+      void syncCloudProgressNow("periodic-30m");
     }
   }
 }
@@ -3837,7 +3867,7 @@ export function startAutoCloudSync(): () => void {
   });
 
   // Strict Local-First Writes: EVERY action updates localStorage ONLY and marks isDirty (if meaningful change).
-  // Syncs to Firestore ONLY on visibilitychange === 'hidden' / pagehide OR >=60 min elapsed with isDirty === true.
+  // Syncs to Firestore ONLY on visibilitychange === 'hidden' / pagehide OR >=30 min elapsed with isDirty === true.
   const onProgressEvent = () => {
     if (isApplyingRemote) return;
     const changed = markLocalChangesDirty();
@@ -3845,11 +3875,15 @@ export function startAutoCloudSync(): () => void {
     scheduleExpressVaultBackup();
 
     const currentMeta = readSyncMeta();
+    const lastSyncAt = Math.max(
+      currentMeta.lastFsWriteAt || 0,
+      !getEffectiveSyncIdentity().isGoogleCloud ? currentMeta.lastSyncedAt || 0 : 0,
+    );
     if (
       currentMeta.isDirty &&
-      Date.now() - (currentMeta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS
+      Date.now() - lastSyncAt >= DIRTY_BATCH_WRITE_INTERVAL_MS
     ) {
-      void syncCloudProgressNow("periodic-60m");
+      void syncCloudProgressNow("periodic-30m");
     }
   };
 
@@ -3932,23 +3966,27 @@ export function startAutoCloudSync(): () => void {
       });
   }, 400);
 
-  // Guaranteed 60-minute check ONLY if >=60 minutes passed AND isDirty === true
-  const periodicSixtyMinTimer = setInterval(() => {
+  // Guaranteed 30-minute auto-sync check (polled every 5 min) when isDirty === true
+  const periodicThirtyMinTimer = setInterval(() => {
     if (disposed || document.visibilityState !== "visible") return;
     const currentMeta = readSyncMeta();
+    const lastSyncAt = Math.max(
+      currentMeta.lastFsWriteAt || 0,
+      !getEffectiveSyncIdentity().isGoogleCloud ? currentMeta.lastSyncedAt || 0 : 0,
+    );
     if (
       currentMeta.isDirty &&
-      Date.now() - (currentMeta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS
+      Date.now() - lastSyncAt >= DIRTY_BATCH_WRITE_INTERVAL_MS
     ) {
-      void syncCloudProgressNow("periodic-60m");
+      void syncCloudProgressNow("periodic-30m");
     }
-  }, DIRTY_BATCH_WRITE_INTERVAL_MS);
+  }, 5 * 60 * 1000);
 
   return () => {
     disposed = true;
     syncInitStarted = false;
     clearTimeout(bootTimer);
-    clearInterval(periodicSixtyMinTimer);
+    clearInterval(periodicThirtyMinTimer);
     if (debounceTimer) {
       clearTimeout(debounceTimer);
       debounceTimer = null;

@@ -167,7 +167,7 @@ export function getLearningSummary(lang = "en"): LearningSummary {
   const ox = readOxfordProgress(lang);
   const lz = readLevelZeroProgress(lang);
   const school = readSchoolProgress(lang);
-  const reviewsDone = readReviewedCount(lang);
+  const srsReviewsDone = readReviewedCount(lang);
   const cartoonScenesDone = readCartoonScenesDone(lang);
   const accountXp = readTotalAccountXp();
 
@@ -186,41 +186,72 @@ export function getLearningSummary(lang = "en"): LearningSummary {
     );
 
   const lzStars = Object.values(lz.stars ?? {}).reduce((sum, v) => sum + (Number(v) || 0), 0);
-  const wordsLearned =
-    pathStats.completedStages * 20 +
-    medStats.stages * 20 +
-    oxUnitsCount * 5 +
-    (lz.masteredWords?.length ?? 0) +
-    reviewsDone;
 
-  const schoolDone = school.masteredIds.length + school.understoodIds.length;
-  const completedStages = pathStats.completedStages + medStats.stages + oxStagesCount;
   let goalsStories = 0;
+  let goalsPodcasts = 0;
+  let goalsWords = 0;
+  let goalsSentences = 0;
+  let goalsReviews = 0;
+  let goalsStages = 0;
+  let goalsTasks = 0;
   try {
     const rawGoals = JSON.parse(localStorage.getItem("nearfa-goals-progress-v1") ?? "{}") as Record<
       string,
-      { lang?: string; stories?: number }
+      {
+        lang?: string;
+        stories?: number;
+        podcasts?: number;
+        words?: number;
+        sentences?: number;
+        reviews?: number;
+        stages?: number;
+        completedKeys?: unknown[];
+      }
     >;
     if (rawGoals && typeof rawGoals === "object") {
       for (const rec of Object.values(rawGoals)) {
         if (rec && (rec.lang || "en") === lang) {
           goalsStories += Math.max(0, Number(rec.stories) || 0);
+          goalsPodcasts += Math.max(0, Number(rec.podcasts) || 0);
+          goalsWords += Math.max(0, Number(rec.words) || 0);
+          goalsSentences += Math.max(0, Number(rec.sentences) || 0);
+          goalsReviews += Math.max(0, Number(rec.reviews) || 0);
+          goalsStages += Math.max(0, Number(rec.stages) || 0);
+          goalsTasks += Array.isArray(rec.completedKeys) ? rec.completedKeys.length : 0;
         }
       }
     }
   } catch {
     // ignore storage errors
   }
+
+  const reviewsDone = Math.max(srsReviewsDone, goalsReviews);
+  const wordsLearned =
+    pathStats.completedStages * 20 +
+    medStats.stages * 20 +
+    oxUnitsCount * 5 +
+    (lz.masteredWords?.length ?? 0) +
+    goalsWords +
+    goalsSentences +
+    reviewsDone;
+
+  const schoolDone = school.masteredIds.length + school.understoodIds.length;
+  const completedStages = Math.max(
+    pathStats.completedStages + medStats.stages + oxStagesCount,
+    goalsStages,
+  );
   const storiesRead =
-    oxStoriesCount + goalsStories + lz.completedIds.length + cartoonScenesDone;
-  const completedTasks =
+    oxStoriesCount + goalsStories + goalsPodcasts + lz.completedIds.length + cartoonScenesDone;
+  const completedTasks = Math.max(
     completedStages +
-    oxStoriesCount +
-    lz.completedIds.length +
-    school.masteredIds.length +
-    reviewsDone +
-    cartoonScenesDone +
-    (school.understoodIds.length > 0 ? 1 : 0);
+      oxStoriesCount +
+      lz.completedIds.length +
+      school.masteredIds.length +
+      reviewsDone +
+      cartoonScenesDone +
+      (school.understoodIds.length > 0 ? 1 : 0),
+    goalsTasks,
+  );
 
   return {
     streakDays,
@@ -597,6 +628,7 @@ export function useAchievements(lang = "en") {
     window.addEventListener("lugha-review-sync", sync);
     window.addEventListener("nearfa-xp-level-change", sync);
     window.addEventListener("nearfa-goals-change", sync);
+    window.addEventListener("nearfa-daily-routine-change", sync);
     window.addEventListener("storage", sync);
     return () => {
       window.removeEventListener("lugha-sync", sync);
@@ -606,6 +638,7 @@ export function useAchievements(lang = "en") {
       window.removeEventListener("lugha-review-sync", sync);
       window.removeEventListener("nearfa-xp-level-change", sync);
       window.removeEventListener("nearfa-goals-change", sync);
+      window.removeEventListener("nearfa-daily-routine-change", sync);
       window.removeEventListener("storage", sync);
     };
   }, [lang]);
