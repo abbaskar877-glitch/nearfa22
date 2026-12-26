@@ -12,6 +12,7 @@ import {
   HelpCircle,
   Languages,
   LoaderCircle,
+  Lock,
   Play,
   RotateCcw,
   Sparkles,
@@ -53,7 +54,12 @@ import {
   useSpeechPlayback,
 } from "../lib/prefs";
 import { wordLookupQuery } from "../lib/queries";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
+import { useStageKeys } from "../lib/stageKeys";
+import { STORY_PATH_KEY_COST, useStoryPathState } from "../lib/storyPath";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -358,12 +364,26 @@ export function IllustratedStoryReaderPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [prefs] = usePrefs();
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  const stageKeys = useStageKeys();
+  const {
+    unlockedSet: storyUnlockedSet,
+    progressByStory: storyProgressById,
+    unlock: unlockStoryShared,
+  } = useStoryPathState(prefs.active);
   const uiLang = prefs.uiLang || "ar";
-  const query = useQuery(illustratedStoryQuery(prefs.active, uiLang, id));
-  const story = query.data;
 
   const doneSet = useIllustratedStoryProgress(prefs.active);
   const isDone = doneSet.has(id);
+  const isStoryUnlocked =
+    isDev || isDone || storyUnlockedSet.has(id) || Boolean(storyProgressById[id]);
+
+  const query = useQuery({
+    ...illustratedStoryQuery(prefs.active, uiLang, id),
+    enabled: Boolean(id) && isStoryUnlocked,
+  });
+  const story = query.data;
   const notebookEntries = useNotebookEntries(prefs.active);
   const notebookWordsSet = useMemo(
     () => new Set(notebookEntries.map((e) => e.word.trim().toLowerCase())),
@@ -661,7 +681,43 @@ export function IllustratedStoryReaderPage() {
         </div>
       </header>
 
-      {query.isPending ? (
+      {!isStoryUnlocked ? (
+        <section className="surface mx-auto mt-10 max-w-md space-y-4 rounded-3xl p-6 text-center">
+          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#5B3A24] text-[#FAF6EE]">
+            <Lock className="size-7" />
+          </div>
+          <h1 className="text-lg font-extrabold text-foreground">هذه القصة مقفولة</h1>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            افتح القصة المتدرجة مقابل <strong className="text-foreground">{STORY_PATH_KEY_COST} مفاتيح</strong>{" "}
+            لتستمتع بقراءتها والاستماع إليها كاملةً مع بطاقاتها واختبارها.
+            <br />
+            رصيدك الحالي: <strong className="text-foreground">{stageKeys.keys} مفاتيح</strong>
+          </p>
+          <div className="flex flex-col gap-2 pt-1">
+            <Button
+              type="button"
+              disabled={stageKeys.keys < STORY_PATH_KEY_COST}
+              onClick={() => {
+                const res = unlockStoryShared(id);
+                if (!res.ok) {
+                  if (res.reason === "insufficient_keys") {
+                    toast.error(`تحتاج ${STORY_PATH_KEY_COST} مفاتيح لفتح القصة (لديك ${res.keys}).`);
+                  }
+                  return;
+                }
+                toast.success("تم فتح القصة بالكامل! استمتع بالقراءة.");
+              }}
+              className="h-11 w-full gap-2 rounded-xl font-bold"
+            >
+              <img src={REWARD_ASSETS.keyNormal} alt="" className="size-4 object-contain" />
+              <span>فتح القصة ({STORY_PATH_KEY_COST} مفاتيح)</span>
+            </Button>
+            <Button asChild variant="secondary" className="h-10 w-full rounded-xl text-xs font-semibold">
+              <Link to="/stories">العودة إلى القصص</Link>
+            </Button>
+          </div>
+        </section>
+      ) : query.isPending ? (
         <div className="mt-6 space-y-4">
           <div className="aspect-[4/3] animate-pulse rounded-2xl bg-muted" />
           <div className="h-6 w-2/3 animate-pulse rounded bg-muted" />

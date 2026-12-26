@@ -18,7 +18,7 @@ import { EventBannerFrame } from "../components/EventBannerArt";
 import { EventDetailView } from "../components/EventDetailView";
 import { useAchievements } from "../lib/achievements";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
+import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import {
   APP_EVENTS_CHANGE_EVENT,
   claimEventMilestone,
@@ -131,7 +131,7 @@ export function EventsPage() {
   const keys = useStageKeys();
   const levelProgress = useLevelProgress();
 
-  const isDev = isDeveloperAdmin(user);
+  const { isDev } = useDevUserPreview(user);
   const { visible: showNirPass } = useNirPassVisibility(user);
 
   const [tab, setTab] = useState<"current" | "upcoming">("current");
@@ -599,12 +599,14 @@ export function EventsPage() {
             <h3 className="font-display text-lg font-black text-[#3B2518]">
               {tab === "current" ? "الأحداث النشطة" : "القادمة والموقوفة"}
             </h3>
-            <Link
-              to="/dev/events"
-              className="text-xs font-extrabold text-[#755B4A] transition hover:text-[#3B2518]"
-            >
-              إدارة الكل
-            </Link>
+            {isDev && (
+              <Link
+                to="/dev/events"
+                className="text-xs font-extrabold text-[#755B4A] transition hover:text-[#3B2518]"
+              >
+                إدارة الكل
+              </Link>
+            )}
           </div>
 
           {/* Event Cards List */}

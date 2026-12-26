@@ -99,10 +99,10 @@ export function isValidDateKeyStr(v: unknown): v is string {
 
 export function getDefaultNirPassConfig(): NirPassEditableConfig {
   return {
-    publishedForAll: false,
+    publishedForAll: true,
     seasonId: "s1-free",
     seasonTitle: "الموسم الأول · نير باس المجاني",
-    seasonSubtitle: "30 محطة جوائز ومهام يومية وأسبوعية متجدّدة",
+    seasonSubtitle: "30 محطة جوائز ومهام يومية وأسبوعية متجدّدة حتى 2/1",
     seasonNotes: "",
     startDateKey: NIR_PASS_DEFAULT_START_DATE,
     endDateKey: NIR_PASS_DEFAULT_END_DATE,
@@ -170,15 +170,21 @@ export function normalizeNirPassConfig(raw: unknown): NirPassEditableConfig {
   if (!raw || typeof raw !== "object") return def;
   const obj = raw as Record<string, unknown>;
 
-  const hasExplicitUpdate = Math.max(0, Math.floor(Number(obj.updatedAtMs) || 0)) > 0;
+  const updatedAtMs = Math.max(0, Math.floor(Number(obj.updatedAtMs) || 0));
+  const launchCutoffMs = Date.UTC(2026, 11, 26, 0, 0, 0);
+  const hasExplicitUpdate = updatedAtMs > 0;
   const startDateKey =
     hasExplicitUpdate && isValidDateKeyStr(obj.startDateKey)
       ? obj.startDateKey
       : def.startDateKey;
-  const endDateKey =
+  const rawEndDateKey =
     hasExplicitUpdate && isValidDateKeyStr(obj.endDateKey)
       ? obj.endDateKey
       : def.endDateKey;
+  const endDateKey =
+    updatedAtMs < launchCutoffMs && rawEndDateKey < def.endDateKey
+      ? def.endDateKey
+      : rawEndDateKey;
   const safeEnd = endDateKey >= startDateKey ? endDateKey : addDaysToDateKey(startDateKey, 38);
 
   const tierOverrides: Record<number, NirPassTierOverride> = {};
@@ -213,8 +219,11 @@ export function normalizeNirPassConfig(raw: unknown): NirPassEditableConfig {
     }
   }
 
+  const explicitUnpublishPostLaunch =
+    obj.publishedForAll === false && updatedAtMs >= launchCutoffMs;
+
   return {
-    publishedForAll: obj.publishedForAll === true,
+    publishedForAll: !explicitUnpublishPostLaunch,
     seasonId: String(obj.seasonId || def.seasonId)
       .replace(/[^a-zA-Z0-9_-]/g, "")
       .slice(0, 48) || def.seasonId,
@@ -227,7 +236,7 @@ export function normalizeNirPassConfig(raw: unknown): NirPassEditableConfig {
     customDailyMissions: sanitizeMissions(obj.customDailyMissions),
     customWeeklyMissions: sanitizeMissions(obj.customWeeklyMissions),
     customSpecialMissions: sanitizeMissions(obj.customSpecialMissions),
-    updatedAtMs: Math.max(0, Math.floor(Number(obj.updatedAtMs) || 0)),
+    updatedAtMs,
   };
 }
 

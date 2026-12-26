@@ -36,10 +36,10 @@ import {
   clearLocalStoryDraft,
   countStoryWords,
   isCommunityStoryAuthor,
-  isDeveloperAdmin,
   isReportsOnlyModerator,
   listCommunityStories,
   loadLocalStoryDraft,
+  useDevUserPreview,
   type LocalStoryDraft,
 } from "../lib/communityStories";
 import {
@@ -68,6 +68,9 @@ import { pathStoriesQuery, storiesQuery } from "../lib/queries";
 import { useStageKeys } from "../lib/stageKeys";
 import { useStoryLibrary } from "../lib/storyLibrary";
 import {
+  getOxfordStoryLockId,
+  getPathStoryLockId,
+  isNovelStoryId,
   MAX_UNCOMPLETED_STORIES,
   STORY_PATH_KEY_COST,
   useStoryPathState,
@@ -139,7 +142,7 @@ export function StoriesPage() {
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const [isAdmin, setIsAdmin] = useState(false);
-  const isPrimaryDev = isDeveloperAdmin(user);
+  const { isDev: isDevView, isRealDev: isPrimaryDev } = useDevUserPreview(user);
   const reportsOnlyMod = isReportsOnlyModerator(user);
   const [reportsSheetOpen, setReportsSheetOpen] = useState(false);
   const [moderationOpen, setModerationOpen] = useState(false);
@@ -783,12 +786,16 @@ export function StoriesPage() {
               >
                 {visibleOxfordStories.map((story) => {
                   const done = isOxfordStoryDone(story.levelId, story.groupIdx, oxfordProgress);
-                  return (
-                    <Link
-                      key={story.id}
-                      to={`/oxford/story/${story.levelId}/${story.groupIdx}?from=stories`}
-                      className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
-                    >
+                  const lockId = getOxfordStoryLockId(story.levelId, story.groupIdx);
+                  const isUnlocked =
+                    isDevView ||
+                    done ||
+                    storyUnlockedSet.has(lockId) ||
+                    Boolean(storyProgressById[lockId]);
+                  const targetTo = `/oxford/story/${story.levelId}/${story.groupIdx}?from=stories`;
+
+                  const cardInner = (
+                    <>
                       <StoryCover
                         id={story.id}
                         title={story.title}
@@ -802,8 +809,22 @@ export function StoriesPage() {
                         authorName={`أوكسفورد · ${story.cefrCode} · ${story.unitNumber}`}
                         variant="card"
                         size="sm"
-                        className="w-full transition-transform duration-200 group-hover:scale-[1.015]"
+                        className={cn(
+                          "w-full transition-transform duration-200 group-hover:scale-[1.015]",
+                          !isUnlocked && "brightness-[0.55] saturate-[0.35]",
+                        )}
                       />
+                      {!isUnlocked && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#4A2E1B]/72 p-2 text-center text-[#FAF6EE] backdrop-blur-[1px]">
+                          <span className="grid size-8 place-items-center rounded-full bg-[#FAF6EE]/18 ring-1 ring-[#FAF6EE]/35">
+                            <Lock className="size-4" />
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#3A2212]/90 px-2.5 py-0.5 text-[10.5px] font-bold">
+                            <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" />
+                            <span>{STORY_PATH_KEY_COST} مفاتيح</span>
+                          </span>
+                        </div>
+                      )}
                       {done && (
                         <span
                           aria-label="مكتملة"
@@ -812,7 +833,33 @@ export function StoriesPage() {
                           <Check className="size-3" strokeWidth={3} />
                         </span>
                       )}
+                    </>
+                  );
+
+                  return isUnlocked ? (
+                    <Link
+                      key={story.id}
+                      to={targetTo}
+                      className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
+                    >
+                      {cardInner}
                     </Link>
+                  ) : (
+                    <button
+                      key={story.id}
+                      type="button"
+                      onClick={() =>
+                        setUnlockModalStory({
+                          id: lockId,
+                          title: story.title,
+                          arabicTitle: story.arabicTitle,
+                          to: targetTo,
+                        })
+                      }
+                      className="story-card-cv group relative block w-full overflow-hidden rounded-xl text-right transition hover:opacity-95 active:scale-[0.98]"
+                    >
+                      {cardInner}
+                    </button>
                   );
                 })}
               </div>
@@ -827,6 +874,78 @@ export function StoriesPage() {
             >
               {visibleOxfordStories.map((story) => {
                 const done = isOxfordStoryDone(story.levelId, story.groupIdx, oxfordProgress);
+                const lockId = getOxfordStoryLockId(story.levelId, story.groupIdx);
+                const isUnlocked =
+                  isDevView ||
+                  done ||
+                  storyUnlockedSet.has(lockId) ||
+                  Boolean(storyProgressById[lockId]);
+                const targetTo = `/oxford/story/${story.levelId}/${story.groupIdx}?from=stories`;
+                const rowInner = (
+                  <>
+                    <div className="relative shrink-0">
+                      <StoryCover
+                        id={story.id}
+                        title={story.title}
+                        alt={story.arabicTitle}
+                        level={story.level}
+                        lang={prefs.active}
+                        uiLang={prefs.uiLang}
+                        coverPreset={story.coverPreset}
+                        variant="compact"
+                        className={cn("w-16", !isUnlocked && "brightness-[0.55] saturate-[0.35]")}
+                      />
+                      {!isUnlocked && (
+                        <span className="absolute inset-0 grid place-items-center rounded-lg bg-[#4A2E1B]/65 text-[#FAF6EE]">
+                          <Lock className="size-4" />
+                        </span>
+                      )}
+                    </div>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                        <span>
+                          Oxford {story.cefrCode} · الوحدة {story.unitNumber} · قرابة {story.wordCount} كلمة
+                        </span>
+                        {!isUnlocked ? (
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                            · <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" /> {STORY_PATH_KEY_COST} مفاتيح
+                          </span>
+                        ) : done ? (
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-success">
+                            · مقروءة
+                          </span>
+                        ) : null}
+                      </span>
+                      <span
+                        dir="auto"
+                        className="mt-1 block break-words text-base font-bold text-foreground"
+                      >
+                        {story.arabicTitle}
+                      </span>
+                      <span
+                        dir="auto"
+                        className="mt-0.5 block truncate text-xs font-normal text-muted-foreground"
+                      >
+                        {story.title}
+                      </span>
+                      {story.spotlightWords.length > 0 && (
+                        <span className="mt-1 block truncate text-[11px] text-muted-foreground/85">
+                          من كلماتها:{" "}
+                          {story.spotlightWords
+                            .slice(0, 4)
+                            .map((w) => w.target)
+                            .join(" · ")}
+                        </span>
+                      )}
+                    </span>
+                    {isUnlocked ? (
+                      <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <Lock className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                  </>
+                );
+
                 return (
                   <li
                     key={story.id}
@@ -836,59 +955,30 @@ export function StoriesPage() {
                         : "story-row-cv px-3.5 py-3.5"
                     }
                   >
-                    <Button
-                      asChild
-                      variant="ghost"
-                      className="h-auto w-full justify-start gap-3.5 whitespace-normal p-0 text-start hover:bg-transparent"
-                    >
-                      <Link to={`/oxford/story/${story.levelId}/${story.groupIdx}?from=stories`}>
-                        <StoryCover
-                          id={story.id}
-                          title={story.title}
-                          alt={story.arabicTitle}
-                          level={story.level}
-                          lang={prefs.active}
-                          uiLang={prefs.uiLang}
-                          coverPreset={story.coverPreset}
-                          variant="compact"
-                          className="w-16"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                            <span>
-                              Oxford {story.cefrCode} · الوحدة {story.unitNumber} · قرابة {story.wordCount} كلمة
-                            </span>
-                            {done && (
-                              <span className="inline-flex items-center gap-0.5 font-semibold text-success">
-                                · مقروءة
-                              </span>
-                            )}
-                          </span>
-                          <span
-                            dir="auto"
-                            className="mt-1 block break-words text-base font-bold text-foreground"
-                          >
-                            {story.arabicTitle}
-                          </span>
-                          <span
-                            dir="auto"
-                            className="mt-0.5 block truncate text-xs font-normal text-muted-foreground"
-                          >
-                            {story.title}
-                          </span>
-                          {story.spotlightWords.length > 0 && (
-                            <span className="mt-1 block truncate text-[11px] text-muted-foreground/85">
-                              من كلماتها:{" "}
-                              {story.spotlightWords
-                                .slice(0, 4)
-                                .map((w) => w.target)
-                                .join(" · ")}
-                            </span>
-                          )}
-                        </span>
-                        <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
-                      </Link>
-                    </Button>
+                    {isUnlocked ? (
+                      <Button
+                        asChild
+                        variant="ghost"
+                        className="h-auto w-full justify-start gap-3.5 whitespace-normal p-0 text-start hover:bg-transparent"
+                      >
+                        <Link to={targetTo}>{rowInner}</Link>
+                      </Button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUnlockModalStory({
+                            id: lockId,
+                            title: story.title,
+                            arabicTitle: story.arabicTitle,
+                            to: targetTo,
+                          })
+                        }
+                        className="flex h-auto w-full items-center justify-start gap-3.5 whitespace-normal p-0 text-start transition active:scale-[0.99]"
+                      >
+                        {rowInner}
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -922,12 +1012,16 @@ export function StoriesPage() {
             >
               {visiblePathStories.map((story) => {
                 const done = isUnitStoryDone(story.unitId, pathProgress);
-                return (
-                  <Link
-                    key={story.id}
-                    to={`/path-story/${story.unitId}?from=stories`}
-                    className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
-                  >
+                const lockId = getPathStoryLockId(story.unitId);
+                const isUnlocked =
+                  isDevView ||
+                  done ||
+                  storyUnlockedSet.has(lockId) ||
+                  Boolean(storyProgressById[lockId]);
+                const targetTo = `/path-story/${story.unitId}?from=stories`;
+
+                const cardInner = (
+                  <>
                     <StoryCover
                       id={story.id}
                       title={story.title}
@@ -941,8 +1035,22 @@ export function StoriesPage() {
                       authorName={`الوحدة ${story.unitNumber}`}
                       variant="card"
                       size="sm"
-                      className="w-full transition-transform duration-200 group-hover:scale-[1.015]"
+                      className={cn(
+                        "w-full transition-transform duration-200 group-hover:scale-[1.015]",
+                        !isUnlocked && "brightness-[0.55] saturate-[0.35]",
+                      )}
                     />
+                    {!isUnlocked && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 rounded-xl bg-[#4A2E1B]/72 p-2 text-center text-[#FAF6EE] backdrop-blur-[1px]">
+                        <span className="grid size-8 place-items-center rounded-full bg-[#FAF6EE]/18 ring-1 ring-[#FAF6EE]/35">
+                          <Lock className="size-4" />
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#3A2212]/90 px-2.5 py-0.5 text-[10.5px] font-bold">
+                          <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" />
+                          <span>{STORY_PATH_KEY_COST} مفاتيح</span>
+                        </span>
+                      </div>
+                    )}
                     {done && (
                       <span
                         aria-label="مكتملة"
@@ -951,7 +1059,33 @@ export function StoriesPage() {
                         <Check className="size-3" strokeWidth={3} />
                       </span>
                     )}
+                  </>
+                );
+
+                return isUnlocked ? (
+                  <Link
+                    key={story.id}
+                    to={targetTo}
+                    className="story-card-cv group relative block rounded-xl transition hover:opacity-95 active:scale-[0.98]"
+                  >
+                    {cardInner}
                   </Link>
+                ) : (
+                  <button
+                    key={story.id}
+                    type="button"
+                    onClick={() =>
+                      setUnlockModalStory({
+                        id: lockId,
+                        title: story.title,
+                        arabicTitle: story.arabicTitle,
+                        to: targetTo,
+                      })
+                    }
+                    className="story-card-cv group relative block w-full overflow-hidden rounded-xl text-right transition hover:opacity-95 active:scale-[0.98]"
+                  >
+                    {cardInner}
+                  </button>
                 );
               })}
             </div>
@@ -966,6 +1100,78 @@ export function StoriesPage() {
           >
             {visiblePathStories.map((story) => {
               const done = isUnitStoryDone(story.unitId, pathProgress);
+              const lockId = getPathStoryLockId(story.unitId);
+              const isUnlocked =
+                isDevView ||
+                done ||
+                storyUnlockedSet.has(lockId) ||
+                Boolean(storyProgressById[lockId]);
+              const targetTo = `/path-story/${story.unitId}?from=stories`;
+              const rowInner = (
+                <>
+                  <div className="relative shrink-0">
+                    <StoryCover
+                      id={story.id}
+                      title={story.title}
+                      alt={story.arabicTitle}
+                      level={story.level}
+                      lang={prefs.active}
+                      uiLang={prefs.uiLang}
+                      coverPreset={story.coverPreset}
+                      variant="compact"
+                      className={cn("w-16", !isUnlocked && "brightness-[0.55] saturate-[0.35]")}
+                    />
+                    {!isUnlocked && (
+                      <span className="absolute inset-0 grid place-items-center rounded-lg bg-[#4A2E1B]/65 text-[#FAF6EE]">
+                        <Lock className="size-4" />
+                      </span>
+                    )}
+                  </div>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                      <span>
+                        {STORY_LEVEL_CODES[story.level] ?? story.cefrCode} · الوحدة {story.unitNumber} · قرابة {story.wordCount} كلمة
+                      </span>
+                      {!isUnlocked ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                          · <img src={REWARD_ASSETS.keyNormal} alt="" className="size-3.5 object-contain" /> {STORY_PATH_KEY_COST} مفاتيح
+                        </span>
+                      ) : done ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-success">
+                          · مقروءة
+                        </span>
+                      ) : null}
+                    </span>
+                    <span
+                      dir="auto"
+                      className="mt-1 block break-words text-base font-bold text-foreground"
+                    >
+                      {story.arabicTitle}
+                    </span>
+                    <span
+                      dir="auto"
+                      className="mt-0.5 block truncate text-xs font-normal text-muted-foreground"
+                    >
+                      {story.title}
+                    </span>
+                    {story.spotlightWords.length > 0 && (
+                      <span className="mt-1 block truncate text-[11px] text-muted-foreground/85">
+                        من كلماتها:{" "}
+                        {story.spotlightWords
+                          .slice(0, 4)
+                          .map((w) => w.target)
+                          .join(" · ")}
+                      </span>
+                    )}
+                  </span>
+                  {isUnlocked ? (
+                    <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <Lock className="size-4 shrink-0 text-muted-foreground" />
+                  )}
+                </>
+              );
+
               return (
                 <li
                   key={story.id}
@@ -975,59 +1181,30 @@ export function StoriesPage() {
                       : "story-row-cv px-3.5 py-3.5"
                   }
                 >
-                  <Button
-                    asChild
-                    variant="ghost"
-                    className="h-auto w-full justify-start gap-3.5 whitespace-normal p-0 text-start hover:bg-transparent"
-                  >
-                    <Link to={`/path-story/${story.unitId}?from=stories`}>
-                      <StoryCover
-                        id={story.id}
-                        title={story.title}
-                        alt={story.arabicTitle}
-                        level={story.level}
-                        lang={prefs.active}
-                        uiLang={prefs.uiLang}
-                        coverPreset={story.coverPreset}
-                        variant="compact"
-                        className="w-16"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-                          <span>
-                            {STORY_LEVEL_CODES[story.level] ?? story.cefrCode} · الوحدة {story.unitNumber} · قرابة {story.wordCount} كلمة
-                          </span>
-                          {done && (
-                            <span className="inline-flex items-center gap-0.5 font-semibold text-success">
-                              · مقروءة
-                            </span>
-                          )}
-                        </span>
-                        <span
-                          dir="auto"
-                          className="mt-1 block break-words text-base font-bold text-foreground"
-                        >
-                          {story.arabicTitle}
-                        </span>
-                        <span
-                          dir="auto"
-                          className="mt-0.5 block truncate text-xs font-normal text-muted-foreground"
-                        >
-                          {story.title}
-                        </span>
-                        {story.spotlightWords.length > 0 && (
-                          <span className="mt-1 block truncate text-[11px] text-muted-foreground/85">
-                            من كلماتها:{" "}
-                            {story.spotlightWords
-                              .slice(0, 4)
-                              .map((w) => w.target)
-                              .join(" · ")}
-                          </span>
-                        )}
-                      </span>
-                      <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
-                    </Link>
-                  </Button>
+                  {isUnlocked ? (
+                    <Button
+                      asChild
+                      variant="ghost"
+                      className="h-auto w-full justify-start gap-3.5 whitespace-normal p-0 text-start hover:bg-transparent"
+                    >
+                      <Link to={targetTo}>{rowInner}</Link>
+                    </Button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUnlockModalStory({
+                          id: lockId,
+                          title: story.title,
+                          arabicTitle: story.arabicTitle,
+                          to: targetTo,
+                        })
+                      }
+                      className="flex h-auto w-full items-center justify-start gap-3.5 whitespace-normal p-0 text-start transition active:scale-[0.99]"
+                    >
+                      {rowInner}
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -1068,9 +1245,9 @@ export function StoriesPage() {
               }
             >
               {visibleAppStories.map((story) => {
-                const isLockable = story.to.startsWith("/story/");
                 const isCompletedInPath = Boolean(storyProgressById[story.id]);
-                const isUnlocked = !isLockable || storyUnlockedSet.has(story.id) || isCompletedInPath;
+                const isUnlocked =
+                  isDevView || story.done || storyUnlockedSet.has(story.id) || isCompletedInPath;
 
                 const cardInner = (
                   <>
@@ -1150,9 +1327,9 @@ export function StoriesPage() {
             }
           >
             {visibleAppStories.map((story) => {
-              const isLockable = story.to.startsWith("/story/");
               const isCompletedInPath = Boolean(storyProgressById[story.id]);
-              const isUnlocked = !isLockable || storyUnlockedSet.has(story.id) || isCompletedInPath;
+              const isUnlocked =
+                isDevView || story.done || storyUnlockedSet.has(story.id) || isCompletedInPath;
               const rowInner = (
                 <>
                   <div className="relative shrink-0">
@@ -1699,7 +1876,10 @@ export function StoriesPage() {
         </div>
       )}
 
-      {unlockModalStory && (
+      {unlockModalStory && (() => {
+        const modalRequiresQuizCap = isNovelStoryId(unlockModalStory.id);
+        const modalBlockedByCap = modalRequiresQuizCap && !canUnlockMore;
+        return (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
           onClick={() => setUnlockModalStory(null)}
@@ -1719,12 +1899,21 @@ export function StoriesPage() {
                 فتح «{unlockModalStory.arabicTitle || unlockModalStory.title}»
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                تُفتح القصة واختبارها الكامل في مسار القصص تلقائياً مقابل{" "}
-                <strong className="text-foreground">{STORY_PATH_KEY_COST} مفاتيح</strong>.
+                {modalRequiresQuizCap ? (
+                  <>
+                    تُفتح القصة واختبارها الكامل في مسار القصص تلقائياً مقابل{" "}
+                    <strong className="text-foreground">{STORY_PATH_KEY_COST} مفاتيح</strong>.
+                  </>
+                ) : (
+                  <>
+                    تُفتح هذه القصة لقراءتها والاستماع إليها كاملةً ومراجعة مفرداتها مقابل{" "}
+                    <strong className="text-foreground">{STORY_PATH_KEY_COST} مفاتيح</strong>.
+                  </>
+                )}
                 <br />
                 رصيدك الحالي: <strong className="text-foreground">{stageKeys.keys} مفاتيح</strong>
               </p>
-              {!canUnlockMore && (
+              {modalBlockedByCap && (
                 <p className="mt-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
                   لديك حالياً {uncompletedUnlockedIds.length} قصص مفتوحة لم تُكمل اختبارها (الحد الأقصى {MAX_UNCOMPLETED_STORIES}). أكمل اختبار إحداها أولاً لفتح قصة جديدة.
                 </p>
@@ -1733,7 +1922,7 @@ export function StoriesPage() {
             <div className="flex flex-col gap-2">
               <Button
                 type="button"
-                disabled={!canUnlockMore || stageKeys.keys < STORY_PATH_KEY_COST}
+                disabled={modalBlockedByCap || stageKeys.keys < STORY_PATH_KEY_COST}
                 onClick={() => {
                   const res = unlockStoryShared(unlockModalStory.id);
                   if (!res.ok) {
@@ -1745,14 +1934,22 @@ export function StoriesPage() {
                     return;
                   }
                   const targetTo = unlockModalStory.to;
-                  toast.success("تم فتح القصة ومسارها واختبارها الكامل!");
+                  toast.success(
+                    modalRequiresQuizCap
+                      ? "تم فتح القصة ومسارها واختبارها الكامل!"
+                      : "تم فتح القصة بالكامل!",
+                  );
                   setUnlockModalStory(null);
                   navigate(targetTo);
                 }}
                 className="h-11 w-full gap-2 rounded-xl font-bold"
               >
                 <img src={REWARD_ASSETS.keyNormal} alt="" className="size-4 object-contain" />
-                <span>فتح القصة ومسارها ({STORY_PATH_KEY_COST} مفاتيح)</span>
+                <span>
+                  {modalRequiresQuizCap
+                    ? `فتح القصة ومسارها (${STORY_PATH_KEY_COST} مفاتيح)`
+                    : `فتح القصة (${STORY_PATH_KEY_COST} مفاتيح)`}
+                </span>
               </Button>
               <Button
                 type="button"
@@ -1765,7 +1962,8 @@ export function StoriesPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </main>
   );
 }

@@ -246,7 +246,10 @@ export function isVerifiedFirestoreSession(user: AuthUser | null): boolean {
   return Boolean(user && fb && fb.uid === user.id && hasFirebaseCloudAccess(fb));
 }
 
-export function isDeveloperAdmin(user: AuthUser | null): boolean {
+export const DEV_USER_PREVIEW_EVENT = "nearfa-dev-user-preview-change";
+const DEV_USER_PREVIEW_KEY = "nearfa-dev-user-preview-v1";
+
+export function isPrimaryRealDeveloper(user: AuthUser | null): boolean {
   const fb = auth.currentUser;
   return Boolean(
     user &&
@@ -255,6 +258,72 @@ export function isDeveloperAdmin(user: AuthUser | null): boolean {
       fb.emailVerified === true &&
       isPrimaryAdminEmail(fb.email),
   );
+}
+
+export function isDevUserPreviewEnabled(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(DEV_USER_PREVIEW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setDevUserPreviewEnabled(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (enabled) {
+      localStorage.setItem(DEV_USER_PREVIEW_KEY, "1");
+    } else {
+      localStorage.removeItem(DEV_USER_PREVIEW_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new Event(DEV_USER_PREVIEW_EVENT));
+}
+
+export function toggleDevUserPreview(): boolean {
+  const next = !isDevUserPreviewEnabled();
+  setDevUserPreviewEnabled(next);
+  return next;
+}
+
+export function isDeveloperAdmin(user: AuthUser | null): boolean {
+  return isPrimaryRealDeveloper(user) && !isDevUserPreviewEnabled();
+}
+
+export function useDevUserPreview(user: AuthUser | null): {
+  isRealDev: boolean;
+  previewingAsUser: boolean;
+  isDev: boolean;
+  togglePreview: () => boolean;
+  setPreview: (enabled: boolean) => void;
+} {
+  const [previewingAsUser, setPreviewingAsUser] = useState<boolean>(() =>
+    isDevUserPreviewEnabled(),
+  );
+
+  useEffect(() => {
+    const sync = () => {
+      setPreviewingAsUser(isDevUserPreviewEnabled());
+    };
+    window.addEventListener(DEV_USER_PREVIEW_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(DEV_USER_PREVIEW_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  const isRealDev = isPrimaryRealDeveloper(user);
+  return {
+    isRealDev,
+    previewingAsUser: isRealDev && previewingAsUser,
+    isDev: isRealDev && !previewingAsUser,
+    togglePreview: toggleDevUserPreview,
+    setPreview: setDevUserPreviewEnabled,
+  };
 }
 
 /**
@@ -273,7 +342,8 @@ export function isStoryReportsModerator(user: AuthUser | null): boolean {
 }
 
 export const NIR_PASS_VISIBILITY_EVENT = "nearfa-nir-visibility-change";
-const NIR_PASS_PUBLIC_CACHE_KEY = "nearfa-nir-pass-public-v1";
+const NIR_PASS_PUBLIC_CACHE_KEY = "nearfa-nir-pass-public-s1-v2";
+const NIR_PASS_S1_LAUNCH_MS = Date.UTC(2026, 11, 26, 0, 0, 0);
 
 let nirPassPublicMemoryCache: boolean | null = null;
 let lastNirPassSyncMs = 0;
@@ -283,13 +353,14 @@ let checkedExtraAdminResult = false;
 
 export function isNirPassPublishedForAllCached(): boolean {
   if (nirPassPublicMemoryCache !== null) return nirPassPublicMemoryCache;
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined") return true;
   try {
-    const val = localStorage.getItem(NIR_PASS_PUBLIC_CACHE_KEY) === "1";
+    const raw = localStorage.getItem(NIR_PASS_PUBLIC_CACHE_KEY);
+    const val = raw === null ? true : raw === "1";
     nirPassPublicMemoryCache = val;
     return val;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -319,11 +390,18 @@ export async function syncNirPassPublicVisibility(force = false): Promise<boolea
     try {
       const snap = await getDoc(doc(db, "app_config", "nir_pass"));
       if (snap.exists()) {
-        const next = (snap.data() as { publishedForAll?: unknown })?.publishedForAll === true;
+        const data = snap.data() as { publishedForAll?: unknown; updatedAtMs?: unknown };
+        const updatedAtMs = typeof data?.updatedAtMs === "number" ? data.updatedAtMs : 0;
+        const explicitUnpublishPostLaunch =
+          data?.publishedForAll === false && updatedAtMs >= NIR_PASS_S1_LAUNCH_MS;
+        const next = !explicitUnpublishPostLaunch;
         lastNirPassSyncMs = Date.now();
         writeNirPassPublicCache(next);
         return next;
       }
+      lastNirPassSyncMs = Date.now();
+      writeNirPassPublicCache(true);
+      return true;
     } catch {
       // keep cached value when offline or rules not yet updated
     }
@@ -340,7 +418,7 @@ export async function setNirPassPublishedForAllAdmin(
   published: boolean,
 ): Promise<boolean> {
   const fb = auth.currentUser;
-  if (!isDeveloperAdmin(user) || !fb) {
+  if (!isPrimaryRealDeveloper(user) || !fb) {
     throw new Error("هذه الصلاحية مخصّصة لحساب المطوّر فقط.");
   }
   const next = Boolean(published);
@@ -349,6 +427,7 @@ export async function setNirPassPublishedForAllAdmin(
       doc(db, "app_config", "nir_pass"),
       {
         publishedForAll: next,
+        updatedAtMs: Date.now(),
         updatedAt: serverTimestamp(),
         updatedBy: fb.uid,
       },
@@ -381,8 +460,7 @@ async function resolveExtraModeratorAdmin(user: AuthUser | null): Promise<boolea
 }
 
 /**
- * Nir Pass is restricted to Developer + Moderators by default,
- * unless the developer publishes it globally from inside the app.
+ * Nir Pass Season 1 is launched globally for all users until 2/1 unless explicitly paused by the developer.
  */
 export function isNirPassVisible(
   user: AuthUser | null,
@@ -398,6 +476,7 @@ export function useNirPassVisibility(user: AuthUser | null): {
   visible: boolean;
   publishedForAll: boolean;
 } {
+  const { isDev } = useDevUserPreview(user);
   const [publishedForAll, setPublishedForAll] = useState<boolean>(() =>
     isNirPassPublishedForAllCached(),
   );
@@ -420,7 +499,7 @@ export function useNirPassVisibility(user: AuthUser | null): {
 
   useEffect(() => {
     let active = true;
-    if (!user || isDeveloperAdmin(user) || isReportsOnlyModerator(user)) {
+    if (!user || isDev || isReportsOnlyModerator(user)) {
       setExtraMod(false);
       return;
     }
@@ -430,10 +509,10 @@ export function useNirPassVisibility(user: AuthUser | null): {
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, [user?.id, isDev]);
 
   return {
-    visible: isNirPassVisible(user, extraMod) || publishedForAll,
+    visible: isDev || isNirPassVisible(user, extraMod) || publishedForAll,
     publishedForAll,
   };
 }

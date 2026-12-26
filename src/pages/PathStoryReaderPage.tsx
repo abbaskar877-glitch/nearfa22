@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Languages,
   LoaderCircle,
+  Lock,
   Play,
   RotateCcw,
   Sparkles,
@@ -39,8 +40,17 @@ import {
   useSpeechPlayback,
 } from "../lib/prefs";
 import { pathStoryQuery, type StoryFull, wordLookupQuery } from "../lib/queries";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
+import { useStageKeys } from "../lib/stageKeys";
 import { splitStoryIntoLines } from "../lib/storyLines";
+import {
+  getPathStoryLockId,
+  STORY_PATH_KEY_COST,
+  useStoryPathState,
+} from "../lib/storyPath";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -420,11 +430,26 @@ export function PathStoryReaderPage() {
   const unitId = Math.max(0, Math.min(155, Math.floor(Number(unitIdParam) || 0)));
 
   const [prefs] = usePrefs();
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  const stageKeys = useStageKeys();
+  const {
+    unlockedSet: storyUnlockedSet,
+    progressByStory: storyProgressById,
+    unlock: unlockStoryShared,
+  } = useStoryPathState(prefs.active);
   const { progress, completeUnitStory } = usePathProgress(prefs.active);
-  const query = useQuery(pathStoryQuery(prefs.active, unitId, prefs.uiLang));
-  const story = query.data;
 
+  const lockId = getPathStoryLockId(unitId);
   const isDone = isUnitStoryDone(unitId, progress);
+  const isStoryUnlocked =
+    isDev || isDone || storyUnlockedSet.has(lockId) || Boolean(storyProgressById[lockId]);
+
+  const query = useQuery({
+    ...pathStoryQuery(prefs.active, unitId, prefs.uiLang),
+    enabled: isStoryUnlocked,
+  });
+  const story = query.data;
   const nextUnitId = unitId < 155 ? unitId + 1 : null;
 
   const storyLines = useMemo(() => {
@@ -617,7 +642,43 @@ export function PathStoryReaderPage() {
         </div>
       </header>
 
-      {query.isPending ? (
+      {!isStoryUnlocked ? (
+        <section className="surface mx-auto mt-10 max-w-md space-y-4 rounded-3xl p-6 text-center">
+          <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-[#5B3A24] text-[#FAF6EE]">
+            <Lock className="size-7" />
+          </div>
+          <h1 className="text-lg font-extrabold text-foreground">قصة هذه الوحدة مقفولة</h1>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            افتح قصة الوحدة مقابل <strong className="text-foreground">{STORY_PATH_KEY_COST} مفاتيح</strong>{" "}
+            لقراءتها والاستماع إليها كاملةً مع كلمات الوحدة.
+            <br />
+            رصيدك الحالي: <strong className="text-foreground">{stageKeys.keys} مفاتيح</strong>
+          </p>
+          <div className="flex flex-col gap-2 pt-1">
+            <Button
+              type="button"
+              disabled={stageKeys.keys < STORY_PATH_KEY_COST}
+              onClick={() => {
+                const res = unlockStoryShared(lockId);
+                if (!res.ok) {
+                  if (res.reason === "insufficient_keys") {
+                    toast.error(`تحتاج ${STORY_PATH_KEY_COST} مفاتيح لفتح القصة (لديك ${res.keys}).`);
+                  }
+                  return;
+                }
+                toast.success("تم فتح قصة الوحدة بالكامل!");
+              }}
+              className="h-11 w-full gap-2 rounded-xl font-bold"
+            >
+              <img src={REWARD_ASSETS.keyNormal} alt="" className="size-4 object-contain" />
+              <span>فتح القصة ({STORY_PATH_KEY_COST} مفاتيح)</span>
+            </Button>
+            <Button asChild variant="secondary" className="h-10 w-full rounded-xl text-xs font-semibold">
+              <Link to={backTarget}>رجوع</Link>
+            </Button>
+          </div>
+        </section>
+      ) : query.isPending ? (
         <div className="py-20 text-center">
           <LoaderCircle className="mx-auto size-7 animate-spin text-primary" />
           <p className="mt-3 text-sm font-medium text-muted-foreground">

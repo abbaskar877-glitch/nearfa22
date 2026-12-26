@@ -2,7 +2,7 @@ import React from "react";
 import { ArrowRight, Compass, Lock, Sparkles, Unlock } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
   FEATURE_UNLOCK_RULES,
   useDevUnlockBypass,
@@ -13,7 +13,7 @@ import { cn } from "../lib/utils";
 export function FeatureLockGate({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const { user } = useAuth();
-  const isDev = isDeveloperAdmin(user);
+  const { isDev } = useDevUserPreview(user);
   const [devBypass, setDevBypass] = useDevUnlockBypass();
   const {
     rule,

@@ -17,7 +17,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { CourseFormModal } from "../components/CourseBuilderModals";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
   computeCourseStats,
   deleteCourse,
@@ -33,7 +33,7 @@ type StatusFilter = "all" | "in_progress" | "completed";
 
 export function CoursesPage() {
   const { user } = useAuth();
-  const isDev = isDeveloperAdmin(user);
+  const { isDev } = useDevUserPreview(user);
   const { courses, progressMap } = useCoursesCatalog();
 
   const [searchQuery, setSearchQuery] = useState("");

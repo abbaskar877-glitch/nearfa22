@@ -1,7 +1,7 @@
 import { Lock } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { useDevUserPreview } from "../lib/communityStories";
 import { useCustomization } from "../lib/customization";
 import { useLevelProgress } from "../lib/levelSystem";
 import {
@@ -95,7 +95,7 @@ export function BottomNav() {
   const { pathname } = useLocation();
   const { customization } = useCustomization();
   const { user } = useAuth();
-  const isDev = isDeveloperAdmin(user);
+  const { isDev } = useDevUserPreview(user);
   const { level } = useLevelProgress();
   const featureOverrides = useUserFeatureOverrides();
   if (!hasBottomNav(pathname)) return null;

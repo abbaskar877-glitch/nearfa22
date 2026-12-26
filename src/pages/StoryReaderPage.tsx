@@ -23,6 +23,8 @@ import { StoryActionBar } from "../components/StoryActionBar";
 import { STORY_LEVEL_CODES, StoryCover } from "../components/StoryCover";
 import { Button } from "../components/ui/button";
 import { markDailyRoutineStep } from "../lib/dailyRoutine";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { recordGoalActivity } from "../lib/goals";
 import { emitNiEvent } from "../lib/niCompanion";
 import {
@@ -412,6 +414,8 @@ function cleanClickableWord(raw: string): string {
 export function StoryReaderPage() {
   const { id = "" } = useParams();
   const [prefs] = usePrefs();
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const stageKeys = useStageKeys();
   const {
     unlockedSet: storyUnlockedSet,
@@ -421,7 +425,7 @@ export function StoryReaderPage() {
     unlock: unlockStoryShared,
   } = useStoryPathState(prefs.active);
   const isStoryUnlocked =
-    storyUnlockedSet.has(id) || Boolean(storyProgressById[id]);
+    isDev || storyUnlockedSet.has(id) || Boolean(storyProgressById[id]);
   const query = useQuery({
     ...storyQuery(prefs.active, id, prefs.uiLang),
     enabled: Boolean(id) && isStoryUnlocked,

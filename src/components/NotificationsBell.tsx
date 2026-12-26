@@ -20,7 +20,7 @@ import {
   voteOnBroadcast,
   type PublicBroadcastItem,
 } from "../lib/broadcasts";
-import { isDeveloperAdmin } from "../lib/communityStories";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
   DEVELOPER_CHAT_PAUSED_FOR_USERS,
   DEVELOPER_CHAT_PAUSED_MESSAGE,
@@ -78,7 +78,7 @@ export function NotificationsBell({
   uiLangName?: string;
 }) {
   const { user } = useAuth();
-  const isDev = isDeveloperAdmin(user);
+  const { isDev } = useDevUserPreview(user);
 
   const [open, setOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);

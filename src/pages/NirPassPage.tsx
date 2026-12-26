@@ -21,8 +21,8 @@ import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
 import { REWARD_ASSETS } from "../lib/rewardAssets";
 import {
-  isDeveloperAdmin,
   setNirPassPublishedForAllAdmin,
+  useDevUserPreview,
   useNirPassVisibility,
 } from "../lib/communityStories";
 import {
@@ -309,7 +309,7 @@ function MissionRow({
 
 export function NirPassPage() {
   const { user } = useAuth();
-  const isPrimaryDev = isDeveloperAdmin(user);
+  const { isDev: isPrimaryDev } = useDevUserPreview(user);
   const { visible: canViewNirPass, publishedForAll } = useNirPassVisibility(user);
   const snapshot = useNirPass();
   const keysState = useStageKeys();

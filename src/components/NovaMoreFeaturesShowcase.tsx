@@ -22,7 +22,7 @@ import {
 import { Link } from "react-router-dom";
 import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
+import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import { useLevelProgress } from "../lib/levelSystem";
 import {
   getFeatureRuleForPath,
@@ -199,7 +199,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
   reduceMotion,
 }: NovaMoreFeaturesShowcaseProps) {
   const { user } = useAuth();
-  const isDev = isDeveloperAdmin(user);
+  const { isDev } = useDevUserPreview(user);
   const { level } = useLevelProgress();
   const featureOverrides = useUserFeatureOverrides();
   const [prefs] = usePrefs();
@@ -659,8 +659,6 @@ function EventsProtectedQuickGrid({
     onTouchStart: () => void;
   };
 }) {
-  const { user } = useAuth();
-  const isDev = isDeveloperAdmin(user);
   const items = [
     {
       to: "/dictation",
@@ -668,16 +666,12 @@ function EventsProtectedQuickGrid({
       sub: "استمع واكتب بالسرعة الطبيعية",
       icon: "dictation" as const,
     },
-    ...(isDev
-      ? [
-          {
-            to: "/events",
-            title: "الفعاليات والمكافآت",
-            sub: "تحديات وأوسمة موسمية",
-            icon: "events" as const,
-          },
-        ]
-      : []),
+    {
+      to: "/events",
+      title: "الفعاليات والمكافآت",
+      sub: "تحديات وجوائز موسمية",
+      icon: "events" as const,
+    },
   ];
 
   return (

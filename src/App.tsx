@@ -15,7 +15,7 @@ import { recordStudyActivity } from "./lib/achievements";
 import { getTodayDateKey, recordUserVisit, startUsageTimeTracking } from "./lib/analytics";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { PROGRESS_RESTORED_EVENT, startAutoCloudSync } from "./lib/cloudSync";
-import { isDeveloperAdmin, syncNirPassPublicVisibility } from "./lib/communityStories";
+import { useDevUserPreview, syncNirPassPublicVisibility } from "./lib/communityStories";
 import { syncNirPassConfigFromCloud } from "./lib/nirPassConfig";
 import { syncDailyMissionsConfigFromCloud } from "./lib/goalsRewards";
 import { useCustomization } from "./lib/customization";
@@ -254,7 +254,7 @@ function AppShell() {
   const { customization } = useCustomization();
   const [theme, setTheme] = useTheme();
   const [iphonePreview, setIphonePreview] = useIphonePreview();
-  const isDevUser = isDeveloperAdmin(user);
+  const { isRealDev, previewingAsUser, isDev: isDevUser, setPreview } = useDevUserPreview(user);
   const isDevIphonePreview = isDevUser && iphonePreview;
   useLivePresenceTracker(user, profile, pathname);
   const prevLangPairRef = useRef<string | null>(null);
@@ -299,15 +299,30 @@ function AppShell() {
   }, [isDevIphonePreview]);
 
   useEffect(() => {
-    if (!authReady || isDevUser) return;
+    if (!authReady || isRealDev) return;
     if (theme !== "blobs-ink" && theme !== "white") {
       setTheme("blobs-ink");
     }
-  }, [authReady, isDevUser, theme, setTheme]);
+  }, [authReady, isRealDev, theme, setTheme]);
 
   const onboardingDone = user ? onboardingVersion >= 0 && hasCompletedOnboardingFast(user.id) : true;
   const [mountCompanion, setMountCompanion] = useState(false);
   const [compGift, setCompGift] = useState<CompensationGiftResult | null>(null);
+  const [launchNoticeOpen, setLaunchNoticeOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("nearfa-launch-nir-events-popup-202612-v1") !== "1";
+    } catch {
+      return false;
+    }
+  });
+  const dismissLaunchNotice = () => {
+    setLaunchNoticeOpen(false);
+    try {
+      localStorage.setItem("nearfa-launch-nir-events-popup-202612-v1", "1");
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     void syncNirPassPublicVisibility(true);
@@ -555,6 +570,18 @@ function AppShell() {
           إنهاء معاينة الآيفون
         </button>
       )}
+      {isRealDev && previewingAsUser && (
+        <button
+          type="button"
+          onClick={() => {
+            setPreview(false);
+            toast.success("تم الرجوع إلى وضع المطوّر");
+          }}
+          className="fixed bottom-[calc(4.9rem+env(safe-area-inset-bottom))] left-3 z-[108] inline-flex items-center gap-1.5 rounded-full border border-[#C99B63]/70 bg-[#3B2518]/95 px-3 py-1.5 text-[11px] font-extrabold text-[#FAF6EE] shadow-lg backdrop-blur-md transition hover:bg-[#4A3222] active:scale-95"
+        >
+          <span>رجوع لوضع المطوّر</span>
+        </button>
+      )}
       <div
         className={
           [
@@ -722,7 +749,73 @@ function AppShell() {
           </div>
         </div>
       )}
-      <GiftClaimModal blocked={showSplash || Boolean(compGift)} />
+      {launchNoticeOpen && !showSplash && !compGift && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="launch-nir-events-title"
+          dir="rtl"
+          className="fixed inset-0 z-[118] flex items-center justify-center bg-[#2A1B12]/55 p-4 backdrop-blur-[2px]"
+          onClick={dismissLaunchNotice}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-[28px] border border-[#C99B63]/60 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)] animate-pop"
+          >
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#C99B63]/60 bg-[#F3E6CE] px-3 py-1 text-[11px] font-extrabold text-[#6E4427]">
+              إطلاق جديد للجميع 🎉
+            </span>
+            <h2 id="launch-nir-events-title" className="font-display mt-3 text-xl font-black text-[#3B2518]">
+              انطلاق النير باس والأحداث!
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#755B4A]">
+              أصبح الآن متاحاً للجميع: موسم نير باس المجاني حتى تاريخ <strong className="text-[#3B2518]">2/1</strong> مع 30 محطة جوائز، وقسم الأحداث والمهام اليومية بمفاتيح وصناديق جديدة!
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2.5 text-right">
+              <button
+                type="button"
+                onClick={() => {
+                  dismissLaunchNotice();
+                  navigate("/nir-pass");
+                }}
+                className="flex flex-col justify-between rounded-2xl border border-[#C99B63]/55 bg-[#F6E9CE] p-3.5 text-right transition hover:border-[#9E6E46] active:scale-[0.98]"
+              >
+                <span className="font-display text-xs font-black text-[#3B2518]">نير باس المجاني</span>
+                <span className="mt-1 text-[10.5px] font-semibold text-[#755B4A]">
+                  30 محطة جوائز · حتى 2/1
+                </span>
+                <span className="mt-2.5 inline-flex items-center text-[11px] font-extrabold text-[#4A3222]">
+                  افتح الآن ←
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissLaunchNotice();
+                  navigate("/events");
+                }}
+                className="flex flex-col justify-between rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3] p-3.5 text-right transition hover:border-[#9E6E46] active:scale-[0.98]"
+              >
+                <span className="font-display text-xs font-black text-[#3B2518]">الأحداث والفعاليات</span>
+                <span className="mt-1 text-[10.5px] font-semibold text-[#755B4A]">
+                  مهام يومية ومفاتيح وهدايا
+                </span>
+                <span className="mt-2.5 inline-flex items-center text-[11px] font-extrabold text-[#4A3222]">
+                  استكشف ←
+                </span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={dismissLaunchNotice}
+              className="mt-4 h-11 w-full rounded-2xl bg-[#4A3222] text-sm font-bold text-[#FAF6EE] shadow-md transition hover:bg-[#3B2518] active:scale-[0.98]"
+            >
+              رائع، لنبدأ!
+            </button>
+          </div>
+        </div>
+      )}
+      <GiftClaimModal blocked={showSplash || Boolean(compGift) || launchNoticeOpen} />
       <SupportLiveAlertBanner blocked={showSplash} />
       <Toaster position="top-center" />
     </>

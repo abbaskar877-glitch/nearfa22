@@ -13,7 +13,7 @@ export interface AppFeatureFlags {
 }
 
 const DEFAULT_FLAGS: AppFeatureFlags = {
-  nirPassPublishedForAll: false,
+  nirPassPublishedForAll: true,
   updatedAt: 0,
 };
 

@@ -76,7 +76,7 @@ import { PathBuddyCompanion } from "../components/PathBuddyCompanion";
 import { UserAvatar } from "../components/UserAvatar";
 import { useAppUserStats } from "../lib/analytics";
 import { useAuth } from "../lib/auth";
-import { isDeveloperAdmin, useNirPassVisibility } from "../lib/communityStories";
+import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import { useLevelProgress } from "../lib/levelSystem";
 import {
   getFeatureRuleForPath,
@@ -95,6 +95,7 @@ import {
   writeNiHidden,
 } from "../lib/niCompanion";
 import { getCompletedStages, getLocalizedCefrLevel, parseNode, usePathProgress } from "../lib/path";
+import { STORY_PATH_KEY_COST, useStoryPathState } from "../lib/storyPath";
 import {
   getHomeDesignPreset,
   HOME_GROUP_LABELS,
@@ -169,7 +170,7 @@ function getTimeGreetingAr(): string {
 export function HomePage() {
   const [prefs] = usePrefs();
   const { user, profile, signInWithGoogle } = useAuth();
-  const isDev = isDeveloperAdmin(user);
+  const { isRealDev, previewingAsUser, isDev, togglePreview } = useDevUserPreview(user);
   const { visible: showNirPass } = useNirPassVisibility(user);
   const { level: accountLevel } = useLevelProgress();
   const featureOverrides = useUserFeatureOverrides();
@@ -244,6 +245,8 @@ export function HomePage() {
     () => (storiesQ.data ?? []).slice(0, 14),
     [storiesQ.data],
   );
+  const { unlockedSet: storyUnlockedSet, progressByStory: storyProgressById } =
+    useStoryPathState(prefs.active);
 
   const [activeSpecialtyId] = useActiveSpecialty(prefs.active);
   const activeSpecialtyMetaQ = useQuery({
@@ -1033,26 +1036,44 @@ export function HomePage() {
               </div>
             ) : featuredStories.length > 0 ? (
               <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
-                {featuredStories.map((story) => (
-                  <Link
-                    key={story.id}
-                    to={`/story/${story.id}`}
-                    className="group shrink-0 transition active:scale-[0.98]"
-                  >
-                    <StoryCover
-                      id={story.id}
-                      title={story.title}
-                      level={story.level}
-                      alt={story.arabicTitle}
-                      lang={prefs.active}
-                      wordCount={story.wordCount}
-                      parts={story.parts}
-                      variant="card"
-                      size="sm"
-                      className="w-[98px] transition-transform duration-200 group-hover:scale-[1.015] sm:w-[108px]"
-                    />
-                  </Link>
-                ))}
+                {featuredStories.map((story) => {
+                  const isUnlocked =
+                    isDev ||
+                    storyUnlockedSet.has(story.id) ||
+                    Boolean(storyProgressById[story.id]);
+                  return (
+                    <Link
+                      key={story.id}
+                      to={`/story/${story.id}`}
+                      className="group relative shrink-0 transition active:scale-[0.98]"
+                    >
+                      <StoryCover
+                        id={story.id}
+                        title={story.title}
+                        level={story.level}
+                        alt={story.arabicTitle}
+                        lang={prefs.active}
+                        wordCount={story.wordCount}
+                        parts={story.parts}
+                        variant="card"
+                        size="sm"
+                        className={cn(
+                          "w-[98px] transition-transform duration-200 group-hover:scale-[1.015] sm:w-[108px]",
+                          !isUnlocked && "brightness-[0.72] saturate-[0.55]",
+                        )}
+                      />
+                      {!isUnlocked && (
+                        <span
+                          aria-label={`مقفولة (${STORY_PATH_KEY_COST} مفاتيح)`}
+                          className="pointer-events-none absolute right-1.5 top-1.5 z-20 inline-flex items-center gap-0.5 rounded-full bg-[#3A2212]/90 px-1.5 py-0.5 text-[9.5px] font-bold text-[#FAF6EE] shadow-sm"
+                        >
+                          <Lock className="size-2.5" />
+                          <span>{STORY_PATH_KEY_COST}</span>
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
               </div>
             ) : (
               <Link
@@ -1465,13 +1486,33 @@ export function HomePage() {
             </span>
           </Link>
 
-          {/* Compact Language + Dev-Only Vouchers & Gems */}
+          {/* Compact Language + Dev/User Switcher + Vouchers & Gems */}
           <div className="flex shrink-0 items-center gap-1.5">
             {!niHidden && (
               <div className="pointer-events-none hidden items-center gap-1 sm:flex">
                 <div data-na-home="true" aria-hidden="true" className="h-[26px] w-[34px]" />
                 <div data-ni-home="true" aria-hidden="true" className="h-[26px] w-[34px]" />
               </div>
+            )}
+
+            {isRealDev && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = togglePreview();
+                  toast.success(next ? "تم التحويل إلى نسخة المستخدم" : "تم الرجوع إلى نسخة المطوّر");
+                }}
+                aria-label={previewingAsUser ? "الرجوع لوضع المطوّر" : "معاينة نسخة المستخدم"}
+                className={cn(
+                  "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-extrabold shadow-xs transition active:scale-95 whitespace-nowrap",
+                  previewingAsUser
+                    ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                    : "border-[#9E6E46]/45 bg-[#FAF6EE] text-[#3B2518] hover:border-[#4A3222]",
+                )}
+              >
+                <UserRound className="size-3" />
+                <span>{previewingAsUser ? "للمطوّر" : "كمستخدم"}</span>
+              </button>
             )}
 
             <button
@@ -1704,6 +1745,32 @@ export function HomePage() {
               </span>
             </button>
           )}
+
+          {/* Direct Public Launch Banner for Events */}
+          <Link
+            to="/events"
+            onMouseEnter={() => prefetchRoute("/events")}
+            onTouchStart={() => prefetchRoute("/events")}
+            className="mt-2.5 flex items-center justify-between gap-3 rounded-[18px] border border-[#9E6E46]/35 bg-[#F7F1E3] px-3.5 py-2.5 text-[#3B2518] shadow-[0_8px_18px_-14px_rgba(59,37,24,0.32)] transition hover:border-[#9E6E46]/70 hover:bg-[#FAF6EE] active:scale-[0.985]"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#4A3222] text-[#F3C37A]">
+                <Trophy className="size-4.5" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate font-display text-[12.5px] font-extrabold text-[#3B2518]">
+                  الأحداث والفعاليات الموسمية
+                </p>
+                <p className="truncate text-[10.5px] font-semibold text-[#755B4A]">
+                  مهام وتحديات يومية · اربح مفاتيح وصناديق مجاناً حتى 2/1
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#4A3222] px-2.5 py-1 text-[10.5px] font-extrabold text-[#FAF6EE]">
+              <span>مفتوح</span>
+              <ChevronLeft className="size-3" />
+            </span>
+          </Link>
         </section>
 
         {nirComingSoonOpen && (
@@ -1882,36 +1949,53 @@ export function HomePage() {
             </div>
           ) : featuredStories.length > 0 ? (
             <div className="no-scrollbar flex gap-3 overflow-x-auto pb-2.5 pt-0.5">
-              {featuredStories.slice(0, 10).map((story, idx) => (
-                <Link
-                  key={story.id}
-                  to={`/story/${story.id}`}
-                  onMouseEnter={() => prefetchRoute(`/story/${story.id}`)}
-                  className="group relative shrink-0 rounded-xl transition hover:-translate-y-0.5 active:scale-[0.98]"
-                >
-                  <StoryCover
-                    id={story.id}
-                    title={story.title}
-                    level={story.level}
-                    alt={story.arabicTitle || story.title}
-                    lang={prefs.active}
-                    uiLang={prefs.uiLang}
-                    wordCount={story.wordCount}
-                    parts={story.parts}
-                    variant="card"
-                    size="sm"
-                    className="w-[114px] shadow-[0_10px_22px_-12px_rgba(59,37,24,0.45)] sm:w-[124px]"
-                  />
-                  {idx === 0 && (
-                    <span
-                      dir="ltr"
-                      className="pointer-events-none absolute left-2 top-2 z-20 rounded-full bg-[#4A3222] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#FAF6EE] shadow-sm"
-                    >
-                      +25 XP
-                    </span>
-                  )}
-                </Link>
-              ))}
+              {featuredStories.slice(0, 10).map((story, idx) => {
+                const isUnlocked =
+                  isDev ||
+                  storyUnlockedSet.has(story.id) ||
+                  Boolean(storyProgressById[story.id]);
+                return (
+                  <Link
+                    key={story.id}
+                    to={`/story/${story.id}`}
+                    onMouseEnter={() => prefetchRoute(`/story/${story.id}`)}
+                    className="group relative shrink-0 rounded-xl transition hover:-translate-y-0.5 active:scale-[0.98]"
+                  >
+                    <StoryCover
+                      id={story.id}
+                      title={story.title}
+                      level={story.level}
+                      alt={story.arabicTitle || story.title}
+                      lang={prefs.active}
+                      uiLang={prefs.uiLang}
+                      wordCount={story.wordCount}
+                      parts={story.parts}
+                      variant="card"
+                      size="sm"
+                      className={cn(
+                        "w-[114px] shadow-[0_10px_22px_-12px_rgba(59,37,24,0.45)] sm:w-[124px]",
+                        !isUnlocked && "brightness-[0.72] saturate-[0.55]",
+                      )}
+                    />
+                    {!isUnlocked ? (
+                      <span
+                        aria-label={`مقفولة (${STORY_PATH_KEY_COST} مفاتيح)`}
+                        className="pointer-events-none absolute right-2 top-2 z-20 inline-flex items-center gap-0.5 rounded-full bg-[#3A2212]/90 px-1.5 py-0.5 text-[9.5px] font-bold text-[#FAF6EE] shadow-sm"
+                      >
+                        <Lock className="size-2.5" />
+                        <span>{STORY_PATH_KEY_COST}</span>
+                      </span>
+                    ) : idx === 0 ? (
+                      <span
+                        dir="ltr"
+                        className="pointer-events-none absolute left-2 top-2 z-20 rounded-full bg-[#4A3222] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#FAF6EE] shadow-sm"
+                      >
+                        +25 XP
+                      </span>
+                    ) : null}
+                  </Link>
+                );
+              })}
             </div>
           ) : (
             <Link
@@ -2205,6 +2289,24 @@ export function HomePage() {
               >
                 {niHidden ? "إظهار ني ونا" : "إخفاء"}
               </button>
+              {isRealDev && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = togglePreview();
+                    toast.success(next ? "تم التحويل إلى نسخة المستخدم" : "تم الرجوع إلى نسخة المطوّر");
+                  }}
+                  className={cn(
+                    "inline-flex min-h-[34px] items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition whitespace-nowrap",
+                    previewingAsUser
+                      ? "border-[#F7B986] bg-[#F7B986] text-[#1D1C2B]"
+                      : "border-white/25 bg-white/10 text-white hover:bg-white/20",
+                  )}
+                >
+                  <UserRound className="size-3" />
+                  <span>{previewingAsUser ? "للمطوّر" : "كمستخدم"}</span>
+                </button>
+              )}
               {isDev && (
                 <button
                   type="button"
@@ -2490,7 +2592,7 @@ export function HomePage() {
                     <p className="mt-0.5 truncate text-[10.5px] font-bold text-foreground/75 tabular-nums">
                       {nirPass.claimableMissionsCount > 0
                         ? `${nirPass.claimableMissionsCount} مهمة مكتملة`
-                        : "موسم 25 يوماً"}
+                        : `موسم ${nirPass.totalSeasonDays} يوماً · حتى 2/1`}
                     </p>
                   </div>
                 </Link>
@@ -2652,26 +2754,44 @@ export function HomePage() {
               </Link>
             </div>
             <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1.5">
-              {featuredStories.map((story) => (
-                <Link
-                  key={story.id}
-                  to={`/story/${story.id}`}
-                  className="group shrink-0 transition active:scale-[0.98]"
-                >
-                  <StoryCover
-                    id={story.id}
-                    title={story.title}
-                    level={story.level}
-                    alt={story.arabicTitle}
-                    lang={prefs.active}
-                    wordCount={story.wordCount}
-                    parts={story.parts}
-                    variant="card"
-                    size="sm"
-                    className="w-[96px] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.02] sm:w-[108px]"
-                  />
-                </Link>
-              ))}
+              {featuredStories.map((story) => {
+                const isUnlocked =
+                  isDev ||
+                  storyUnlockedSet.has(story.id) ||
+                  Boolean(storyProgressById[story.id]);
+                return (
+                  <Link
+                    key={story.id}
+                    to={`/story/${story.id}`}
+                    className="group relative shrink-0 transition active:scale-[0.98]"
+                  >
+                    <StoryCover
+                      id={story.id}
+                      title={story.title}
+                      level={story.level}
+                      alt={story.arabicTitle}
+                      lang={prefs.active}
+                      wordCount={story.wordCount}
+                      parts={story.parts}
+                      variant="card"
+                      size="sm"
+                      className={cn(
+                        "w-[96px] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.02] sm:w-[108px]",
+                        !isUnlocked && "brightness-[0.72] saturate-[0.55]",
+                      )}
+                    />
+                    {!isUnlocked && (
+                      <span
+                        aria-label={`مقفولة (${STORY_PATH_KEY_COST} مفاتيح)`}
+                        className="pointer-events-none absolute right-1.5 top-1.5 z-20 inline-flex items-center gap-0.5 rounded-full bg-[#3A2212]/90 px-1.5 py-0.5 text-[9.5px] font-bold text-[#FAF6EE] shadow-sm"
+                      >
+                        <Lock className="size-2.5" />
+                        <span>{STORY_PATH_KEY_COST}</span>
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
             </div>
           </section>
         )}

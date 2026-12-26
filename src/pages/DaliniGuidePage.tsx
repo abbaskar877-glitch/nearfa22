@@ -61,7 +61,7 @@ import {
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 
-type GuideTab = "sections" | "goals" | "faq";
+type GuideTab = "simple" | "goals" | "sections" | "faq";
 
 const SHORT_CATEGORY_LABELS: Record<DaliniCategoryId, string> = {
   start: "البداية",
@@ -168,7 +168,7 @@ function DaliniIcon({
 }
 
 export function DaliniGuidePage() {
-  const [activeTab, setActiveTab] = useState<GuideTab>("sections");
+  const [activeTab, setActiveTab] = useState<GuideTab>("simple");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<DaliniCategoryId | "all">("all");
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
@@ -280,7 +280,7 @@ export function DaliniGuidePage() {
       <main className="mx-auto max-w-2xl px-4 pt-4">
         {/* Calm Intro & Single Search Box */}
         <p className="text-xs leading-relaxed text-muted-foreground sm:text-sm">
-          اضغط على أي قسم لمعرفة أين تجده، ما بداخله، وكيف تستخدمه بخطوات بسيطة.
+          التطبيق مليء بالأقسام، لكنك <strong className="text-foreground">لا تحتاج استخدام كل شيء معاً</strong>. ابدأ بـ ٣ خطوات بسيطة بالأسفل أو ابحث عن أي ميزة.
         </p>
 
         <div className="surface mt-3 flex items-center gap-2 rounded-2xl px-3.5 focus-within:ring-1 focus-within:ring-primary/50">
@@ -291,11 +291,11 @@ export function DaliniGuidePage() {
             onChange={(e) => {
               const val = e.target.value;
               setSearchQuery(val);
-              if (val.trim() && activeTab === "goals") {
+              if (val.trim() && (activeTab === "simple" || activeTab === "goals")) {
                 setActiveTab("sections");
               }
             }}
-            placeholder="ابحث عن قسم أو ميزة (مثلاً: تشريح، PDF، مناهج، مفاتيح...)"
+            placeholder="ابحث عن قسم أو ميزة (مثلاً: قصص، مفاتيح، تشريح، مناهج...)"
             aria-label="ابحث في دليل التطبيق"
             className="h-11 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
           />
@@ -311,19 +311,47 @@ export function DaliniGuidePage() {
           )}
         </div>
 
-        {/* Clean 3-Tab Bar */}
+        {/* Clean 4-Tab Bar */}
         <div
           role="tablist"
           aria-label="تبويبات الدليل"
-          className="mt-3.5 grid grid-cols-3 gap-1 rounded-2xl bg-secondary/70 p-1"
+          className="mt-3.5 grid grid-cols-4 gap-1 rounded-2xl bg-secondary/70 p-1"
         >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "simple"}
+            onClick={() => setActiveTab("simple")}
+            className={cn(
+              "min-h-[38px] rounded-xl px-1.5 text-[11.5px] font-bold transition whitespace-nowrap",
+              activeTab === "simple"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            الزبدة السريعة
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "goals"}
+            onClick={() => setActiveTab("goals")}
+            className={cn(
+              "min-h-[38px] rounded-xl px-1.5 text-[11.5px] font-bold transition whitespace-nowrap",
+              activeTab === "goals"
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            حسب هدفك
+          </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "sections"}
             onClick={() => setActiveTab("sections")}
             className={cn(
-              "min-h-[38px] rounded-xl px-2 text-xs font-bold transition whitespace-nowrap",
+              "min-h-[38px] rounded-xl px-1.5 text-[11.5px] font-bold transition whitespace-nowrap",
               activeTab === "sections"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
@@ -334,24 +362,10 @@ export function DaliniGuidePage() {
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === "goals"}
-            onClick={() => setActiveTab("goals")}
-            className={cn(
-              "min-h-[38px] rounded-xl px-2 text-xs font-bold transition whitespace-nowrap",
-              activeTab === "goals"
-                ? "bg-card text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            شنو تريد تسوي؟
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={activeTab === "faq"}
             onClick={() => setActiveTab("faq")}
             className={cn(
-              "min-h-[38px] rounded-xl px-2 text-xs font-bold transition whitespace-nowrap",
+              "min-h-[38px] rounded-xl px-1.5 text-[11.5px] font-bold transition whitespace-nowrap",
               activeTab === "faq"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
@@ -360,6 +374,159 @@ export function DaliniGuidePage() {
             أسئلة شائعة
           </button>
         </div>
+
+        {/* TAB 0: SUPER SIMPLE QUICK START */}
+        {activeTab === "simple" && (
+          <div className="mt-4 space-y-4">
+            {/* Hero Summary Card */}
+            <section className="rounded-3xl border border-[#D4B896]/60 bg-gradient-to-br from-[#FAF6EE] to-[#EFE5D3] p-4 text-[#3B2518] dark:border-border dark:from-card dark:to-secondary/40 dark:text-foreground">
+              <div className="flex items-center gap-2">
+                <span className="grid size-8 place-items-center rounded-xl bg-[#5B3A24] text-[#FAF6EE]">
+                  <Sparkles className="size-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-extrabold">خطة اليوم في 3 خطوات فقط</h2>
+                  <p className="text-[11px] text-[#755B4A] dark:text-muted-foreground">
+                    10 دقائق يومياً تكفي بدون تشتت بين الأقسام الكثيرة
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3.5 space-y-2">
+                {[
+                  {
+                    step: "1",
+                    title: "افتح درساً واحداً من المسار",
+                    desc: "تعلّم 5 كلمات جديدة بالصوت والمعنى من مسار أوكسفورد أو المسار العام.",
+                    to: "/oxford-path",
+                    cta: "ابدأ الدرس",
+                  },
+                  {
+                    step: "2",
+                    title: "اقرأ قصة قصيرة أو اسمع مقطعاً",
+                    desc: "اضغط على أي كلمة داخل القصة لتسمع نطقها فوراً وتحفظها.",
+                    to: "/stories",
+                    cta: "للـقصص",
+                  },
+                  {
+                    step: "3",
+                    title: "راجع ما درسته خلال دقيقتين",
+                    desc: "مراجعة سريعة تثبّت الكلمات وتمنحك مفاتيح ونقاط XP يومية.",
+                    to: "/review?mode=today",
+                    cta: "راجع الآن",
+                  },
+                ].map((row) => (
+                  <div
+                    key={row.step}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#9E6E46]/25 bg-background/85 px-3 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-start gap-2.5">
+                      <span className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-[#5B3A24] font-display text-xs font-extrabold text-[#FAF6EE]">
+                        {row.step}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-foreground">{row.title}</p>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                          {row.desc}
+                        </p>
+                      </div>
+                    </div>
+                    <Link
+                      to={row.to}
+                      onMouseEnter={() => prefetchRoute(row.to)}
+                      className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-primary px-3 text-[11px] font-bold text-primary-foreground transition hover:opacity-95 whitespace-nowrap"
+                    >
+                      <span>{row.cta}</span>
+                      <ArrowLeft className="size-3" />
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* 4 Essential Rules to Never Feel Lost */}
+            <section className="space-y-2">
+              <h2 className="px-1 text-xs font-bold text-muted-foreground">
+                أهم 4 أشياء تفهم بها كل التطبيق بدقيقة:
+              </h2>
+              <div className="surface divide-y divide-border/70 overflow-hidden rounded-2xl">
+                {[
+                  {
+                    icon: "🗺️",
+                    title: "المسار العام vs مسار أوكسفورد",
+                    text: "ابدأ بأوكسفورد إذا تريد أهم كلمات الحياة والعمل مرتبة، أو المسار العام إذا تحب التدرج من الصفر (A1 ← C2).",
+                  },
+                  {
+                    icon: "🔑",
+                    title: "كيف تعمل المفاتيح؟",
+                    text: "تُفتح المراحل والقصص الجديدة بـ 3 مفاتيح (والقصص التي فتحتها سابقاً تبقى مفتوحة دائماً). تكسب المفاتيح مجاناً من الدروس والمراجعة والأحداث.",
+                  },
+                  {
+                    icon: "🎁",
+                    title: "النير باس والأحداث (حتى 2/1)",
+                    text: "تحديات يومية مجانية في الشاشة الرئيسية تمنحك مفاتيح وإكسير تقدم وجوائز موسمية بمجرد أن تتعلم كالمعتاد.",
+                  },
+                  {
+                    icon: "✨",
+                    title: "لا تقلق من كثرة المختبرات",
+                    text: "الترجمة، الكاميرا، التشريح، والمناهج أدوات إضافية وقت الحاجة — ركّز فقط على الخطوات الثلاث بالأعلى.",
+                  },
+                ].map((item) => (
+                  <div key={item.title} className="flex items-start gap-3 px-3.5 py-3">
+                    <span className="mt-0.5 text-base leading-none">{item.icon}</span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground">{item.title}</p>
+                      <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                        {item.text}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* Quick Pick Shortcuts */}
+            <section className="space-y-2">
+              <h2 className="px-1 text-xs font-bold text-muted-foreground">
+                وين تروح هسة؟ اختر وضعك بنقرة:
+              </h2>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: "أبدأ من الصفر", sub: "حروف ونطق وأساسيات", to: "/level-zero" },
+                  { label: "مساري اليومي", sub: "أوكسفورد والمفردات", to: "/oxford-path" },
+                  { label: "قصص وروايات", sub: "بالصوت والترجمة", to: "/stories" },
+                  { label: "مناهج وتخصصات", sub: "مدارس وطب وهندسة", to: "/specialties" },
+                  { label: "النير باس", sub: "مهام وجوائز حتى 2/1", to: "/nir-pass" },
+                  { label: "الأحداث", sub: "تحديات الموسم المفتوحة", to: "/events" },
+                ].map((card) => (
+                  <Link
+                    key={card.to}
+                    to={card.to}
+                    onMouseEnter={() => prefetchRoute(card.to)}
+                    className="surface flex items-center justify-between gap-2 rounded-2xl p-3 transition hover:border-primary/40 active:scale-[0.98]"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-extrabold text-foreground">{card.label}</p>
+                      <p className="mt-0.5 truncate text-[10.5px] text-muted-foreground">{card.sub}</p>
+                    </div>
+                    <ArrowLeft className="size-3.5 shrink-0 text-primary" />
+                  </Link>
+                ))}
+              </div>
+            </section>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-secondary/60 px-3.5 py-2.5 text-xs">
+              <span className="text-muted-foreground">تريد شرح كل ميزة بالتفصيل الممل؟</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab("sections")}
+                className="font-bold text-primary hover:underline"
+              >
+                عرض كل الأقسام ({DALINI_SECTIONS.length}) ←
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* TAB 1: CLEAN GROUPED DIRECTORY */}
         {activeTab === "sections" && (

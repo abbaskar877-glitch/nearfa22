@@ -839,6 +839,109 @@ export function buildModestStarterEvent(createdBy = "dev"): AppEventConfig {
   });
 }
 
+export const LAUNCH_SEASON1_EVENT_ID = "evt_season1_launch_202612";
+const HIDDEN_LAUNCH_EVT_KEY = "nearfa-hidden-launch-evt-v1";
+
+function isLaunchEventSuppressed(): boolean {
+  try {
+    return localStorage.getItem(HIDDEN_LAUNCH_EVT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function buildLaunchSeason1Event(): AppEventConfig {
+  return normalizeEventConfig({
+    id: LAUNCH_SEASON1_EVENT_ID,
+    title: "حدث افتتاح الموسم الأول",
+    subtitle: "موسم الإطلاق الرسمي مع النير باس حتى 2/1 — أنجز مهامك اليومية واجمع المفاتيح والصناديق.",
+    eventType: "special",
+    status: "published",
+    visibility: "all",
+    recurrence: "daily",
+    featured: true,
+    sortOrder: 0,
+    startsAt: Date.UTC(2026, 11, 25, 0, 0, 0),
+    endsAt: Date.UTC(2027, 1, 1, 23, 59, 59),
+    theme: "terracotta",
+    decor: {
+      clouds: true,
+      lanterns: true,
+      shimmer: true,
+      mascot: false,
+      stars: true,
+      ribbon: true,
+      bannerStyle: "royal_arch",
+      badgeText: "إطلاق الموسم · حتى 2/1",
+      coverAsset: "chestEpic",
+    },
+    missions: [
+      {
+        id: "m_launch_story",
+        title: "اقرأ قصة واحدة بلغتك",
+        metric: "stories",
+        target: 1,
+        points: 30,
+        bonusReward: { kind: "normalKey", amount: 2 },
+        href: "/stories",
+      },
+      {
+        id: "m_launch_words",
+        title: "تعلّم 10 مفردات جديدة",
+        metric: "words",
+        target: 10,
+        points: 30,
+        bonusReward: { kind: "normalKey", amount: 2 },
+        href: "/words",
+      },
+      {
+        id: "m_launch_review",
+        title: "أكمل جلسة مراجعة سريعة",
+        metric: "reviews",
+        target: 1,
+        points: 30,
+        bonusReward: { kind: "xp", amount: 40 },
+        href: "/review",
+      },
+    ],
+    milestones: [
+      {
+        id: "ms_launch_1",
+        pointsRequired: 30,
+        label: "3 مفاتيح",
+        reward: { kind: "normalKey", amount: 3 },
+      },
+      {
+        id: "ms_launch_2",
+        pointsRequired: 60,
+        label: "صندوق عادي",
+        reward: { kind: "chestStandard", amount: 1 },
+      },
+      {
+        id: "ms_launch_3",
+        pointsRequired: 90,
+        label: "صندوق إبك",
+        reward: { kind: "chestEpic", amount: 1 },
+      },
+    ],
+    devNotes: "حدث الافتتاح التلقائي للموسم الأول حتى 2/1.",
+    createdBy: "system",
+    createdAtMs: Date.UTC(2026, 11, 26, 0, 0, 0),
+    updatedAtMs: Date.UTC(2026, 11, 26, 0, 0, 0),
+  });
+}
+
+function mergeLaunchSeason1Event(events: AppEventConfig[]): AppEventConfig[] {
+  if (isLaunchEventSuppressed()) return events;
+  const hasPublishedGlobal = events.some(
+    (e) => e.status === "published" && e.visibility === "all",
+  );
+  if (hasPublishedGlobal || events.some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)) {
+    return events;
+  }
+  return [buildLaunchSeason1Event(), ...events];
+}
+
 function readCachedEvents(): AppEventConfig[] {
   try {
     const raw = localStorage.getItem(EVENTS_CACHE_KEY);
@@ -968,8 +1071,10 @@ export function getCachedAppEvents(
   includeDevOnly = false,
   user: AuthUser | null = null,
 ): AppEventConfig[] {
-  const all = readCachedEvents().sort(
-    (a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs,
+  const all = mergeLaunchSeason1Event(
+    readCachedEvents().sort(
+      (a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs,
+    ),
   );
   if (includeDevOnly) return all;
   return all.filter((e) => isEventVisibleToUser(e, user));
@@ -1227,7 +1332,8 @@ export async function listAppEvents(
     if (signals && signalAdvanced) {
       acknowledgeSignalVersion("events", getChannelVersion(signals, "events"));
     }
-    return { events: cloudList, source: "cloud" };
+    const visibleResult = mergeLaunchSeason1Event(cloudList);
+    return { events: isDev ? visibleResult : visibleResult.filter((e) => isEventVisibleToUser(e, user)), source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) {
       markFirestoreQuotaExceeded();
@@ -1324,6 +1430,13 @@ export async function deleteAppEvent(
   if (!isDeveloperAdmin(user)) {
     throw new Error("هذه الصلاحية مخصصة لمطوّر التطبيق فقط.");
   }
+  if (eventId === LAUNCH_SEASON1_EVENT_ID) {
+    try {
+      localStorage.setItem(HIDDEN_LAUNCH_EVT_KEY, "1");
+    } catch {
+      // ignore
+    }
+  }
   const nextLocal = readCachedEvents().filter((e) => e.id !== eventId);
   writeCachedEvents(nextLocal);
   setEventUnsynced(eventId, false);
@@ -1399,6 +1512,12 @@ async function persistUserEventProgress(progress: UserEventProgress): Promise<vo
   saveCachedEventProgress(progress);
   const uid = auth?.currentUser?.uid;
   if (!canUseFirestore() || !uid) return;
+  if (
+    progress.eventId === LAUNCH_SEASON1_EVENT_ID &&
+    !readCachedEvents().some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)
+  ) {
+    return;
+  }
 
   try {
     const ref = doc(db, APP_EVENTS_COLLECTION, progress.eventId, "progress", uid);

@@ -70,8 +70,63 @@ export interface AdminBroadcastItem {
 const GUEST_DISMISSED_KEY = "nearfa-dismissed-broadcasts-v1";
 const MY_VOTES_KEY = "nearfa-broadcast-votes-v1";
 const CACHED_BROADCASTS_KEY = "nearfa-cached-broadcasts-v1";
+const HIDDEN_BUILTIN_KEY = "nearfa-hidden-builtin-broadcasts-v1";
+export const LAUNCH_BROADCAST_ID = "bc_launch_nir_events_202612";
 export const BROADCASTS_UPDATED_EVENT = "nearfa-broadcasts-updated";
 const BROADCASTS_COL = () => collection(db, "broadcasts");
+
+function readHiddenBuiltinIds(): string[] {
+  try {
+    const raw = localStorage.getItem(HIDDEN_BUILTIN_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function addHiddenBuiltinId(id: string): void {
+  try {
+    const list = readHiddenBuiltinIds();
+    if (!list.includes(id)) {
+      list.push(id);
+      localStorage.setItem(HIDDEN_BUILTIN_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getBuiltInLaunchBroadcast(): PublicBroadcastItem | null {
+  if (typeof window !== "undefined" && readHiddenBuiltinIds().includes(LAUNCH_BROADCAST_ID)) {
+    return null;
+  }
+  return {
+    id: LAUNCH_BROADCAST_ID,
+    title: "تم إطلاق النير باس والأحداث للجميع 🎉",
+    body: "أهلاً بك! تم فتح موسم النير باس الأول من الآن حتى 2/1 مع 30 محطة جوائز ومفاتيح وصناديق، كما أطلقنا قسم الأحداث والفعاليات الموسمية بمهام وتحديات يومية متجددة.",
+    actionLabel: "استكشف النير باس الآن",
+    actionUrl: "/nir-pass",
+    pollOptions: [],
+    totalVotes: 0,
+    myVote: null,
+    createdAt: Date.UTC(2026, 11, 26, 0, 0, 0),
+  };
+}
+
+function mergeBuiltInBroadcasts(
+  list: PublicBroadcastItem[],
+  includeDismissed: boolean,
+): PublicBroadcastItem[] {
+  const builtIn = getBuiltInLaunchBroadcast();
+  if (!builtIn) return list;
+  const dismissed = includeDismissed ? new Set<string>() : new Set(readGuestDismissed());
+  if (dismissed.has(builtIn.id) || list.some((b) => b.id === builtIn.id)) {
+    return list;
+  }
+  return [builtIn, ...list];
+}
 
 function toEpochMs(val: unknown): number {
   if (typeof val === "number" && Number.isFinite(val)) return val;
@@ -166,9 +221,10 @@ function saveCachedBroadcastsRaw(list: PublicBroadcastItem[]): void {
 
 export function getCachedActiveBroadcasts(includeDismissed = true): PublicBroadcastItem[] {
   const list = readCachedBroadcastsRaw();
-  if (includeDismissed) return list;
-  const dismissed = new Set(readGuestDismissed());
-  return list.filter((b) => !dismissed.has(b.id));
+  const filtered = includeDismissed
+    ? list
+    : list.filter((b) => !new Set(readGuestDismissed()).has(b.id));
+  return mergeBuiltInBroadcasts(filtered, includeDismissed);
 }
 
 export async function pushBroadcastsSyncNow(): Promise<void> {
@@ -314,7 +370,7 @@ export async function fetchActiveBroadcasts(params: {
     if (includeDismissed) {
       saveCachedBroadcastsRaw(results);
     }
-    if (results.length > 0) return results;
+    if (results.length > 0) return mergeBuiltInBroadcasts(results, includeDismissed);
     if (includeDismissed) saveCachedBroadcastsRaw([]);
   } catch {
     // Fallback to Express backend if Firestore query fails
@@ -334,7 +390,8 @@ export async function fetchActiveBroadcasts(params: {
     const data = (await res.json()) as { broadcasts?: PublicBroadcastItem[] };
     const list = Array.isArray(data.broadcasts) ? data.broadcasts : [];
     saveCachedBroadcastsRaw(list);
-    return includeDismissed ? list : list.filter((b) => !dismissedLocal.has(b.id));
+    const filtered = includeDismissed ? list : list.filter((b) => !dismissedLocal.has(b.id));
+    return mergeBuiltInBroadcasts(filtered, includeDismissed);
   } catch {
     return getCachedActiveBroadcasts(includeDismissed);
   }
@@ -689,6 +746,12 @@ export async function toggleBroadcastActiveAdminClient(
 }
 
 export async function deleteBroadcastAdminClient(id: string): Promise<void> {
+  if (id === LAUNCH_BROADCAST_ID) {
+    addHiddenBuiltinId(id);
+    saveCachedBroadcastsRaw(readCachedBroadcastsRaw().filter((b) => b.id !== id));
+    window.dispatchEvent(new Event(BROADCASTS_UPDATED_EVENT));
+    return;
+  }
   requirePrimaryAdminFirebase();
   try {
     await deleteDoc(doc(db, "broadcasts", id));
