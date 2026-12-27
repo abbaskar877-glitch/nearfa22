@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { validateUploadedFileSecurity } from "./uploadSecurity.ts";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -418,6 +419,20 @@ export async function initChunkedUploadJob(params: {
     throw err;
   }
 
+  const uploadCheck = validateUploadedFileSecurity({
+    fileName: params.fileName || "file",
+    mimeType: params.mimeType,
+    fileSizeBytes: params.fileSizeBytes,
+    ip: params.clientIp,
+    uid: params.ownerUid,
+    path: "/api/translate-media/jobs/init",
+  });
+  if (!uploadCheck.ok) {
+    const err = new Error(uploadCheck.error) as Error & { status?: number };
+    err.status = uploadCheck.status;
+    throw err;
+  }
+
   const job = await createJobBase({
     mode: "file",
     fileName: params.fileName || "file",
@@ -602,6 +617,22 @@ export async function startDirectBackgroundJob(params: {
 }): Promise<TranslateJobSnapshot & { jobToken: string }> {
   const sourceLang = (params.sourceLang || "auto").trim().toLowerCase();
   const targetLang = (params.targetLang || "ar").trim().toLowerCase();
+
+  if (params.mode === "file" && params.fileBuffer) {
+    const uploadCheck = validateUploadedFileSecurity({
+      fileName: params.fileName || "file",
+      mimeType: params.mimeType,
+      buffer: params.fileBuffer,
+      ip: params.clientIp,
+      uid: params.ownerUid,
+      path: "/api/translate-media/jobs",
+    });
+    if (!uploadCheck.ok) {
+      const err = new Error(uploadCheck.error) as Error & { status?: number };
+      err.status = uploadCheck.status;
+      throw err;
+    }
+  }
 
   const initialLabel =
     params.mode === "url"

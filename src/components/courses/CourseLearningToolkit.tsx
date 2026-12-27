@@ -20,6 +20,10 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  sanitizeFilename,
+  validateSafeMediaUrl,
+} from "../../lib/coursesSecurity";
 import type { Course } from "../../lib/coursesStore";
 import {
   addCourseReview,
@@ -172,7 +176,7 @@ export function CourseLearningToolkit({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${res.id}.txt`;
+    a.download = `${sanitizeFilename(res.id, "resource")}.txt`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("تم تنزيل الملخص");
@@ -618,7 +622,16 @@ export function CourseLearningToolkit({
                             toast.info("اكتب حلك أو ملاحظتك قبل التسليم");
                             return;
                           }
-                          submitCourseAssignment(courses, asg.id, draft.text, draft.link);
+                          let safeLink: string | undefined;
+                          if (draft.link.trim()) {
+                            const check = validateSafeMediaUrl(draft.link, { allowAnyHttps: true });
+                            if (!check.ok) {
+                              toast.error(check.error);
+                              return;
+                            }
+                            safeLink = check.url;
+                          }
+                          submitCourseAssignment(courses, asg.id, draft.text, safeLink);
                           toast.success("تم تسليم الواجب بنجاح!");
                         }}
                         className="space-y-2 pt-1"

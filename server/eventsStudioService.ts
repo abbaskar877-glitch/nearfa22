@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyHmacDigest, signHmacDigest } from "./security.ts";
+import { recordSecurityEvent } from "./securityAudit.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../data");
@@ -979,8 +980,8 @@ export function checkinEventForUser(
   }
   const prevUser = store.userProgressByEvent[ev.id][uid] ?? { checkins: 0 };
 
-  if (prevUser.lastCheckinAt && now - prevUser.lastCheckinAt < 30_000 && prevUser.checkins && prevUser.checkins >= ev.targetCount) {
-    return { ok: true, event: ev, checkins: prevUser.checkins };
+  if (prevUser.lastCheckinAt && now - prevUser.lastCheckinAt < 15_000) {
+    return { ok: true, event: ev, checkins: prevUser.checkins ?? 0 };
   }
 
   const isFirstJoin = !prevUser.checkins && !prevUser.claimedAt;
@@ -1007,6 +1008,7 @@ export function claimEventRewardForUser(
   eventId: string,
   uid: string,
   observedMetricValue: number,
+  options?: { serverStreakDays?: number; clientIp?: string },
 ):
   | {
       ok: true;
@@ -1038,12 +1040,28 @@ export function claimEventRewardForUser(
     return { ok: false, status: 409, error: "تم استلام جائزة هذه الفعالية مسبقاً." };
   }
 
-  const effectiveProgress =
-    ev.metric === "checkin"
-      ? Math.max(userState.checkins ?? 0, observedMetricValue)
-      : Math.max(0, Math.floor(observedMetricValue));
+  // Strictly ignore client-supplied metricValue for checkin and streak events!
+  let effectiveProgress: number;
+  if (ev.metric === "checkin") {
+    effectiveProgress = Math.max(0, Math.floor(userState.checkins ?? 0));
+  } else if (ev.metric === "streak") {
+    effectiveProgress = Math.max(0, Math.floor(options?.serverStreakDays ?? 0));
+  } else {
+    effectiveProgress = Math.max(0, Math.floor(observedMetricValue));
+  }
 
   if (effectiveProgress < ev.targetCount) {
+    recordSecurityEvent(
+      {
+        type: "EVENT_CLAIM_DENIED",
+        severity: "medium",
+        ip: options?.clientIp,
+        uid,
+        path: `/api/events/${ev.id}/claim`,
+        detail: `metric=${ev.metric}:server=${effectiveProgress}:target=${ev.targetCount}`,
+      },
+      { throttleKey: `ev-deny:${uid}:${ev.id}`, throttleMs: 15_000 },
+    );
     return {
       ok: false,
       status: 400,

@@ -1,5 +1,18 @@
 import { useEffect, useState } from "react";
-import type { Course } from "./coursesStore";
+import { computeCourseStats, getCourseProgress, type Course } from "./coursesStore";
+import {
+  COURSE_TEXT_LIMITS,
+  assertCoursesAdminAccess,
+  assertCoursesLearnerAccess,
+  isPlainObject,
+  sanitizeCourseLessonKey,
+  sanitizeFiniteNumber,
+  sanitizeHexColor,
+  sanitizeId,
+  sanitizeInt,
+  sanitizeSafeMediaUrl,
+  sanitizeText,
+} from "./coursesSecurity";
 
 // ============================================================
 // Types
@@ -806,6 +819,355 @@ function buildSeedState(courses: Course[]): CoursesSuperState {
   };
 }
 
+function sanitizeSuperState(raw: unknown, fallback: CoursesSuperState): CoursesSuperState {
+  if (!isPlainObject(raw)) return fallback;
+
+  // quizzes
+  const quizzes: Record<string, QuizQuestion[]> = {};
+  if (isPlainObject(raw.quizzes)) {
+    for (const [cid, list] of Object.entries(raw.quizzes)) {
+      const cleanCid = sanitizeId(cid);
+      if (!cleanCid || !Array.isArray(list)) continue;
+      quizzes[cleanCid] = list
+        .slice(0, 60)
+        .filter(isPlainObject)
+        .map((q) => {
+          const options = Array.isArray(q.options)
+            ? q.options
+                .slice(0, 6)
+                .map((o) => sanitizeText(o, 220))
+                .filter(Boolean)
+            : [];
+          const diff: QuizQuestion["difficulty"] =
+            q.difficulty === "easy" || q.difficulty === "hard" ? q.difficulty : "medium";
+          return {
+            id: sanitizeId(q.id) || createUid("q"),
+            question: sanitizeText(q.question, COURSE_TEXT_LIMITS.QA_TITLE),
+            options,
+            correctIndex: sanitizeInt(q.correctIndex, 0, Math.max(0, options.length - 1), 0),
+            explanation: sanitizeText(q.explanation, 500),
+            difficulty: diff,
+          };
+        })
+        .filter((q) => Boolean(q.question) && q.options.length >= 2);
+    }
+  } else {
+    Object.assign(quizzes, fallback.quizzes);
+  }
+
+  // quizAttempts
+  const quizAttempts: QuizAttempt[] = Array.isArray(raw.quizAttempts)
+    ? raw.quizAttempts
+        .slice(0, 40)
+        .filter(isPlainObject)
+        .map((a) => {
+          const total = sanitizeInt(a.total, 0, 200, 0);
+          const score = sanitizeInt(a.score, 0, total || 200, 0);
+          return {
+            id: sanitizeId(a.id) || createUid("att"),
+            courseId: sanitizeId(a.courseId),
+            score,
+            total,
+            percent: sanitizeInt(a.percent, 0, 100, total > 0 ? Math.round((score / total) * 100) : 0),
+            answers: Array.isArray(a.answers)
+              ? a.answers.slice(0, 200).map((ans) => sanitizeInt(ans, -1, 10, -1))
+              : [],
+            createdAtMs: sanitizeFiniteNumber(a.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+          };
+        })
+        .filter((a) => Boolean(a.courseId))
+    : fallback.quizAttempts;
+
+  // flashcards
+  const flashcards: CourseFlashcard[] = Array.isArray(raw.flashcards)
+    ? raw.flashcards
+        .slice(0, 300)
+        .filter(isPlainObject)
+        .map((c) => {
+          const box = sanitizeInt(c.box, 0, 3, 0) as 0 | 1 | 2 | 3;
+          return {
+            id: sanitizeId(c.id) || createUid("fc"),
+            courseId: sanitizeId(c.courseId),
+            front: sanitizeText(c.front, 240),
+            back: sanitizeText(c.back, 400),
+            phonetic: sanitizeText(c.phonetic, 120) || undefined,
+            example: sanitizeText(c.example, 300) || undefined,
+            box,
+            updatedAtMs: sanitizeFiniteNumber(c.updatedAtMs, 0, Date.now() + 86_400_000, Date.now()),
+          };
+        })
+        .filter((c) => Boolean(c.courseId && c.front && c.back))
+    : fallback.flashcards;
+
+  // assignments
+  const assignments: CourseAssignment[] = Array.isArray(raw.assignments)
+    ? raw.assignments
+        .slice(0, 100)
+        .filter(isPlainObject)
+        .map((a) => {
+          const status: CourseAssignment["status"] =
+            a.status === "submitted" || a.status === "graded" ? a.status : "pending";
+          const safeLink = a.submissionLink
+            ? sanitizeSafeMediaUrl(a.submissionLink, "", { allowAnyHttps: true }) || undefined
+            : undefined;
+          const rubric = Array.isArray(a.rubric)
+            ? a.rubric.slice(0, 20).map((item) => sanitizeText(item, 200)).filter(Boolean)
+            : [];
+          return {
+            id: sanitizeId(a.id) || createUid("asg"),
+            courseId: sanitizeId(a.courseId),
+            title: sanitizeText(a.title, COURSE_TEXT_LIMITS.TITLE, "واجب تطبيقي"),
+            instructions: sanitizeText(a.instructions, COURSE_TEXT_LIMITS.DESCRIPTION),
+            rubric,
+            dueLabel: sanitizeText(a.dueLabel, 60, "مفتوح"),
+            status,
+            submissionText: sanitizeText(a.submissionText, COURSE_TEXT_LIMITS.SUBMISSION_NOTE) || undefined,
+            submissionLink: safeLink,
+            grade: a.grade !== undefined ? sanitizeInt(a.grade, 0, 100, 0) : undefined,
+            instructorFeedback: sanitizeText(a.instructorFeedback, 600) || undefined,
+            submittedAtMs:
+              a.submittedAtMs !== undefined
+                ? sanitizeFiniteNumber(a.submittedAtMs, 0, Date.now() + 86_400_000, Date.now())
+                : undefined,
+          };
+        })
+        .filter((a) => Boolean(a.courseId))
+    : fallback.assignments;
+
+  // qaPosts
+  const qaPosts: CourseQaPost[] = Array.isArray(raw.qaPosts)
+    ? raw.qaPosts
+        .slice(0, 200)
+        .filter(isPlainObject)
+        .map((p) => {
+          const category: CourseQaPost["category"] =
+            p.category === "tip" || p.category === "discussion" ? p.category : "question";
+          const replies: CourseQaReply[] = Array.isArray(p.replies)
+            ? p.replies
+                .slice(0, 100)
+                .filter(isPlainObject)
+                .map((r) => ({
+                  id: sanitizeId(r.id) || createUid("qar"),
+                  author: sanitizeText(r.author, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم"),
+                  isInstructor: Boolean(r.isInstructor),
+                  text: sanitizeText(r.text, COURSE_TEXT_LIMITS.QA_BODY),
+                  likes: sanitizeInt(r.likes, 0, 100_000, 0),
+                  likedByMe: Boolean(r.likedByMe),
+                  createdAtMs: sanitizeFiniteNumber(r.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+                }))
+                .filter((r) => Boolean(r.text))
+            : [];
+          return {
+            id: sanitizeId(p.id) || createUid("qa"),
+            courseId: sanitizeId(p.courseId),
+            lessonId: sanitizeId(p.lessonId) || undefined,
+            lessonTitle: sanitizeText(p.lessonTitle, COURSE_TEXT_LIMITS.LESSON_TITLE) || undefined,
+            timestampSec:
+              p.timestampSec !== undefined ? sanitizeInt(p.timestampSec, 0, 86_400, 0) : undefined,
+            category,
+            author: sanitizeText(p.author, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم"),
+            question: sanitizeText(p.question, COURSE_TEXT_LIMITS.QA_BODY),
+            upvotes: sanitizeInt(p.upvotes, 0, 100_000, 0),
+            upvotedByMe: Boolean(p.upvotedByMe),
+            pinned: Boolean(p.pinned),
+            resolved: Boolean(p.resolved),
+            answeredByInstructor: Boolean(p.answeredByInstructor),
+            replies,
+            createdAtMs: sanitizeFiniteNumber(p.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+          };
+        })
+        .filter((p) => Boolean(p.courseId && p.question))
+    : fallback.qaPosts;
+
+  // resources
+  const resources: CourseResourceItem[] = Array.isArray(raw.resources)
+    ? raw.resources
+        .slice(0, 120)
+        .filter(isPlainObject)
+        .map((r) => {
+          const kind: CourseResourceItem["kind"] =
+            r.kind === "cheatsheet" || r.kind === "vocab" || r.kind === "template"
+              ? r.kind
+              : "summary";
+          return {
+            id: sanitizeId(r.id) || createUid("res"),
+            courseId: sanitizeId(r.courseId),
+            title: sanitizeText(r.title, COURSE_TEXT_LIMITS.TITLE, "ملف تعليمي"),
+            kind,
+            sizeLabel: sanitizeText(r.sizeLabel, 40, "1 MB"),
+            content: sanitizeText(r.content, 4000),
+          };
+        })
+        .filter((r) => Boolean(r.courseId))
+    : fallback.resources;
+
+  // reviews
+  const reviews: CourseReview[] = Array.isArray(raw.reviews)
+    ? raw.reviews
+        .slice(0, 200)
+        .filter(isPlainObject)
+        .map((r) => ({
+          id: sanitizeId(r.id) || createUid("rev"),
+          courseId: sanitizeId(r.courseId),
+          author: sanitizeText(r.author, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم"),
+          rating: sanitizeInt(r.rating, 1, 5, 5),
+          comment: sanitizeText(r.comment, COURSE_TEXT_LIMITS.REVIEW),
+          helpfulCount: sanitizeInt(r.helpfulCount, 0, 100_000, 0),
+          helpfulByMe: Boolean(r.helpfulByMe),
+          createdAtMs: sanitizeFiniteNumber(r.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+        }))
+        .filter((r) => Boolean(r.courseId && r.comment))
+    : fallback.reviews;
+
+  // tracks (strict hex colors to prevent CSS injection)
+  const tracks: LearningTrack[] = Array.isArray(raw.tracks)
+    ? raw.tracks
+        .slice(0, 40)
+        .filter(isPlainObject)
+        .map((t) => ({
+          id: sanitizeId(t.id) || createUid("trk"),
+          title: sanitizeText(t.title, COURSE_TEXT_LIMITS.TITLE, "مسار تعليمي"),
+          subtitle: sanitizeText(t.subtitle, COURSE_TEXT_LIMITS.SUBTITLE),
+          level: sanitizeText(t.level, 40, "A2"),
+          weeksLabel: sanitizeText(t.weeksLabel, 40, "4 أسابيع"),
+          courseIds: Array.isArray(t.courseIds)
+            ? t.courseIds.slice(0, 40).map((cid) => sanitizeId(cid)).filter(Boolean)
+            : [],
+          badgeTitle: sanitizeText(t.badgeTitle, 80, "وسام المسار"),
+          enrolledCount: sanitizeInt(t.enrolledCount, 0, 10_000_000, 0),
+          enrolled: Boolean(t.enrolled),
+          accentFrom: sanitizeHexColor(t.accentFrom, "#2C1E17"),
+          accentTo: sanitizeHexColor(t.accentTo, "#6B4229"),
+        }))
+    : fallback.tracks;
+
+  // liveSessions (clamp seatsTotal >= 1 to prevent division by zero)
+  const liveSessions: LiveSessionItem[] = Array.isArray(raw.liveSessions)
+    ? raw.liveSessions
+        .slice(0, 50)
+        .filter(isPlainObject)
+        .map((s) => {
+          const seatsTotal = sanitizeInt(s.seatsTotal, 1, 10_000, 50);
+          return {
+            id: sanitizeId(s.id) || createUid("live"),
+            title: sanitizeText(s.title, COURSE_TEXT_LIMITS.TITLE, "جلسة مباشرة"),
+            instructor: sanitizeText(s.instructor, COURSE_TEXT_LIMITS.INSTRUCTOR, "فريق نيرفا"),
+            courseTitle: sanitizeText(s.courseTitle, COURSE_TEXT_LIMITS.TITLE, "دورة تعليمية"),
+            dateLabel: sanitizeText(s.dateLabel, 60, "قريباً"),
+            timeLabel: sanitizeText(s.timeLabel, 40, "8:00 م"),
+            durationMin: sanitizeInt(s.durationMin, 5, 360, 45),
+            seatsTaken: sanitizeInt(s.seatsTaken, 0, seatsTotal, 0),
+            seatsTotal,
+            booked: Boolean(s.booked),
+            reminderOn: Boolean(s.reminderOn),
+            topic: sanitizeText(s.topic, 80, "مباشر"),
+          };
+        })
+    : fallback.liveSessions;
+
+  // playlists
+  const playlists: StudyPlaylist[] = Array.isArray(raw.playlists)
+    ? raw.playlists
+        .slice(0, 50)
+        .filter(isPlainObject)
+        .map((p) => ({
+          id: sanitizeId(p.id) || createUid("pl"),
+          name: sanitizeText(p.name, COURSE_TEXT_LIMITS.PLAYLIST_NAME, "قائمة دراسية"),
+          lessonKeys: Array.isArray(p.lessonKeys)
+            ? p.lessonKeys
+                .slice(0, 200)
+                .map((k) => sanitizeCourseLessonKey(k))
+                .filter((k): k is string => k !== null)
+            : [],
+          createdAtMs: sanitizeFiniteNumber(p.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+        }))
+    : fallback.playlists;
+
+  // coupons
+  const coupons: CourseCoupon[] = Array.isArray(raw.coupons)
+    ? raw.coupons
+        .slice(0, 60)
+        .filter(isPlainObject)
+        .map((c) => {
+          const maxUses = sanitizeInt(c.maxUses, 1, 1_000_000, 100);
+          return {
+            id: sanitizeId(c.id) || createUid("cpn"),
+            code: sanitizeText(c.code, COURSE_TEXT_LIMITS.COUPON_CODE).toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
+            discountPercent: sanitizeInt(c.discountPercent, 5, 90, 10),
+            usedCount: sanitizeInt(c.usedCount, 0, maxUses, 0),
+            maxUses,
+            active: Boolean(c.active),
+            expiresLabel: sanitizeText(c.expiresLabel, 60, "مفتوح حالياً"),
+          };
+        })
+        .filter((c) => Boolean(c.code))
+    : fallback.coupons;
+
+  // weeklyTasks
+  const weeklyTasks: WeeklyPlanTask[] = Array.isArray(raw.weeklyTasks)
+    ? raw.weeklyTasks
+        .slice(0, 100)
+        .filter(isPlainObject)
+        .map((t) => ({
+          id: sanitizeId(t.id) || createUid("wt"),
+          dayIndex: sanitizeInt(t.dayIndex, 0, 6, 0),
+          title: sanitizeText(t.title, COURSE_TEXT_LIMITS.TASK_TITLE, "مهمة دراسية"),
+          minutes: sanitizeInt(t.minutes, 5, 240, 20),
+          done: Boolean(t.done),
+        }))
+    : fallback.weeklyTasks;
+
+  // studyGoal (clamp dailyMinutesTarget >= 10 to prevent division by zero)
+  const rawGoal = isPlainObject(raw.studyGoal) ? raw.studyGoal : fallback.studyGoal;
+  const rawWeekly = Array.isArray(rawGoal.weeklyMinutes) ? rawGoal.weeklyMinutes : fallback.studyGoal.weeklyMinutes;
+  const weeklyMinutes = Array.from({ length: 7 }, (_, i) =>
+    sanitizeInt(rawWeekly[i], 0, 1_440, fallback.studyGoal.weeklyMinutes[i] ?? 0),
+  );
+  const studyGoal: StudyGoalState = {
+    dailyMinutesTarget: sanitizeInt(rawGoal.dailyMinutesTarget, 10, 180, 30),
+    minutesToday: sanitizeInt(rawGoal.minutesToday, 0, 1_440, 0),
+    streakDays: sanitizeInt(rawGoal.streakDays, 0, 3_650, 0),
+    pomodoroSessionsCompleted: sanitizeInt(rawGoal.pomodoroSessionsCompleted, 0, 100_000, 0),
+    weeklyMinutes,
+  };
+
+  // certificates
+  const certificates: IssuedCertificate[] = Array.isArray(raw.certificates)
+    ? raw.certificates
+        .slice(0, 100)
+        .filter(isPlainObject)
+        .map((c) => ({
+          id: sanitizeId(c.id) || createUid("cert"),
+          serial: sanitizeText(c.serial, COURSE_TEXT_LIMITS.SERIAL).replace(/[^a-zA-Z0-9_-]/g, "") || "NFA-0000",
+          courseId: sanitizeId(c.courseId),
+          courseTitle: sanitizeText(c.courseTitle, COURSE_TEXT_LIMITS.TITLE, "دورة تعليمية"),
+          instructor: sanitizeText(c.instructor, COURSE_TEXT_LIMITS.INSTRUCTOR, "فريق نيرفا"),
+          studentName: sanitizeText(c.studentName, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم نيرفا"),
+          issuedAtMs: sanitizeFiniteNumber(c.issuedAtMs, 0, Date.now() + 86_400_000, Date.now()),
+          quizPercent:
+            c.quizPercent !== undefined ? sanitizeInt(c.quizPercent, 0, 100, 0) : undefined,
+        }))
+        .filter((c) => Boolean(c.courseId))
+    : fallback.certificates;
+
+  return {
+    quizzes,
+    quizAttempts,
+    flashcards,
+    assignments,
+    qaPosts,
+    resources,
+    reviews,
+    tracks,
+    liveSessions,
+    playlists,
+    coupons,
+    weeklyTasks,
+    studyGoal,
+    certificates,
+  };
+}
+
 function readSuperState(courses: Course[]): CoursesSuperState {
   if (typeof window === "undefined") return buildSeedState(courses);
   try {
@@ -815,24 +1177,9 @@ function readSuperState(courses: Course[]): CoursesSuperState {
       localStorage.setItem(SUPER_STORAGE_KEY, JSON.stringify(seeded));
       return seeded;
     }
-    const parsed = JSON.parse(raw) as Partial<CoursesSuperState>;
+    const parsed = JSON.parse(raw) as unknown;
     const fallback = buildSeedState(courses);
-    return {
-      quizzes: parsed.quizzes ?? fallback.quizzes,
-      quizAttempts: Array.isArray(parsed.quizAttempts) ? parsed.quizAttempts : fallback.quizAttempts,
-      flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : fallback.flashcards,
-      assignments: Array.isArray(parsed.assignments) ? parsed.assignments : fallback.assignments,
-      qaPosts: Array.isArray(parsed.qaPosts) ? parsed.qaPosts : fallback.qaPosts,
-      resources: Array.isArray(parsed.resources) ? parsed.resources : fallback.resources,
-      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : fallback.reviews,
-      tracks: Array.isArray(parsed.tracks) ? parsed.tracks : fallback.tracks,
-      liveSessions: Array.isArray(parsed.liveSessions) ? parsed.liveSessions : fallback.liveSessions,
-      playlists: Array.isArray(parsed.playlists) ? parsed.playlists : fallback.playlists,
-      coupons: Array.isArray(parsed.coupons) ? parsed.coupons : fallback.coupons,
-      weeklyTasks: Array.isArray(parsed.weeklyTasks) ? parsed.weeklyTasks : fallback.weeklyTasks,
-      studyGoal: parsed.studyGoal ?? fallback.studyGoal,
-      certificates: Array.isArray(parsed.certificates) ? parsed.certificates : fallback.certificates,
-    };
+    return sanitizeSuperState(parsed, fallback);
   } catch {
     return buildSeedState(courses);
   }
@@ -919,13 +1266,30 @@ export function addQuizQuestion(
   courseId: string,
   q: Omit<QuizQuestion, "id">,
 ) {
+  if (!assertCoursesAdminAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  const question = sanitizeText(q.question, COURSE_TEXT_LIMITS.QA_TITLE);
+  const options = Array.isArray(q.options)
+    ? q.options.slice(0, 6).map((o) => sanitizeText(o, 220)).filter(Boolean)
+    : [];
+  if (!cleanCourseId || !question || options.length < 2) return;
   mutateSuperState(courses, (prev) => {
-    const existing = prev.quizzes[courseId] ?? [];
+    const existing = prev.quizzes[cleanCourseId] ?? [];
     return {
       ...prev,
       quizzes: {
         ...prev.quizzes,
-        [courseId]: [...existing, { ...q, id: createUid("q") }],
+        [cleanCourseId]: [
+          ...existing.slice(0, 59),
+          {
+            id: createUid("q"),
+            question,
+            options,
+            correctIndex: sanitizeInt(q.correctIndex, 0, options.length - 1, 0),
+            explanation: sanitizeText(q.explanation, 500),
+            difficulty: q.difficulty === "easy" || q.difficulty === "hard" ? q.difficulty : "medium",
+          },
+        ],
       },
     };
   });
@@ -936,11 +1300,15 @@ export function deleteQuizQuestion(
   courseId: string,
   questionId: string,
 ) {
+  if (!assertCoursesAdminAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  const cleanQuestionId = sanitizeId(questionId);
+  if (!cleanCourseId || !cleanQuestionId) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     quizzes: {
       ...prev.quizzes,
-      [courseId]: (prev.quizzes[courseId] ?? []).filter((q) => q.id !== questionId),
+      [cleanCourseId]: (prev.quizzes[cleanCourseId] ?? []).filter((q) => q.id !== cleanQuestionId),
     },
   }));
 }
@@ -950,6 +1318,7 @@ export function rateFlashcard(
   cardId: string,
   rating: "hard" | "good" | "easy",
 ) {
+  if (!assertCoursesLearnerAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     flashcards: prev.flashcards.map((c) => {
@@ -967,21 +1336,30 @@ export function addFlashcard(
   courses: Course[],
   card: Omit<CourseFlashcard, "id" | "box" | "updatedAtMs">,
 ) {
+  if (!assertCoursesLearnerAccess()) return;
+  const front = sanitizeText(card.front, 240);
+  const back = sanitizeText(card.back, 400);
+  if (!front || !back) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     flashcards: [
       {
-        ...card,
+        courseId: sanitizeId(card.courseId),
+        front,
+        back,
+        phonetic: sanitizeText(card.phonetic, 120) || undefined,
+        example: sanitizeText(card.example, 300) || undefined,
         id: createUid("fc"),
         box: 0,
         updatedAtMs: Date.now(),
       },
-      ...prev.flashcards,
+      ...prev.flashcards.slice(0, 299),
     ],
   }));
 }
 
 export function deleteFlashcard(courses: Course[], cardId: string) {
+  if (!assertCoursesLearnerAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     flashcards: prev.flashcards.filter((c) => c.id !== cardId),
@@ -994,6 +1372,11 @@ export function submitCourseAssignment(
   submissionText: string,
   submissionLink?: string,
 ) {
+  if (!assertCoursesLearnerAccess()) return;
+  const safeText = sanitizeText(submissionText, COURSE_TEXT_LIMITS.SUBMISSION_NOTE);
+  const safeLink = submissionLink?.trim()
+    ? sanitizeSafeMediaUrl(submissionLink, "", { allowAnyHttps: true }) || undefined
+    : undefined;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     assignments: prev.assignments.map((a) =>
@@ -1001,8 +1384,8 @@ export function submitCourseAssignment(
         ? {
             ...a,
             status: "submitted",
-            submissionText: submissionText.trim(),
-            submissionLink: submissionLink?.trim() || undefined,
+            submissionText: safeText,
+            submissionLink: safeLink,
             submittedAtMs: Date.now(),
             dueLabel: "تم التسليم",
           }
@@ -1017,6 +1400,7 @@ export function gradeCourseAssignment(
   grade: number,
   feedback: string,
 ) {
+  if (!assertCoursesAdminAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     assignments: prev.assignments.map((a) =>
@@ -1024,8 +1408,8 @@ export function gradeCourseAssignment(
         ? {
             ...a,
             status: "graded",
-            grade: Math.max(0, Math.min(100, Math.round(grade))),
-            instructorFeedback: feedback.trim(),
+            grade: sanitizeInt(grade, 0, 100, 0),
+            instructorFeedback: sanitizeText(feedback, 600),
           }
         : a,
     ),
@@ -1044,18 +1428,22 @@ export function addQaPost(
     question: string;
   },
 ) {
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanQuestion = sanitizeText(payload.question, COURSE_TEXT_LIMITS.QA_BODY);
+  if (!cleanQuestion) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     qaPosts: [
       {
         id: createUid("qa"),
-        courseId: payload.courseId,
-        lessonId: payload.lessonId,
-        lessonTitle: payload.lessonTitle,
-        timestampSec: payload.timestampSec,
+        courseId: sanitizeId(payload.courseId),
+        lessonId: sanitizeId(payload.lessonId) || undefined,
+        lessonTitle: sanitizeText(payload.lessonTitle, COURSE_TEXT_LIMITS.LESSON_TITLE) || undefined,
+        timestampSec:
+          payload.timestampSec !== undefined ? sanitizeInt(payload.timestampSec, 0, 86_400, 0) : undefined,
         category: payload.category ?? "question",
-        author: payload.author,
-        question: payload.question.trim(),
+        author: sanitizeText(payload.author, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم"),
+        question: cleanQuestion,
         upvotes: 1,
         upvotedByMe: true,
         pinned: false,
@@ -1064,7 +1452,7 @@ export function addQaPost(
         replies: [],
         createdAtMs: Date.now(),
       },
-      ...prev.qaPosts,
+      ...prev.qaPosts.slice(0, 199),
     ],
   }));
 }
@@ -1074,20 +1462,24 @@ export function addQaReply(
   postId: string,
   reply: { author: string; isInstructor: boolean; text: string },
 ) {
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanText = sanitizeText(reply.text, COURSE_TEXT_LIMITS.QA_BODY);
+  if (!cleanText) return;
+  const verifiedInstructor = Boolean(reply.isInstructor && assertCoursesAdminAccess());
   mutateSuperState(courses, (prev) => ({
     ...prev,
     qaPosts: prev.qaPosts.map((p) => {
       if (p.id !== postId) return p;
       return {
         ...p,
-        answeredByInstructor: p.answeredByInstructor || reply.isInstructor,
+        answeredByInstructor: p.answeredByInstructor || verifiedInstructor,
         replies: [
-          ...p.replies,
+          ...p.replies.slice(-99),
           {
             id: createUid("qar"),
-            author: reply.author,
-            isInstructor: reply.isInstructor,
-            text: reply.text.trim(),
+            author: sanitizeText(reply.author, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم"),
+            isInstructor: verifiedInstructor,
+            text: cleanText,
             likes: 0,
             likedByMe: false,
             createdAtMs: Date.now(),
@@ -1099,6 +1491,7 @@ export function addQaReply(
 }
 
 export function toggleQaUpvote(courses: Course[], postId: string) {
+  if (!assertCoursesLearnerAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     qaPosts: prev.qaPosts.map((p) => {
@@ -1114,6 +1507,7 @@ export function toggleQaUpvote(courses: Course[], postId: string) {
 }
 
 export function toggleQaPin(courses: Course[], postId: string) {
+  if (!assertCoursesAdminAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     qaPosts: prev.qaPosts.map((p) =>
@@ -1123,6 +1517,7 @@ export function toggleQaPin(courses: Course[], postId: string) {
 }
 
 export function toggleQaResolved(courses: Course[], postId: string) {
+  if (!assertCoursesAdminAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     qaPosts: prev.qaPosts.map((p) =>
@@ -1132,6 +1527,7 @@ export function toggleQaResolved(courses: Course[], postId: string) {
 }
 
 export function deleteQaPost(courses: Course[], postId: string) {
+  if (!assertCoursesAdminAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     qaPosts: prev.qaPosts.filter((p) => p.id !== postId),
@@ -1143,6 +1539,7 @@ export function toggleQaReplyLike(
   postId: string,
   replyId: string,
 ) {
+  if (!assertCoursesLearnerAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     qaPosts: prev.qaPosts.map((p) => {
@@ -1167,19 +1564,22 @@ export function addCourseReview(
   courses: Course[],
   review: { courseId: string; author: string; rating: number; comment: string },
 ) {
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanComment = sanitizeText(review.comment, COURSE_TEXT_LIMITS.REVIEW);
+  if (!cleanComment) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     reviews: [
       {
         id: createUid("rev"),
-        courseId: review.courseId,
-        author: review.author,
-        rating: Math.max(1, Math.min(5, Math.round(review.rating))),
-        comment: review.comment.trim(),
+        courseId: sanitizeId(review.courseId),
+        author: sanitizeText(review.author, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم"),
+        rating: sanitizeInt(review.rating, 1, 5, 5),
+        comment: cleanComment,
         helpfulCount: 0,
         createdAtMs: Date.now(),
       },
-      ...prev.reviews,
+      ...prev.reviews.slice(0, 199),
     ],
   }));
 }
@@ -1243,18 +1643,20 @@ export function toggleLiveSessionReminder(courses: Course[], sessionId: string) 
 }
 
 export function createStudyPlaylist(courses: Course[], name: string) {
-  const clean = name.trim();
+  if (!assertCoursesLearnerAccess()) return;
+  const clean = sanitizeText(name, COURSE_TEXT_LIMITS.PLAYLIST_NAME);
   if (!clean) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     playlists: [
       { id: createUid("pl"), name: clean, lessonKeys: [], createdAtMs: Date.now() },
-      ...prev.playlists,
+      ...prev.playlists.slice(0, 49),
     ],
   }));
 }
 
 export function deleteStudyPlaylist(courses: Course[], playlistId: string) {
+  if (!assertCoursesLearnerAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     playlists: prev.playlists.filter((p) => p.id !== playlistId),
@@ -1266,16 +1668,19 @@ export function toggleLessonInPlaylist(
   playlistId: string,
   lessonKey: string,
 ) {
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanKey = sanitizeCourseLessonKey(lessonKey);
+  if (!cleanKey) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     playlists: prev.playlists.map((p) => {
       if (p.id !== playlistId) return p;
-      const has = p.lessonKeys.includes(lessonKey);
+      const has = p.lessonKeys.includes(cleanKey);
       return {
         ...p,
         lessonKeys: has
-          ? p.lessonKeys.filter((k) => k !== lessonKey)
-          : [lessonKey, ...p.lessonKeys],
+          ? p.lessonKeys.filter((k) => k !== cleanKey)
+          : [cleanKey, ...p.lessonKeys].slice(0, 200),
       };
     }),
   }));
@@ -1285,24 +1690,30 @@ export function addCourseCoupon(
   courses: Course[],
   coupon: { code: string; discountPercent: number; maxUses: number; expiresLabel: string },
 ) {
+  if (!assertCoursesAdminAccess()) return;
+  const code = sanitizeText(coupon.code, COURSE_TEXT_LIMITS.COUPON_CODE)
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, "");
+  if (!code) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     coupons: [
       {
         id: createUid("cpn"),
-        code: coupon.code.trim().toUpperCase(),
-        discountPercent: Math.max(5, Math.min(90, Math.round(coupon.discountPercent))),
+        code,
+        discountPercent: sanitizeInt(coupon.discountPercent, 5, 90, 10),
         usedCount: 0,
-        maxUses: Math.max(1, Math.round(coupon.maxUses)),
+        maxUses: sanitizeInt(coupon.maxUses, 1, 1_000_000, 100),
         active: true,
-        expiresLabel: coupon.expiresLabel.trim() || "مفتوح حالياً",
+        expiresLabel: sanitizeText(coupon.expiresLabel, 60, "مفتوح حالياً"),
       },
-      ...prev.coupons,
+      ...prev.coupons.slice(0, 59),
     ],
   }));
 }
 
 export function toggleCourseCoupon(courses: Course[], couponId: string) {
+  if (!assertCoursesAdminAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     coupons: prev.coupons.map((c) =>
@@ -1312,6 +1723,7 @@ export function toggleCourseCoupon(courses: Course[], couponId: string) {
 }
 
 export function deleteCourseCoupon(courses: Course[], couponId: string) {
+  if (!assertCoursesAdminAccess()) return;
   mutateSuperState(courses, (prev) => ({
     ...prev,
     coupons: prev.coupons.filter((c) => c.id !== couponId),
@@ -1386,25 +1798,35 @@ export function issueCourseCertificate(
     studentName: string;
     quizPercent?: number;
   },
-): IssuedCertificate {
+): IssuedCertificate | null {
+  if (!assertCoursesLearnerAccess()) return null;
+  const cleanCourseId = sanitizeId(payload.courseId);
+  if (!cleanCourseId) return null;
+
   const prev = readSuperState(courses);
-  const existing = prev.certificates.find((c) => c.courseId === payload.courseId);
+  const existing = prev.certificates.find((c) => c.courseId === cleanCourseId);
   if (existing) return existing;
+
+  const targetCourse = courses.find((c) => c.id === cleanCourseId);
+  if (!targetCourse) return null;
+  const stats = computeCourseStats(targetCourse, getCourseProgress(cleanCourseId));
+  if (stats.totalLessons === 0 || stats.percent < 100) return null;
 
   const serial = `NFA-${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
   const cert: IssuedCertificate = {
     id: createUid("cert"),
     serial,
-    courseId: payload.courseId,
-    courseTitle: payload.courseTitle,
-    instructor: payload.instructor,
-    studentName: payload.studentName,
+    courseId: cleanCourseId,
+    courseTitle: sanitizeText(payload.courseTitle, COURSE_TEXT_LIMITS.TITLE, targetCourse.title),
+    instructor: sanitizeText(payload.instructor, COURSE_TEXT_LIMITS.INSTRUCTOR, targetCourse.instructor),
+    studentName: sanitizeText(payload.studentName, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم نيرفا"),
     issuedAtMs: Date.now(),
-    quizPercent: payload.quizPercent,
+    quizPercent:
+      payload.quizPercent !== undefined ? sanitizeInt(payload.quizPercent, 0, 100, 0) : undefined,
   };
   writeSuperState({
     ...prev,
-    certificates: [cert, ...prev.certificates],
+    certificates: [cert, ...prev.certificates.slice(0, 99)],
   });
   return cert;
 }

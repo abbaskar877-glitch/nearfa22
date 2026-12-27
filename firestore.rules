@@ -79,6 +79,14 @@ service cloud.firestore {
       return lang is string && lang.size() >= 2 && lang.size() <= 12 && lang.matches('^[a-z]{2,4}(-[a-z]{2,4})?$');
     }
 
+    // Explicit guard blocking privilege/subscription escalation fields from client payloads
+    function hasNoPrivilegeFields(data) {
+      return !data.keys().hasAny([
+        'role', 'isAdmin', 'isInstructor', 'isDeveloper',
+        'subscription', 'paidCourses', 'expiresAt', 'unlockAll'
+      ]);
+    }
+
     function isValidLeaderboardDailyEntry(data, dateKey, userId) {
       return data.keys().hasAll([
           'userId', 'dateKey', 'displayName', 'learningLang',
@@ -157,6 +165,7 @@ service cloud.firestore {
           'wallpaperDim', 'wallpaperBlur', 'syncCode', 'lastKnownDbId',
           'profileUpdatedAt', 'createdAt', 'updatedAt'
         ])
+        && hasNoPrivilegeFields(data)
         && data.userId == userId
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
         && (!('email' in data) || (data.email is string && data.email.size() <= 160))
@@ -189,6 +198,7 @@ service cloud.firestore {
           'lastKnownDbId', 'clientUpdatedAt', 'progressUpdatedAt', 'profileUpdatedAt',
           'createdAt', 'updatedAt'
         ])
+        && hasNoPrivilegeFields(data)
         && data.userId == userId
         && data.version is int && data.version >= 1 && data.version <= 100
         && data.xp is int && data.xp >= 0 && data.xp <= 5000000
@@ -1314,6 +1324,503 @@ service cloud.firestore {
             )
           );
         allow delete: if isValidId(eventId) && isValidId(userId) && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // COURSES ENTERPRISE HARDENING (SPLIT PUBLIC CATALOG vs PAID MEDIA)
+    // =========================================================================
+
+    function isCourseInstructor() {
+      return isVerified() && (
+        isAdmin()
+        || exists(/databases/$(database)/documents/instructors/$(request.auth.uid))
+      );
+    }
+
+    function isCourseOwnerData(courseData) {
+      return isCourseInstructor()
+        && ('instructorId' in courseData)
+        && courseData.instructorId == request.auth.uid;
+    }
+
+    function isCourseOwnerById(courseId) {
+      return isCourseInstructor()
+        && exists(/databases/$(database)/documents/courses/$(courseId))
+        && get(/databases/$(database)/documents/courses/$(courseId)).data.instructorId == request.auth.uid;
+    }
+
+    // Global /subscriptions/{uid}.expiresAt is stored as epoch ms (int), so compare with request.time.toMillis()
+    function hasActiveGlobalSubscription() {
+      return isActiveAccount()
+        && exists(/databases/$(database)/documents/subscriptions/$(request.auth.uid))
+        && get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.status == 'active'
+        && (
+          get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.plan == 'lifetime'
+          || get(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.expiresAt > request.time.toMillis()
+        );
+    }
+
+    // Per-course /users/{uid}/course_subscriptions/{courseId}.expiresAt is stored as Firestore timestamp
+    function hasActiveCourseSubscription(courseId) {
+      return isActiveAccount() && (
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)/course_subscriptions/$(courseId))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)/course_subscriptions/$(courseId)).data.status == 'active'
+          && (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)/course_subscriptions/$(courseId)).data.plan == 'lifetime'
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)/course_subscriptions/$(courseId)).data.expiresAt > request.time
+          )
+        )
+        || hasActiveGlobalSubscription()
+      );
+    }
+
+    function canAccessPaidCourseContent(courseId) {
+      return isSignedIn() && isActiveAccount() && (
+        isAdmin()
+        || isCourseOwnerById(courseId)
+        || hasActiveCourseSubscription(courseId)
+      );
+    }
+
+    // Allows `get` (never `list`) of lessons_private for signed-in users when course is published AND free or lesson is a free preview
+    function isFreePublishedLesson(courseId, lessonId) {
+      return exists(/databases/$(database)/documents/courses/$(courseId))
+        && get(/databases/$(database)/documents/courses/$(courseId)).data.isPublished == true
+        && (
+          (
+            ('isFree' in get(/databases/$(database)/documents/courses/$(courseId)).data)
+            && get(/databases/$(database)/documents/courses/$(courseId)).data.isFree == true
+          )
+          || (
+            exists(/databases/$(database)/documents/courses/$(courseId)/lessons/$(lessonId))
+            && get(/databases/$(database)/documents/courses/$(courseId)/lessons/$(lessonId)).data.isFreePreview == true
+          )
+        );
+    }
+
+    function isSafeHttpsUrl(url, maxLen) {
+      return url is string
+        && url.size() >= 10
+        && url.size() <= maxLen
+        && url.matches('^https://[^\\s]+$');
+    }
+
+    // Public course metadata ONLY (explicitly forbids videoUrl, signedEndpoint, hlsPath)
+    function isValidPublicCourse(data, courseId) {
+      return data.keys().hasAll([
+          'courseId', 'title', 'description', 'instructorId', 'instructorName',
+          'lessonsCount', 'isPublished', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'courseId', 'title', 'subtitle', 'description', 'category', 'levelBadge',
+          'thumbnailUrl', 'instructorId', 'instructorName', 'lessonsCount',
+          'totalDurationSec', 'isPublished', 'isFree', 'createdAt', 'updatedAt'
+        ])
+        && hasNoPrivilegeFields(data)
+        && !data.keys().hasAny(['videoUrl', 'signedEndpoint', 'hlsPath', 'streamUrl', 'r2Key', 'b2Key'])
+        && data.courseId == courseId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 220))
+        && data.description is string && data.description.size() <= 2000
+        && (!('category' in data) || (data.category is string && data.category.size() <= 60))
+        && (!('levelBadge' in data) || (data.levelBadge is string && data.levelBadge.size() <= 40))
+        && (!('thumbnailUrl' in data) || isSafeHttpsUrl(data.thumbnailUrl, 1024))
+        && isValidId(data.instructorId)
+        && data.instructorName is string && data.instructorName.size() >= 1 && data.instructorName.size() <= 80
+        && data.lessonsCount is int && data.lessonsCount >= 0 && data.lessonsCount <= 500
+        && (!('totalDurationSec' in data) || (data.totalDurationSec is int && data.totalDurationSec >= 0 && data.totalDurationSec <= 3600000))
+        && data.isPublished is bool
+        && (!('isFree' in data) || data.isFree is bool);
+    }
+
+    // Public lesson outline ONLY (zero video URLs or stream paths)
+    function isValidPublicLesson(data, courseId, lessonId) {
+      return data.keys().hasAll([
+          'lessonId', 'courseId', 'title', 'order', 'durationSec', 'isFreePreview', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'lessonId', 'courseId', 'sectionId', 'sectionTitle', 'title',
+          'description', 'order', 'durationSec', 'isFreePreview', 'locked',
+          'createdAt', 'updatedAt'
+        ])
+        && hasNoPrivilegeFields(data)
+        && !data.keys().hasAny(['videoUrl', 'signedEndpoint', 'hlsPath', 'streamUrl', 'r2Key', 'b2Key'])
+        && data.lessonId == lessonId
+        && data.courseId == courseId
+        && (!('sectionId' in data) || isValidId(data.sectionId))
+        && (!('sectionTitle' in data) || (data.sectionTitle is string && data.sectionTitle.size() <= 120))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1200))
+        && data.order is int && data.order >= 0 && data.order <= 500
+        && data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 86400
+        && data.isFreePreview is bool
+        && (!('locked' in data) || data.locked is bool);
+    }
+
+    // Private/paid lesson media fields ONLY
+    function isValidPrivateLessonMedia(data, courseId, lessonId) {
+      return data.keys().hasAll(['lessonId', 'courseId', 'updatedAt'])
+        && data.keys().hasOnly([
+          'lessonId', 'courseId', 'videoUrl', 'signedEndpoint', 'hlsPath', 'updatedAt'
+        ])
+        && data.lessonId == lessonId
+        && data.courseId == courseId
+        && (!('videoUrl' in data) || isSafeHttpsUrl(data.videoUrl, 1024))
+        && (!('signedEndpoint' in data) || isSafeHttpsUrl(data.signedEndpoint, 1024))
+        && (!('hlsPath' in data) || (
+          data.hlsPath is string
+          && data.hlsPath.size() >= 1
+          && data.hlsPath.size() <= 512
+          && data.hlsPath.matches('^[a-zA-Z0-9/_\\-.?=&]+$')
+          && !data.hlsPath.matches('.*\\.\\..*')
+        ));
+    }
+
+    function isValidCourseSubscription(data, userId, courseId) {
+      return data.keys().hasAll([
+          'userId', 'courseId', 'plan', 'status', 'expiresAt', 'grantedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'courseId', 'plan', 'status', 'expiresAt', 'note', 'grantedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.courseId == courseId
+        && data.plan in ['single', 'bundle', 'lifetime']
+        && data.status in ['active', 'expired', 'revoked']
+        && data.expiresAt is timestamp
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && isValidId(data.grantedBy);
+    }
+
+    function isValidCourseProgress(data, userId, courseId) {
+      return data.keys().hasAll([
+          'userId', 'courseId', 'completedLessonIds', 'percent', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'courseId', 'completedLessonIds', 'lastLessonId',
+          'lessonPositions', 'percent', 'updatedAt'
+        ])
+        && hasNoPrivilegeFields(data)
+        && data.userId == userId
+        && data.courseId == courseId
+        && data.completedLessonIds is list
+        && data.completedLessonIds.size() <= 300
+        && (data.completedLessonIds.size() == 0 || (data.completedLessonIds[0] is string && data.completedLessonIds[0].size() <= 96))
+        && (!('lastLessonId' in data) || isValidId(data.lastLessonId))
+        && (!('lessonPositions' in data) || (data.lessonPositions is map && data.lessonPositions.size() <= 300))
+        && data.percent is int && data.percent >= 0 && data.percent <= 100;
+    }
+
+    function isValidCourseNote(data, userId, noteId) {
+      return data.keys().hasAll([
+          'noteId', 'userId', 'courseId', 'lessonId', 'timestampSec', 'text', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'noteId', 'userId', 'courseId', 'lessonId', 'timestampSec', 'text', 'createdAt', 'updatedAt'
+        ])
+        && hasNoPrivilegeFields(data)
+        && data.noteId == noteId
+        && data.userId == userId
+        && isValidId(data.courseId)
+        && isValidId(data.lessonId)
+        && data.timestampSec is number && data.timestampSec >= 0 && data.timestampSec <= 86400
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 600;
+    }
+
+    function isValidCourseComment(data, courseId, commentId) {
+      return data.keys().hasAll([
+          'commentId', 'courseId', 'authorId', 'authorName', 'body', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'commentId', 'courseId', 'lessonId', 'authorId', 'authorName', 'title',
+          'body', 'createdAt', 'updatedAt'
+        ])
+        && hasNoPrivilegeFields(data)
+        && data.commentId == commentId
+        && data.courseId == courseId
+        && (!('lessonId' in data) || isValidId(data.lessonId))
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 40
+        && !data.authorName.matches('.*@.*')
+        && (!('title' in data) || (data.title is string && data.title.size() <= 160))
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 1500;
+    }
+
+    function isValidCourseMessage(data, courseId, studentId, messageId) {
+      return data.keys().hasAll([
+          'messageId', 'courseId', 'studentId', 'senderId', 'senderRole', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'messageId', 'courseId', 'studentId', 'senderId', 'senderRole', 'text', 'createdAt'
+        ])
+        && hasNoPrivilegeFields(data)
+        && data.messageId == messageId
+        && data.courseId == courseId
+        && data.studentId == studentId
+        && isValidId(data.senderId)
+        && data.senderRole in ['student', 'instructor']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000;
+    }
+
+    // Server-verified instructor registry (primary admin writes only)
+    match /instructors/{userId} {
+      allow get: if isValidId(userId) && (isPrimaryAdmin() || (isVerified() && request.auth.uid == userId));
+      allow list: if isPrimaryAdmin();
+      allow create, update, delete: if isValidId(userId) && isPrimaryAdmin();
+    }
+
+    // Per-user course subscriptions (client READ-ONLY, strictly server/primary-admin writable)
+    match /users/{userId}/course_subscriptions/{courseId} {
+      allow get: if isValidId(userId) && isValidId(courseId)
+        && (isPrimaryAdmin() || (isActiveAccount() && request.auth.uid == userId));
+      allow list: if isValidId(userId)
+        && (isPrimaryAdmin() || (isActiveAccount() && request.auth.uid == userId));
+      allow create: if isPrimaryAdmin()
+        && isValidId(userId)
+        && isValidId(courseId)
+        && isValidCourseSubscription(incoming(), userId, courseId)
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isPrimaryAdmin()
+        && isValidId(userId)
+        && isValidId(courseId)
+        && isValidCourseSubscription(incoming(), userId, courseId)
+        && incoming().userId == existing().userId
+        && incoming().courseId == existing().courseId
+        && incoming().createdAt == existing().createdAt
+        && incoming().grantedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'status', 'expiresAt', 'note', 'grantedBy', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isValidId(courseId) && isPrimaryAdmin();
+    }
+
+    // Owner-only course watch progress (bounded arrays & maps)
+    match /users/{userId}/course_progress/{courseId} {
+      allow get: if isValidId(userId) && isValidId(courseId)
+        && (isAdmin() || (isActiveAccount() && request.auth.uid == userId));
+      allow list: if isValidId(userId)
+        && (isAdmin() || (isActiveAccount() && request.auth.uid == userId && existing().userId == request.auth.uid));
+      allow create: if isActiveAccount()
+        && isValidId(userId)
+        && isValidId(courseId)
+        && request.auth.uid == userId
+        && isValidCourseProgress(incoming(), userId, courseId)
+        && incoming().updatedAt == request.time;
+      allow update: if isActiveAccount()
+        && isValidId(userId)
+        && isValidId(courseId)
+        && request.auth.uid == userId
+        && isValidCourseProgress(incoming(), userId, courseId)
+        && incoming().userId == existing().userId
+        && incoming().courseId == existing().courseId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'completedLessonIds', 'lastLessonId', 'lessonPositions', 'percent', 'updatedAt'
+        ])
+        && incoming().updatedAt == request.time;
+      allow delete: if isActiveAccount() && isValidId(userId) && isValidId(courseId) && request.auth.uid == userId;
+    }
+
+    // Owner-only lesson notes (strict text length <= 600)
+    match /users/{userId}/course_notes/{noteId} {
+      allow get: if isValidId(userId) && isValidId(noteId)
+        && (isAdmin() || (isActiveAccount() && request.auth.uid == userId));
+      allow list: if isValidId(userId)
+        && (isAdmin() || (isActiveAccount() && request.auth.uid == userId && existing().userId == request.auth.uid));
+      allow create: if isActiveAccount()
+        && isValidId(userId)
+        && isValidId(noteId)
+        && request.auth.uid == userId
+        && isValidCourseNote(incoming(), userId, noteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isActiveAccount()
+        && isValidId(userId)
+        && isValidId(noteId)
+        && request.auth.uid == userId
+        && isValidCourseNote(incoming(), userId, noteId)
+        && incoming().noteId == existing().noteId
+        && incoming().userId == existing().userId
+        && incoming().courseId == existing().courseId
+        && incoming().lessonId == existing().lessonId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['timestampSec', 'text', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isActiveAccount() && isValidId(userId) && isValidId(noteId) && request.auth.uid == userId;
+    }
+
+    // Courses Catalog (public metadata ONLY) + split subcollections
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && (
+        isAdmin()
+        || isCourseOwnerData(existing())
+        || (resource != null && existing().isPublished == true)
+      );
+      allow list: if isAdmin()
+        || isCourseOwnerData(existing())
+        || existing().isPublished == true;
+      allow create: if isCourseInstructor()
+        && isValidId(courseId)
+        && isValidPublicCourse(incoming(), courseId)
+        && (isAdmin() || incoming().instructorId == request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isCourseInstructor()
+        && isValidId(courseId)
+        && isValidPublicCourse(incoming(), courseId)
+        && (isAdmin() || isCourseOwnerData(existing()))
+        && incoming().courseId == existing().courseId
+        && incoming().instructorId == existing().instructorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'description', 'category', 'levelBadge',
+          'thumbnailUrl', 'instructorName', 'lessonsCount', 'totalDurationSec',
+          'isPublished', 'isFree', 'updatedAt'
+        ])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(courseId) && (isAdmin() || isCourseOwnerData(existing()));
+
+      // Public lesson outline (zero video URLs or stream paths)
+      match /lessons/{lessonId} {
+        allow get: if isValidId(courseId) && isValidId(lessonId)
+          && exists(/databases/$(database)/documents/courses/$(courseId))
+          && (
+            isAdmin()
+            || isCourseOwnerById(courseId)
+            || get(/databases/$(database)/documents/courses/$(courseId)).data.isPublished == true
+          );
+        allow list: if isValidId(courseId)
+          && exists(/databases/$(database)/documents/courses/$(courseId))
+          && (
+            isAdmin()
+            || isCourseOwnerById(courseId)
+            || get(/databases/$(database)/documents/courses/$(courseId)).data.isPublished == true
+          );
+        allow create: if isValidId(courseId) && isValidId(lessonId)
+          && (isAdmin() || isCourseOwnerById(courseId))
+          && isValidPublicLesson(incoming(), courseId, lessonId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(courseId) && isValidId(lessonId)
+          && (isAdmin() || isCourseOwnerById(courseId))
+          && isValidPublicLesson(incoming(), courseId, lessonId)
+          && incoming().lessonId == existing().lessonId
+          && incoming().courseId == existing().courseId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'sectionId', 'sectionTitle', 'title', 'description',
+            'order', 'durationSec', 'isFreePreview', 'locked', 'updatedAt'
+          ])
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(courseId) && isValidId(lessonId)
+          && (isAdmin() || isCourseOwnerById(courseId));
+      }
+
+      // Paid/Protected lesson media (videoUrl, signedEndpoint, hlsPath)
+      // Strict server-side gate: auth + active unexpired subscription OR course owner OR admin,
+      // plus `get`-only access for signed-in users on published free courses or free preview lessons.
+      // `list` remains strictly restricted to admin/owner to prevent bulk URL scraping.
+      match /lessons_private/{lessonId} {
+        allow get: if isValidId(courseId) && isValidId(lessonId) && (
+          canAccessPaidCourseContent(courseId)
+          || (isSignedIn() && isActiveAccount() && isFreePublishedLesson(courseId, lessonId))
+        );
+        allow list: if isValidId(courseId)
+          && (isAdmin() || isCourseOwnerById(courseId));
+        allow create: if isValidId(courseId) && isValidId(lessonId)
+          && (isAdmin() || isCourseOwnerById(courseId))
+          && isValidPrivateLessonMedia(incoming(), courseId, lessonId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(courseId) && isValidId(lessonId)
+          && (isAdmin() || isCourseOwnerById(courseId))
+          && isValidPrivateLessonMedia(incoming(), courseId, lessonId)
+          && incoming().lessonId == existing().lessonId
+          && incoming().courseId == existing().courseId
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'videoUrl', 'signedEndpoint', 'hlsPath', 'updatedAt'
+          ])
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(courseId) && isValidId(lessonId)
+          && (isAdmin() || isCourseOwnerById(courseId));
+      }
+
+      // Course comments / Q&A (anti-spam bounded, author-scoped, banned_authors enforced)
+      match /comments/{commentId} {
+        allow get: if isValidId(courseId) && isValidId(commentId) && (
+          isAdmin()
+          || isCourseOwnerById(courseId)
+          || canAccessPaidCourseContent(courseId)
+        );
+        allow list: if isValidId(courseId) && (
+          isAdmin()
+          || isCourseOwnerById(courseId)
+          || canAccessPaidCourseContent(courseId)
+        );
+        allow create: if isActiveAccount()
+          && isValidId(courseId)
+          && isValidId(commentId)
+          && canAccessPaidCourseContent(courseId)
+          && !exists(/databases/$(database)/documents/banned_authors/$(request.auth.uid))
+          && isValidCourseComment(incoming(), courseId, commentId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isActiveAccount()
+          && isValidId(courseId)
+          && isValidId(commentId)
+          && request.auth.uid == existing().authorId
+          && !exists(/databases/$(database)/documents/banned_authors/$(request.auth.uid))
+          && isValidCourseComment(incoming(), courseId, commentId)
+          && incoming().commentId == existing().commentId
+          && incoming().courseId == existing().courseId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'updatedAt'])
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(courseId) && isValidId(commentId) && (
+          isAdmin()
+          || isCourseOwnerById(courseId)
+          || (isActiveAccount() && request.auth.uid == existing().authorId)
+        );
+      }
+
+      // Private student <-> instructor messages (strictly isolated per studentId)
+      match /threads/{studentId}/messages/{messageId} {
+        allow get: if isValidId(courseId) && isValidId(studentId) && isValidId(messageId) && (
+          isAdmin()
+          || isCourseOwnerById(courseId)
+          || (isActiveAccount() && request.auth.uid == studentId)
+        );
+        allow list: if isValidId(courseId) && isValidId(studentId) && (
+          isAdmin()
+          || isCourseOwnerById(courseId)
+          || (isActiveAccount() && request.auth.uid == studentId)
+        );
+        allow create: if isActiveAccount()
+          && isValidId(courseId)
+          && isValidId(studentId)
+          && isValidId(messageId)
+          && isValidCourseMessage(incoming(), courseId, studentId, messageId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            (
+              request.auth.uid == studentId
+              && incoming().senderRole == 'student'
+              && !exists(/databases/$(database)/documents/banned_authors/$(request.auth.uid))
+              && canAccessPaidCourseContent(courseId)
+            )
+            ||
+            (
+              (isAdmin() || isCourseOwnerById(courseId))
+              && incoming().senderRole == 'instructor'
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidId(courseId) && isValidId(studentId) && isValidId(messageId)
+          && (isAdmin() || isCourseOwnerById(courseId));
       }
     }
   }

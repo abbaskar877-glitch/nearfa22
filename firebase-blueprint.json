@@ -1198,6 +1198,155 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatedBy", "updatedAt"]
+    },
+    "CourseInstructor": {
+      "title": "CourseInstructor",
+      "description": "Server-verified instructor UID registry managed exclusively by the primary developer admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "addedBy", "createdAt"]
+    },
+    "CourseSubscription": {
+      "title": "CourseSubscription",
+      "description": "Per-course active subscription record (client read-only, writable exclusively by primary admin/server).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plan": { "type": "string", "enum": ["single", "bundle", "lifetime"] },
+        "status": { "type": "string", "enum": ["active", "expired", "revoked"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "note": { "type": "string", "maxLength": 200 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "courseId", "plan", "status", "expiresAt", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "CourseProgress": {
+      "title": "CourseProgress",
+      "description": "Owner-only course completion and bounded playback progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completedLessonIds": { "type": "array", "description": "Up to 300 completed lesson IDs." },
+        "lastLessonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonPositions": { "type": "object", "description": "Bounded map (max 300 keys) of playback timestamps." },
+        "percent": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "courseId", "completedLessonIds", "percent", "updatedAt"]
+    },
+    "CourseNote": {
+      "title": "CourseNote",
+      "description": "Owner-only timestamped lesson note with strict text length limit.",
+      "type": "object",
+      "properties": {
+        "noteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestampSec": { "type": "number" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["noteId", "userId", "courseId", "lessonId", "timestampSec", "text", "createdAt", "updatedAt"]
+    },
+    "PublicCourse": {
+      "title": "PublicCourse",
+      "description": "Public course metadata only (explicitly excludes videoUrl, signedEndpoint, hlsPath).",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 220 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "levelBadge": { "type": "string", "maxLength": 40 },
+        "thumbnailUrl": { "type": "string", "minLength": 10, "maxLength": 1024, "pattern": "^https://[^\\s]+$" },
+        "instructorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "instructorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lessonsCount": { "type": "integer" },
+        "totalDurationSec": { "type": "integer" },
+        "isPublished": { "type": "boolean" },
+        "isFree": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "title", "description", "instructorId", "instructorName", "lessonsCount", "isPublished", "createdAt", "updatedAt"]
+    },
+    "PublicLesson": {
+      "title": "PublicLesson",
+      "description": "Public lesson outline without any stream URLs.",
+      "type": "object",
+      "properties": {
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sectionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sectionTitle": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "order": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "isFreePreview": { "type": "boolean" },
+        "locked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lessonId", "courseId", "title", "order", "durationSec", "isFreePreview", "createdAt", "updatedAt"]
+    },
+    "PrivateLessonMedia": {
+      "title": "PrivateLessonMedia",
+      "description": "Protected lesson playback endpoints gated by active subscription, free/preview get-only rule, course ownership, or admin.",
+      "type": "object",
+      "properties": {
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoUrl": { "type": "string", "minLength": 10, "maxLength": 1024, "pattern": "^https://[^\\s]+$" },
+        "signedEndpoint": { "type": "string", "minLength": 10, "maxLength": 1024, "pattern": "^https://[^\\s]+$" },
+        "hlsPath": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[a-zA-Z0-9/_\\-.?=&]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lessonId", "courseId", "updatedAt"]
+    },
+    "CourseComment": {
+      "title": "CourseComment",
+      "description": "Bounded course Q&A comment posted by an authorized learner or instructor.",
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lessonId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["commentId", "courseId", "authorId", "authorName", "body", "createdAt", "updatedAt"]
+    },
+    "CourseMessage": {
+      "title": "CourseMessage",
+      "description": "Private student-to-instructor course thread message isolated per studentId.",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderRole": { "type": "string", "enum": ["student", "instructor"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["messageId", "courseId", "studentId", "senderId", "senderRole", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -1320,6 +1469,42 @@
     "/app_config/{docId}": {
       "schema": { "$ref": "#/entities/AppConfig" },
       "description": "Publicly readable global app configs ('nir_pass', 'daily_missions', and 'sync_signals') writable exclusively by the primary developer admin."
+    },
+    "/instructors/{userId}": {
+      "schema": { "$ref": "#/entities/CourseInstructor" },
+      "description": "Server-verified instructor UID registry managed exclusively by the primary developer admin."
+    },
+    "/users/{userId}/course_subscriptions/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseSubscription" },
+      "description": "Per-user active course subscription status (client read-only, writable exclusively by primary admin/server)."
+    },
+    "/users/{userId}/course_progress/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseProgress" },
+      "description": "Owner-only course watch progress and completed lessons (bounded arrays and maps)."
+    },
+    "/users/{userId}/course_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/CourseNote" },
+      "description": "Owner-only timestamped lesson notes capped at 600 characters."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/PublicCourse" },
+      "description": "Public course metadata only (explicitly excludes videoUrl, signedEndpoint, and hlsPath)."
+    },
+    "/courses/{courseId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/PublicLesson" },
+      "description": "Public lesson outline without any stream URLs or storage keys."
+    },
+    "/courses/{courseId}/lessons_private/{lessonId}": {
+      "schema": { "$ref": "#/entities/PrivateLessonMedia" },
+      "description": "Protected lesson media gated by active subscription, admin/owner role, or get-only access for signed-in users on published free courses/preview lessons."
+    },
+    "/courses/{courseId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CourseComment" },
+      "description": "Course Q&A comments with author binding, ban checks, and strict length bounds."
+    },
+    "/courses/{courseId}/threads/{studentId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CourseMessage" },
+      "description": "Private student-to-instructor course messages strictly isolated per studentId."
     }
   }
 }

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { recordSecurityEvent } from "./securityAudit.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../data");
@@ -276,10 +277,29 @@ export function recordLeaderboardHeartbeat(params: {
   const bucket = ensureBucket(safeKey);
   const existing = bucket[rawUid];
 
+  const nowMs = Date.now();
   const rawDelta = Number(params.deltaSeconds);
-  const delta = Number.isFinite(rawDelta)
+  let delta = Number.isFinite(rawDelta)
     ? Math.max(0, Math.min(600, Math.floor(rawDelta)))
     : 0;
+
+  if (existing && typeof existing.updatedAtMs === "number" && existing.updatedAtMs > 0 && delta > 0) {
+    const elapsedSec = Math.max(0, Math.floor((nowMs - existing.updatedAtMs) / 1000));
+    const maxAllowedDelta = Math.min(600, elapsedSec + 20);
+    if (delta > maxAllowedDelta) {
+      recordSecurityEvent(
+        {
+          type: "LEADERBOARD_ANOMALY_CLAMPED",
+          severity: "medium",
+          uid: rawUid,
+          path: "/api/leaderboard/heartbeat",
+          detail: `clamped-delta:${delta}->${maxAllowedDelta}:elapsed=${elapsedSec}s`,
+        },
+        { throttleKey: `lb-clamp:${rawUid}`, throttleMs: 30_000 },
+      );
+      delta = maxAllowedDelta;
+    }
+  }
 
   const displayName =
     sanitizeDisplayName(params.displayName) || existing?.displayName || "متعلّم nearfa";
@@ -399,3 +419,37 @@ export function listRecentLeaderboardUsers(): ServerLeaderboardRecord[] {
   }
   return Array.from(byUid.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs);
 }
+
+/**
+ * Computes consecutive active study days (>= 60 seconds recorded on the server)
+ * strictly from server-side leaderboard history so streak event claims cannot be spoofed.
+ */
+export function getUserServerStudyStreakDays(userId: string): number {
+  const cleanId = userId.trim();
+  if (!USER_ID_PATTERN.test(cleanId) || cleanId === "guest") return 0;
+
+  const activeDates = new Set<string>();
+  for (const [dateKey, bucket] of Object.entries(state.days)) {
+    const rec = bucket?.[cleanId];
+    if (rec && rec.activeSeconds >= 60) {
+      activeDates.add(dateKey);
+    }
+  }
+  if (activeDates.size === 0) return 0;
+
+  const cursor = new Date(`${getTodayDateKeyServer()}T00:00:00.000Z`);
+  let streak = 0;
+  // Allow starting from today or yesterday so learners before today's session retain their active streak
+  const todayStr = cursor.toISOString().slice(0, 10);
+  if (!activeDates.has(todayStr)) {
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  while (streak < 365) {
+    const key = cursor.toISOString().slice(0, 10);
+    if (!activeDates.has(key)) break;
+    streak += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return streak;
+}
+

@@ -660,6 +660,23 @@ export async function safeExternalFetch(
  * 3. Express Hardening Middlewares, Prototype Pollution & Rate Limiting
  * ========================================================================= */
 
+const CSP_FRAME_ANCESTORS =
+  "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com";
+
+const CSP_FULL_DIRECTIVES = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "script-src 'self' 'unsafe-inline' https://www.google.com https://www.gstatic.com https://apis.google.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https://*.r2.dev https://*.r2.cloudflarestorage.com https://*.backblazeb2.com https://*.b-cdn.net https://*.cloudfront.net https://commondatastorage.googleapis.com https://storage.googleapis.com",
+  "connect-src 'self' wss: https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.google.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://content-firebaseappcheck.googleapis.com",
+  "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com https://www.google.com",
+  CSP_FRAME_ANCESTORS,
+].join("; ");
+
 export function securityHeadersMiddleware(
   _req: Request,
   res: Response,
@@ -674,10 +691,14 @@ export function securityHeadersMiddleware(
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   // Permit running inside Google AI Studio preview iframe (NEVER set X-Frame-Options!)
-  res.setHeader(
-    "Content-Security-Policy",
-    "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com;",
-  );
+  const reportOnly = String(process.env.CSP_REPORT_ONLY ?? "true").trim().toLowerCase() !== "false";
+  if (reportOnly) {
+    // frame-ancestors is ignored inside Report-Only, so keep it enforced while monitoring full CSP.
+    res.setHeader("Content-Security-Policy", `${CSP_FRAME_ANCESTORS};`);
+    res.setHeader("Content-Security-Policy-Report-Only", `${CSP_FULL_DIRECTIVES};`);
+  } else {
+    res.setHeader("Content-Security-Policy", `${CSP_FULL_DIRECTIVES};`);
+  }
   next();
 }
 
@@ -886,3 +907,307 @@ export function isAllowedWsOrigin(req: IncomingMessage): boolean {
   });
   return false;
 }
+
+const SENSITIVE_API_PREFIXES = [
+  "/api/admin",
+  "/api/courses",
+  "/api/subscriptions",
+  "/api/presence",
+  "/api/progress",
+  "/api/leaderboard",
+  "/api/auth",
+  "/api/support",
+  "/api/dev-gifts",
+  "/api/events",
+  "/api/translate-media/jobs",
+  "/api/community-stories",
+] as const;
+
+export function isSensitiveApiPath(pathname: string, method: string): boolean {
+  const upperMethod = method.toUpperCase();
+  if (upperMethod !== "GET" && upperMethod !== "HEAD" && upperMethod !== "OPTIONS") {
+    return true;
+  }
+  const cleanPath = (pathname || "").split("?")[0].toLowerCase();
+  return SENSITIVE_API_PREFIXES.some(
+    (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`),
+  );
+}
+
+function parseAllowedOriginEntry(rawEntry: string): {
+  exactOrigin?: string;
+  exactHost?: string;
+  hostSuffix?: string;
+} | null {
+  const clean = rawEntry.trim().toLowerCase();
+  if (!clean || clean === "*") return null;
+
+  if (clean.startsWith("http://") || clean.startsWith("https://")) {
+    try {
+      const u = new URL(clean);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+      return { exactOrigin: u.origin.toLowerCase() };
+    } catch {
+      return null;
+    }
+  }
+
+  const normalized = clean.replace(/\/.*$/, "");
+  if (normalized.startsWith(".")) {
+    if (/^\.[a-z0-9.-]+$/.test(normalized) && normalized.length > 2) {
+      return { hostSuffix: normalized };
+    }
+    return null;
+  }
+  if (/^[a-z0-9.-]+(?::\d{1,5})?$/.test(normalized)) {
+    return { exactHost: normalized };
+  }
+  return null;
+}
+
+/**
+ * Strict CORS origin evaluator driven by ALLOWED_ORIGINS env var, same-origin host,
+ * APP_URL, and localhost/127.0.0.1 in non-production development only.
+ * Never returns a wildcard match.
+ */
+export function evaluateApiCorsOrigin(
+  rawOrigin: string | undefined,
+  requestHost?: string,
+  extraEnvVarNames: readonly string[] = [],
+): { allowed: true; matchedOrigin?: string } | { allowed: false; reason: string } {
+  if (!rawOrigin) {
+    return { allowed: true };
+  }
+  const trimmed = rawOrigin.trim();
+  if (!trimmed || trimmed === "null") {
+    return { allowed: false, reason: "null-or-empty-origin" };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { allowed: false, reason: "malformed-origin" };
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { allowed: false, reason: "unsupported-scheme" };
+  }
+
+  const originLower = parsed.origin.toLowerCase();
+  const originHost = parsed.host.toLowerCase();
+  const originHostname = parsed.hostname.toLowerCase();
+
+  // 1. Same-origin match against request Host header
+  if (requestHost) {
+    const cleanReqHost = requestHost.trim().toLowerCase();
+    const cleanReqHostname = cleanReqHost.split(":")[0];
+    if (cleanReqHost && (originHost === cleanReqHost || originHostname === cleanReqHostname)) {
+      return { allowed: true, matchedOrigin: parsed.origin };
+    }
+  }
+
+  // 2. APP_URL match (Cloud Run / configured public service URL)
+  const appUrlRaw = process.env.APP_URL?.trim();
+  if (appUrlRaw) {
+    try {
+      const appUrl = new URL(appUrlRaw);
+      if (appUrl.origin.toLowerCase() === originLower || appUrl.host.toLowerCase() === originHost) {
+        return { allowed: true, matchedOrigin: parsed.origin };
+      }
+    } catch {
+      // ignore invalid APP_URL
+    }
+  }
+
+  // 3. Explicit allowlist from ALLOWED_ORIGINS (and optional route-specific env vars)
+  const envRawParts = [String(process.env.ALLOWED_ORIGINS || "")];
+  for (const name of extraEnvVarNames) {
+    envRawParts.push(String(process.env[name] || ""));
+  }
+  for (const chunk of envRawParts) {
+    if (!chunk.trim()) continue;
+    for (const rawEntry of chunk.split(",")) {
+      const rule = parseAllowedOriginEntry(rawEntry);
+      if (!rule) continue;
+      if (rule.exactOrigin && originLower === rule.exactOrigin) {
+        return { allowed: true, matchedOrigin: parsed.origin };
+      }
+      if (rule.exactHost && (originHost === rule.exactHost || originHostname === rule.exactHost)) {
+        return { allowed: true, matchedOrigin: parsed.origin };
+      }
+      if (rule.hostSuffix && originHostname.endsWith(rule.hostSuffix) && originHostname.length > rule.hostSuffix.length) {
+        return { allowed: true, matchedOrigin: parsed.origin };
+      }
+    }
+  }
+
+  // 4. Local development origins only when NODE_ENV !== "production"
+  if (process.env.NODE_ENV !== "production") {
+    if (
+      originHostname === "localhost" ||
+      originHostname === "127.0.0.1" ||
+      originHostname === "aistudio.google.com"
+    ) {
+      return { allowed: true, matchedOrigin: parsed.origin };
+    }
+  }
+
+  return { allowed: false, reason: originHost };
+}
+
+interface AppCheckJwkEntry {
+  kid?: string;
+  kty?: string;
+  alg?: string;
+  n?: string;
+  e?: string;
+}
+
+let cachedAppCheckJwks: { keys: AppCheckJwkEntry[]; fetchedAt: number } | null = null;
+const APP_CHECK_JWKS_URL = "https://firebaseappcheck.googleapis.com/v1/jwks";
+const APP_CHECK_JWKS_TTL_MS = 6 * 60 * 60_000;
+
+async function getAppCheckJwks(forceRefresh = false): Promise<AppCheckJwkEntry[]> {
+  const now = Date.now();
+  if (!forceRefresh && cachedAppCheckJwks && now - cachedAppCheckJwks.fetchedAt < APP_CHECK_JWKS_TTL_MS) {
+    return cachedAppCheckJwks.keys;
+  }
+  const res = await fetch(APP_CHECK_JWKS_URL, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) {
+    throw new Error(`app-check-jwks-http-${res.status}`);
+  }
+  const data = (await res.json()) as { keys?: AppCheckJwkEntry[] };
+  const keys = Array.isArray(data.keys) ? data.keys : [];
+  cachedAppCheckJwks = { keys, fetchedAt: now };
+  return keys;
+}
+
+export async function verifyFirebaseAppCheckToken(token: string): Promise<boolean> {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  const [headerB64, payloadB64, sigB64] = parts;
+  if (!headerB64 || !payloadB64 || !sigB64) return false;
+
+  try {
+    const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8")) as {
+      alg?: string;
+      kid?: string;
+    };
+    if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+      return false;
+    }
+
+    let jwks = await getAppCheckJwks(false);
+    let jwk = jwks.find((k) => k.kid === header.kid && k.kty === "RSA");
+    if (!jwk) {
+      jwks = await getAppCheckJwks(true);
+      jwk = jwks.find((k) => k.kid === header.kid && k.kty === "RSA");
+    }
+    if (!jwk || !jwk.n || !jwk.e) return false;
+
+    const publicKey = crypto.createPublicKey({
+      key: { kty: "RSA", n: jwk.n, e: jwk.e },
+      format: "jwk",
+    });
+    const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "utf8");
+    const signature = Buffer.from(sigB64, "base64url");
+    if (!crypto.verify("RSA-SHA256", signingInput, publicKey, signature)) {
+      return false;
+    }
+
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
+      iss?: string;
+      aud?: string | string[];
+      exp?: number;
+      nbf?: number;
+    };
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== "number" || payload.exp <= nowSec) return false;
+    if (typeof payload.nbf === "number" && payload.nbf > nowSec + 30) return false;
+    if (
+      typeof payload.iss !== "string" ||
+      !payload.iss.startsWith("https://firebaseappcheck.googleapis.com/")
+    ) {
+      return false;
+    }
+
+    const expectedProjNum = process.env.FIREBASE_PROJECT_NUMBER?.trim();
+    const expectedProjId =
+      process.env.FIREBASE_PROJECT_ID?.trim() || process.env.VITE_FIREBASE_PROJECT_ID?.trim();
+    if (expectedProjNum || expectedProjId) {
+      const audList = Array.isArray(payload.aud)
+        ? payload.aud
+        : typeof payload.aud === "string"
+          ? [payload.aud]
+          : [];
+      const matchesProject = audList.some(
+        (aud) =>
+          (expectedProjNum && aud === `projects/${expectedProjNum}`) ||
+          (expectedProjId && aud === `projects/${expectedProjId}`),
+      );
+      if (!matchesProject) return false;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Optional Firebase App Check enforcement middleware.
+ * Disabled by default (APP_CHECK_ENFORCE=false) so existing preview/dev flows keep working
+ * until a reCAPTCHA Enterprise site key is configured.
+ */
+export function createAppCheckMiddleware() {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const enforce = String(process.env.APP_CHECK_ENFORCE ?? "false").trim().toLowerCase() === "true";
+    if (!enforce) {
+      next();
+      return;
+    }
+
+    const token = req.header("x-firebase-appcheck")?.trim() || "";
+    if (!token) {
+      recordSecurityEvent(
+        {
+          type: "APP_CHECK_DENIED",
+          severity: "medium",
+          ip: getClientIpAddress(req),
+          path: req.path,
+          detail: "missing-appcheck-header",
+        },
+        { throttleKey: `appcheck:${getClientIpAddress(req)}`, throttleMs: 15_000 },
+      );
+      res.status(401).json({
+        code: "APP_CHECK_REQUIRED",
+        error: "تعذّر التحقق من سلامة التطبيق (App Check).",
+      });
+      return;
+    }
+
+    const ok = await verifyFirebaseAppCheckToken(token);
+    if (!ok) {
+      recordSecurityEvent(
+        {
+          type: "APP_CHECK_DENIED",
+          severity: "high",
+          ip: getClientIpAddress(req),
+          path: req.path,
+          detail: "invalid-appcheck-token",
+        },
+        { throttleKey: `appcheck-bad:${getClientIpAddress(req)}`, throttleMs: 15_000 },
+      );
+      res.status(401).json({
+        code: "APP_CHECK_INVALID",
+        error: "رمز التحقق من التطبيق غير صالح أو منتهي الصلاحية.",
+      });
+      return;
+    }
+
+    next();
+  };
+}
+
+

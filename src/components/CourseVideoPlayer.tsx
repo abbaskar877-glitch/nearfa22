@@ -14,6 +14,11 @@ import {
   Wrench,
 } from "lucide-react";
 import { formatVideoTimestamp } from "../lib/coursesStore";
+import { sanitizeCoverAssetUrl, validateSafeMediaUrl } from "../lib/coursesSecurity";
+import {
+  isAllowedEmbedOrigin,
+  PLAYBACK_REFRESH_BUFFER_MS,
+} from "../lib/videoSecurity";
 import { cn } from "../lib/utils";
 
 const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2] as const;
@@ -36,12 +41,82 @@ export interface CourseVideoPlayerProps {
   pauseRequest?: number | null;
   resumeRequest?: number | null;
   watermarkText?: string;
+  playbackExpiresAtMs?: number | null;
+  isResolvingSource?: boolean;
+  externalError?: string | null;
+  onRequestTokenRefresh?: () => void;
   onCheckpointHit?: (sec: number) => void;
   onTimeChange?: (positionSec: number) => void;
   onProgressSave?: (positionSec: number, durationSec: number) => void;
   onEnded?: () => void;
   onEditUrl?: () => void;
 }
+
+function nextWatermarkSpot(): { x: number; y: number } {
+  // Offsets are % of the safe inset box (kept clear of edges and bottom control dock)
+  return {
+    x: 4 + Math.floor(Math.random() * 54),
+    y: 4 + Math.floor(Math.random() * 72),
+  };
+}
+
+/**
+ * Isolated GPU-composited watermark overlay so periodic repositioning
+ * never triggers re-renders on the <video> element or controls dock.
+ */
+const DynamicWatermarkOverlay = ({ text }: { text: string }) => {
+  const [spot, setSpot] = useState<{ x: number; y: number }>(() => nextWatermarkSpot());
+
+  useEffect(() => {
+    let timerId: number | null = null;
+    let cancelled = false;
+
+    const scheduleNextMove = () => {
+      // Calm random interval between 15 and 30 seconds
+      const delayMs = 15_000 + Math.floor(Math.random() * 15_001);
+      timerId = window.setTimeout(() => {
+        if (cancelled) return;
+        setSpot((prev) => {
+          let next = nextWatermarkSpot();
+          // Ensure noticeable gentle drift instead of landing on the same spot
+          if (Math.abs(next.x - prev.x) < 12 && Math.abs(next.y - prev.y) < 12) {
+            next = {
+              x: (prev.x + 28) % 58,
+              y: (prev.y + 34) % 72,
+            };
+          }
+          return next;
+        });
+        scheduleNextMove();
+      }, delayMs);
+    };
+
+    scheduleNextMove();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, []);
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-4 top-10 bottom-16 z-10 select-none overflow-hidden"
+    >
+      <div
+        className="size-full will-change-transform transition-transform duration-1000 ease-out"
+        style={{ transform: `translate3d(${spot.x}%, ${spot.y}%, 0)` }}
+      >
+        <span
+          dir="ltr"
+          className="inline-block max-w-[180px] truncate rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tracking-wider text-white/30 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] sm:max-w-[240px] sm:text-[10.5px]"
+        >
+          {text}
+        </span>
+      </div>
+    </div>
+  );
+};
 
 function isLikelyHlsUrl(url: string): boolean {
   return /\.m3u8(\?|#|$)/i.test(url.trim());
@@ -52,8 +127,9 @@ function validatePlayableUrl(url: string): string | null {
   if (!clean) {
     return "لم يُضَف رابط فيديو لهذا الدرس بعد.";
   }
-  if (!/^(https?:\/\/|\/|blob:)/i.test(clean)) {
-    return "صيغة الرابط غير صالحة — يجب أن يبدأ بـ https:// أو http://.";
+  const check = validateSafeMediaUrl(clean);
+  if (!check.ok) {
+    return check.error;
   }
   return null;
 }
@@ -69,12 +145,17 @@ export function CourseVideoPlayer({
   pauseRequest = null,
   resumeRequest = null,
   watermarkText,
+  playbackExpiresAtMs = null,
+  isResolvingSource = false,
+  externalError = null,
+  onRequestTokenRefresh,
   onCheckpointHit,
   onTimeChange,
   onProgressSave,
   onEnded,
   onEditUrl,
 }: CourseVideoPlayerProps) {
+  const [embedAllowed] = useState<boolean>(() => isAllowedEmbedOrigin());
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<{ destroy: () => void } | null>(null);
@@ -107,6 +188,8 @@ export function CourseVideoPlayer({
   blockedMaxSecRef.current = blockedMaxSec;
   const onCheckpointHitRef = useRef(onCheckpointHit);
   onCheckpointHitRef.current = onCheckpointHit;
+  const onRequestTokenRefreshRef = useRef(onRequestTokenRefresh);
+  onRequestTokenRefreshRef.current = onRequestTokenRefresh;
 
   const flushSavedPosition = useCallback((video: HTMLVideoElement | null) => {
     if (!video) return;
@@ -192,6 +275,19 @@ export function CourseVideoPlayer({
     }
   }, [resumeRequest]);
 
+  // Silently schedule playback token renewal before expiry
+  useEffect(() => {
+    if (!embedAllowed || !playbackExpiresAtMs || !onRequestTokenRefreshRef.current) return;
+    const msUntilRefresh = Math.max(
+      5_000,
+      playbackExpiresAtMs - Date.now() - PLAYBACK_REFRESH_BUFFER_MS,
+    );
+    const timer = window.setTimeout(() => {
+      onRequestTokenRefreshRef.current?.();
+    }, msUntilRefresh);
+    return () => window.clearTimeout(timer);
+  }, [embedAllowed, playbackExpiresAtMs]);
+
   useEffect(() => {
     const video = videoRef.current;
     const cleanSrc = src.trim();
@@ -210,6 +306,24 @@ export function CourseVideoPlayer({
     setBufferedPct(0);
     setControlsVisible(true);
     setResumeBanner(null);
+
+    if (!embedAllowed) {
+      setBuffering(false);
+      setErrorMsg("لا يُسمح بتضمين هذا المشغّل أو تشغيله داخل نطاق خارجي غير معتمد.");
+      return;
+    }
+
+    if (externalError) {
+      setBuffering(false);
+      setErrorMsg(externalError);
+      return;
+    }
+
+    if (isResolvingSource) {
+      setErrorMsg(null);
+      setBuffering(true);
+      return;
+    }
 
     const urlIssue = validatePlayableUrl(cleanSrc);
     if (urlIssue) {
@@ -250,7 +364,7 @@ export function CourseVideoPlayer({
               if (data.fatal && !cancelled) {
                 setBuffering(false);
                 setErrorMsg(
-                  "تعذّر بث ملف HLS (.m3u8) — تحقق من صلاحية الرابط ومن إعدادات CORS في Cloudflare R2 / Backblaze B2.",
+                  "تعذّر بث ملف الفيديو في الوقت الحالي — تحقق من صلاحية الرابط وحاول مجدداً.",
                 );
               }
             });
@@ -283,7 +397,7 @@ export function CourseVideoPlayer({
         window.clearTimeout(hideTimerRef.current);
       }
     };
-  }, [src, reloadNonce, flushSavedPosition]);
+  }, [src, reloadNonce, embedAllowed, externalError, isResolvingSource, flushSavedPosition]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -417,7 +531,7 @@ export function CourseVideoPlayer({
     setBuffering(false);
     setPlaying(false);
     setErrorMsg(
-      "تعذّر تشغيل الفيديو — قد يكون الرابط غير مباشر، أو محجوباً بسياسة CORS من خادم التخزين (Cloudflare R2 / Backblaze B2).",
+      "تعذّر تشغيل الفيديو — قد يكون الرابط غير متاح حالياً أو منتهي الصلاحية.",
     );
   };
 
@@ -428,6 +542,8 @@ export function CourseVideoPlayer({
     <div
       ref={containerRef}
       onMouseMove={scheduleHideControls}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
       className={cn(
         "group relative w-full overflow-hidden bg-[#16100C] select-none",
         isFullscreen
@@ -437,9 +553,14 @@ export function CourseVideoPlayer({
     >
       <video
         ref={videoRef}
-        poster={poster || undefined}
+        poster={poster ? sanitizeCoverAssetUrl(poster, "") || undefined : undefined}
         playsInline
         preload="metadata"
+        controlsList="nodownload noplaybackrate"
+        disablePictureInPicture
+        draggable={false}
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         aria-label={title}
         onClick={() => {
           if (controlsVisible && playing) {
@@ -529,15 +650,9 @@ export function CourseVideoPlayer({
         className="size-full object-contain"
       />
 
-      {/* Subtle Student Protection Watermark */}
-      {watermarkText && !errorMsg && (
-        <div
-          aria-hidden="true"
-          dir="ltr"
-          className="pointer-events-none absolute right-4 top-10 z-10 select-none rounded-md bg-black/25 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-white/45"
-        >
-          {watermarkText}
-        </div>
+      {/* Dynamic GPU-Composited Anti-Leak Watermark */}
+      {watermarkText && !errorMsg && embedAllowed && (
+        <DynamicWatermarkOverlay text={watermarkText} />
       )}
 
       {/* Ambient Title Overlay (shown cleanly when paused) */}
@@ -587,7 +702,10 @@ export function CourseVideoPlayer({
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
-              onClick={() => setReloadNonce((n) => n + 1)}
+              onClick={() => {
+                onRequestTokenRefreshRef.current?.();
+                setReloadNonce((n) => n + 1);
+              }}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#B86A3D] px-4 py-2 text-xs font-extrabold text-white transition active:scale-95"
             >
               <RefreshCw className="size-3.5" />

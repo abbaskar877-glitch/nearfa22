@@ -43,6 +43,7 @@ import {
   getPublicLeaderboardToday,
   getTodayDateKeyServer,
   getUserRecentStudyHistory,
+  getUserServerStudyStreakDays,
   getUserStudyRecord,
   listRecentLeaderboardUsers,
   recordLeaderboardHeartbeat,
@@ -220,8 +221,11 @@ import {
 } from "./server/broadcastsStore.ts";
 import {
   claimOrVerifyQuickSession,
+  createAppCheckMiddleware,
   createRateLimiter,
+  evaluateApiCorsOrigin,
   getClientIpAddress,
+  isSensitiveApiPath,
   listQuickCredentialUids,
   prototypePollutionGuardMiddleware,
   resolveVerifiedCaller,
@@ -229,7 +233,21 @@ import {
   securityHeadersMiddleware,
   SYNC_CODE_PATTERN,
 } from "./server/security.ts";
+import { createDailyQuotaMiddleware } from "./server/dailyQuotaStore.ts";
+import { validateUploadedFileSecurity } from "./server/uploadSecurity.ts";
+import {
+  isAllowedPlaybackRequestOrigin,
+  issueCoursePlaybackLease,
+  verifyCoursePlaybackToken,
+  verifyPlaybackVerifyKey,
+} from "./server/courseVideoSecurity.ts";
 import { listSecurityEvents, recordSecurityEvent } from "./server/securityAudit.ts";
+import {
+  createDataBackup,
+  listDataBackups,
+  startScheduledDataBackups,
+} from "./server/dataBackup.ts";
+import { runStartupSecurityCheck } from "./server/startupSecurityCheck.ts";
 import {
   getEmailAccountByUid,
   listEmailAccountsForAdmin,
@@ -791,21 +809,55 @@ async function startServer() {
   app.use(express.json({ limit: "15mb" }));
   app.use(prototypePollutionGuardMiddleware);
 
-  // Enable CORS across /api/* (including Bearer-authenticated auth, support, admin, and
-  // public localized content endpoints) so static hosts (e.g. GitHub Pages) can send/receive
-  // developer messages, load admin views, and fetch complete single-language story translations.
+  // Strict CORS allowlist across /api/* driven by ALLOWED_ORIGINS, APP_URL, same-origin host,
+  // and localhost/127.0.0.1 in development only. Never echoes "*" or grants credentials to unlisted origins.
   app.use((req, res, next) => {
     if (req.path.startsWith("/api/")) {
-      res.setHeader("Access-Control-Allow-Origin", "*");
-      res.setHeader(
-        "Access-Control-Allow-Methods",
-        "GET, HEAD, POST, PATCH, PUT, DELETE, OPTIONS",
-      );
-      res.setHeader(
-        "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, X-UI-Lang, X-Requested-With",
-      );
-      res.setHeader("Access-Control-Max-Age", "86400");
+      res.setHeader("Vary", "Origin");
+      const rawOrigin = req.header("origin");
+      const verdict = evaluateApiCorsOrigin(rawOrigin, req.header("host"));
+      const sensitive = isSensitiveApiPath(req.path, req.method);
+
+      if (!verdict.allowed) {
+        if (sensitive) {
+          recordSecurityEvent(
+            {
+              type: "CORS_ORIGIN_REJECTED",
+              severity: "medium",
+              ip: getClientIpAddress(req),
+              path: req.path,
+              detail: `blocked-origin:${verdict.reason}`,
+            },
+            { throttleKey: `cors:${getClientIpAddress(req)}:${verdict.reason}`, throttleMs: 10_000 },
+          );
+          res.status(403).json({
+            code: "FORBIDDEN_ORIGIN",
+            error: "النطاق غير مصرح له بالوصول إلى هذا المسار.",
+          });
+          return;
+        }
+        if (req.method === "OPTIONS") {
+          res.sendStatus(403);
+          return;
+        }
+        next();
+        return;
+      }
+
+      if (verdict.matchedOrigin) {
+        res.setHeader("Access-Control-Allow-Origin", verdict.matchedOrigin);
+        res.setHeader("Access-Control-Allow-Credentials", "true");
+        res.setHeader(
+          "Access-Control-Allow-Methods",
+          "GET, HEAD, POST, PATCH, PUT, DELETE, OPTIONS",
+        );
+        res.setHeader(
+          "Access-Control-Allow-Headers",
+          "Content-Type, Authorization, X-UI-Lang, X-Requested-With, X-Job-Token, X-Job-Tokens, X-Playback-Verify-Key, X-Firebase-AppCheck",
+        );
+        res.setHeader("Access-Control-Max-Age", "86400");
+      }
+
       if (req.method === "OPTIONS") {
         res.sendStatus(204);
         return;
@@ -844,6 +896,20 @@ async function startServer() {
     windowMs: 5 * 60_000,
     max: 180,
   });
+  const coursePlaybackLimiter = createRateLimiter({
+    name: "course-playback",
+    windowMs: 5 * 60_000,
+    max: 90,
+  });
+  const leaderboardLimiter = createRateLimiter({
+    name: "leaderboard",
+    windowMs: 60_000,
+    max: 15,
+  });
+  const appCheckMiddleware = createAppCheckMiddleware();
+  const dailyAiQuota = createDailyQuotaMiddleware("ai");
+  const dailyTtsQuota = createDailyQuotaMiddleware("tts");
+  const dailyTranslateQuota = createDailyQuotaMiddleware("translate");
 
   app.post("/api/auth/quick-session", quickSessionLimiter, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -4253,7 +4319,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ai/evaluate-reading", aiLimiter, async (req, res) => {
+  app.post("/api/ai/evaluate-reading", appCheckMiddleware, aiLimiter, dailyAiQuota, async (req, res) => {
     try {
       const uiLang =
         typeof req.body?.uiLang === "string" ? normalizeUiLang(req.body.uiLang) : getRequestUiLang(req);
@@ -4286,7 +4352,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/vision-vocab/analyze", aiLimiter, express.json({ limit: "6mb" }), async (req, res) => {
+  app.post("/api/vision-vocab/analyze", appCheckMiddleware, aiLimiter, dailyAiQuota, express.json({ limit: "6mb" }), async (req, res) => {
     try {
       const uiLang =
         typeof req.body?.uiLang === "string" ? normalizeUiLang(req.body.uiLang) : getRequestUiLang(req);
@@ -4321,7 +4387,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/sign-language/interpret", aiLimiter, express.json({ limit: "6mb" }), async (req, res) => {
+  app.post("/api/sign-language/interpret", appCheckMiddleware, aiLimiter, dailyAiQuota, express.json({ limit: "6mb" }), async (req, res) => {
     try {
       const result = await interpretCameraSign({
         imageBase64: typeof req.body?.imageBase64 === "string" ? req.body.imageBase64 : "",
@@ -4343,7 +4409,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ai/chat", aiLimiter, async (req, res) => {
+  app.post("/api/ai/chat", appCheckMiddleware, aiLimiter, dailyAiQuota, async (req, res) => {
     try {
       const uiLang =
         typeof req.body?.uiLang === "string" ? normalizeUiLang(req.body.uiLang) : getRequestUiLang(req);
@@ -4380,7 +4446,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ai/tts", ttsLimiter, async (req, res) => {
+  app.post("/api/ai/tts", appCheckMiddleware, ttsLimiter, dailyTtsQuota, async (req, res) => {
     const text = String(req.body?.text ?? "").trim();
     const lang = typeof req.body?.lang === "string" ? req.body.lang : undefined;
     const uiLang =
@@ -4414,7 +4480,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ai/dialogue/turn", aiLimiter, async (req, res) => {
+  app.post("/api/ai/dialogue/turn", appCheckMiddleware, aiLimiter, dailyAiQuota, async (req, res) => {
     try {
       const action = req.body?.action === "start" ? "start" : "reply";
       const uiLang = getRequestUiLang(req);
@@ -4459,7 +4525,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ni/chat-stream", aiLimiter, async (req, res) => {
+  app.post("/api/ni/chat-stream", appCheckMiddleware, aiLimiter, dailyAiQuota, async (req, res) => {
     let headersSent = false;
     const ensureSseHeaders = () => {
       if (headersSent) return;
@@ -4516,7 +4582,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ni/plan", aiLimiter, async (req, res) => {
+  app.post("/api/ni/plan", appCheckMiddleware, aiLimiter, dailyAiQuota, async (req, res) => {
     try {
       const result = await generateNiStudyPlan({
         level: typeof req.body?.level === "string" ? req.body.level : "مبتدئ",
@@ -4541,7 +4607,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ni/chat", aiLimiter, async (req, res) => {
+  app.post("/api/ni/chat", appCheckMiddleware, aiLimiter, dailyAiQuota, async (req, res) => {
     try {
       const result = await chatWithNi({
         message: typeof req.body?.message === "string" ? req.body.message : "",
@@ -4565,7 +4631,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/practice/recognize-handwriting", aiLimiter, async (req, res) => {
+  app.post("/api/practice/recognize-handwriting", appCheckMiddleware, aiLimiter, dailyAiQuota, async (req, res) => {
     try {
       const imageBase64 =
         typeof req.body?.imageBase64 === "string" ? req.body.imageBase64 : "";
@@ -4660,7 +4726,7 @@ async function startServer() {
       accountType: caller.uid.startsWith("u_") ? "quick" : "google",
       displayName: typeof body.displayName === "string" ? body.displayName : undefined,
       avatarUrl: typeof body.avatarUrl === "string" ? body.avatarUrl : undefined,
-      email: typeof body.email === "string" ? body.email : caller.email,
+      email: caller.email,
       countryCode: typeof body.countryCode === "string" ? body.countryCode : undefined,
       countryNameAr: typeof body.countryNameAr === "string" ? body.countryNameAr : undefined,
       city: typeof body.city === "string" ? body.city : undefined,
@@ -4783,7 +4849,7 @@ async function startServer() {
     res.json({ dateKey, entry });
   });
 
-  app.post("/api/leaderboard/heartbeat", async (req, res) => {
+  app.post("/api/leaderboard/heartbeat", leaderboardLimiter, async (req, res) => {
     const caller = await resolveVerifiedCaller(req);
     if (!caller.ok) {
       res.status(caller.status).json({ error: caller.error });
@@ -4811,7 +4877,7 @@ async function startServer() {
     res.json({ ok: true, entry: updated });
   });
 
-  app.post("/api/leaderboard/privacy", async (req, res) => {
+  app.post("/api/leaderboard/privacy", leaderboardLimiter, async (req, res) => {
     const caller = await resolveVerifiedCaller(req);
     if (!caller.ok) {
       res.status(caller.status).json({ error: caller.error });
@@ -5142,7 +5208,9 @@ async function startServer() {
 
   app.post(
     "/api/translate-media/file",
+    appCheckMiddleware,
     aiLimiter,
+    dailyTranslateQuota,
     express.raw({ type: "application/octet-stream", limit: "125mb" }),
     async (req, res) => {
       const useStream = String(req.query.stream ?? "") === "1";
@@ -5171,6 +5239,17 @@ async function startServer() {
         }
 
         const mimeType = req.header("x-mime-type") || "application/octet-stream";
+        const uploadCheck = validateUploadedFileSecurity({
+          fileName,
+          mimeType,
+          buffer,
+          ip: getClientIpAddress(req),
+          path: req.path,
+        });
+        if (!uploadCheck.ok) {
+          res.status(uploadCheck.status).json({ code: uploadCheck.code, error: uploadCheck.error });
+          return;
+        }
         const sourceLang = req.header("x-source-lang") || "auto";
         const targetLang = req.header("x-target-lang") || "ar";
         const rawPageStart = Number(req.header("x-page-start") ?? "");
@@ -5215,7 +5294,7 @@ async function startServer() {
     },
   );
 
-  app.post("/api/translate-media/text", aiLimiter, async (req, res) => {
+  app.post("/api/translate-media/text", appCheckMiddleware, aiLimiter, dailyTranslateQuota, async (req, res) => {
     const useStream = String(req.query.stream ?? "") === "1";
     const writeNdjson = (payload: Record<string, unknown>) => {
       if (!useStream || res.writableEnded) return;
@@ -5264,7 +5343,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/translate-media/url", aiLimiter, async (req, res) => {
+  app.post("/api/translate-media/url", appCheckMiddleware, aiLimiter, dailyTranslateQuota, async (req, res) => {
     const useStream = String(req.query.stream ?? "") === "1";
     const writeNdjson = (payload: Record<string, unknown>) => {
       if (!useStream || res.writableEnded) return;
@@ -5317,6 +5396,8 @@ async function startServer() {
   // Fast document page-count inspection (PDF / DOCX / TXT) before translation
   app.post(
     "/api/translate-media/inspect",
+    appCheckMiddleware,
+    aiLimiter,
     express.raw({ type: "application/octet-stream", limit: "25mb" }),
     async (req, res) => {
       try {
@@ -5333,6 +5414,17 @@ async function startServer() {
           fileName = rawFileName;
         }
         const mimeType = req.header("x-mime-type") || "application/octet-stream";
+        const uploadCheck = validateUploadedFileSecurity({
+          fileName,
+          mimeType,
+          buffer,
+          ip: getClientIpAddress(req),
+          path: req.path,
+        });
+        if (!uploadCheck.ok) {
+          res.status(uploadCheck.status).json({ code: uploadCheck.code, error: uploadCheck.error });
+          return;
+        }
         const info = await inspectUploadedDocument({
           buffer,
           fileName,
@@ -5346,15 +5438,22 @@ async function startServer() {
     },
   );
 
-  // Helper to resolve optional caller identity on public/token-protected job routes without blocking device-token jobs
-  async function resolveOptionalVerifiedUid(req: express.Request): Promise<string | undefined> {
-    if (!req.header("authorization")) return undefined;
+  // Helper to resolve optional caller identity on token-protected job routes.
+  // Guests without an Authorization header still proceed via per-job secret header tokens,
+  // while an invalid/forged Authorization header is explicitly rejected with 401.
+  async function resolveOptionalVerifiedUid(
+    req: express.Request,
+  ): Promise<{ ok: true; uid?: string } | { ok: false; status: number; error: string }> {
+    if (!req.header("authorization")) return { ok: true, uid: undefined };
     const caller = await resolveVerifiedCaller(req);
-    return caller.ok ? caller.uid : undefined;
+    if (!caller.ok) {
+      return { ok: false, status: caller.status, error: caller.error };
+    }
+    return { ok: true, uid: caller.uid };
   }
 
   // Background translation jobs API (chunked large uploads up to 1.5 GB + per-job authorization)
-  app.post("/api/translate-media/jobs/init", aiLimiter, async (req, res) => {
+  app.post("/api/translate-media/jobs/init", appCheckMiddleware, aiLimiter, dailyTranslateQuota, async (req, res) => {
     try {
       const body = (req.body ?? {}) as {
         fileName?: string;
@@ -5370,7 +5469,12 @@ async function startServer() {
       const rawEnd = Number(body.pageEnd);
       const pageStart = Number.isFinite(rawStart) && rawStart >= 1 ? Math.floor(rawStart) : undefined;
       const pageEnd = Number.isFinite(rawEnd) && rawEnd >= 1 ? Math.floor(rawEnd) : undefined;
-      const ownerUid = await resolveOptionalVerifiedUid(req);
+      const identity = await resolveOptionalVerifiedUid(req);
+      if (!identity.ok) {
+        res.status(identity.status).json({ error: identity.error });
+        return;
+      }
+      const ownerUid = identity.uid;
       const clientIp = getClientIpAddress(req);
       const snap = await initChunkedUploadJob({
         fileName: typeof body.fileName === "string" ? body.fileName : "file",
@@ -5394,11 +5498,17 @@ async function startServer() {
 
   app.post(
     "/api/translate-media/jobs/:id/chunk",
+    aiLimiter,
     express.raw({ type: "application/octet-stream", limit: "25mb" }),
     async (req, res) => {
       try {
         const jobId = String(req.params.id);
-        const verifiedUid = await resolveOptionalVerifiedUid(req);
+        const identity = await resolveOptionalVerifiedUid(req);
+        if (!identity.ok) {
+          res.status(identity.status).json({ error: identity.error });
+          return;
+        }
+        const verifiedUid = identity.uid;
         const auth = authorizeTranslateJobAccess(jobId, {
           verifiedUid,
           jobToken: req.header("x-job-token") || undefined,
@@ -5409,7 +5519,7 @@ async function startServer() {
             severity: "medium",
             ip: getClientIpAddress(req),
             uid: verifiedUid,
-            path: req.originalUrl,
+            path: req.path,
           });
           res.status(auth.status).json({ error: auth.error });
           return;
@@ -5436,7 +5546,12 @@ async function startServer() {
   app.post("/api/translate-media/jobs/:id/start", aiLimiter, async (req, res) => {
     try {
       const jobId = String(req.params.id);
-      const verifiedUid = await resolveOptionalVerifiedUid(req);
+      const identity = await resolveOptionalVerifiedUid(req);
+      if (!identity.ok) {
+        res.status(identity.status).json({ error: identity.error });
+        return;
+      }
+      const verifiedUid = identity.uid;
       const auth = authorizeTranslateJobAccess(jobId, {
         verifiedUid,
         jobToken: req.header("x-job-token") || undefined,
@@ -5447,7 +5562,7 @@ async function startServer() {
           severity: "medium",
           ip: getClientIpAddress(req),
           uid: verifiedUid,
-          path: req.originalUrl,
+          path: req.path,
         });
         res.status(auth.status).json({ error: auth.error });
         return;
@@ -5466,7 +5581,12 @@ async function startServer() {
     express.raw({ type: "application/octet-stream", limit: "25mb" }),
     async (req, res) => {
       try {
-        const ownerUid = await resolveOptionalVerifiedUid(req);
+        const identity = await resolveOptionalVerifiedUid(req);
+        if (!identity.ok) {
+          res.status(identity.status).json({ error: identity.error });
+          return;
+        }
+        const ownerUid = identity.uid;
         const clientIp = getClientIpAddress(req);
         res.setHeader("Cache-Control", "no-store");
 
@@ -5523,10 +5643,15 @@ async function startServer() {
     },
   );
 
-  app.get("/api/translate-media/jobs", async (req, res) => {
+  app.get("/api/translate-media/jobs", analyticsLimiter, async (req, res) => {
     const rawIds = String(req.query.ids ?? "");
     const ids = rawIds.split(",").map((s) => s.trim()).filter(Boolean);
-    const verifiedUid = await resolveOptionalVerifiedUid(req);
+    const identity = await resolveOptionalVerifiedUid(req);
+    if (!identity.ok) {
+      res.status(identity.status).json({ error: identity.error });
+      return;
+    }
+    const verifiedUid = identity.uid;
     let tokensById: Record<string, string> | undefined;
     const rawTokensHeader = req.header("x-job-tokens");
     if (rawTokensHeader && rawTokensHeader.length <= 4096) {
@@ -5548,12 +5673,15 @@ async function startServer() {
     });
   });
 
-  app.get("/api/translate-media/jobs/:id", async (req, res) => {
+  app.get("/api/translate-media/jobs/:id", analyticsLimiter, async (req, res) => {
     const jobId = String(req.params.id);
-    const verifiedUid = await resolveOptionalVerifiedUid(req);
-    const jobToken =
-      req.header("x-job-token") ||
-      (typeof req.query.token === "string" ? req.query.token : undefined);
+    const identity = await resolveOptionalVerifiedUid(req);
+    if (!identity.ok) {
+      res.status(identity.status).json({ error: identity.error });
+      return;
+    }
+    const verifiedUid = identity.uid;
+    const jobToken = req.header("x-job-token") || undefined;
     const auth = authorizeTranslateJobAccess(jobId, { verifiedUid, jobToken });
     if (!auth.ok) {
       recordSecurityEvent({
@@ -5561,7 +5689,7 @@ async function startServer() {
         severity: "medium",
         ip: getClientIpAddress(req),
         uid: verifiedUid,
-        path: req.originalUrl,
+        path: req.path,
       });
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -5577,12 +5705,15 @@ async function startServer() {
     res.json(snap);
   });
 
-  app.get("/api/translate-media/jobs/:id/stream", async (req, res) => {
+  app.get("/api/translate-media/jobs/:id/stream", analyticsLimiter, async (req, res) => {
     const jobId = String(req.params.id);
-    const verifiedUid = await resolveOptionalVerifiedUid(req);
-    const jobToken =
-      req.header("x-job-token") ||
-      (typeof req.query.token === "string" ? req.query.token : undefined);
+    const identity = await resolveOptionalVerifiedUid(req);
+    if (!identity.ok) {
+      res.status(identity.status).json({ error: identity.error });
+      return;
+    }
+    const verifiedUid = identity.uid;
+    const jobToken = req.header("x-job-token") || undefined;
     const auth = authorizeTranslateJobAccess(jobId, { verifiedUid, jobToken });
     if (!auth.ok) {
       recordSecurityEvent({
@@ -5590,7 +5721,7 @@ async function startServer() {
         severity: "medium",
         ip: getClientIpAddress(req),
         uid: verifiedUid,
-        path: req.originalUrl,
+        path: req.path,
       });
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -5643,9 +5774,14 @@ async function startServer() {
     });
   });
 
-  app.post("/api/translate-media/jobs/:id/cancel", async (req, res) => {
+  app.post("/api/translate-media/jobs/:id/cancel", aiLimiter, async (req, res) => {
     const jobId = String(req.params.id);
-    const verifiedUid = await resolveOptionalVerifiedUid(req);
+    const identity = await resolveOptionalVerifiedUid(req);
+    if (!identity.ok) {
+      res.status(identity.status).json({ error: identity.error });
+      return;
+    }
+    const verifiedUid = identity.uid;
     const auth = authorizeTranslateJobAccess(jobId, {
       verifiedUid,
       jobToken: req.header("x-job-token") || undefined,
@@ -5656,7 +5792,7 @@ async function startServer() {
         severity: "medium",
         ip: getClientIpAddress(req),
         uid: verifiedUid,
-        path: req.originalUrl,
+        path: req.path,
       });
       res.status(auth.status).json({ error: auth.error });
       return;
@@ -6906,14 +7042,58 @@ async function startServer() {
         type: "PRIMARY_ADMIN_DENIED",
         severity: "high",
         ip: getClientIpAddress(req),
-        path: req.originalUrl,
+        path: req.path,
       });
       res.status(403).json({ error: "صلاحية عرض سجل الأمان حصرية لمالك التطبيق الأساسي فقط." });
       return;
     }
     const limit = Math.max(1, Math.min(300, Number(req.query.limit ?? 100) || 100));
+    const typeFilter = typeof req.query.type === "string" && req.query.type.trim() ? req.query.type.trim() : undefined;
+    const severityFilter =
+      typeof req.query.severity === "string" && req.query.severity.trim()
+        ? req.query.severity.trim().toLowerCase()
+        : undefined;
+    const events = listSecurityEvents(limit, { type: typeFilter, severity: severityFilter });
     res.setHeader("Cache-Control", "no-store");
-    res.json({ events: listSecurityEvents(limit) });
+    res.json({ events, totalReturned: events.length });
+  });
+
+  app.post("/api/admin/backup", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      recordSecurityEvent({
+        type: "PRIMARY_ADMIN_DENIED",
+        severity: "high",
+        ip: getClientIpAddress(req),
+        path: req.path,
+      });
+      res.status(403).json({ error: "صلاحية النسخ الاحتياطي حصرية لمالك التطبيق الأساسي فقط." });
+      return;
+    }
+    const result = createDataBackup({ reason: "manual" });
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, backup: result.backup });
+  });
+
+  app.get("/api/admin/backups", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      recordSecurityEvent({
+        type: "PRIMARY_ADMIN_DENIED",
+        severity: "high",
+        ip: getClientIpAddress(req),
+        path: req.path,
+      });
+      res.status(403).json({ error: "صلاحية عرض النسخ الاحتياطية حصرية لمالك التطبيق الأساسي فقط." });
+      return;
+    }
+    const backups = listDataBackups();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ backups, totalReturned: backups.length });
   });
 
   // =========================================================================
@@ -7606,7 +7786,7 @@ async function startServer() {
     res.json(listEventsForCaller(uid, false));
   });
 
-  app.post("/api/events/:id/checkin", async (req, res) => {
+  app.post("/api/events/:id/checkin", appCheckMiddleware, analyticsLimiter, async (req, res) => {
     const caller = await resolveAnyVerifiedLearnerUid(req);
     if (!caller.ok) {
       res.status(caller.status).json({ error: caller.error });
@@ -7620,14 +7800,18 @@ async function startServer() {
     res.json({ ok: true, event: out.event, checkins: out.checkins });
   });
 
-  app.post("/api/events/:id/claim", async (req, res) => {
+  app.post("/api/events/:id/claim", appCheckMiddleware, analyticsLimiter, async (req, res) => {
     const caller = await resolveAnyVerifiedLearnerUid(req);
     if (!caller.ok) {
       res.status(caller.status).json({ error: caller.error });
       return;
     }
     const metricValue = Math.max(0, Math.floor(Number(req.body?.metricValue ?? 0) || 0));
-    const out = claimEventRewardForUser(String(req.params.id || ""), caller.uid, metricValue);
+    const serverStreakDays = getUserServerStudyStreakDays(caller.uid);
+    const out = claimEventRewardForUser(String(req.params.id || ""), caller.uid, metricValue, {
+      serverStreakDays,
+      clientIp: getClientIpAddress(req),
+    });
     if (!out.ok) {
       res.status(out.status).json({ error: out.error });
       return;
@@ -7722,6 +7906,113 @@ async function startServer() {
       return;
     }
     res.json({ ok: true });
+  });
+
+  // ============================================================================
+  // COURSES ANTI-PIRACY: SHORT-LIVED SIGNED PLAYBACK TOKENS & DEVICE CAP
+  // ============================================================================
+  app.post("/api/courses/playback-token", coursePlaybackLimiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const origin = req.header("origin");
+    if (!isAllowedPlaybackRequestOrigin(origin, req.header("host"))) {
+      recordSecurityEvent(
+        {
+          type: "CORS_ORIGIN_REJECTED",
+          severity: "medium",
+          ip: getClientIpAddress(req),
+          path: req.path,
+          detail: `playback-origin:${origin || "unknown"}`,
+        },
+        { throttleKey: `cpb-origin:${getClientIpAddress(req)}`, throttleMs: 10_000 },
+      );
+      res.status(403).json({
+        code: "FORBIDDEN_ORIGIN",
+        error: "لا يُسمح بطلب تشغيل الفيديو من هذا النطاق.",
+      });
+      return;
+    }
+
+    const caller = await resolveAnyVerifiedLearnerUid(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ error: caller.error });
+      return;
+    }
+
+    const admin = await verifyDeveloperAdminRequest(req.header("authorization"));
+    const sub = getServerSubscription(caller.uid);
+    const hasActiveSubscription = isServerSubscriptionPro(sub);
+
+    const body =
+      req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+    // Strictly ignore any client-supplied fallbackUrl; sources must come from the server registry.
+    const out = issueCoursePlaybackLease({
+      uid: caller.uid,
+      courseId: body.courseId,
+      lessonId: body.lessonId,
+      deviceId: body.deviceId,
+      requestHost: req.header("host"),
+      clientIp: getClientIpAddress(req),
+      isAdmin: Boolean(admin),
+      hasActiveSubscription,
+    });
+    if (!out.ok) {
+      res.status(out.status).json({ code: out.code, error: out.error });
+      return;
+    }
+
+    res.json({
+      ok: true,
+      playbackUrl: out.playbackUrl,
+      token: out.token,
+      expiresAtMs: out.expiresAtMs,
+      ttlSec: out.ttlSec,
+      deviceCount: out.deviceCount,
+      maxDevices: out.maxDevices,
+      sourceMode: out.sourceMode,
+    });
+  });
+
+  app.get("/api/courses/playback-verify", coursePlaybackLimiter, (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const keyCheck = verifyPlaybackVerifyKey(req.header("x-playback-verify-key"));
+    if (!keyCheck.ok) {
+      recordSecurityEvent(
+        {
+          type: "COURSE_PLAYBACK_VERIFY_DENIED",
+          severity: keyCheck.status === 403 ? "high" : "medium",
+          ip: getClientIpAddress(req),
+          path: req.path,
+          detail: keyCheck.status === 503 ? "verify-secret-unset" : "invalid-verify-key",
+        },
+        { throttleKey: `cpb-verify:${getClientIpAddress(req)}`, throttleMs: 10_000 },
+      );
+      res.status(keyCheck.status).json({ ok: false, valid: false, error: keyCheck.error });
+      return;
+    }
+
+    const token = String(req.header("x-playback-token") || req.query.token || "").trim();
+    const lessonId =
+      typeof req.query.lessonId === "string" && req.query.lessonId.trim()
+        ? req.query.lessonId.trim()
+        : undefined;
+    const deviceId =
+      typeof req.query.deviceId === "string" && req.query.deviceId.trim()
+        ? req.query.deviceId.trim()
+        : undefined;
+
+    const verified = verifyCoursePlaybackToken(token, { lessonId, deviceId });
+    if (!verified.ok) {
+      res.status(403).json({ ok: false, valid: false, error: verified.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      valid: true,
+      uid: verified.payload.uid,
+      courseId: verified.payload.cid,
+      lessonId: verified.payload.lid,
+      expiresAtMs: verified.payload.exp,
+    });
   });
 
 
@@ -7994,6 +8285,10 @@ async function startServer() {
 
   httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`Lugha server listening on http://0.0.0.0:${PORT}`);
+    if (isProd) {
+      runStartupSecurityCheck();
+    }
+    startScheduledDataBackups();
   });
 }
 

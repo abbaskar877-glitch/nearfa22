@@ -41,7 +41,8 @@ function extractPackToDist(
   }
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const isProd = mode === 'production';
   return {
     base: './',
     plugins: [
@@ -293,6 +294,12 @@ export default defineConfig(() => {
           ? null
           : {},
     },
+    esbuild: isProd
+      ? {
+          drop: ['debugger'],
+          pure: ['console.log', 'console.debug', 'console.info'],
+        }
+      : undefined,
     build: {
       chunkSizeWarningLimit: 3500,
     },

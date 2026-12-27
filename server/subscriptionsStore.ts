@@ -1,13 +1,17 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createAtomicJsonFileAdapter } from "./localJsonStore.ts";
 import { getSigningSecret, signHmacDigest, verifyHmacDigest } from "./security.ts";
 import { recordSecurityEvent } from "./securityAudit.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "../data");
-const STORE_FILE = path.join(DATA_DIR, "subscriptions.json");
+const subscriptionStorage = createAtomicJsonFileAdapter<Record<string, ServerSubscriptionRecord>>({
+  name: "subscriptions",
+  baseDir: DATA_DIR,
+  fileName: "subscriptions.json",
+});
 
 const USER_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const ENTITLEMENT_PREFIX = "nf_sub_";
@@ -52,27 +56,21 @@ function verifyRecordIntegrity(rec: ServerSubscriptionRecord): boolean {
 
 function loadStore(): Record<string, ServerSubscriptionRecord> {
   const verified: Record<string, ServerSubscriptionRecord> = {};
-  try {
-    if (fs.existsSync(STORE_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(STORE_FILE, "utf8")) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        for (const [k, raw] of Object.entries(parsed as Record<string, ServerSubscriptionRecord>)) {
-          if (!raw || typeof raw !== "object" || raw.userId !== k || !USER_ID_RE.test(k)) continue;
-          if (!verifyRecordIntegrity(raw)) {
-            recordSecurityEvent({
-              type: "SUBSCRIPTION_INTEGRITY_MISMATCH",
-              severity: "high",
-              uid: k,
-              detail: "discarded tampered or unsigned subscription record on load",
-            });
-            continue;
-          }
-          verified[k] = raw;
-        }
+  const parsed = subscriptionStorage.read() as unknown;
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    for (const [k, raw] of Object.entries(parsed as Record<string, ServerSubscriptionRecord>)) {
+      if (!raw || typeof raw !== "object" || raw.userId !== k || !USER_ID_RE.test(k)) continue;
+      if (!verifyRecordIntegrity(raw)) {
+        recordSecurityEvent({
+          type: "SUBSCRIPTION_INTEGRITY_MISMATCH",
+          severity: "high",
+          uid: k,
+          detail: "discarded tampered or unsigned subscription record on load",
+        });
+        continue;
       }
+      verified[k] = raw;
     }
-  } catch {
-    // ignore corrupt file
   }
   return verified;
 }
@@ -80,16 +78,7 @@ function loadStore(): Record<string, ServerSubscriptionRecord> {
 const subscriptions = loadStore();
 
 function persistNow(): void {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    const tmp = `${STORE_FILE}.tmp.${process.pid}.${Date.now()}`;
-    fs.writeFileSync(tmp, JSON.stringify(subscriptions), { encoding: "utf8", mode: 0o600 });
-    fs.renameSync(tmp, STORE_FILE);
-  } catch {
-    // ignore ephemeral FS errors
-  }
+  subscriptionStorage.write(subscriptions);
 }
 
 export function isServerSubscriptionPro(sub: ServerSubscriptionRecord | null): boolean {

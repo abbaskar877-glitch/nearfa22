@@ -1,6 +1,7 @@
 import { Award, Check, Copy, Download, Printer, ShieldCheck, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { escapeHtml, sanitizeFilename } from "../../lib/coursesSecurity";
 import type { IssuedCertificate } from "../../lib/coursesSuperStore";
 
 function formatDateAr(ms: number): string {
@@ -36,12 +37,20 @@ export function CourseCertificateModal({
   };
 
   const handleDownloadHtml = () => {
-    const dateText = formatDateAr(certificate.issuedAtMs);
+    const dateText = escapeHtml(formatDateAr(certificate.issuedAtMs));
+    const safeCourseTitle = escapeHtml(certificate.courseTitle);
+    const safeStudentName = escapeHtml(certificate.studentName);
+    const safeInstructor = escapeHtml(certificate.instructor);
+    const safeSerial = escapeHtml(certificate.serial);
+    const safeQuizPercent =
+      certificate.quizPercent !== undefined
+        ? Math.max(0, Math.min(100, Math.round(Number(certificate.quizPercent) || 0)))
+        : undefined;
     const html = `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<title>شهادة إتمام - ${certificate.courseTitle}</title>
+<title>شهادة إتمام - ${safeCourseTitle}</title>
 <style>
   body { margin:0; padding:32px; background:#f6efe6; font-family: system-ui, -apple-system, sans-serif; color:#231914; }
   .sheet { max-width:860px; margin:0 auto; background:#fffdf9; border:8px double #b86a3d; border-radius:20px; padding:52px 48px; text-align:center; box-shadow:0 24px 60px rgba(35,25,20,0.12); }
@@ -58,14 +67,14 @@ export function CourseCertificateModal({
     <div class="brand">أكاديمية نيرفا · شهادة إتمام معتمدة</div>
     <h1>شهادة إتمام واجتياز</h1>
     <p>تشهد منصة نيرفا التعليمية بأن المتعلّم</p>
-    <div class="name">${certificate.studentName}</div>
+    <div class="name">${safeStudentName}</div>
     <p>قد أتمّ بنجاح جميع متطلبات دورة</p>
-    <div class="course">«${certificate.courseTitle}»</div>
-    ${certificate.quizPercent !== undefined ? `<p>بتقدير اختبار: <strong>${certificate.quizPercent}%</strong></p>` : ""}
+    <div class="course">«${safeCourseTitle}»</div>
+    ${safeQuizPercent !== undefined ? `<p>بتقدير اختبار: <strong>${safeQuizPercent}%</strong></p>` : ""}
     <div class="meta">
-      <div>الأستاذ المشرف: <strong>${certificate.instructor}</strong></div>
+      <div>الأستاذ المشرف: <strong>${safeInstructor}</strong></div>
       <div>تاريخ الإصدار: <strong>${dateText}</strong></div>
-      <div>رمز التحقق: <span class="serial">${certificate.serial}</span></div>
+      <div>رمز التحقق: <span class="serial">${safeSerial}</span></div>
     </div>
   </div>
 </body>
@@ -74,7 +83,7 @@ export function CourseCertificateModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `certificate-${certificate.serial}.html`;
+    a.download = `certificate-${sanitizeFilename(certificate.serial, "nfa")}.html`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("تم تنزيل نسخة الشهادة");

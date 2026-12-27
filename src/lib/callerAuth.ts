@@ -1,5 +1,5 @@
 import type { AuthUser } from "./auth";
-import { auth, hasFirebaseCloudAccess } from "./firebase";
+import { auth, getOptionalAppCheckHeader, hasFirebaseCloudAccess } from "./firebase";
 
 const QUICK_UID_STORAGE = "nearfa-quick-uid";
 const QUICK_SECRET_STORAGE = "nearfa-quick-secret-v1";
@@ -210,6 +210,8 @@ export async function getVerifiedCallerAuthHeaders(
   user?: AuthUser | null,
   preferredUid?: string,
 ): Promise<Record<string, string>> {
+  const appCheckHeaders = await getOptionalAppCheckHeader();
+
   try {
     await auth.authStateReady().catch(() => {});
   } catch {
@@ -225,7 +227,7 @@ export async function getVerifiedCallerAuthHeaders(
     try {
       const idToken = await fbUser.getIdToken();
       if (idToken) {
-        return { Authorization: `Bearer ${idToken}` };
+        return { Authorization: `Bearer ${idToken}`, ...appCheckHeaders };
       }
     } catch {
       // fall through
@@ -240,9 +242,9 @@ export async function getVerifiedCallerAuthHeaders(
   if (quickUid) {
     const token = await ensureQuickSessionToken({ uid: quickUid });
     if (token) {
-      return { Authorization: `Bearer ${token}` };
+      return { Authorization: `Bearer ${token}`, ...appCheckHeaders };
     }
   }
 
-  return {};
+  return appCheckHeaders;
 }

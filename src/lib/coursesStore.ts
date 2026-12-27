@@ -2,6 +2,20 @@ import { useEffect, useState } from "react";
 import courseCoverBusiness from "../assets/images/course_cover_business_1798227665331.jpg";
 import courseCoverGrammar from "../assets/images/course_cover_grammar_1798227665950.jpg";
 import courseCoverSpeaking from "../assets/images/course_cover_speaking_1798227666099.jpg";
+import {
+  COURSE_TEXT_LIMITS,
+  assertCoursesAdminAccess,
+  assertCoursesLearnerAccess,
+  isPlainObject,
+  sanitizeCourseLessonKey,
+  sanitizeCoverAssetUrl,
+  sanitizeFiniteNumber,
+  sanitizeId,
+  sanitizeIdArray,
+  sanitizeInt,
+  sanitizeSafeMediaUrl,
+  sanitizeText,
+} from "./coursesSecurity";
 
 export type CourseArtVariant =
   | "arches"
@@ -198,8 +212,7 @@ export function buildDemoCourses(): Course[] {
           title: "مقدمة في التفكير المباشر دون ترجمة ذهنية",
           description:
             "خطوات عملية للانتقال من الترجمة الحرفية داخل الذهن إلى تكوين المعنى تلقائياً باللغة الإنجليزية.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+          videoUrl: "",
           durationSec: 1120,
           sectionId: "sec-demo-1",
           order: 1,
@@ -211,8 +224,7 @@ export function buildDemoCourses(): Course[] {
           title: "إيقاع الجملة والتشديد الصوتي الطبيعي",
           description:
             "تطبيق واضح على مواضع الضغط الصوتي وربط الكلمات لتصبح جملك أكثر سلاسة ووضوحاً للمستمع.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+          videoUrl: "",
           durationSec: 1335,
           sectionId: "sec-demo-1",
           order: 2,
@@ -224,8 +236,7 @@ export function buildDemoCourses(): Course[] {
           title: "كيف تفتح حواراً طبيعياً مع شخص جديد",
           description:
             "صيغ مهذّبة وذكية لبدء المحادثة والحفاظ على انسيابيتها دون صمت محرج.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+          videoUrl: "",
           durationSec: 1540,
           sectionId: "sec-demo-2",
           order: 3,
@@ -237,8 +248,7 @@ export function buildDemoCourses(): Course[] {
           title: "تركيب الجمل الرابطة وبناء السرد اليومي",
           description:
             "كيفية ربط الأفكار والمواقف المتتابعة باستخدام روابط طبيعية تجعل حديثك متماسكاً وممتعاً.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+          videoUrl: "",
           durationSec: 1470,
           sectionId: "sec-demo-2",
           order: 4,
@@ -250,8 +260,7 @@ export function buildDemoCourses(): Course[] {
           title: "حوارات السفر والمطاعم والمواقف الطارئة",
           description:
             "جمل جاهزة عالية الاستخدام لطلب المساعدة والتفاوض اللطيف والتصرف بثقة في السفر.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
+          videoUrl: "",
           durationSec: 1270,
           sectionId: "sec-demo-2",
           order: 5,
@@ -288,8 +297,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-gram-1",
           title: "الفرق الجوهري بين الماضي البسيط والمضارع التام",
           description: "أمثلة حياتية توضّح متى يرتبط الحدث بالحاضر ومتى ينتهي تماماً في الماضي.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+          videoUrl: "",
           durationSec: 1440,
           sectionId: "sec-gram-1",
           order: 1,
@@ -300,8 +308,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-gram-2",
           title: "الأفعال الناقصة للتعبير عن اللباقة والاحتمال",
           description: "كيف تختار بين could و would و might و should بنبرة دقيقة ومناسبة.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+          videoUrl: "",
           durationSec: 1210,
           sectionId: "sec-gram-1",
           order: 2,
@@ -312,8 +319,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-gram-3",
           title: "الجمل الشرطية الأربع في المحادثة الحية",
           description: "تبسيط الجمل الشرطية واستعمالها في التخطيط والافتراض والعتاب اللطيف.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+          videoUrl: "",
           durationSec: 1680,
           sectionId: "sec-gram-2",
           order: 3,
@@ -349,8 +355,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-lis-1",
           title: "لماذا يبدو الحديث السريع ككلمة واحدة؟",
           description: "مقدمة حول ظاهرة وصل الكلمات والحذف الخفيف في المحادثة اليومية.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+          videoUrl: "",
           durationSec: 1080,
           sectionId: "sec-lis-1",
           order: 1,
@@ -361,8 +366,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-lis-2",
           title: "اختصارات النطق الشائعة في الأخبار والبودكاست",
           description: "تدريب سماعي مباشر مع تحليل المقاطع المتصلة وتكرارها بسرعة متدرجة.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+          videoUrl: "",
           durationSec: 1320,
           sectionId: "sec-lis-1",
           order: 2,
@@ -373,8 +377,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-lis-3",
           title: "التقاط الفكرة العامة قبل التفاصيل",
           description: "استراتيجية فعالة لمتابعة المتحدثين الأصليين دون توقف عند كل كلمة جديدة.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+          videoUrl: "",
           durationSec: 1185,
           sectionId: "sec-lis-1",
           order: 3,
@@ -411,8 +414,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-biz-1",
           title: "كيف تعرض فكرة مشروعك في ثلاث دقائق",
           description: "هيكل عملي ومقنع لافتتاح العرض وعرض المشكلة والحل بلغة تنفيذية واضحة.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+          videoUrl: "",
           durationSec: 1500,
           sectionId: "sec-biz-1",
           order: 1,
@@ -423,8 +425,7 @@ export function buildDemoCourses(): Course[] {
           id: "les-biz-2",
           title: "صياغة رسائل بريد إلكتروني مهذبة وحاسمة",
           description: "قوالب عملية للمتابعة والاعتذار وطلب المواعيد بأسلوب راقٍ ومباشر.",
-          videoUrl:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+          videoUrl: "",
           durationSec: 1260,
           sectionId: "sec-biz-2",
           order: 2,
@@ -514,25 +515,42 @@ function buildSeedMessages(): CourseMessagesMap {
 }
 
 function normalizeCourse(raw: Course, idx = 0): Course {
+  const safeRaw = isPlainObject(raw) ? raw : ({} as Course);
+  const rawSections = Array.isArray(safeRaw.sections) ? safeRaw.sections : [];
+  const cleanSections: CourseSection[] = rawSections
+    .slice(0, 60)
+    .filter((s): s is CourseSection => isPlainObject(s))
+    .map((s, i) => ({
+      id: sanitizeId(s.id) || `sec-${i + 1}`,
+      title: sanitizeText(s.title, COURSE_TEXT_LIMITS.SECTION_TITLE, `القسم ${i + 1}`),
+      order: sanitizeFiniteNumber(s.order, 0, 10_000, i + 1),
+    }))
+    .sort((a, b) => a.order - b.order);
+
   const sections =
-    Array.isArray(raw.sections) && raw.sections.length > 0
-      ? [...raw.sections].sort((a, b) => a.order - b.order)
+    cleanSections.length > 0
+      ? cleanSections
       : [{ id: "sec-default", title: "دروس الكورس", order: 1 }];
   const sectionOrderMap = new Map(sections.map((s, i) => [s.id, i]));
   const fallbackSectionId = sections[0].id;
 
-  const lessons = (Array.isArray(raw.lessons) ? raw.lessons : [])
-    .map((les, i) => ({
-      id: les.id || createId("les"),
-      title: (les.title || "").trim() || `الدرس ${i + 1}`,
-      description: (les.description || "").trim(),
-      videoUrl: (les.videoUrl || "").trim(),
-      durationSec: Math.max(0, Math.floor(Number(les.durationSec) || 0)),
-      sectionId: sectionOrderMap.has(les.sectionId) ? les.sectionId : fallbackSectionId,
-      order: Number.isFinite(Number(les.order)) ? Number(les.order) : i + 1,
-      locked: Boolean(les.locked),
-      createdAtMs: Number(les.createdAtMs) || Date.now(),
-    }))
+  const lessons = (Array.isArray(safeRaw.lessons) ? safeRaw.lessons : [])
+    .slice(0, 300)
+    .filter((les): les is CourseLesson => isPlainObject(les))
+    .map((les, i) => {
+      const safeSectionId = sanitizeId(les.sectionId);
+      return {
+        id: sanitizeId(les.id) || createId("les"),
+        title: sanitizeText(les.title, COURSE_TEXT_LIMITS.LESSON_TITLE, `الدرس ${i + 1}`),
+        description: sanitizeText(les.description, COURSE_TEXT_LIMITS.LESSON_DESC),
+        videoUrl: sanitizeSafeMediaUrl(les.videoUrl, ""),
+        durationSec: sanitizeInt(les.durationSec, 0, 86_400, 0),
+        sectionId: sectionOrderMap.has(safeSectionId) ? safeSectionId : fallbackSectionId,
+        order: sanitizeFiniteNumber(les.order, 0, 10_000, i + 1),
+        locked: Boolean(les.locked),
+        createdAtMs: sanitizeFiniteNumber(les.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+      };
+    })
     .sort((a, b) => {
       const sa = sectionOrderMap.get(a.sectionId) ?? 0;
       const sb = sectionOrderMap.get(b.sectionId) ?? 0;
@@ -541,43 +559,66 @@ function normalizeCourse(raw: Course, idx = 0): Course {
     })
     .map((les, i) => ({ ...les, order: i + 1 }));
 
-  const category = (raw.category || "").trim() || COURSE_CATEGORIES[0];
-  const rawArt = raw.artVariant;
+  const category = sanitizeText(safeRaw.category, COURSE_TEXT_LIMITS.CATEGORY, COURSE_CATEGORIES[0]);
+  const rawArt = safeRaw.artVariant;
   const artVariant: CourseArtVariant =
     rawArt && VALID_ART_VARIANTS.has(rawArt) ? rawArt : inferArtVariant(category, idx);
   const useEditorialArt =
-    typeof raw.useEditorialArt === "boolean" ? raw.useEditorialArt : true;
+    typeof safeRaw.useEditorialArt === "boolean" ? safeRaw.useEditorialArt : true;
 
   return {
-    id: raw.id || createId("course"),
-    title: (raw.title || "").trim() || "كورس تعليمي جديد",
-    subtitle: (raw.subtitle || "").trim(),
-    description: (raw.description || "").trim(),
-    instructor: (raw.instructor || "").trim() || "فريق نيرفا",
-    instructorRole: (raw.instructorRole || "").trim() || "مدرّب معتمد",
+    id: sanitizeId(safeRaw.id) || createId("course"),
+    title: sanitizeText(safeRaw.title, COURSE_TEXT_LIMITS.TITLE, "كورس تعليمي جديد"),
+    subtitle: sanitizeText(safeRaw.subtitle, COURSE_TEXT_LIMITS.SUBTITLE),
+    description: sanitizeText(safeRaw.description, COURSE_TEXT_LIMITS.DESCRIPTION),
+    instructor: sanitizeText(safeRaw.instructor, COURSE_TEXT_LIMITS.INSTRUCTOR, "فريق نيرفا"),
+    instructorRole: sanitizeText(
+      safeRaw.instructorRole,
+      COURSE_TEXT_LIMITS.INSTRUCTOR_ROLE,
+      "مدرّب معتمد",
+    ),
     category,
-    levelBadge: (raw.levelBadge || "").trim() || "جميع المستويات",
-    thumbnailUrl: (raw.thumbnailUrl || "").trim() || courseCoverSpeaking,
+    levelBadge: sanitizeText(safeRaw.levelBadge, COURSE_TEXT_LIMITS.LEVEL_BADGE, "جميع المستويات"),
+    thumbnailUrl: sanitizeCoverAssetUrl(safeRaw.thumbnailUrl, courseCoverSpeaking),
     artVariant,
     useEditorialArt,
-    featured: Boolean(raw.featured),
-    rating:
-      Number.isFinite(Number(raw.rating)) && Number(raw.rating) > 0
-        ? Math.min(5, Math.max(1, Number(raw.rating)))
-        : 4.8,
-    ratingCount:
-      Number.isFinite(Number(raw.ratingCount)) && Number(raw.ratingCount) >= 0
-        ? Math.floor(Number(raw.ratingCount))
-        : 0,
-    enrolledCount:
-      Number.isFinite(Number(raw.enrolledCount)) && Number(raw.enrolledCount) >= 0
-        ? Math.floor(Number(raw.enrolledCount))
-        : 0,
+    featured: Boolean(safeRaw.featured),
+    rating: sanitizeFiniteNumber(safeRaw.rating, 1, 5, 4.8),
+    ratingCount: sanitizeInt(safeRaw.ratingCount, 0, 10_000_000, 0),
+    enrolledCount: sanitizeInt(safeRaw.enrolledCount, 0, 10_000_000, 0),
     sections,
     lessons,
-    createdAtMs: Number(raw.createdAtMs) || Date.now(),
-    updatedAtMs: Number(raw.updatedAtMs) || Date.now(),
+    createdAtMs: sanitizeFiniteNumber(safeRaw.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+    updatedAtMs: sanitizeFiniteNumber(safeRaw.updatedAtMs, 0, Date.now() + 86_400_000, Date.now()),
   };
+}
+
+function sanitizeProgressMap(raw: unknown): CoursesProgressMap {
+  if (!isPlainObject(raw)) return {};
+  const out: CoursesProgressMap = {};
+  for (const [courseId, val] of Object.entries(raw)) {
+    const cleanCourseId = sanitizeId(courseId);
+    if (!cleanCourseId || !isPlainObject(val)) continue;
+    const lessonPositions: CourseProgressRecord["lessonPositions"] = {};
+    if (isPlainObject(val.lessonPositions)) {
+      for (const [lid, pos] of Object.entries(val.lessonPositions)) {
+        const cleanLid = sanitizeId(lid);
+        if (!cleanLid || !isPlainObject(pos)) continue;
+        lessonPositions[cleanLid] = {
+          positionSec: sanitizeInt(pos.positionSec, 0, 86_400 * 2, 0),
+          durationSec: sanitizeInt(pos.durationSec, 0, 86_400 * 2, 0),
+          updatedAtMs: sanitizeFiniteNumber(pos.updatedAtMs, 0, Date.now() + 86_400_000, 0),
+        };
+      }
+    }
+    out[cleanCourseId] = {
+      completedLessonIds: sanitizeIdArray(val.completedLessonIds, 500),
+      lastLessonId: sanitizeId(val.lastLessonId) || null,
+      lessonPositions,
+      updatedAtMs: sanitizeFiniteNumber(val.updatedAtMs, 0, Date.now() + 86_400_000, 0),
+    };
+  }
+  return out;
 }
 
 class LocalCoursesRepository implements CoursesRepository {
@@ -589,7 +630,7 @@ class LocalCoursesRepository implements CoursesRepository {
       this.saveCourses(seeded);
       return seeded;
     }
-    return parsed.map((c, idx) => normalizeCourse(c, idx));
+    return parsed.slice(0, 120).map((c, idx) => normalizeCourse(c, idx));
   }
 
   saveCourses(courses: Course[]): void {
@@ -607,8 +648,8 @@ class LocalCoursesRepository implements CoursesRepository {
 
   getProgressMap(): CoursesProgressMap {
     if (typeof window === "undefined") return {};
-    const parsed = safeParseJson<CoursesProgressMap>(localStorage.getItem(PROGRESS_STORAGE_KEY));
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const parsed = safeParseJson<unknown>(localStorage.getItem(PROGRESS_STORAGE_KEY));
+    return sanitizeProgressMap(parsed);
   }
 
   saveProgressMap(map: CoursesProgressMap): void {
@@ -639,7 +680,8 @@ export function upsertCourse(
     sections?: CourseSection[];
     lessons?: CourseLesson[];
   },
-): Course {
+): Course | null {
+  if (!assertCoursesAdminAccess()) return null;
   const catalog = activeRepo.getCourses();
   const existing = input.id ? catalog.find((c) => c.id === input.id) : undefined;
   const now = Date.now();
@@ -686,7 +728,10 @@ export function upsertCourse(
 }
 
 export function deleteCourse(courseId: string): void {
-  const catalog = activeRepo.getCourses().filter((c) => c.id !== courseId);
+  if (!assertCoursesAdminAccess()) return;
+  const cleanId = sanitizeId(courseId);
+  if (!cleanId) return;
+  const catalog = activeRepo.getCourses().filter((c) => c.id !== cleanId);
   activeRepo.saveCourses(catalog);
 }
 
@@ -694,9 +739,10 @@ export function upsertCourseSection(
   courseId: string,
   sectionInput: { id?: string; title: string },
 ): Course | null {
+  if (!assertCoursesAdminAccess()) return null;
   const course = getCourseById(courseId);
   if (!course) return null;
-  const title = sectionInput.title.trim();
+  const title = sanitizeText(sectionInput.title, COURSE_TEXT_LIMITS.SECTION_TITLE);
   if (!title) return course;
 
   const existing = sectionInput.id
@@ -728,8 +774,12 @@ export function upsertLessonInCourse(
     locked?: boolean;
   },
 ): Course | null {
+  if (!assertCoursesAdminAccess()) return null;
   const course = getCourseById(courseId);
   if (!course) return null;
+
+  const safeVideoUrl = sanitizeSafeMediaUrl(lessonInput.videoUrl, "");
+  if (!safeVideoUrl) return null;
 
   const targetSectionId =
     lessonInput.sectionId && course.sections.some((s) => s.id === lessonInput.sectionId)
@@ -742,10 +792,10 @@ export function upsertLessonInCourse(
 
   const nextLesson: CourseLesson = {
     id: existing?.id ?? lessonInput.id ?? createId("les"),
-    title: lessonInput.title.trim(),
-    description: (lessonInput.description ?? "").trim(),
-    videoUrl: lessonInput.videoUrl.trim(),
-    durationSec: Math.max(0, Math.floor(Number(lessonInput.durationSec) || 0)),
+    title: sanitizeText(lessonInput.title, COURSE_TEXT_LIMITS.LESSON_TITLE, "درس جديد"),
+    description: sanitizeText(lessonInput.description, COURSE_TEXT_LIMITS.LESSON_DESC),
+    videoUrl: safeVideoUrl,
+    durationSec: sanitizeInt(lessonInput.durationSec, 0, 86_400, 0),
     sectionId: targetSectionId,
     order: existing?.order ?? course.lessons.length + 1,
     locked: Boolean(lessonInput.locked),
@@ -760,6 +810,7 @@ export function upsertLessonInCourse(
 }
 
 export function deleteLessonFromCourse(courseId: string, lessonId: string): Course | null {
+  if (!assertCoursesAdminAccess()) return null;
   const course = getCourseById(courseId);
   if (!course) return null;
   const nextLessons = course.lessons.filter((l) => l.id !== lessonId);
@@ -771,6 +822,7 @@ export function moveLessonInCourse(
   lessonId: string,
   direction: "up" | "down",
 ): Course | null {
+  if (!assertCoursesAdminAccess()) return null;
   const course = getCourseById(courseId);
   if (!course) return null;
   const list = [...course.lessons];
@@ -792,12 +844,14 @@ export function moveLessonInCourse(
 }
 
 export function resetDemoCatalog(): Course[] {
+  if (!assertCoursesAdminAccess()) return activeRepo.getCourses();
   const demo = buildDemoCourses();
   activeRepo.saveCourses(demo);
   return demo;
 }
 
 export function appendMissingDemoCourses(): number {
+  if (!assertCoursesAdminAccess()) return 0;
   const current = activeRepo.getCourses();
   const existingIds = new Set(current.map((c) => c.id));
   const missing = buildDemoCourses().filter((c) => !existingIds.has(c.id));
@@ -829,35 +883,42 @@ export function toggleLessonCompleted(
   lessonId: string,
   forceState?: boolean,
 ): CourseProgressRecord {
+  const cleanCourseId = sanitizeId(courseId);
+  const cleanLessonId = sanitizeId(lessonId);
   const map = activeRepo.getProgressMap();
-  const prev = map[courseId] ?? emptyProgressRecord();
-  const exists = prev.completedLessonIds.includes(lessonId);
+  const prev = map[cleanCourseId] ?? emptyProgressRecord();
+  if (!assertCoursesLearnerAccess() || !cleanCourseId || !cleanLessonId) return prev;
+  const exists = prev.completedLessonIds.includes(cleanLessonId);
   const shouldComplete = forceState !== undefined ? forceState : !exists;
 
   const completedLessonIds = shouldComplete
     ? exists
       ? prev.completedLessonIds
-      : [...prev.completedLessonIds, lessonId]
-    : prev.completedLessonIds.filter((id) => id !== lessonId);
+      : [...prev.completedLessonIds, cleanLessonId]
+    : prev.completedLessonIds.filter((id) => id !== cleanLessonId);
 
   const next: CourseProgressRecord = {
     ...prev,
     completedLessonIds,
     updatedAtMs: Date.now(),
   };
-  activeRepo.saveProgressMap({ ...map, [courseId]: next });
+  activeRepo.saveProgressMap({ ...map, [cleanCourseId]: next });
   return next;
 }
 
 export function setCourseLastLesson(courseId: string, lessonId: string): void {
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  const cleanLessonId = sanitizeId(lessonId);
+  if (!cleanCourseId || !cleanLessonId) return;
   const map = activeRepo.getProgressMap();
-  const prev = map[courseId] ?? emptyProgressRecord();
-  if (prev.lastLessonId === lessonId) return;
+  const prev = map[cleanCourseId] ?? emptyProgressRecord();
+  if (prev.lastLessonId === cleanLessonId) return;
   activeRepo.saveProgressMap({
     ...map,
-    [courseId]: {
+    [cleanCourseId]: {
       ...prev,
-      lastLessonId: lessonId,
+      lastLessonId: cleanLessonId,
       updatedAtMs: Date.now(),
     },
   });
@@ -869,40 +930,76 @@ export function saveLessonPlaybackPosition(
   positionSec: number,
   durationSec: number,
 ): void {
-  const cleanPos = Math.max(0, Math.floor(positionSec));
-  const cleanDur = Math.max(0, Math.floor(durationSec));
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  const cleanLessonId = sanitizeId(lessonId);
+  if (!cleanCourseId || !cleanLessonId) return;
+  const cleanPos = sanitizeInt(positionSec, 0, 86_400 * 2, 0);
+  const cleanDur = sanitizeInt(durationSec, 0, 86_400 * 2, 0);
   const map = activeRepo.getProgressMap();
-  const prev = map[courseId] ?? emptyProgressRecord();
+  const prev = map[cleanCourseId] ?? emptyProgressRecord();
 
   const next: CourseProgressRecord = {
     ...prev,
-    lastLessonId: lessonId,
+    lastLessonId: cleanLessonId,
     lessonPositions: {
       ...prev.lessonPositions,
-      [lessonId]: {
+      [cleanLessonId]: {
         positionSec: cleanPos,
-        durationSec: cleanDur || prev.lessonPositions[lessonId]?.durationSec || 0,
+        durationSec: cleanDur || prev.lessonPositions[cleanLessonId]?.durationSec || 0,
         updatedAtMs: Date.now(),
       },
     },
     updatedAtMs: Date.now(),
   };
-  activeRepo.saveProgressMap({ ...map, [courseId]: next });
+  activeRepo.saveProgressMap({ ...map, [cleanCourseId]: next });
 }
 
 /* =========================================================================
  * Student <-> Instructor Local Messages (Interactive Inbox & Course Chat)
  * ========================================================================= */
 
+function sanitizeMessagesMap(raw: unknown): CourseMessagesMap {
+  if (!isPlainObject(raw)) return {};
+  const out: CourseMessagesMap = {};
+  for (const [cid, val] of Object.entries(raw)) {
+    const cleanCourseId = sanitizeId(cid);
+    if (!cleanCourseId || !isPlainObject(val)) continue;
+    const rawMsgs = Array.isArray(val.messages) ? val.messages : [];
+    const messages: CourseChatMessage[] = rawMsgs
+      .slice(-200)
+      .filter((m): m is CourseChatMessage => isPlainObject(m))
+      .map((m): CourseChatMessage => ({
+        id: sanitizeId(m.id) || createId("msg"),
+        sender: m.sender === "instructor" ? "instructor" : "student",
+        text: sanitizeText(m.text, COURSE_TEXT_LIMITS.MESSAGE),
+        createdAtMs: sanitizeFiniteNumber(m.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+      }))
+      .filter((m) => Boolean(m.text));
+
+    out[cleanCourseId] = {
+      courseId: cleanCourseId,
+      courseTitle: sanitizeText(val.courseTitle, COURSE_TEXT_LIMITS.TITLE, "دورة تعليمية"),
+      instructorName: sanitizeText(val.instructorName, COURSE_TEXT_LIMITS.INSTRUCTOR, "فريق نيرفا"),
+      studentName: sanitizeText(val.studentName, COURSE_TEXT_LIMITS.INSTRUCTOR, "متعلّم نيرفا"),
+      messages,
+      unreadByInstructor: sanitizeInt(val.unreadByInstructor, 0, 999, 0),
+      unreadByStudent: sanitizeInt(val.unreadByStudent, 0, 999, 0),
+      updatedAtMs: sanitizeFiniteNumber(val.updatedAtMs, 0, Date.now() + 86_400_000, Date.now()),
+    };
+  }
+  return out;
+}
+
 export function getCourseMessagesMap(): CourseMessagesMap {
   if (typeof window === "undefined") return {};
-  const parsed = safeParseJson<CourseMessagesMap>(localStorage.getItem(MESSAGES_STORAGE_KEY));
-  if (!parsed || typeof parsed !== "object") {
+  const parsed = safeParseJson<unknown>(localStorage.getItem(MESSAGES_STORAGE_KEY));
+  if (!isPlainObject(parsed)) {
     const seeded = buildSeedMessages();
     saveCourseMessagesMap(seeded);
     return seeded;
   }
-  return parsed;
+  return sanitizeMessagesMap(parsed);
 }
 
 function saveCourseMessagesMap(map: CourseMessagesMap): void {
@@ -921,7 +1018,9 @@ export function sendCourseMessage(params: {
   text: string;
   studentName?: string;
 }): CourseMessageThread | null {
-  const clean = params.text.trim();
+  if (!assertCoursesLearnerAccess()) return null;
+  if (params.sender === "instructor" && !assertCoursesAdminAccess()) return null;
+  const clean = sanitizeText(params.text, COURSE_TEXT_LIMITS.MESSAGE);
   if (!clean) return null;
   const map = getCourseMessagesMap();
   const now = Date.now();
@@ -934,10 +1033,13 @@ export function sendCourseMessage(params: {
   };
   const thread: CourseMessageThread = {
     courseId: params.course.id,
-    courseTitle: params.course.title,
-    instructorName: params.course.instructor,
-    studentName: params.studentName?.trim() || prev?.studentName || "متعلّم نيرفا",
-    messages: [...(prev?.messages ?? []), msg],
+    courseTitle: sanitizeText(params.course.title, COURSE_TEXT_LIMITS.TITLE),
+    instructorName: sanitizeText(params.course.instructor, COURSE_TEXT_LIMITS.INSTRUCTOR),
+    studentName:
+      sanitizeText(params.studentName, COURSE_TEXT_LIMITS.INSTRUCTOR) ||
+      prev?.studentName ||
+      "متعلّم نيرفا",
+    messages: [...(prev?.messages ?? []).slice(-199), msg],
     unreadByInstructor:
       params.sender === "student" ? (prev?.unreadByInstructor ?? 0) + 1 : 0,
     unreadByStudent:
@@ -949,14 +1051,18 @@ export function sendCourseMessage(params: {
 }
 
 export function markCourseThreadRead(courseId: string, role: "student" | "instructor"): void {
+  if (!assertCoursesLearnerAccess()) return;
+  if (role === "instructor" && !assertCoursesAdminAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  if (!cleanCourseId) return;
   const map = getCourseMessagesMap();
-  const existing = map[courseId];
+  const existing = map[cleanCourseId];
   if (!existing) return;
   if (role === "instructor" && existing.unreadByInstructor === 0) return;
   if (role === "student" && existing.unreadByStudent === 0) return;
   saveCourseMessagesMap({
     ...map,
-    [courseId]: {
+    [cleanCourseId]: {
       ...existing,
       unreadByInstructor: role === "instructor" ? 0 : existing.unreadByInstructor,
       unreadByStudent: role === "student" ? 0 : existing.unreadByStudent,
@@ -968,10 +1074,32 @@ export function markCourseThreadRead(courseId: string, role: "student" | "instru
  * Timestamped Lesson Notes (Student Study Bookmarks)
  * ========================================================================= */
 
+function sanitizeNotesMap(raw: unknown): CourseNotesMap {
+  if (!isPlainObject(raw)) return {};
+  const out: CourseNotesMap = {};
+  for (const [key, val] of Object.entries(raw)) {
+    const cleanKey = sanitizeCourseLessonKey(key);
+    if (!cleanKey || !Array.isArray(val)) continue;
+    out[cleanKey] = val
+      .slice(0, 200)
+      .filter((n): n is CourseLessonNote => isPlainObject(n))
+      .map((n) => ({
+        id: sanitizeId(n.id) || createId("note"),
+        courseId: sanitizeId(n.courseId) || cleanKey.split("::")[0],
+        lessonId: sanitizeId(n.lessonId) || cleanKey.split("::")[1],
+        timestampSec: sanitizeInt(n.timestampSec, 0, 86_400 * 2, 0),
+        text: sanitizeText(n.text, COURSE_TEXT_LIMITS.NOTE),
+        createdAtMs: sanitizeFiniteNumber(n.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+      }))
+      .filter((n) => Boolean(n.text));
+  }
+  return out;
+}
+
 export function getLessonNotesMap(): CourseNotesMap {
   if (typeof window === "undefined") return {};
-  const parsed = safeParseJson<CourseNotesMap>(localStorage.getItem(NOTES_STORAGE_KEY));
-  return parsed && typeof parsed === "object" ? parsed : {};
+  const parsed = safeParseJson<unknown>(localStorage.getItem(NOTES_STORAGE_KEY));
+  return sanitizeNotesMap(parsed);
 }
 
 function saveLessonNotesMap(map: CourseNotesMap): void {
@@ -997,33 +1125,41 @@ export function addLessonNote(params: {
   timestampSec: number;
   text: string;
 }): CourseLessonNote | null {
-  const clean = params.text.trim();
-  if (!clean) return null;
-  const key = `${params.courseId}::${params.lessonId}`;
+  if (!assertCoursesLearnerAccess()) return null;
+  const cleanCourseId = sanitizeId(params.courseId);
+  const cleanLessonId = sanitizeId(params.lessonId);
+  const clean = sanitizeText(params.text, COURSE_TEXT_LIMITS.NOTE);
+  if (!cleanCourseId || !cleanLessonId || !clean) return null;
+  const key = `${cleanCourseId}::${cleanLessonId}`;
   const map = getLessonNotesMap();
   const note: CourseLessonNote = {
     id: createId("note"),
-    courseId: params.courseId,
-    lessonId: params.lessonId,
-    timestampSec: Math.max(0, Math.floor(params.timestampSec || 0)),
+    courseId: cleanCourseId,
+    lessonId: cleanLessonId,
+    timestampSec: sanitizeInt(params.timestampSec, 0, 86_400 * 2, 0),
     text: clean,
     createdAtMs: Date.now(),
   };
   saveLessonNotesMap({
     ...map,
-    [key]: [...(map[key] ?? []), note],
+    [key]: [...(map[key] ?? []).slice(-199), note],
   });
   return note;
 }
 
 export function deleteLessonNote(courseId: string, lessonId: string, noteId: string): void {
-  const key = `${courseId}::${lessonId}`;
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  const cleanLessonId = sanitizeId(lessonId);
+  const cleanNoteId = sanitizeId(noteId);
+  if (!cleanCourseId || !cleanLessonId || !cleanNoteId) return;
+  const key = `${cleanCourseId}::${cleanLessonId}`;
   const map = getLessonNotesMap();
   const existing = map[key];
   if (!existing) return;
   saveLessonNotesMap({
     ...map,
-    [key]: existing.filter((n) => n.id !== noteId),
+    [key]: existing.filter((n) => n.id !== cleanNoteId),
   });
 }
 

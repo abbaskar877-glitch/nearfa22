@@ -26,7 +26,6 @@ import {
   Route,
   Search,
   Send,
-  Shield,
   Sparkles,
   Star,
   Timer,
@@ -46,7 +45,15 @@ import {
 } from "../components/CourseEditorialArt";
 import { CourseMessagesDrawer } from "../components/CourseMessagesDrawer";
 import { CourseCertificateModal } from "../components/courses/CourseCertificateModal";
+import {
+  CoursesAuthGuard,
+  useCoursesEntitlement,
+} from "../components/courses/CoursesAuthGuard";
 import { CourseInstructorProPanel } from "../components/courses/CourseInstructorProPanel";
+import {
+  sanitizeId,
+  sanitizeSavedCourseMeta,
+} from "../lib/coursesSecurity";
 import {
   CourseFlashcardsHubPanel,
   CourseFocusPlannerPanel,
@@ -55,7 +62,6 @@ import {
   CourseTracksPanel,
 } from "../components/courses/CourseTracksAndLiveHub";
 import { useAuth } from "../lib/auth";
-import { useDevUserPreview } from "../lib/communityStories";
 import {
   COURSE_CATEGORIES,
   computeCourseStats,
@@ -106,11 +112,7 @@ function readSavedMeta(): SavedCourseMeta {
   try {
     const raw = localStorage.getItem(SAVED_META_KEY);
     if (!raw) return { watchLater: [], favorites: [] };
-    const parsed = JSON.parse(raw) as Partial<SavedCourseMeta>;
-    return {
-      watchLater: Array.isArray(parsed.watchLater) ? parsed.watchLater : [],
-      favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
-    };
+    return sanitizeSavedCourseMeta(JSON.parse(raw));
   } catch {
     return { watchLater: [], favorites: [] };
   }
@@ -145,9 +147,21 @@ const INSTRUCTOR_AVATAR_GRADIENTS = [
 ];
 
 export function CoursesPage() {
+  return (
+    <CoursesAuthGuard
+      requireAdmin
+      title="هذا القسم متاح للمطوّر فقط"
+      description="منصة الكورسات قيد الاختبار الداخلي حالياً ولا تظهر لحسابات المتعلّمين."
+    >
+      <CoursesPageInner />
+    </CoursesAuthGuard>
+  );
+}
+
+function CoursesPageInner() {
   const navigate = useNavigate();
-  const { user, profile } = useAuth();
-  const { isDev } = useDevUserPreview(user);
+  const { profile } = useAuth();
+  const { canManage: isDev } = useCoursesEntitlement();
   const [prefs] = usePrefs();
   const { courses, progressMap, messagesMap } = useCoursesCatalog();
   const superState = useCoursesSuperState(courses);
@@ -292,31 +306,6 @@ export function CoursesPage() {
       return b.course.rating - a.course.rating;
     });
   }, [enriched, categoryFilter, searchQuery, discoverSort]);
-
-  if (!isDev) {
-    return (
-      <main
-        dir="rtl"
-        className="mx-auto flex min-h-[75dvh] max-w-md flex-col items-center justify-center px-5 text-center text-foreground"
-      >
-        <div className="grid size-14 place-items-center rounded-2xl border border-border bg-card text-muted-foreground">
-          <Shield className="size-7" />
-        </div>
-        <h1 className="mt-4 font-display text-lg font-extrabold">
-          هذا القسم متاح للمطوّر فقط
-        </h1>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-          منصة الكورسات قيد الاختبار الداخلي حالياً ولا تظهر لحسابات المتعلّمين.
-        </p>
-        <Link
-          to="/"
-          className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
-        >
-          العودة للرئيسية
-        </Link>
-      </main>
-    );
-  }
 
   const renderCourseArtwork = (course: Course, tone: "light" | "dark" = "light") => {
     const shouldShowImg =
@@ -763,16 +752,23 @@ export function CoursesPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const target = courses[0];
-                    if (!target) return;
+                    const completedCourse = courses.find(
+                      (c) => computeCourseStats(c, progressMap[c.id]).percent >= 100,
+                    );
+                    if (!completedCourse) {
+                      toast.info("أكمل أحد الكورسات بنسبة 100% أولاً لإصدار شهادتك.");
+                      return;
+                    }
                     const cert = issueCourseCertificate(courses, {
-                      courseId: target.id,
-                      courseTitle: target.title,
-                      instructor: target.instructor,
+                      courseId: completedCourse.id,
+                      courseTitle: completedCourse.title,
+                      instructor: completedCourse.instructor,
                       studentName: displayName,
-                      quizPercent: superState.quizAttempts[0]?.percent,
+                      quizPercent: superState.quizAttempts.find(
+                        (a) => a.courseId === completedCourse.id,
+                      )?.percent,
                     });
-                    setPreviewCert(cert);
+                    if (cert) setPreviewCert(cert);
                   }}
                   className="flex min-w-[118px] shrink-0 items-center gap-2.5 rounded-2xl border border-[#E7DAC9] bg-[#FCF8F3] px-3.5 py-2.5 text-right shadow-xs transition hover:border-[#B86A3D] active:scale-95 dark:border-[#34251C] dark:bg-[#211813]"
                 >
@@ -947,15 +943,19 @@ export function CoursesPage() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      {pl.lessonKeys[0] && (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/courses/${pl.lessonKeys[0].split("::")[0]}`)}
-                          className="h-9 rounded-full bg-[#231914] px-4 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D]"
-                        >
-                          فتح
-                        </button>
-                      )}
+                      {pl.lessonKeys[0] && (() => {
+                        const safeCid = sanitizeId(pl.lessonKeys[0].split("::")[0]);
+                        if (!safeCid) return null;
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/courses/${encodeURIComponent(safeCid)}`)}
+                            className="h-9 rounded-full bg-[#231914] px-4 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D]"
+                          >
+                            فتح
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => {
@@ -980,25 +980,33 @@ export function CoursesPage() {
                     <p className="mt-1 text-xs text-muted-foreground">
                       يمكنك معاينة شهادة إتمام تجريبية فوراً أو إصدارها من داخل أي كورس.
                     </p>
-                    {courses[0] && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const cert = issueCourseCertificate(courses, {
-                            courseId: courses[0].id,
-                            courseTitle: courses[0].title,
-                            instructor: courses[0].instructor,
-                            studentName: displayName,
-                            quizPercent: superState.quizAttempts[0]?.percent,
-                          });
-                          setPreviewCert(cert);
-                        }}
-                        className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-2xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D]"
-                      >
-                        <Award className="size-4" />
-                        <span>إصدار ومعاينة شهادة</span>
-                      </button>
-                    )}
+                    {(() => {
+                      const completedCourse = courses.find(
+                        (c) => computeCourseStats(c, progressMap[c.id]).percent >= 100,
+                      );
+                      if (!completedCourse) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cert = issueCourseCertificate(courses, {
+                              courseId: completedCourse.id,
+                              courseTitle: completedCourse.title,
+                              instructor: completedCourse.instructor,
+                              studentName: displayName,
+                              quizPercent: superState.quizAttempts.find(
+                                (a) => a.courseId === completedCourse.id,
+                              )?.percent,
+                            });
+                            if (cert) setPreviewCert(cert);
+                          }}
+                          className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-2xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D]"
+                        >
+                          <Award className="size-4" />
+                          <span>إصدار الشهادة</span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 ) : (
                   superState.certificates.map((cert) => (

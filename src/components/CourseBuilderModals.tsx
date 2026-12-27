@@ -20,6 +20,11 @@ import {
   type CourseLesson,
   type CourseSection,
 } from "../lib/coursesStore";
+import {
+  COURSE_TEXT_LIMITS,
+  sanitizeText,
+  validateSafeMediaUrl,
+} from "../lib/coursesSecurity";
 import { cn } from "../lib/utils";
 import { CourseEditorialArt } from "./CourseEditorialArt";
 
@@ -76,9 +81,20 @@ export function CourseFormModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (title.trim().length < 2) {
+    const cleanTitle = sanitizeText(title, COURSE_TEXT_LIMITS.TITLE);
+    if (cleanTitle.length < 2) {
       setError("أدخل عنوان الكورس أولاً.");
       return;
+    }
+    const rawThumb = thumbnailUrl.trim();
+    let cleanThumb = COURSE_COVER_PRESETS[0].url;
+    if (!useEditorialArt && rawThumb) {
+      const thumbCheck = validateSafeMediaUrl(rawThumb, { allowBundledRelative: true });
+      if (!thumbCheck.ok) {
+        setError(`صورة الغلاف غير صالحة: ${thumbCheck.error}`);
+        return;
+      }
+      cleanThumb = thumbCheck.url;
     }
     const parsedRating = Number(rating);
     const cleanRating =
@@ -89,14 +105,18 @@ export function CourseFormModal({
 
     onSave({
       id: initialCourse?.id,
-      title: title.trim(),
-      subtitle: subtitle.trim(),
-      description: description.trim(),
-      instructor: instructor.trim() || "فريق نيرفا",
-      instructorRole: instructorRole.trim() || "مدرّب معتمد",
-      category: category.trim() || COURSE_CATEGORIES[0],
-      levelBadge: levelBadge.trim() || "جميع المستويات",
-      thumbnailUrl: thumbnailUrl.trim() || COURSE_COVER_PRESETS[0].url,
+      title: cleanTitle,
+      subtitle: sanitizeText(subtitle, COURSE_TEXT_LIMITS.SUBTITLE),
+      description: sanitizeText(description, COURSE_TEXT_LIMITS.DESCRIPTION),
+      instructor: sanitizeText(instructor, COURSE_TEXT_LIMITS.INSTRUCTOR, "فريق نيرفا"),
+      instructorRole: sanitizeText(
+        instructorRole,
+        COURSE_TEXT_LIMITS.INSTRUCTOR_ROLE,
+        "مدرّب معتمد",
+      ),
+      category: sanitizeText(category, COURSE_TEXT_LIMITS.CATEGORY, COURSE_CATEGORIES[0]),
+      levelBadge: sanitizeText(levelBadge, COURSE_TEXT_LIMITS.LEVEL_BADGE, "جميع المستويات"),
+      thumbnailUrl: cleanThumb,
       artVariant,
       useEditorialArt,
       featured,
@@ -510,29 +530,32 @@ export function LessonFormModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (title.trim().length < 2) {
+    const cleanTitle = sanitizeText(title, COURSE_TEXT_LIMITS.LESSON_TITLE);
+    if (cleanTitle.length < 2) {
       setError("أدخل عنوان الدرس أولاً.");
       return;
     }
-    if (!videoUrl.trim()) {
-      setError("الصق رابط الفيديو الخارجي المباشر (MP4 / WebM / M3U8).");
+    const videoCheck = validateSafeMediaUrl(videoUrl);
+    if (!videoCheck.ok) {
+      setError(videoCheck.error);
       return;
     }
-    const mins = Math.max(0, Math.floor(Number(durationMinutes) || 0));
+    const mins = Math.max(0, Math.min(600, Math.floor(Number(durationMinutes) || 0)));
     const secs = Math.max(0, Math.min(59, Math.floor(Number(durationSeconds) || 0)));
 
     let finalSectionId = sectionId;
-    if (addingSection && newSectionTitle.trim() && onCreateSection) {
-      const createdId = onCreateSection(newSectionTitle.trim(), selectedCourseId || undefined);
+    const cleanNewSection = sanitizeText(newSectionTitle, COURSE_TEXT_LIMITS.SECTION_TITLE);
+    if (addingSection && cleanNewSection && onCreateSection) {
+      const createdId = onCreateSection(cleanNewSection, selectedCourseId || undefined);
       if (createdId) finalSectionId = createdId;
     }
 
     onSave({
       id: initialLesson?.id,
       courseId: selectedCourseId || undefined,
-      title: title.trim(),
-      description: description.trim(),
-      videoUrl: videoUrl.trim(),
+      title: cleanTitle,
+      description: sanitizeText(description, COURSE_TEXT_LIMITS.LESSON_DESC),
+      videoUrl: videoCheck.url,
       durationSec: mins * 60 + secs,
       sectionId: finalSectionId || effectiveSections[0]?.id || "sec-default",
       locked,
@@ -562,7 +585,7 @@ export function LessonFormModal({
                 {initialLesson ? "تعديل بيانات الدرس" : "إضافة درس / حلقة جديدة"}
               </h2>
               <p className="text-[11px] font-medium text-muted-foreground">
-                يدعم روابط Cloudflare R2 و Backblaze B2 و MP4 / WebM / HLS
+                يدعم روابط HTTPS الموثوقة المباشرة بصيغة MP4 / WebM / HLS
               </p>
             </div>
           </div>
@@ -614,11 +637,11 @@ export function LessonFormModal({
                 setVideoUrl(e.target.value);
                 setError(null);
               }}
-              placeholder="https://pub-xxx.r2.dev/lessons/lesson-01.mp4"
+              placeholder="https://media.example.com/lessons/lesson-01.mp4"
               className="h-11 w-full rounded-xl border border-input bg-background px-3.5 font-mono text-xs outline-none focus:border-[#B86A3D]"
             />
             <p className="mt-1 text-[11px] text-muted-foreground">
-              تأكد من تفعيل CORS في مزوّد التخزين (R2 / B2) لكي يعمل البث بسلاسة.
+              يُقبل فقط رابط مشفّر (https://) من نطاق تخزين موثوق ومعتمد.
             </p>
           </div>
 

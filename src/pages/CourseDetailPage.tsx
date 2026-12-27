@@ -15,7 +15,6 @@ import {
   MessageSquare,
   Plus,
   Settings2,
-  Shield,
   Trash2,
   Unlock,
 } from "lucide-react";
@@ -25,6 +24,10 @@ import { CourseFormModal, LessonFormModal } from "../components/CourseBuilderMod
 import { CourseMessagesDrawer } from "../components/CourseMessagesDrawer";
 import { CourseVideoPlayer } from "../components/CourseVideoPlayer";
 import { CourseCertificateModal } from "../components/courses/CourseCertificateModal";
+import {
+  CoursesAuthGuard,
+  useCoursesEntitlement,
+} from "../components/courses/CoursesAuthGuard";
 import { CourseDiscussionBoard } from "../components/courses/CourseDiscussionBoard";
 import { CourseLearningToolkit } from "../components/courses/CourseLearningToolkit";
 import {
@@ -32,7 +35,12 @@ import {
   LessonCheckpointsSection,
 } from "../components/courses/LessonCheckpointsSection";
 import { useAuth } from "../lib/auth";
-import { useDevUserPreview } from "../lib/communityStories";
+import { COURSE_TEXT_LIMITS, sanitizeText } from "../lib/coursesSecurity";
+import {
+  buildWatermarkIdentity,
+  getOrCreateVideoDeviceId,
+  requestSignedPlaybackUrl,
+} from "../lib/videoSecurity";
 import {
   addLessonNote,
   computeCourseStats,
@@ -73,9 +81,21 @@ function getInitials(name?: string | null): string {
 }
 
 export function CourseDetailPage() {
+  return (
+    <CoursesAuthGuard
+      requireAdmin
+      title="هذه الصفحة متاحة للمطوّر فقط"
+      description="منصة الكورسات قيد الاختبار الداخلي حالياً ولا تظهر لحسابات المتعلّمين."
+    >
+      <CourseDetailPageInner />
+    </CoursesAuthGuard>
+  );
+}
+
+function CourseDetailPageInner() {
   const { courseId = "" } = useParams<{ courseId: string }>();
   const { user, profile } = useAuth();
-  const { isDev } = useDevUserPreview(user);
+  const { canManage: isDev } = useCoursesEntitlement();
   const { courses, progressMap, messagesMap, notesMap } = useCoursesCatalog();
   const superState = useCoursesSuperState(courses);
   const checkpointsStore = useLessonCheckpoints();
@@ -104,6 +124,25 @@ export function CourseDetailPage() {
     sec: number;
     nonce: number;
   } | null>(null);
+  const [tokenRefreshNonce, setTokenRefreshNonce] = useState(0);
+  const [playbackLease, setPlaybackLease] = useState<{
+    lessonKey: string;
+    playbackUrl: string;
+    expiresAtMs: number | null;
+    loading: boolean;
+    error: string | null;
+  }>({
+    lessonKey: "",
+    playbackUrl: "",
+    expiresAtMs: null,
+    loading: false,
+    error: null,
+  });
+  const deviceId = useMemo(() => getOrCreateVideoDeviceId(), []);
+  const watermarkText = useMemo(
+    () => buildWatermarkIdentity({ user, profile, deviceId }),
+    [user, profile, deviceId],
+  );
   const [lessonModalState, setLessonModalState] = useState<
     | { open: false }
     | { open: true; lesson: CourseLesson | null; defaultSectionId?: string }
@@ -125,27 +164,87 @@ export function CourseDetailPage() {
     });
   }, [course, progress?.lastLessonId]);
 
-  if (!isDev) {
-    return (
-      <main
-        dir="rtl"
-        className="mx-auto flex min-h-[75dvh] max-w-md flex-col items-center justify-center px-5 text-center text-foreground"
-      >
-        <div className="grid size-14 place-items-center rounded-2xl border border-border bg-card text-muted-foreground">
-          <Shield className="size-7" />
-        </div>
-        <h1 className="mt-4 font-display text-lg font-extrabold">
-          هذه الصفحة متاحة للمطوّر فقط
-        </h1>
-        <Link
-          to="/"
-          className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] transition active:scale-95 dark:bg-[#B86A3D] dark:text-white"
-        >
-          العودة للرئيسية
-        </Link>
-      </main>
-    );
-  }
+  const resolvedActiveLesson = course
+    ? (course.lessons.find((l) => l.id === selectedLessonId) ?? course.lessons[0] ?? null)
+    : null;
+  const activeLessonKey =
+    course && resolvedActiveLesson ? `${course.id}::${resolvedActiveLesson.id}` : "";
+  const activeLessonSource = resolvedActiveLesson?.videoUrl ?? "";
+
+  useEffect(() => {
+    if (!course || !resolvedActiveLesson) {
+      setPlaybackLease({
+        lessonKey: "",
+        playbackUrl: "",
+        expiresAtMs: null,
+        loading: false,
+        error: null,
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    const reqCourseId = course.id;
+    const reqLessonId = resolvedActiveLesson.id;
+
+    setPlaybackLease((prev) => {
+      const isSameLesson = prev.lessonKey === activeLessonKey;
+      return {
+        lessonKey: activeLessonKey,
+        playbackUrl: isSameLesson ? prev.playbackUrl : "",
+        expiresAtMs: isSameLesson ? prev.expiresAtMs : null,
+        loading: !isSameLesson || !prev.playbackUrl,
+        error: null,
+      };
+    });
+
+    void requestSignedPlaybackUrl({
+      courseId: reqCourseId,
+      lessonId: reqLessonId,
+      user,
+      deviceId,
+      fallbackUrl: activeLessonSource,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) {
+          setPlaybackLease({
+            lessonKey: activeLessonKey,
+            playbackUrl: res.lease.playbackUrl,
+            expiresAtMs: res.lease.expiresAtMs,
+            loading: false,
+            error: null,
+          });
+        } else {
+          setPlaybackLease({
+            lessonKey: activeLessonKey,
+            playbackUrl: "",
+            expiresAtMs: null,
+            loading: false,
+            error: res.error,
+          });
+        }
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
+        setPlaybackLease({
+          lessonKey: activeLessonKey,
+          playbackUrl: "",
+          expiresAtMs: null,
+          loading: false,
+          error: "تعذّر تجهيز رابط التشغيل المؤقت حالياً — حاول مجدداً.",
+        });
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [activeLessonKey, activeLessonSource, user?.id, deviceId, tokenRefreshNonce]);
+
+  const effectiveManageMode = isDev && manageMode;
 
   if (!course) {
     return (
@@ -216,8 +315,12 @@ export function CourseDetailPage() {
   };
 
   const handleSelectLesson = (lesson: CourseLesson) => {
+    if (lesson.locked && !effectiveManageMode) {
+      toast.error("هذا الدرس مقفل حالياً — فعّل وضع الإدارة لمعاينته أو فتحه.");
+      return;
+    }
     const idx = course.lessons.findIndex((l) => l.id === lesson.id);
-    if (!manageMode && idx >= 0 && isLessonCapBlocked(idx)) {
+    if (!effectiveManageMode && idx >= 0 && isLessonCapBlocked(idx)) {
       toast.error(
         "لديك 3 محاضرات غير مكتملة قبل هذه المحاضرة — أكمل محاضرة واحدة على الأقل لتتمكن من المتابعة.",
       );
@@ -226,19 +329,20 @@ export function CourseDetailPage() {
     setSelectedLessonId(lesson.id);
     setCourseLastLesson(course.id, lesson.id);
     currentTimeSecRef.current = progress?.lessonPositions[lesson.id]?.positionSec ?? 0;
-    if (lesson.locked) {
-      toast.info("تنبيه مطوّر: هذا الدرس مضبوط كمقفل أمام الطلاب — يمكنك فتحه من وضع الإدارة.");
+    if (lesson.locked && effectiveManageMode) {
+      toast.info("تنبيه مطوّر: هذا الدرس مضبوط كمقفل أمام الطلاب.");
     }
   };
 
   const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeLesson || !noteDraft.trim()) return;
+    const cleanNote = sanitizeText(noteDraft, COURSE_TEXT_LIMITS.NOTE);
+    if (!activeLesson || !cleanNote) return;
     addLessonNote({
       courseId: course.id,
       lessonId: activeLesson.id,
       timestampSec: currentTimeSecRef.current,
-      text: noteDraft.trim(),
+      text: cleanNote,
     });
     setNoteDraft("");
     toast.success("تم حفظ الملاحظة عند التوقيت الحالي");
@@ -247,7 +351,7 @@ export function CourseDetailPage() {
   const renderLessonRow = (lesson: CourseLesson, globalIndex: number) => {
     const isActive = activeLesson?.id === lesson.id;
     const isDone = completedSet.has(lesson.id);
-    const capBlocked = !manageMode && isLessonCapBlocked(globalIndex);
+    const capBlocked = !effectiveManageMode && isLessonCapBlocked(globalIndex);
     const displayDur = Math.max(
       lesson.durationSec,
       progress?.lessonPositions[lesson.id]?.durationSec ?? 0,
@@ -344,7 +448,7 @@ export function CourseDetailPage() {
         </div>
 
         {/* Admin controls shown cleanly only when manageMode is enabled */}
-        {manageMode && (
+        {effectiveManageMode && (
           <div className="flex items-center justify-end gap-1 border-t border-border/60 bg-background/50 px-3 py-2">
             <button
               type="button"
@@ -455,14 +559,30 @@ export function CourseDetailPage() {
           {activeLesson ? (
             <>
               <CourseVideoPlayer
-                src={activeLesson.videoUrl}
+                src={
+                  playbackLease.lessonKey === activeLessonKey
+                    ? playbackLease.playbackUrl
+                    : ""
+                }
                 poster={course.useEditorialArt ? undefined : course.thumbnailUrl}
                 title={activeLesson.title}
                 initialPositionSec={savedLessonPos}
                 seekToRequest={seekToRequest}
                 pauseRequest={pauseRequest}
                 resumeRequest={resumeRequest}
-                watermarkText={profile?.name?.trim() || user?.email?.split("@")[0] || "nearfa-student"}
+                watermarkText={watermarkText}
+                playbackExpiresAtMs={
+                  playbackLease.lessonKey === activeLessonKey
+                    ? playbackLease.expiresAtMs
+                    : null
+                }
+                isResolvingSource={
+                  playbackLease.lessonKey !== activeLessonKey || playbackLease.loading
+                }
+                externalError={
+                  playbackLease.lessonKey === activeLessonKey ? playbackLease.error : null
+                }
+                onRequestTokenRefresh={() => setTokenRefreshNonce((n) => n + 1)}
                 checkpointMarkers={activeLessonCheckpoints.map((cp) => ({
                   id: cp.id,
                   sec: cp.triggerSec,
@@ -470,7 +590,7 @@ export function CourseDetailPage() {
                   passed: Boolean(checkpointsStore.passed[cp.id]),
                 }))}
                 blockedMaxSec={
-                  !manageMode && nextBlockingCheckpoint
+                  !effectiveManageMode && nextBlockingCheckpoint
                     ? nextBlockingCheckpoint.triggerSec
                     : null
                 }
@@ -588,6 +708,10 @@ export function CourseDetailPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (stats.percent < 100) {
+                        toast.info("أكمل جميع دروس الكورس بنسبة 100% لإصدار شهادتك.");
+                        return;
+                      }
                       const bestQuiz = superState.quizAttempts
                         .filter((a) => a.courseId === course.id)
                         .reduce((max, a) => Math.max(max, a.percent), 0);
@@ -598,12 +722,12 @@ export function CourseDetailPage() {
                         studentName: profile?.name?.trim() || "متعلّم نيرفا",
                         quizPercent: bestQuiz > 0 ? bestQuiz : undefined,
                       });
-                      setCertModal(cert);
+                      if (cert) setCertModal(cert);
                     }}
                     className="inline-flex items-center gap-1.5 text-amber-700 transition hover:underline dark:text-amber-300"
                   >
                     <Award className="size-3.5" />
-                    <span>{stats.percent >= 100 ? "استلم شهادتك" : "معاينة الشهادة"}</span>
+                    <span>{stats.percent >= 100 ? "استلم شهادتك" : "الشهادة (عند الإكمال)"}</span>
                   </button>
 
                   <button
@@ -635,6 +759,7 @@ export function CourseDetailPage() {
                   <input
                     type="text"
                     value={noteDraft}
+                    maxLength={COURSE_TEXT_LIMITS.NOTE}
                     onChange={(e) => setNoteDraft(e.target.value)}
                     placeholder="دوّن جملة أو فكرة عند لحظة الفيديو الحالية..."
                     className="h-11 flex-1 rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus:border-[#B86A3D]"
@@ -823,7 +948,7 @@ export function CourseDetailPage() {
           </div>
 
           {/* Admin Toolbar (visible only in manageMode) */}
-          {manageMode && (
+          {effectiveManageMode && (
             <div className="space-y-2 rounded-2xl border border-dashed border-[#B86A3D]/45 bg-card p-3.5">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -918,7 +1043,7 @@ export function CourseDetailPage() {
                         <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
                           {sectionLessons.length} دروس
                         </span>
-                        {manageMode && (
+                        {effectiveManageMode && (
                           <button
                             type="button"
                             onClick={() =>

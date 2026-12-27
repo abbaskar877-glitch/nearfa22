@@ -20,7 +20,20 @@ export type SecurityEventType =
   | "SSRF_BLOCKED"
   | "WS_ORIGIN_REJECTED"
   | "RATE_LIMIT_HIT"
-  | "DEV_GIFT_CREATED";
+  | "DEV_GIFT_CREATED"
+  | "CORS_ORIGIN_REJECTED"
+  | "COURSE_DEVICE_LIMIT_HIT"
+  | "COURSE_PLAYBACK_DENIED"
+  | "COURSE_PLAYBACK_VERIFY_DENIED"
+  | "COURSE_DEVICE_INTEGRITY_MISMATCH"
+  | "DAILY_QUOTA_HIT"
+  | "DAILY_QUOTA_INTEGRITY_MISMATCH"
+  | "UPLOAD_BLOCKED"
+  | "APP_CHECK_DENIED"
+  | "EVENT_CLAIM_DENIED"
+  | "LEADERBOARD_ANOMALY_CLAMPED"
+  | "DATA_BACKUP_CREATED"
+  | "DATA_BACKUP_FAILED";
 
 export type SecurityEventSeverity = "info" | "medium" | "high";
 
@@ -76,6 +89,11 @@ function sanitizeField(value: string | undefined, maxLen: number): string | unde
   const cleaned = value
     .replace(/[\r\n\t\u0000-\u001F\u007F]+/g, " ")
     .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[redacted-email]")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [redacted-token]")
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[redacted-jwt]")
+    .replace(/\bnf_(q|vp|sub)_[A-Za-z0-9._-]{8,}\b/g, "[redacted-nf-token]")
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[redacted-api-key]")
+    .replace(/\b(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
     .trim()
     .slice(0, maxLen);
   return cleaned || undefined;
@@ -138,8 +156,23 @@ export function recordSecurityEvent(
   }
 }
 
-export function listSecurityEvents(limit = 100): SecurityAuditEvent[] {
+export function listSecurityEvents(
+  limit = 100,
+  filter?: { type?: string; severity?: string },
+): SecurityAuditEvent[] {
   ensureLoadedOnce();
   const count = Math.max(1, Math.min(300, Math.floor(limit || 100)));
-  return recentEvents.slice(-count).reverse();
+  let list = recentEvents.slice().reverse();
+  if (filter?.type) {
+    const targetType = filter.type.trim().toUpperCase();
+    list = list.filter((ev) => ev.type === targetType);
+  }
+  if (
+    filter?.severity === "info" ||
+    filter?.severity === "medium" ||
+    filter?.severity === "high"
+  ) {
+    list = list.filter((ev) => ev.severity === filter.severity);
+  }
+  return list.slice(0, count);
 }

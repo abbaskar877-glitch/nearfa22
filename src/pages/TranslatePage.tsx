@@ -489,7 +489,7 @@ function TranslatePageInner() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<unknown>(null);
-  const streamsRef = useRef<Map<string, EventSource>>(new Map());
+  const streamsRef = useRef<Map<string, { close: () => void }>>(new Map());
   const notifiedCompletedRef = useRef<Set<string>>(new Set());
   const uploadAbortRef = useRef<AbortController | null>(null);
   const inspectAbortRef = useRef<AbortController | null>(null);
@@ -635,27 +635,18 @@ function TranslatePageInner() {
       const token =
         explicitToken ??
         loadStoredJobEntries().find((e) => e.id === jobId)?.token;
-      const streamUrl = token
-        ? `/api/translate-media/jobs/${encodeURIComponent(jobId)}/stream?token=${encodeURIComponent(token)}`
-        : `/api/translate-media/jobs/${encodeURIComponent(jobId)}/stream`;
-      const es = new EventSource(streamUrl);
-      streamsRef.current.set(jobId, es);
-
-      es.onmessage = (event) => {
-        try {
-          const snap = JSON.parse(event.data) as TranslateJobSnapshot;
-          upsertJob(snap);
-          if (!isActiveJobStatus(snap.status)) {
-            es.close();
-            streamsRef.current.delete(jobId);
-          }
-        } catch {
-          // ignore malformed event
-        }
+      const controller = new AbortController();
+      let closed = false;
+      const handle = {
+        close: () => {
+          closed = true;
+          controller.abort();
+        },
       };
+      streamsRef.current.set(jobId, handle);
 
-      es.onerror = () => {
-        es.close();
+      const fallbackPoll = () => {
+        if (closed) return;
         streamsRef.current.delete(jobId);
         void getJobAuthHeaders(jobId, token)
           .then((headers) =>
@@ -663,7 +654,7 @@ function TranslatePageInner() {
           )
           .then((r) => (r.ok ? r.json() : null))
           .then((snap: TranslateJobSnapshot | null) => {
-            if (!snap) return;
+            if (!snap || closed) return;
             upsertJob(snap);
             if (isActiveJobStatus(snap.status)) {
               window.setTimeout(() => attachJobStream(jobId, token), 2000);
@@ -671,6 +662,65 @@ function TranslatePageInner() {
           })
           .catch(() => {});
       };
+
+      void (async () => {
+        try {
+          const headers = await getJobAuthHeaders(jobId, token);
+          const res = await fetch(`/api/translate-media/jobs/${encodeURIComponent(jobId)}/stream`, {
+            headers: {
+              ...headers,
+              Accept: "text/event-stream",
+            },
+            signal: controller.signal,
+            cache: "no-store",
+          });
+          if (!res.ok || !res.body) {
+            fallbackPoll();
+            return;
+          }
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          while (!closed) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split("\n\n");
+            buffer = frames.pop() ?? "";
+            for (const frame of frames) {
+              const dataLine = frame
+                .split("\n")
+                .find((line) => line.startsWith("data:"));
+              if (!dataLine) continue;
+              const rawJson = dataLine.slice(5).trim();
+              if (!rawJson) continue;
+              try {
+                const snap = JSON.parse(rawJson) as TranslateJobSnapshot;
+                upsertJob(snap);
+                if (!isActiveJobStatus(snap.status)) {
+                  handle.close();
+                  streamsRef.current.delete(jobId);
+                  return;
+                }
+              } catch {
+                // ignore malformed SSE payload
+              }
+            }
+          }
+
+          if (!closed) {
+            streamsRef.current.delete(jobId);
+          }
+        } catch (err) {
+          if (closed || (err instanceof DOMException && err.name === "AbortError")) {
+            streamsRef.current.delete(jobId);
+            return;
+          }
+          fallbackPoll();
+        }
+      })();
     },
     [getJobAuthHeaders, upsertJob],
   );

@@ -9,6 +9,11 @@ import {
   X,
 } from "lucide-react";
 import {
+  COURSE_TEXT_LIMITS,
+  isCoursesAdminSession,
+  sanitizeText,
+} from "../lib/coursesSecurity";
+import {
   markCourseThreadRead,
   sendCourseMessage,
   type Course,
@@ -69,6 +74,8 @@ export function CourseMessagesDrawer({
   studentName?: string;
   onClose: () => void;
 }) {
+  const effectiveRole: "student" | "instructor" =
+    role === "instructor" && isCoursesAdminSession() ? "instructor" : "student";
   const [activeCourseId, setActiveCourseId] = useState<string | null>(() => {
     if (initialCourseId) return initialCourseId;
     const threads = Object.values(messagesMap).sort((a, b) => b.updatedAtMs - a.updatedAtMs);
@@ -89,9 +96,9 @@ export function CourseMessagesDrawer({
           thread: existing,
           lastText:
             existing?.messages[existing.messages.length - 1]?.text ??
-            (role === "student" ? "ابدأ محادثة مع أستاذ الكورس" : "لا توجد رسائل بعد"),
+            (effectiveRole === "student" ? "ابدأ محادثة مع أستاذ الكورس" : "لا توجد رسائل بعد"),
           unread:
-            role === "instructor"
+            effectiveRole === "instructor"
               ? (existing?.unreadByInstructor ?? 0)
               : (existing?.unreadByStudent ?? 0),
           updatedAtMs: existing?.updatedAtMs ?? 0,
@@ -105,7 +112,7 @@ export function CourseMessagesDrawer({
         );
       })
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
-  }, [courses, messagesMap, role, searchQuery]);
+  }, [courses, messagesMap, effectiveRole, searchQuery]);
 
   const activeCourse = courses.find((c) => c.id === activeCourseId) ?? null;
   const activeIdx = courses.findIndex((c) => c.id === activeCourseId);
@@ -113,20 +120,20 @@ export function CourseMessagesDrawer({
 
   useEffect(() => {
     if (activeCourseId) {
-      markCourseThreadRead(activeCourseId, role);
+      markCourseThreadRead(activeCourseId, effectiveRole);
     }
-  }, [activeCourseId, role, activeThread?.messages.length]);
+  }, [activeCourseId, effectiveRole, activeThread?.messages.length]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeThread?.messages.length]);
 
   const sendText = (rawText: string) => {
-    const clean = rawText.trim();
+    const clean = sanitizeText(rawText, COURSE_TEXT_LIMITS.MESSAGE);
     if (!activeCourse || !clean) return;
     sendCourseMessage({
       course: activeCourse,
-      sender: role,
+      sender: effectiveRole,
       text: clean,
       studentName,
     });
@@ -139,13 +146,13 @@ export function CourseMessagesDrawer({
   };
 
   const quickReplies =
-    role === "instructor" ? QUICK_REPLIES_INSTRUCTOR : QUICK_REPLIES_STUDENT;
+    effectiveRole === "instructor" ? QUICK_REPLIES_INSTRUCTOR : QUICK_REPLIES_STUDENT;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={role === "instructor" ? "رسائل الطلاب" : "المحادثات مع الأساتذة"}
+      aria-label={effectiveRole === "instructor" ? "رسائل الطلاب" : "المحادثات مع الأساتذة"}
       dir="rtl"
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs sm:items-center sm:p-4"
@@ -184,14 +191,14 @@ export function CourseMessagesDrawer({
             <div className="min-w-0">
               <h2 className="truncate font-display text-sm font-extrabold sm:text-base">
                 {activeCourse
-                  ? role === "instructor"
+                  ? effectiveRole === "instructor"
                     ? `${activeCourse.title}`
                     : activeCourse.instructor
                   : "المحادثات"}
               </h2>
               <p className="truncate text-[11px] font-medium text-[#7B6454] dark:text-[#C5B09B]">
                 {activeCourse
-                  ? role === "instructor"
+                  ? effectiveRole === "instructor"
                     ? `محادثة مع ${activeThread?.studentName ?? "متعلّم نيرفا"}`
                     : `${activeCourse.title} · متاح للرد`
                   : `${courses.length} محادثات مرتبطة بكورساتك`}
@@ -261,7 +268,7 @@ export function CourseMessagesDrawer({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs font-extrabold">
-                          {role === "instructor" ? course.title : course.instructor}
+                          {effectiveRole === "instructor" ? course.title : course.instructor}
                         </span>
                         {updatedAtMs > 0 && (
                           <span className="shrink-0 text-[9.5px] font-semibold text-[#8E7664] tabular-nums">
@@ -270,7 +277,7 @@ export function CourseMessagesDrawer({
                         )}
                       </div>
                       <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#9E522B] dark:text-[#E5B885]">
-                        {role === "instructor" ? "طالب متعلّم" : course.title}
+                        {effectiveRole === "instructor" ? "طالب متعلّم" : course.title}
                       </p>
                       <div className="mt-0.5 flex items-center justify-between gap-1.5">
                         <span className="truncate text-[11px] text-[#7B6454] dark:text-[#B9A38D]">
@@ -320,7 +327,7 @@ export function CourseMessagesDrawer({
                   )}
 
                   {activeThread?.messages.map((msg) => {
-                    const isMine = msg.sender === role;
+                    const isMine = msg.sender === effectiveRole;
                     return (
                       <div
                         key={msg.id}
@@ -373,8 +380,9 @@ export function CourseMessagesDrawer({
                     type="text"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
+                    maxLength={COURSE_TEXT_LIMITS.MESSAGE}
                     placeholder={
-                      role === "instructor"
+                      effectiveRole === "instructor"
                         ? "اكتب ردّك كأستاذ الكورس..."
                         : "اكتب رسالتك للأستاذ..."
                     }

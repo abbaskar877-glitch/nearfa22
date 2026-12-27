@@ -312,6 +312,10 @@ export function LessonCheckpointsSection({
       title: cpTitle || `تمرين الدقيقة ${formatVideoTimestamp(sec)}`,
       triggerSec: sec,
     });
+    if (!created) {
+      toast.error("هذا الإجراء مخصّص للمطوّر أو المشرف فقط.");
+      return;
+    }
     setCpTitle("");
     setCreating(false);
     setAddingForCpId(created.id);

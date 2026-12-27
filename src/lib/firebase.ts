@@ -1,4 +1,10 @@
 import { initializeApp, getApps } from "firebase/app";
+import {
+  ReCaptchaEnterpriseProvider,
+  getToken as getAppCheckToken,
+  initializeAppCheck,
+  type AppCheck,
+} from "firebase/app-check";
 import { getAuth } from "firebase/auth";
 import {
   doc,
@@ -27,6 +33,40 @@ function initFirebaseAppSafe() {
 }
 
 export const app = initFirebaseAppSafe()!;
+
+function initAppCheckSafe(): AppCheck | null {
+  if (!app || typeof window === "undefined") return null;
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+  const siteKey =
+    ACTIVE_FIREBASE_CONFIG?.recaptchaSiteKey?.trim() ||
+    env.VITE_RECAPTCHA_SITE_KEY?.trim() ||
+    env.VITE_FIREBASE_RECAPTCHA_SITE_KEY?.trim() ||
+    "";
+  if (!siteKey) return null;
+  try {
+    return initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(siteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export const appCheck = initAppCheckSafe();
+
+export async function getOptionalAppCheckHeader(): Promise<Record<string, string>> {
+  if (!appCheck) return {};
+  try {
+    const tokenRes = await getAppCheckToken(appCheck, false);
+    if (tokenRes?.token) {
+      return { "X-Firebase-AppCheck": tokenRes.token };
+    }
+  } catch {
+    // Non-fatal: keep app usable when App Check is optional or offline
+  }
+  return {};
+}
 
 function createFirestoreClient(): Firestore {
   try {

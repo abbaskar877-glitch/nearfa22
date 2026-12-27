@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { sanitizeHexColor } from "../../lib/coursesSecurity";
 import type { Course, CoursesProgressMap } from "../../lib/coursesStore";
 import { computeCourseStats, formatCompactCount } from "../../lib/coursesStore";
 import {
@@ -91,7 +92,7 @@ export function CourseTracksPanel({
               <div
                 className="relative p-5 text-[#FAF4EC]"
                 style={{
-                  background: `linear-gradient(135deg, ${track.accentFrom} 0%, ${track.accentTo} 100%)`,
+                  background: `linear-gradient(135deg, ${sanitizeHexColor(track.accentFrom, "#2C1E17")} 0%, ${sanitizeHexColor(track.accentTo, "#6B4229")} 100%)`,
                 }}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -194,7 +195,10 @@ export function CourseLiveSessionsPanel({ courses }: { courses: Course[] }) {
 
       <div className="space-y-3">
         {superState.liveSessions.map((session) => {
-          const fillPct = Math.round((session.seatsTaken / session.seatsTotal) * 100);
+          const fillPct =
+            session.seatsTotal > 0
+              ? Math.min(100, Math.max(0, Math.round((session.seatsTaken / session.seatsTotal) * 100)))
+              : 0;
           return (
             <article
               key={session.id}
@@ -452,7 +456,10 @@ export function CourseFocusPlannerPanel({ courses }: { courses: Course[] }) {
     return () => window.clearInterval(id);
   }, [running, mode, modeDuration, courses]);
 
-  const goalPct = Math.min(100, Math.round((studyGoal.minutesToday / studyGoal.dailyMinutesTarget) * 100));
+  const goalPct =
+    studyGoal.dailyMinutesTarget > 0
+      ? Math.min(100, Math.max(0, Math.round((studyGoal.minutesToday / studyGoal.dailyMinutesTarget) * 100)))
+      : 0;
   const maxBar = Math.max(30, ...studyGoal.weeklyMinutes);
 
   const handleAddTask = (e: React.FormEvent) => {

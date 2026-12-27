@@ -1,4 +1,14 @@
 import { useEffect, useState } from "react";
+import {
+  COURSE_TEXT_LIMITS,
+  assertCoursesAdminAccess,
+  assertCoursesLearnerAccess,
+  isPlainObject,
+  sanitizeFiniteNumber,
+  sanitizeId,
+  sanitizeInt,
+  sanitizeText,
+} from "./coursesSecurity";
 
 export type CheckpointQuestionType = "mcq" | "tf" | "blank" | "complete";
 
@@ -137,6 +147,59 @@ function buildSeedState(): LessonCheckpointsState {
   };
 }
 
+function sanitizeCheckpoint(raw: unknown): LessonCheckpoint | null {
+  if (!isPlainObject(raw)) return null;
+  const id = sanitizeId(raw.id);
+  const courseId = sanitizeId(raw.courseId);
+  const lessonId = sanitizeId(raw.lessonId);
+  if (!id || !courseId || !lessonId) return null;
+
+  const rawQuestions = Array.isArray(raw.questions) ? raw.questions : [];
+  const questions: CheckpointQuestion[] = [];
+  for (const rq of rawQuestions) {
+    if (questions.length >= 25 || !isPlainObject(rq)) continue;
+    const qId = sanitizeId(rq.id);
+    const prompt = sanitizeText(rq.prompt, COURSE_TEXT_LIMITS.QA_TITLE);
+    if (!qId || !prompt) continue;
+    const type: CheckpointQuestionType =
+      rq.type === "tf" || rq.type === "blank" || rq.type === "complete" ? rq.type : "mcq";
+    const options = Array.isArray(rq.options)
+      ? rq.options
+          .slice(0, 6)
+          .map((o) => sanitizeText(o, 200))
+          .filter(Boolean)
+      : undefined;
+    questions.push({
+      id: qId,
+      type,
+      prompt,
+      ...(options ? { options } : {}),
+      ...(Number.isFinite(Number(rq.correctIndex))
+        ? { correctIndex: sanitizeInt(rq.correctIndex, 0, Math.max(0, (options?.length ?? 1) - 1), 0) }
+        : {}),
+      ...(typeof rq.expectedAnswer === "string"
+        ? { expectedAnswer: sanitizeText(rq.expectedAnswer, 200) }
+        : {}),
+      ...(typeof rq.sentenceAfter === "string"
+        ? { sentenceAfter: sanitizeText(rq.sentenceAfter, 240) }
+        : {}),
+      ...(typeof rq.explanation === "string"
+        ? { explanation: sanitizeText(rq.explanation, 500) }
+        : {}),
+    });
+  }
+
+  return {
+    id,
+    courseId,
+    lessonId,
+    title: sanitizeText(raw.title, COURSE_TEXT_LIMITS.TITLE, "اختبار سريع داخل المحاضرة"),
+    triggerSec: sanitizeInt(raw.triggerSec, 1, 86_400, 30),
+    questions,
+    createdAtMs: sanitizeFiniteNumber(raw.createdAtMs, 0, Date.now() + 86_400_000, Date.now()),
+  };
+}
+
 function readState(): LessonCheckpointsState {
   if (typeof window === "undefined") return buildSeedState();
   try {
@@ -146,15 +209,44 @@ function readState(): LessonCheckpointsState {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
       return seeded;
     }
-    const parsed = JSON.parse(raw) as Partial<LessonCheckpointsState>;
-    return {
-      checkpoints: Array.isArray(parsed.checkpoints) ? parsed.checkpoints : [],
-      passed: parsed.passed && typeof parsed.passed === "object" ? parsed.passed : {},
-      maxWatchedSec:
-        parsed.maxWatchedSec && typeof parsed.maxWatchedSec === "object"
-          ? parsed.maxWatchedSec
-          : {},
-    };
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isPlainObject(parsed)) return buildSeedState();
+
+    const checkpoints: LessonCheckpoint[] = Array.isArray(parsed.checkpoints)
+      ? parsed.checkpoints
+          .slice(0, 200)
+          .map(sanitizeCheckpoint)
+          .filter((cp): cp is LessonCheckpoint => cp !== null)
+      : [];
+
+    const passed: Record<string, CheckpointPassRecord> = {};
+    if (isPlainObject(parsed.passed)) {
+      for (const [key, val] of Object.entries(parsed.passed)) {
+        const cleanKey = sanitizeId(key);
+        if (!cleanKey || !isPlainObject(val)) continue;
+        const total = sanitizeInt(val.total, 0, 100, 0);
+        const score = sanitizeInt(val.score, 0, total || 100, 0);
+        passed[cleanKey] = {
+          score,
+          total,
+          passedAtMs: sanitizeFiniteNumber(val.passedAtMs, 0, Date.now() + 86_400_000, Date.now()),
+        };
+      }
+    }
+
+    const maxWatchedSec: Record<string, number> = {};
+    if (isPlainObject(parsed.maxWatchedSec)) {
+      for (const [key, val] of Object.entries(parsed.maxWatchedSec)) {
+        const parts = key.split("::");
+        if (parts.length !== 2) continue;
+        const cid = sanitizeId(parts[0]);
+        const lid = sanitizeId(parts[1]);
+        if (!cid || !lid) continue;
+        maxWatchedSec[`${cid}::${lid}`] = sanitizeFiniteNumber(val, 0, 86_400 * 2, 0);
+      }
+    }
+
+    return { checkpoints, passed, maxWatchedSec };
   } catch {
     return buildSeedState();
   }
@@ -193,13 +285,17 @@ export function createLessonCheckpoint(payload: {
   lessonId: string;
   title: string;
   triggerSec: number;
-}): LessonCheckpoint {
+}): LessonCheckpoint | null {
+  if (!assertCoursesAdminAccess()) return null;
+  const courseId = sanitizeId(payload.courseId);
+  const lessonId = sanitizeId(payload.lessonId);
+  if (!courseId || !lessonId) return null;
   const created: LessonCheckpoint = {
     id: uid("cp"),
-    courseId: payload.courseId,
-    lessonId: payload.lessonId,
-    title: payload.title.trim() || "اختبار سريع داخل المحاضرة",
-    triggerSec: Math.max(1, Math.round(payload.triggerSec)),
+    courseId,
+    lessonId,
+    title: sanitizeText(payload.title, COURSE_TEXT_LIMITS.TITLE, "اختبار سريع داخل المحاضرة"),
+    triggerSec: sanitizeInt(payload.triggerSec, 1, 86_400, 30),
     questions: [],
     createdAtMs: Date.now(),
   };
@@ -211,12 +307,15 @@ export function createLessonCheckpoint(payload: {
 }
 
 export function deleteLessonCheckpoint(checkpointId: string) {
+  if (!assertCoursesAdminAccess()) return;
+  const cleanId = sanitizeId(checkpointId);
+  if (!cleanId) return;
   mutate((prev) => {
     const nextPassed = { ...prev.passed };
-    delete nextPassed[checkpointId];
+    delete nextPassed[cleanId];
     return {
       ...prev,
-      checkpoints: prev.checkpoints.filter((c) => c.id !== checkpointId),
+      checkpoints: prev.checkpoints.filter((c) => c.id !== cleanId),
       passed: nextPassed,
     };
   });
@@ -226,22 +325,54 @@ export function addCheckpointQuestion(
   checkpointId: string,
   question: Omit<CheckpointQuestion, "id">,
 ) {
+  if (!assertCoursesAdminAccess()) return;
+  const cleanId = sanitizeId(checkpointId);
+  const prompt = sanitizeText(question.prompt, COURSE_TEXT_LIMITS.QA_TITLE);
+  if (!cleanId || !prompt) return;
+  const options = Array.isArray(question.options)
+    ? question.options.slice(0, 6).map((o) => sanitizeText(o, 200)).filter(Boolean)
+    : undefined;
+  const cleanQuestion: CheckpointQuestion = {
+    id: uid("cpq"),
+    type:
+      question.type === "tf" || question.type === "blank" || question.type === "complete"
+        ? question.type
+        : "mcq",
+    prompt,
+    ...(options ? { options } : {}),
+    ...(question.correctIndex !== undefined
+      ? { correctIndex: sanitizeInt(question.correctIndex, 0, Math.max(0, (options?.length ?? 1) - 1), 0) }
+      : {}),
+    ...(question.expectedAnswer !== undefined
+      ? { expectedAnswer: sanitizeText(question.expectedAnswer, 200) }
+      : {}),
+    ...(question.sentenceAfter !== undefined
+      ? { sentenceAfter: sanitizeText(question.sentenceAfter, 240) }
+      : {}),
+    ...(question.explanation !== undefined
+      ? { explanation: sanitizeText(question.explanation, 500) }
+      : {}),
+  };
   mutate((prev) => ({
     ...prev,
     checkpoints: prev.checkpoints.map((cp) =>
-      cp.id === checkpointId
-        ? { ...cp, questions: [...cp.questions, { ...question, id: uid("cpq") }] }
+      cp.id === cleanId
+        ? { ...cp, questions: [...cp.questions, cleanQuestion].slice(0, 25) }
         : cp,
     ),
   }));
 }
 
 export function deleteCheckpointQuestion(checkpointId: string, questionId: string) {
+  if (!assertCoursesAdminAccess()) return;
+  const cleanCpId = sanitizeId(checkpointId);
+  const cleanQId = sanitizeId(questionId);
+  if (!cleanCpId || !cleanQId) return;
   mutate((prev) => ({
     ...prev,
     checkpoints: prev.checkpoints.map((cp) =>
-      cp.id === checkpointId
-        ? { ...cp, questions: cp.questions.filter((q) => q.id !== questionId) }
+      cp.id === cleanCpId
+        ? { ...cp, questions: cp.questions.filter((q) => q.id !== cleanQId) }
         : cp,
     ),
   }));
@@ -252,11 +383,16 @@ export function recordCheckpointPassed(
   score: number,
   total: number,
 ) {
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanId = sanitizeId(checkpointId);
+  if (!cleanId) return;
+  const cleanTotal = sanitizeInt(total, 0, 100, 0);
+  const cleanScore = sanitizeInt(score, 0, cleanTotal || 100, 0);
   mutate((prev) => ({
     ...prev,
     passed: {
       ...prev.passed,
-      [checkpointId]: { score, total, passedAtMs: Date.now() },
+      [cleanId]: { score: cleanScore, total: cleanTotal, passedAtMs: Date.now() },
     },
   }));
 }
@@ -266,26 +402,34 @@ export function updateLessonMaxWatched(
   lessonId: string,
   positionSec: number,
 ) {
-  if (!Number.isFinite(positionSec) || positionSec <= 0) return;
-  const key = `${courseId}::${lessonId}`;
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  const cleanLessonId = sanitizeId(lessonId);
+  if (!cleanCourseId || !cleanLessonId || !Number.isFinite(positionSec) || positionSec <= 0) return;
+  const clampedPos = sanitizeFiniteNumber(positionSec, 0, 86_400 * 2, 0);
+  const key = `${cleanCourseId}::${cleanLessonId}`;
   const current = readState();
   const prevMax = current.maxWatchedSec[key] ?? 0;
-  if (positionSec <= prevMax + 0.5) return;
+  if (clampedPos <= prevMax + 0.5) return;
   mutate((prev) => ({
     ...prev,
     maxWatchedSec: {
       ...prev.maxWatchedSec,
-      [key]: Math.max(prev.maxWatchedSec[key] ?? 0, positionSec),
+      [key]: Math.max(prev.maxWatchedSec[key] ?? 0, clampedPos),
     },
   }));
 }
 
 export function resetLessonCheckpointProgress(courseId: string, lessonId: string) {
-  const key = `${courseId}::${lessonId}`;
+  if (!assertCoursesLearnerAccess()) return;
+  const cleanCourseId = sanitizeId(courseId);
+  const cleanLessonId = sanitizeId(lessonId);
+  if (!cleanCourseId || !cleanLessonId) return;
+  const key = `${cleanCourseId}::${cleanLessonId}`;
   mutate((prev) => {
     const nextPassed = { ...prev.passed };
     prev.checkpoints
-      .filter((c) => c.courseId === courseId && c.lessonId === lessonId)
+      .filter((c) => c.courseId === cleanCourseId && c.lessonId === cleanLessonId)
       .forEach((c) => delete nextPassed[c.id]);
     const nextMax = { ...prev.maxWatchedSec };
     delete nextMax[key];
