@@ -199,7 +199,19 @@ async function main() {
   };
 
   // 1. Core Words, Path Words, Sentences, Stories
-  const rawWords = readJsonCompressedStrict<WordTuple[]>(path.join(DATA_DIR, 'en-words.json'));
+  const wordsPath = path.join(DATA_DIR, 'en-words.json');
+  const corePackPath = path.join(DATA_DIR, 'core-data.pack');
+  if (
+    !fs.existsSync(corePackPath) &&
+    !fs.existsSync(wordsPath) &&
+    !fs.existsSync(`${wordsPath}.br`) &&
+    !fs.existsSync(`${wordsPath}.gz`)
+  ) {
+    throw new Error(
+      'Missing data/core-data.pack (en-words.json). Ensure immutable curriculum bundles data/*.pack and data/*.pack.* are committed in Git while keeping runtime secrets/JSON/keys ignored in .gitignore.',
+    );
+  }
+  const rawWords = readJsonCompressedStrict<WordTuple[]>(wordsPath);
   const britishWords = rawWords.map((w) => convertWordTupleToBritish(w));
   const englishDictHelper = createEnglishDictHelper(rawWords, britishWords);
 

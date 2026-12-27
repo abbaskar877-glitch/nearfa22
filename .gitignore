@@ -10,9 +10,13 @@ coverage/
 .env
 .env.*
 !.env.example
-data/
-backups/
+# Block all runtime secrets, keys, HMAC stores, logs, and user state in data/,
+# while allowing read-only public curriculum packs needed by build-static-api.ts on CI.
+data/*
+!data/*.pack
+!data/*.pack.*
 data/.session-secret.key
+backups/
 
 # Logs
 *.log

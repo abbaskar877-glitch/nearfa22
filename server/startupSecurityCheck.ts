@@ -37,9 +37,15 @@ function checkGitignoreCoverage(gitignorePath: string): {
     const missing: string[] = [];
     for (const entry of required) {
       const bare = entry.replace(/\/$/, "");
-      const covered = lines.some(
-        (line) => line === entry || line === bare || line === `/${entry}` || line === `/${bare}`,
-      );
+      const covered = lines.some((line) => {
+        if (line === entry || line === bare || line === `/${entry}` || line === `/${bare}`) {
+          return true;
+        }
+        if (entry === "data/" && (line === "data/*" || line === "/data/*")) {
+          return true;
+        }
+        return false;
+      });
       if (!covered) missing.push(entry);
     }
     return { ok: missing.length === 0, missing };

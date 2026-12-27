@@ -3433,18 +3433,7 @@ async function startServer() {
     }
   });
 
-  app.options("/api/path-stage", (_req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
-    res.setHeader("Access-Control-Max-Age", "86400");
-    res.sendStatus(204);
-  });
-
   app.get("/api/path-stage", async (req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
     const lang = String(req.query.lang ?? "en");
     const uiLang = getRequestUiLang(req);
     const stage = Number(req.query.stage ?? 0);
@@ -4006,7 +3995,7 @@ async function startServer() {
     await handleAcceleratedCartoonStream(req, res, baseVideoUrl);
   });
 
-  app.post("/api/real-cartoons/:id/transcribe", aiLimiter, async (req, res) => {
+  app.post("/api/real-cartoons/:id/transcribe", aiLimiter, dailyAiQuota, async (req, res) => {
     const lang = String(req.query.lang ?? (req.body as { lang?: string } | undefined)?.lang ?? "en");
     const rawPart = Number(
       req.query.part ?? (req.body as { partNumber?: number } | undefined)?.partNumber ?? NaN,
@@ -4235,7 +4224,7 @@ async function startServer() {
     res.sendStatus(204);
   });
 
-  app.get("/api/tts", ttsLimiter, async (req, res) => {
+  app.get("/api/tts", ttsLimiter, dailyTtsQuota, async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
@@ -4287,7 +4276,7 @@ async function startServer() {
     res.sendStatus(204);
   });
 
-  app.get("/api/tts/vocab", ttsLimiter, async (req, res) => {
+  app.get("/api/tts/vocab", ttsLimiter, dailyTtsQuota, async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-UI-Lang");
@@ -5543,7 +5532,7 @@ async function startServer() {
     },
   );
 
-  app.post("/api/translate-media/jobs/:id/start", aiLimiter, async (req, res) => {
+  app.post("/api/translate-media/jobs/:id/start", aiLimiter, dailyTranslateQuota, async (req, res) => {
     try {
       const jobId = String(req.params.id);
       const identity = await resolveOptionalVerifiedUid(req);
@@ -5578,6 +5567,7 @@ async function startServer() {
   app.post(
     "/api/translate-media/jobs",
     aiLimiter,
+    dailyTranslateQuota,
     express.raw({ type: "application/octet-stream", limit: "25mb" }),
     async (req, res) => {
       try {
@@ -5817,7 +5807,7 @@ async function startServer() {
     res.json({ lang, translations: loadUiBundle(lang) });
   });
 
-  app.post("/api/ui-translate", aiLimiter, async (req, res) => {
+  app.post("/api/ui-translate", aiLimiter, dailyTranslateQuota, async (req, res) => {
     try {
       const body = (req.body ?? {}) as {
         targetLang?: string;
@@ -5839,7 +5829,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/ui-translate/resolve", aiLimiter, async (req, res) => {
+  app.post("/api/ui-translate/resolve", aiLimiter, dailyTranslateQuota, async (req, res) => {
     try {
       const q = typeof req.body?.query === "string" ? req.body.query.trim() : "";
       if (!q || q.length > 120) {
@@ -5857,7 +5847,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/level-zero/localize", aiLimiter, async (req, res) => {
+  app.post("/api/level-zero/localize", aiLimiter, dailyTranslateQuota, async (req, res) => {
     try {
       const body = (req.body ?? {}) as {
         lang?: unknown;
@@ -5939,7 +5929,7 @@ async function startServer() {
     );
   });
 
-  app.post("/api/community-stories/moderate", aiLimiter, async (req, res) => {
+  app.post("/api/community-stories/moderate", aiLimiter, dailyAiQuota, async (req, res) => {
     const caller = await resolveVerifiedCaller(req);
     if (!caller.ok) {
       res.status(caller.status).json({
@@ -7735,7 +7725,7 @@ async function startServer() {
     res.json({ likesCount: result.likesCount, liked: result.liked });
   });
 
-  app.post("/api/community-stories/translate-segment", aiLimiter, async (req, res) => {
+  app.post("/api/community-stories/translate-segment", aiLimiter, dailyTranslateQuota, async (req, res) => {
     try {
       const text = typeof req.body?.text === "string" ? req.body.text : "";
       const sourceLang = typeof req.body?.sourceLang === "string" ? req.body.sourceLang : "auto";
