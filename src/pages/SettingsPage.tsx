@@ -30,6 +30,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  ShoppingBag,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
@@ -93,6 +94,7 @@ import {
 } from "../lib/customization";
 import {
   isDeveloperAdmin,
+  useDevUserPreview,
   isReportsOnlyModerator,
   useNirPassVisibility,
 } from "../lib/communityStories";
@@ -202,7 +204,7 @@ export function SettingsPage() {
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const userLocation = useUserLocation();
   const [locating, setLocating] = useState(false);
-  const isPrimaryDev = isDeveloperAdmin(user);
+  const { isDev: isPrimaryDev } = useDevUserPreview(user);
   const reportsOnlyMod = isReportsOnlyModerator(user);
   const { publishedForAll: nirPublishedForAll } = useNirPassVisibility(user);
   const [liveOnlineCount, setLiveOnlineCount] = useState<number | null>(null);
@@ -392,19 +394,34 @@ export function SettingsPage() {
             <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
           </Link>
           {isPrimaryDev && (
-            <Link
-              to="/courses"
-              className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
-            >
-              <IconBox>
-                <GraduationCap className="text-primary" />
-              </IconBox>
-              <span className="flex-1 text-[13px] font-medium">منصة الكورسات (للمطوّر فقط)</span>
-              <span className="max-w-[40%] truncate text-[11px] text-muted-foreground">
-                فيديو خارجي · محلي
-              </span>
-              <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
-            </Link>
+            <>
+              <Link
+                to="/courses"
+                className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+              >
+                <IconBox>
+                  <GraduationCap className="text-primary" />
+                </IconBox>
+                <span className="flex-1 text-[13px] font-medium">منصة الكورسات (للمطوّر فقط)</span>
+                <span className="max-w-[40%] truncate text-[11px] text-muted-foreground">
+                  فيديو خارجي · محلي
+                </span>
+                <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+              </Link>
+              <Link
+                to="/store"
+                className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+              >
+                <IconBox>
+                  <ShoppingBag className="text-amber-600" />
+                </IconBox>
+                <span className="flex-1 text-[13px] font-medium">المتجر (للمطوّر فقط)</span>
+                <span className="max-w-[40%] truncate text-[11px] text-muted-foreground">
+                  مفاتيح · قسائم · نير باس
+                </span>
+                <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+              </Link>
+            </>
           )}
           <SettingsRow
             icon={<Radio className="text-emerald-500" />}

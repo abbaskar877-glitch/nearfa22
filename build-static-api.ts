@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { readJsonCompressed, readJsonCompressedStrict } from './server/compressedFs.ts';
 import { createEnglishDictHelper } from './server/storyWordLookup.ts';
 import { renderStoryCoverSvg } from './server/storyArt.ts';
+import { ORIGINAL_STORIES_EXPANSION } from './server/originalStoriesExpansion.ts';
 import {
   listIllustratedStories,
   getIllustratedStoryDetail,
@@ -221,9 +222,20 @@ async function main() {
     if (s.level >= 0 && s.level <= 5) sentenceLevelCounts[s.level]++;
   }
 
-  const rawStories = readJsonCompressedStrict<{ list: StorySummary[]; stories: StoryFull[] }>(
+  const rawStoriesBase = readJsonCompressedStrict<{ list: StorySummary[]; stories: StoryFull[] }>(
     path.join(DATA_DIR, 'stories-full.json'),
   );
+  const seenStoryIds = new Set(rawStoriesBase.stories.map((s) => s.id));
+  const rawStories = {
+    list: [
+      ...rawStoriesBase.list,
+      ...ORIGINAL_STORIES_EXPANSION.list.filter((s) => !seenStoryIds.has(s.id)),
+    ],
+    stories: [
+      ...rawStoriesBase.stories,
+      ...ORIGINAL_STORIES_EXPANSION.stories.filter((s) => !seenStoryIds.has(s.id)),
+    ],
+  };
   const enrichedStories = rawStories.stories.map((story) => ({
     ...story,
     version: {

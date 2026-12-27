@@ -53,6 +53,7 @@ import {
   saveProgressToVault,
 } from "./server/progressVault.ts";
 import { renderStoryCoverSvg } from "./server/storyArt.ts";
+import { ORIGINAL_STORIES_EXPANSION } from "./server/originalStoriesExpansion.ts";
 import {
   buildCleanCartoonSentencePool,
   getCartoonEpisodeById,
@@ -440,10 +441,21 @@ const rawWords: WordTuple[] =
 const rawSentences: SentenceRecord[] = readJsonCompressedStrict<SentenceRecord[]>(
   path.join(__dirname, "data/sentences-full.json"),
 );
-const rawStories: { list: StorySummary[]; stories: StoryFull[] } = readJsonCompressedStrict<{
+const rawStoriesBase: { list: StorySummary[]; stories: StoryFull[] } = readJsonCompressedStrict<{
   list: StorySummary[];
   stories: StoryFull[];
 }>(path.join(__dirname, "data/stories-full.json"));
+const seenStoryIds = new Set(rawStoriesBase.stories.map((s) => s.id));
+const rawStories: { list: StorySummary[]; stories: StoryFull[] } = {
+  list: [
+    ...rawStoriesBase.list,
+    ...ORIGINAL_STORIES_EXPANSION.list.filter((s) => !seenStoryIds.has(s.id)),
+  ],
+  stories: [
+    ...rawStoriesBase.stories,
+    ...ORIGINAL_STORIES_EXPANSION.stories.filter((s) => !seenStoryIds.has(s.id)),
+  ],
+};
 
 interface MedicalTuple extends Array<string | number> {
   0: string;

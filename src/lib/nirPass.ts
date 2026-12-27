@@ -16,6 +16,7 @@ import {
   MAX_GOLDEN_KEYS,
   MAX_KEYS,
   readAndSyncStageKeys,
+  spendGems,
   STAGE_KEYS_EVENT,
 } from "./stageKeys";
 import {
@@ -112,6 +113,7 @@ export interface NirPassStoreState {
   seasonStartDateKey: string;
   passPoints: number;
   claimedTiers: number[];
+  skippedTiers?: number[];
   claimedAtByTier: Record<number, number>;
   chosenOptionByTier: Record<number, string>;
   claimedMissionKeys: string[];
@@ -125,6 +127,7 @@ export interface NirPassStoreState {
 
 export interface NirPassTierStatus extends NirPassTierDef {
   unlocked: boolean;
+  skipped?: boolean;
   claimed: boolean;
   claimable: boolean;
   claimedAt?: number;
@@ -1581,6 +1584,7 @@ function createDefaultState(startDateKey = NIR_PASS_DEFAULT_START_DATE): NirPass
     seasonStartDateKey: startDateKey,
     passPoints: 0,
     claimedTiers: [],
+    skippedTiers: [],
     claimedAtByTier: {},
     chosenOptionByTier: {},
     claimedMissionKeys: [],
@@ -1655,11 +1659,23 @@ export function sanitizeNirPassState(raw: unknown): NirPassStoreState {
     }
   }
 
+  const skippedSet = new Set<number>();
+  if (Array.isArray(obj.skippedTiers)) {
+    for (const val of obj.skippedTiers) {
+      const n = Math.floor(Number(val));
+      if (Number.isInteger(n) && n >= 1 && n <= NIR_PASS_TOTAL_TIERS) {
+        skippedSet.add(n);
+      }
+    }
+  }
+  const skippedTiers = Array.from(skippedSet).sort((a, b) => a - b);
+
   return {
     seasonId: NIR_PASS_SEASON_ID,
     seasonStartDateKey,
     passPoints: Math.min(500_000, rawPoints),
     claimedTiers,
+    skippedTiers,
     claimedAtByTier,
     chosenOptionByTier,
     claimedMissionKeys: Array.from(missionKeysSet).slice(-350),
@@ -1784,13 +1800,15 @@ export function computeNirPassSnapshot(
     };
   });
 
+  const skippedTierSet = new Set<number>(state.skippedTiers ?? []);
   const tiers: NirPassTierStatus[] = effectiveTierDefs.map((def) => {
-    const unlocked = isDevUnlocked || passPoints >= def.requiredPoints;
+    const isSkipped = skippedTierSet.has(def.tier);
+    const unlocked = isDevUnlocked || isSkipped || passPoints >= def.requiredPoints;
     const claimed = claimedTierSet.has(def.tier);
     const claimable = unlocked && !claimed;
 
     if (unlocked) {
-      currentTier = def.tier;
+      currentTier = Math.max(currentTier, def.tier);
       unlockedCount += 1;
     }
     if (claimable) {
@@ -1802,13 +1820,15 @@ export function computeNirPassSnapshot(
     const progressPct = unlocked
       ? 100
       : Math.max(0, Math.min(99, Math.round((intoSpan / span) * 100)));
-    const pointsRemaining = isDevUnlocked ? 0 : Math.max(0, def.requiredPoints - passPoints);
+    const pointsRemaining =
+      isDevUnlocked || isSkipped ? 0 : Math.max(0, def.requiredPoints - passPoints);
 
     prevThreshold = def.requiredPoints;
 
     return {
       ...def,
       unlocked,
+      skipped: isSkipped,
       claimed,
       claimable,
       claimedAt: state.claimedAtByTier[def.tier],
@@ -2589,7 +2609,8 @@ export function claimNirPassTier(
     return { ok: false, reason: "already_claimed", messageAr: "تم استلام هذه الجائزة مسبقاً." };
   }
 
-  if (state.passPoints < def.requiredPoints) {
+  const isTierSkipped = Boolean(state.skippedTiers?.includes(tierNumber));
+  if (state.passPoints < def.requiredPoints && !isTierSkipped) {
     const rem = (def.requiredPoints - state.passPoints).toLocaleString("en-US");
     return {
       ok: false,
@@ -2832,6 +2853,94 @@ export function developerResetPassProgress(): void {
   const fresh = createDefaultState(NIR_PASS_DEFAULT_START_DATE);
   fresh.updatedAt = Date.now();
   writeNirPassState(fresh);
+}
+
+export const NIR_PASS_TIER_SKIP_GEM_COST = 10;
+
+/**
+ * Unlocks a single Nir Pass tier for 10 gems while keeping accumulated passPoints (XP) untouched.
+ */
+export function skipNirPassTierWithGems(tierNumber: number): {
+  ok: boolean;
+  messageAr: string;
+  tierNumber?: number;
+  reason?: "invalid_tier" | "already_unlocked" | "insufficient_gems";
+} {
+  const def = NIR_PASS_TIERS.find((t) => t.tier === tierNumber);
+  if (!def) {
+    return { ok: false, reason: "invalid_tier", messageAr: "المرحلة غير موجودة في النير باس." };
+  }
+
+  const state = ensureNirPassSeasonInitialized();
+  const alreadySkipped = Boolean(state.skippedTiers?.includes(tierNumber));
+  const alreadyClaimed = state.claimedTiers.includes(tierNumber);
+  const alreadyEarned = state.passPoints >= def.requiredPoints;
+
+  if (alreadyClaimed || alreadySkipped || alreadyEarned) {
+    return {
+      ok: false,
+      reason: "already_unlocked",
+      messageAr: `المرحلة ${tierNumber} مفتوحة مسبقاً.`,
+    };
+  }
+
+  const spend = spendGems(NIR_PASS_TIER_SKIP_GEM_COST);
+  if (!spend.ok) {
+    return {
+      ok: false,
+      reason: "insufficient_gems",
+      messageAr: `تحتاج ${NIR_PASS_TIER_SKIP_GEM_COST} جواهر لتخطي المرحلة ${tierNumber}.`,
+    };
+  }
+
+  const nextSkipped = Array.from(new Set([...(state.skippedTiers ?? []), tierNumber])).sort(
+    (a, b) => a - b,
+  );
+  writeNirPassState({
+    ...state,
+    skippedTiers: nextSkipped,
+    updatedAt: Date.now(),
+  });
+  playNiCheerSfx(3);
+
+  return {
+    ok: true,
+    tierNumber,
+    messageAr: `تم تخطي المرحلة ${tierNumber} مع حفظ نقاط الخبرة بالكامل! يمكنك استلام جائزتها الآن.`,
+  };
+}
+
+/**
+ * Grants loot from a purchased mystery chest (standard / epic / golden) using real Nir Pass loot tables.
+ */
+export function openStoreMysteryChest(tier: MysteryChestTier): ChestLootOutcome {
+  const now = Date.now();
+  const keysState = readAndSyncStageKeys(now);
+  const loot = rollMysteryChestLoot(tier, keysState.keys);
+
+  if (
+    loot.passPointsGranted > 0 ||
+    loot.boostChargesGranted > 0 ||
+    loot.goldBoostChargesGranted > 0 ||
+    loot.rerollChargesGranted > 0
+  ) {
+    const state = ensureNirPassSeasonInitialized();
+    writeNirPassState({
+      ...state,
+      passPoints: state.passPoints + loot.passPointsGranted,
+      boostCharges: Math.min(30, state.boostCharges + loot.boostChargesGranted),
+      goldBoostCharges: Math.min(30, state.goldBoostCharges + loot.goldBoostChargesGranted),
+      rerollCharges: Math.min(30, state.rerollCharges + loot.rerollChargesGranted),
+      updatedAt: now,
+    });
+  }
+
+  if (loot.xpGranted > 0) addAccountBonusXp(loot.xpGranted);
+  if (loot.normalKeysGranted > 0) addNormalKeys(loot.normalKeysGranted, now);
+  if (loot.goldenKeysGranted > 0) addGoldenKeys(loot.goldenKeysGranted, now);
+  if (loot.gemsGranted > 0) addGems(loot.gemsGranted, now);
+  playNiCheerSfx(tier === "golden" ? 5 : tier === "epic" ? 4 : 3);
+  return loot;
 }
 
 export function useNirPass(): NirPassSnapshot {

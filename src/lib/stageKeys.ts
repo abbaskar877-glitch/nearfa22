@@ -28,11 +28,16 @@ export interface DailyTop300ClaimRecord {
   lastRank?: number;
 }
 
+export type VoucherColor = "green" | "red" | "yellow";
+
 export interface StageKeysStoreState {
   keys: number;
   goldenKeys: number;
   gems: number;
   vouchers?: number;
+  vouchersGreen?: number;
+  vouchersRed?: number;
+  vouchersYellow?: number;
   lastFreeKeyAt: number;
   unlockedByLang: Record<string, number[]>;
   dailyTop300Claims: Record<string, DailyTop300ClaimRecord>;
@@ -175,6 +180,9 @@ export function readAndSyncStageKeys(now = Date.now()): StageKeysStoreState {
         goldenKeys: clampedGolden,
         gems: clampGems(parsed.gems, 0),
         vouchers: clampGems(parsed.vouchers, 0),
+        vouchersGreen: clampGems(parsed.vouchersGreen, 0),
+        vouchersRed: clampGems(parsed.vouchersRed, 0),
+        vouchersYellow: clampGems(parsed.vouchersYellow, 0),
         lastFreeKeyAt:
           Number.isFinite(rawLast) && rawLast > 0 && rawLast <= now + 60_000
             ? rawLast
@@ -363,6 +371,73 @@ export function addVouchers(amount: number, now = Date.now()): {
   };
   saveStageKeys(nextState);
   return { state: nextState, added };
+}
+
+export function spendGems(
+  amount: number,
+  now = Date.now(),
+): { ok: true; state: StageKeysStoreState } | { ok: false; state: StageKeysStoreState; reason: "insufficient_gems" } {
+  const cost = Math.max(0, Math.floor(amount));
+  const current = readAndSyncStageKeys(now);
+  if (cost === 0) return { ok: true, state: current };
+  if (current.gems < cost) {
+    return { ok: false, state: current, reason: "insufficient_gems" };
+  }
+  const nextState: StageKeysStoreState = {
+    ...current,
+    gems: current.gems - cost,
+  };
+  saveStageKeys(nextState);
+  return { ok: true, state: nextState };
+}
+
+function getColorVoucherKey(color: VoucherColor): "vouchersGreen" | "vouchersRed" | "vouchersYellow" {
+  if (color === "green") return "vouchersGreen";
+  if (color === "red") return "vouchersRed";
+  return "vouchersYellow";
+}
+
+export function addColorVouchers(
+  color: VoucherColor,
+  amount: number,
+  now = Date.now(),
+): { state: StageKeysStoreState; added: number } {
+  const add = Math.max(0, Math.floor(amount));
+  const current = readAndSyncStageKeys(now);
+  if (add <= 0) return { state: current, added: 0 };
+  const field = getColorVoucherKey(color);
+  const curVal = clampGems(current[field], 0);
+  const nextVal = Math.min(9999, curVal + add);
+  const added = nextVal - curVal;
+  const nextState: StageKeysStoreState = {
+    ...current,
+    [field]: nextVal,
+  };
+  saveStageKeys(nextState);
+  return { state: nextState, added };
+}
+
+export function spendColorVouchers(
+  color: VoucherColor,
+  amount: number,
+  now = Date.now(),
+):
+  | { ok: true; state: StageKeysStoreState }
+  | { ok: false; state: StageKeysStoreState; reason: "insufficient_vouchers" } {
+  const cost = Math.max(0, Math.floor(amount));
+  const current = readAndSyncStageKeys(now);
+  if (cost === 0) return { ok: true, state: current };
+  const field = getColorVoucherKey(color);
+  const curVal = clampGems(current[field], 0);
+  if (curVal < cost) {
+    return { ok: false, state: current, reason: "insufficient_vouchers" };
+  }
+  const nextState: StageKeysStoreState = {
+    ...current,
+    [field]: curVal - cost,
+  };
+  saveStageKeys(nextState);
+  return { ok: true, state: nextState };
 }
 
 function readPathProgressForLang(lang: string): {
@@ -657,7 +732,10 @@ export function useStageKeys(lang = "en") {
           prev.keys === next.keys &&
           prev.goldenKeys === next.goldenKeys &&
           prev.gems === next.gems &&
-          (prev.vouchers ?? 0) === (next.vouchers ?? 0)
+          (prev.vouchers ?? 0) === (next.vouchers ?? 0) &&
+          (prev.vouchersGreen ?? 0) === (next.vouchersGreen ?? 0) &&
+          (prev.vouchersRed ?? 0) === (next.vouchersRed ?? 0) &&
+          (prev.vouchersYellow ?? 0) === (next.vouchersYellow ?? 0)
             ? prev
             : next,
         );
@@ -686,6 +764,9 @@ export function useStageKeys(lang = "en") {
     goldenKeys: state.goldenKeys,
     gems: state.gems,
     vouchers: state.vouchers ?? 0,
+    vouchersGreen: state.vouchersGreen ?? 0,
+    vouchersRed: state.vouchersRed ?? 0,
+    vouchersYellow: state.vouchersYellow ?? 0,
     maxKeys: MAX_KEYS,
     freeKeysCap: FREE_KEYS_CAP,
     unlockCost: STAGE_UNLOCK_COST,

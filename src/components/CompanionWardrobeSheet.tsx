@@ -58,6 +58,9 @@ function findBadgeTitle(badges: AchievementBadge[], badgeId?: string): string {
   if (badgeId === "nir-pass-s1-t30" || badgeId === "nir-pass-s1-finale") {
     return "جائزة مستوى ٣٠ في نير باس";
   }
+  if (badgeId === "store-black-only") {
+    return "حصري من المتجر (المجموعة السوداء)";
+  }
   const b = badges.find((item) => item.id === badgeId);
   return b ? `يتطلب وسام: ${b.titleAr} (المستوى ${b.tier})` : "يُفتح من الأوسمة أو الفعاليات";
 }

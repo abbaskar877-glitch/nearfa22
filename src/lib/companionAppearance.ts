@@ -10,11 +10,11 @@ export type NiHatStyle =
   | "crown"
   | "none";
 
-export type NaClipStyle = "star" | "heart" | "moon" | "bow" | "crown";
+export type NaClipStyle = "star" | "heart" | "moon" | "bow" | "crown" | "black-bow";
 
-export type NaHatStyle = "none" | "season1";
+export type NaHatStyle = "none" | "season1" | "obsidian";
 
-export type NiNecklaceStyle = "none" | "yellow-flowers" | "rose-flowers";
+export type NiNecklaceStyle = "none" | "yellow-flowers" | "rose-flowers" | "obsidian-flowers";
 
 export type CompanionAuraStyle =
   | "none"
@@ -215,6 +215,15 @@ export const NA_HAIR_PRESETS: HairPreset[] = [
     sheen: "#FFFFFF",
     requiredBadgeId: "tasks-260",
   },
+  {
+    id: "na-hair-black",
+    labelAr: "شعر نا الأسود الملكي",
+    top: "#374151",
+    mid: "#111827",
+    deep: "#030712",
+    sheen: "#9CA3AF",
+    requiredBadgeId: "store-black-only",
+  },
 ];
 
 export const NA_CLIP_PRESETS: Array<{
@@ -229,6 +238,7 @@ export const NA_CLIP_PRESETS: Array<{
   { id: "moon", rewardId: "na-clip-moon", labelAr: "هلال فضي", color: "#E2E8F0", requiredBadgeId: "reviews-40" },
   { id: "bow", rewardId: "na-clip-bow", labelAr: "فيونكة لؤلؤية", color: "#F472B6", requiredBadgeId: "stars-75" },
   { id: "crown", rewardId: "na-clip-crown", labelAr: "تاج ماسي", color: "#FDE047", requiredBadgeId: "stars-220" },
+  { id: "black-bow", rewardId: "na-clip-black-bow", labelAr: "فيونكة سوداء", color: "#111827", requiredBadgeId: "store-black-only" },
 ];
 
 export const NA_HAT_STYLES: Array<{
@@ -243,6 +253,12 @@ export const NA_HAT_STYLES: Array<{
     rewardId: "na-hat-season1",
     labelAr: "قبعة نا الياقوتية (مستوى ٥)",
     requiredBadgeId: "nir-pass-s1-t5",
+  },
+  {
+    id: "obsidian",
+    rewardId: "na-hat-black",
+    labelAr: "قبعة نا السوداء الملكية",
+    requiredBadgeId: "store-black-only",
   },
 ];
 
@@ -265,10 +281,16 @@ export const NI_NECKLACE_STYLES: Array<{
     labelAr: "قلادة الزهور الصفراء (الموسم ١)",
     requiredBadgeId: "nir-pass-s1-finale",
   },
+  {
+    id: "obsidian-flowers",
+    rewardId: "ni-necklace-black",
+    labelAr: "قلادة ني السوداء الفاخرة",
+    requiredBadgeId: "store-black-only",
+  },
 ];
 
 export const NA_BODY_ACCESSORIES: Array<{
-  id: "default" | "rose";
+  id: "default" | "rose" | "obsidian";
   rewardId: string;
   outfitId: string;
   labelAr: string;
@@ -290,10 +312,18 @@ export const NA_BODY_ACCESSORIES: Array<{
     color: "#F43F5E",
     requiredBadgeId: "nir-pass-s1-t15",
   },
+  {
+    id: "obsidian",
+    rewardId: "na-accessories-black",
+    outfitId: "outfit-obsidian",
+    labelAr: "إكسسوارات نا السوداء",
+    color: "#111827",
+    requiredBadgeId: "store-black-only",
+  },
 ];
 
 export const NI_BODY_ACCESSORIES: Array<{
-  id: "default" | "rose";
+  id: "default" | "rose" | "obsidian";
   rewardId: string;
   outfitId: string;
   labelAr: string;
@@ -314,6 +344,14 @@ export const NI_BODY_ACCESSORIES: Array<{
     labelAr: "إكسسوارات ني الوردية (مستوى ١٥)",
     color: "#F43F5E",
     requiredBadgeId: "nir-pass-s1-t15",
+  },
+  {
+    id: "obsidian",
+    rewardId: "ni-accessories-black",
+    outfitId: "outfit-obsidian",
+    labelAr: "إكسسوارات ني السوداء",
+    color: "#111827",
+    requiredBadgeId: "store-black-only",
   },
 ];
 
@@ -444,6 +482,17 @@ export const OUTFIT_PRESETS: OutfitPreset[] = [
     trimEnd: "#D97706",
     beltBuckle: "#FFFFFF",
     requiredBadgeId: "words-3500",
+  },
+  {
+    id: "outfit-obsidian",
+    labelAr: "الطقم الأسود الفاخر",
+    accent: "#1F2937",
+    accentDeep: "#030712",
+    trimStart: "#090D16",
+    trimMid: "#374151",
+    trimEnd: "#111827",
+    beltBuckle: "#FACC15",
+    requiredBadgeId: "store-black-only",
   },
 ];
 

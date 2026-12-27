@@ -498,12 +498,15 @@ export const NiRobot = React.memo(function NiRobot({
         />
       );
     }
-    if (style === "bow") {
+    if (style === "bow" || style === "black-bow") {
+      const isBlack = style === "black-bow";
+      const strokeHex = isBlack ? "#FACC15" : "#9D174D";
+      const centerHex = isBlack ? "#FDE047" : "#FFF1F2";
       return (
         <g>
-          <path d="M81 32.5 L75.2 28.8 L75.6 36.2 Z" fill={color} stroke="#9D174D" strokeWidth="0.8" />
-          <path d="M81 32.5 L86.8 28.8 L86.4 36.2 Z" fill={color} stroke="#9D174D" strokeWidth="0.8" />
-          <circle cx="81" cy="32.5" r="2" fill="#FFF1F2" stroke="#9D174D" strokeWidth="0.8" />
+          <path d="M81 32.5 L75.2 28.8 L75.6 36.2 Z" fill={color} stroke={strokeHex} strokeWidth="0.8" />
+          <path d="M81 32.5 L86.8 28.8 L86.4 36.2 Z" fill={color} stroke={strokeHex} strokeWidth="0.8" />
+          <circle cx="81" cy="32.5" r="2" fill={centerHex} stroke={strokeHex} strokeWidth="0.8" />
         </g>
       );
     }
@@ -517,40 +520,46 @@ export const NiRobot = React.memo(function NiRobot({
     );
   };
 
-  // Season 1 Reward (Tier 5): Hat for Na matching Ni's crimson-rose hat color from screenshot
+  // Season 1 Reward (Tier 5) & Store Obsidian Black Hat for Na
   const renderNaHat = (isBack = false) => {
-    if (naHatStyle !== "season1") return null;
+    if (naHatStyle !== "season1" && naHatStyle !== "obsidian") return null;
+    const isObsidian = naHatStyle === "obsidian";
+    const brimFill = isObsidian ? "#111827" : "#F43F5E";
+    const strokeHex = isObsidian ? "#030712" : "#9F1239";
+    const domeFill = isObsidian ? "#1F2937" : "#FB7185";
+    const highlightFill = isObsidian ? "#64748B" : "#FFE4E6";
+    const ribbonFill = isObsidian ? "#FACC15" : "#FDE047";
+    const petalFill = isObsidian ? "#374151" : "#FFE4E6";
+    const petalAlt = isObsidian ? "#1F2937" : "#FECDD3";
+    const petalStroke = isObsidian ? "#FACC15" : "#BE123C";
     return (
       <g className={`nr-hat-${uid}`}>
         {!isBack && (
-          <ellipse cx="62" cy="28" rx="31" ry="4" fill="#4C0519" opacity="0.22" />
+          <ellipse cx="62" cy="28" rx="31" ry="4" fill={isObsidian ? "#030712" : "#4C0519"} opacity="0.24" />
         )}
-        {/* Wide sculpted crimson-rose sun-beret brim matching Ni's hat */}
         <ellipse
           cx="62"
           cy="24.5"
           rx="36"
           ry="7.5"
-          fill="#F43F5E"
-          stroke="#9F1239"
+          fill={brimFill}
+          stroke={strokeHex}
           strokeWidth="1.25"
         />
-        {/* Crown dome with rose highlight gradient */}
         <path
           d="M38 24 C38 11.5 47.5 6 62 6 C76.5 6 86 11.5 86 24 Z"
-          fill="#FB7185"
-          stroke="#9F1239"
+          fill={domeFill}
+          stroke={strokeHex}
           strokeWidth="1.25"
         />
         <path
           d="M41 21 C41 12.5 49 7.5 62 7.5 C71 7.5 78 10 81 15 C74 11 61 10 49 14 C44 16 42 18.5 41 21 Z"
-          fill="#FFE4E6"
-          opacity="0.72"
+          fill={highlightFill}
+          opacity={isObsidian ? "0.45" : "0.72"}
         />
-        {/* Golden ribbon band matching Ni's hat band */}
         <path
           d="M38.3 20 Q62 25 85.7 20 L86 24 Q62 29 38 24 Z"
-          fill="#FDE047"
+          fill={ribbonFill}
           stroke="#B45309"
           strokeWidth="0.6"
         />
@@ -561,15 +570,14 @@ export const NiRobot = React.memo(function NiRobot({
               stroke="#FFFFFF"
               strokeWidth="2"
               strokeLinecap="round"
-              opacity="0.85"
+              opacity={isObsidian ? "0.42" : "0.85"}
             />
-            {/* Delicate rose & gold blossom emblem on the ribbon */}
             <g transform="translate(80, 21)">
-              <circle cx="0" cy="-2.6" r="2.1" fill="#FFE4E6" stroke="#BE123C" strokeWidth="0.35" />
-              <circle cx="2.5" cy="-0.6" r="2.1" fill="#FFE4E6" stroke="#BE123C" strokeWidth="0.35" />
-              <circle cx="1.6" cy="2.2" r="2.1" fill="#FECDD3" stroke="#BE123C" strokeWidth="0.35" />
-              <circle cx="-1.6" cy="2.2" r="2.1" fill="#FECDD3" stroke="#BE123C" strokeWidth="0.35" />
-              <circle cx="-2.5" cy="-0.6" r="2.1" fill="#FFE4E6" stroke="#BE123C" strokeWidth="0.35" />
+              <circle cx="0" cy="-2.6" r="2.1" fill={petalFill} stroke={petalStroke} strokeWidth="0.35" />
+              <circle cx="2.5" cy="-0.6" r="2.1" fill={petalFill} stroke={petalStroke} strokeWidth="0.35" />
+              <circle cx="1.6" cy="2.2" r="2.1" fill={petalAlt} stroke={petalStroke} strokeWidth="0.35" />
+              <circle cx="-1.6" cy="2.2" r="2.1" fill={petalAlt} stroke={petalStroke} strokeWidth="0.35" />
+              <circle cx="-2.5" cy="-0.6" r="2.1" fill={petalFill} stroke={petalStroke} strokeWidth="0.35" />
               <circle cx="0" cy="0" r="1.45" fill="#FDE047" />
             </g>
           </>
@@ -578,17 +586,24 @@ export const NiRobot = React.memo(function NiRobot({
     );
   };
 
-  // Season 1 Finale Reward: Rose Flower Necklace (Tier 30) or Yellow Flower Garland around Ni's Neck
+  // Season 1 Finale Reward: Rose Flower Necklace (Tier 30), Yellow Garland, or Store Obsidian Necklace around Ni's Neck
   const renderNiFlowerNecklace = (isBack = false) => {
-    if (niNecklaceStyle !== "yellow-flowers" && niNecklaceStyle !== "rose-flowers") return null;
+    if (
+      niNecklaceStyle !== "yellow-flowers" &&
+      niNecklaceStyle !== "rose-flowers" &&
+      niNecklaceStyle !== "obsidian-flowers"
+    ) {
+      return null;
+    }
     const isRose = niNecklaceStyle === "rose-flowers";
-    const petalTop = isRose ? "#FFE4E6" : "#FEF08A";
-    const petalMid = isRose ? "#FB7185" : "#FDE047";
-    const petalDeep = isRose ? "#F43F5E" : "#FACC15";
-    const petalStroke = isRose ? "#BE123C" : "#CA8A04";
-    const centerFill = isRose ? "#FDE047" : "#B45309";
-    const vineStroke = isRose ? "#9F1239" : "#15803D";
-    const leafFill = isRose ? "#FDA4AF" : "#22C55E";
+    const isObsidian = niNecklaceStyle === "obsidian-flowers";
+    const petalTop = isObsidian ? "#475569" : isRose ? "#FFE4E6" : "#FEF08A";
+    const petalMid = isObsidian ? "#1F2937" : isRose ? "#FB7185" : "#FDE047";
+    const petalDeep = isObsidian ? "#030712" : isRose ? "#F43F5E" : "#FACC15";
+    const petalStroke = isObsidian ? "#FACC15" : isRose ? "#BE123C" : "#CA8A04";
+    const centerFill = isObsidian ? "#FDE047" : isRose ? "#FDE047" : "#B45309";
+    const vineStroke = isObsidian ? "#111827" : isRose ? "#9F1239" : "#15803D";
+    const leafFill = isObsidian ? "#64748B" : isRose ? "#FDA4AF" : "#22C55E";
 
     const blossoms = isBack
       ? [

@@ -349,7 +349,17 @@ export function StoriesPage() {
       done: false,
     }));
 
-    return [...gradedMapped, ...novelsMapped].sort((a, b) => a.level - b.level);
+    return [...novelsMapped, ...gradedMapped].sort((a, b) => {
+      if (a.level !== b.level) return a.level - b.level;
+      const rank = (item: UnifiedAppItem): number => {
+        if (!item.key.startsWith("novel:")) return 4;
+        const n = Number(item.id);
+        if (Number.isFinite(n) && n >= 9000) return 0; // flagship full-length originals
+        if (!Number.isFinite(n) || n < 7000) return 1; // base long library stories (150-860w)
+        return 2; // concise original stories (7001-8260)
+      };
+      return rank(a) - rank(b);
+    });
   }, [level, query.data, shouldFetchGraded, gradedStoriesRes.data, illustratedDoneSet]);
 
   const pathStoriesRes = useQuery({

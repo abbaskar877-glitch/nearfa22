@@ -30,6 +30,7 @@ import {
   PenTool,
   Radio,
   RotateCcw,
+  ShoppingBag,
   SlidersHorizontal,
   Smartphone,
   Smile,
@@ -1515,17 +1516,31 @@ export function HomePage() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => toast.info("قريباً · سيتم إطلاق المتجر قريباً")}
-              aria-label="متجر قريباً"
-              className="keep-cream-ink inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3] px-3 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46] active:scale-95 whitespace-nowrap"
-            >
-              <span aria-hidden="true" className="text-[12px] leading-none">
-                🛍️
-              </span>
-              <span>متجر · قريباً</span>
-            </button>
+            {isDev ? (
+              <Link
+                to="/store"
+                onMouseEnter={() => prefetchRoute("/store")}
+                aria-label="المتجر (للمطوّر فقط)"
+                className="keep-cream-ink inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#9E6E46]/55 bg-[#F7F1E3] px-3 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#4A3222] active:scale-95 whitespace-nowrap"
+              >
+                <span aria-hidden="true" className="text-[12px] leading-none">
+                  🛍️
+                </span>
+                <span>المتجر</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => toast.info("قريباً · سيتم إطلاق المتجر قريباً")}
+                aria-label="متجر قريباً"
+                className="keep-cream-ink inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3] px-3 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46] active:scale-95 whitespace-nowrap"
+              >
+                <span aria-hidden="true" className="text-[12px] leading-none">
+                  🛍️
+                </span>
+                <span>متجر · قريباً</span>
+              </button>
+            )}
             <NotificationsBell />
           </div>
         </header>
@@ -2433,14 +2448,24 @@ export function HomePage() {
             <span>الفعاليات</span>
           </Link>
           {isDev && (
-            <Link
-              to="/courses"
-              onMouseEnter={() => prefetchRoute("/courses")}
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
-            >
-              <GraduationCap className="size-3.5" strokeWidth={2.1} />
-              <span>الكورسات (للمطوّر)</span>
-            </Link>
+            <>
+              <Link
+                to="/courses"
+                onMouseEnter={() => prefetchRoute("/courses")}
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
+              >
+                <GraduationCap className="size-3.5" strokeWidth={2.1} />
+                <span>الكورسات (للمطوّر)</span>
+              </Link>
+              <Link
+                to="/store"
+                onMouseEnter={() => prefetchRoute("/store")}
+                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-foreground bg-card px-3.5 text-[12px] font-extrabold text-foreground transition hover:bg-secondary active:scale-95 whitespace-nowrap"
+              >
+                <ShoppingBag className="size-3.5" strokeWidth={2.1} />
+                <span>المتجر (للمطوّر)</span>
+              </Link>
+            </>
           )}
           <Link
             to="/guide"
