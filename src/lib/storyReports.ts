@@ -16,8 +16,8 @@ import {
   auth,
   db,
   hasFirebaseCloudAccess,
-  isFirestoreQuotaCooldownActive,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 import { fetchWithAdminToken } from "./moderationAdmin";
 import type { StoryLibraryMeta, StorySourceKind } from "./storyLibrary";
@@ -233,7 +233,7 @@ export async function submitStoryReport(input: {
   }
 
   let fsSaved = false;
-  if (hasFirebaseCloudAccess(auth.currentUser)) {
+  if (db && hasFirebaseCloudAccess(auth.currentUser) && !isFirestoreBlocked("story_reports")) {
     try {
       const ref = doc(db, REPORTS_COLLECTION, reportId);
       await setDoc(ref, {
@@ -244,7 +244,8 @@ export async function submitStoryReport(input: {
       });
       fsSaved = true;
       adminReportsFsCache = null;
-    } catch {
+    } catch (err) {
+      recordFirestoreError(err, "story_reports");
       // ignore if Firestore rules/network fail when server succeeded
     }
   }
@@ -284,7 +285,7 @@ export async function fetchAllStoryReportsAdmin(forceFresh = false): Promise<Sto
     Date.now() - adminReportsFsCache.at < REPORTS_FS_CACHE_TTL_MS
   ) {
     fsList = adminReportsFsCache.items;
-  } else if (isFirestoreQuotaCooldownActive()) {
+  } else if (!db || isFirestoreBlocked("story_reports")) {
     fsList = getCachedStoryReportsAdmin();
   } else {
     try {
@@ -299,7 +300,7 @@ export async function fetchAllStoryReportsAdmin(forceFresh = false): Promise<Sto
       );
       saveAdminReportsCache(fsList);
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "story_reports");
       fsList = getCachedStoryReportsAdmin();
     }
   }
@@ -324,7 +325,7 @@ export async function setStoryReportStatusAdmin(
   } catch {
     // ignore transient server failure
   }
-  if (!isFirestoreQuotaCooldownActive()) {
+  if (db && !isFirestoreBlocked("story_reports")) {
     try {
       await updateDoc(doc(db, REPORTS_COLLECTION, reportId), {
         status,
@@ -338,7 +339,7 @@ export async function setStoryReportStatusAdmin(
         );
       }
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "story_reports");
     }
   }
 }
@@ -351,7 +352,7 @@ export async function deleteStoryReportAdmin(reportId: string): Promise<void> {
   } catch {
     // ignore transient server failure
   }
-  if (!isFirestoreQuotaCooldownActive()) {
+  if (db && !isFirestoreBlocked("story_reports")) {
     try {
       await deleteDoc(doc(db, REPORTS_COLLECTION, reportId));
       if (adminReportsFsCache) {
@@ -360,7 +361,7 @@ export async function deleteStoryReportAdmin(reportId: string): Promise<void> {
         );
       }
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "story_reports");
     }
   }
 }

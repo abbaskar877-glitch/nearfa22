@@ -107,8 +107,47 @@ export interface FirestoreErrorInfo {
 }
 
 const QUOTA_COOLDOWN_KEY = "nearfa-fs-quota-until-v1";
-const QUOTA_COOLDOWN_MS = 15 * 60 * 1000;
+const QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
 let quotaCooldownUntilMem = 0;
+
+const PERM_BLOCK_KEY = "nearfa-fs-perm-blocks-v1";
+const PERM_BLOCK_MS = 30 * 60 * 1000;
+const permBlockedUntilMem = new Map<string, number>();
+let permBlocksLoaded = false;
+
+function loadPermBlocks(): void {
+  if (permBlocksLoaded) return;
+  permBlocksLoaded = true;
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(PERM_BLOCK_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const now = Date.now();
+    for (const [k, v] of Object.entries(parsed)) {
+      const ts = Number(v);
+      if (Number.isFinite(ts) && ts > now) {
+        permBlockedUntilMem.set(k, ts);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function savePermBlocks(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const now = Date.now();
+    const out: Record<string, number> = {};
+    for (const [k, v] of permBlockedUntilMem.entries()) {
+      if (v > now) out[k] = v;
+    }
+    window.localStorage.setItem(PERM_BLOCK_KEY, JSON.stringify(out));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function isFirestoreQuotaCooldownActive(): boolean {
   const now = Date.now();
@@ -157,6 +196,74 @@ export function isFirestoreQuotaExceeded(error: unknown): boolean {
     msg.includes("resource-exhausted") ||
     msg.includes("429")
   );
+}
+
+export function isFirestorePermissionDenied(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code)
+      : "";
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return (
+    code === "permission-denied" ||
+    code === "PERMISSION_DENIED" ||
+    msg.includes("PERMISSION_DENIED") ||
+    msg.includes("permission-denied") ||
+    msg.includes("Missing or insufficient permissions")
+  );
+}
+
+export function isFirestorePermissionBlocked(scope = "global"): boolean {
+  loadPermBlocks();
+  const now = Date.now();
+  const globalUntil = permBlockedUntilMem.get("global") ?? 0;
+  if (globalUntil > now) return true;
+  if (scope !== "global") {
+    const scopeUntil = permBlockedUntilMem.get(scope) ?? 0;
+    if (scopeUntil > now) return true;
+  }
+  return false;
+}
+
+export function markFirestorePermissionDenied(error?: unknown, scope = "global"): boolean {
+  if (error !== undefined && !isFirestorePermissionDenied(error)) {
+    return false;
+  }
+  loadPermBlocks();
+  const key = scope.trim() || "global";
+  const until = Date.now() + PERM_BLOCK_MS;
+  permBlockedUntilMem.set(key, Math.max(permBlockedUntilMem.get(key) ?? 0, until));
+  savePermBlocks();
+  return true;
+}
+
+export function clearFirestorePermissionBlock(scope?: string): void {
+  loadPermBlocks();
+  if (!scope) {
+    permBlockedUntilMem.clear();
+  } else {
+    permBlockedUntilMem.delete(scope);
+  }
+  savePermBlocks();
+}
+
+export function isFirestoreBlocked(scope = "global"): boolean {
+  return isFirestoreQuotaCooldownActive() || isFirestorePermissionBlocked(scope);
+}
+
+export function recordFirestoreError(
+  error: unknown,
+  scope = "global",
+): "quota" | "permission" | "other" {
+  if (isFirestoreQuotaExceeded(error)) {
+    markFirestoreQuotaExceeded();
+    return "quota";
+  }
+  if (isFirestorePermissionDenied(error)) {
+    markFirestorePermissionDenied(error, scope);
+    return "permission";
+  }
+  return "other";
 }
 
 export function isFirestoreOfflineOrUnavailable(error: unknown): boolean {
@@ -236,7 +343,7 @@ let connectionTested = false;
 
 export async function testConnection(force = false): Promise<void> {
   if (!db) return;
-  if (!force && (connectionTested || isFirestoreQuotaCooldownActive())) return;
+  if (!force && (connectionTested || isFirestoreBlocked("conn_check"))) return;
 
   if (!force && typeof window !== "undefined") {
     try {
@@ -268,8 +375,8 @@ export async function testConnection(force = false): Promise<void> {
     await getDocFromServer(doc(db, "test", "connection"));
     markOk();
   } catch (error) {
-    if (isFirestoreQuotaExceeded(error)) {
-      markFirestoreQuotaExceeded();
+    const kind = recordFirestoreError(error, "conn_check");
+    if (kind === "quota" || kind === "permission") {
       return;
     }
     if (!isFirestoreOfflineOrUnavailable(error)) {
@@ -283,8 +390,8 @@ export async function testConnection(force = false): Promise<void> {
       await getDocFromServer(doc(db, "test", "connection"));
       markOk();
     } catch (retryError) {
-      if (isFirestoreQuotaExceeded(retryError)) {
-        markFirestoreQuotaExceeded();
+      const retryKind = recordFirestoreError(retryError, "conn_check");
+      if (retryKind === "quota" || retryKind === "permission") {
         return;
       }
       if (isFirestoreOfflineOrUnavailable(retryError) && navigator.onLine !== false) {

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
   BookmarkPlus,
   Check,
   CheckCircle2,
@@ -23,6 +24,13 @@ import { toast } from "sonner";
 import { CourseFormModal, LessonFormModal } from "../components/CourseBuilderModals";
 import { CourseMessagesDrawer } from "../components/CourseMessagesDrawer";
 import { CourseVideoPlayer } from "../components/CourseVideoPlayer";
+import { CourseCertificateModal } from "../components/courses/CourseCertificateModal";
+import { CourseDiscussionBoard } from "../components/courses/CourseDiscussionBoard";
+import { CourseLearningToolkit } from "../components/courses/CourseLearningToolkit";
+import {
+  LessonCheckpointGateOverlay,
+  LessonCheckpointsSection,
+} from "../components/courses/LessonCheckpointsSection";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
 import {
@@ -42,6 +50,16 @@ import {
   useCoursesCatalog,
   type CourseLesson,
 } from "../lib/coursesStore";
+import {
+  issueCourseCertificate,
+  useCoursesSuperState,
+  type IssuedCertificate,
+} from "../lib/coursesSuperStore";
+import {
+  updateLessonMaxWatched,
+  useLessonCheckpoints,
+  type LessonCheckpoint,
+} from "../lib/lessonCheckpointsStore";
 import { cn } from "../lib/utils";
 
 type CurriculumMode = "episodes" | "sections";
@@ -59,6 +77,8 @@ export function CourseDetailPage() {
   const { user, profile } = useAuth();
   const { isDev } = useDevUserPreview(user);
   const { courses, progressMap, messagesMap, notesMap } = useCoursesCatalog();
+  const superState = useCoursesSuperState(courses);
+  const checkpointsStore = useLessonCheckpoints();
 
   const course = useMemo(
     () => courses.find((c) => c.id === courseId) ?? null,
@@ -71,6 +91,13 @@ export function CourseDetailPage() {
   const [manageMode, setManageMode] = useState(false);
   const [editingCourse, setEditingCourse] = useState(false);
   const [messagesOpen, setMessagesOpen] = useState(false);
+  const [certModal, setCertModal] = useState<IssuedCertificate | null>(null);
+  const [activeCheckpointGate, setActiveCheckpointGate] = useState<{
+    checkpoint: LessonCheckpoint;
+    isPreview: boolean;
+  } | null>(null);
+  const [pauseRequest, setPauseRequest] = useState<number | null>(null);
+  const [resumeRequest, setResumeRequest] = useState<number | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const currentTimeSecRef = useRef(0);
   const [seekToRequest, setSeekToRequest] = useState<{
@@ -161,7 +188,41 @@ export function CourseDetailPage() {
       )
     : [];
 
+  // Checkpoints for the active lesson sorted by timestamp
+  const activeLessonCheckpoints = activeLesson
+    ? checkpointsStore.checkpoints
+        .filter((c) => c.courseId === course.id && c.lessonId === activeLesson.id)
+        .sort((a, b) => a.triggerSec - b.triggerSec)
+    : [];
+
+  // Earliest unpassed checkpoint with at least 1 question gates forward playback!
+  const nextBlockingCheckpoint =
+    activeLessonCheckpoints.find(
+      (cp) => cp.questions.length > 0 && !checkpointsStore.passed[cp.id],
+    ) ?? null;
+
+  // Max 3 uncompleted lessons ahead rule (a student cannot open a 4th uncompleted lesson without completing one!)
+  const MAX_UNCOMPLETED_ALLOWED = 3;
+  const isLessonCapBlocked = (lessonIndex: number): boolean => {
+    const targetLesson = course.lessons[lessonIndex];
+    if (!targetLesson || completedSet.has(targetLesson.id)) return false;
+    let uncompletedBefore = 0;
+    for (let i = 0; i < lessonIndex; i += 1) {
+      if (!completedSet.has(course.lessons[i].id)) {
+        uncompletedBefore += 1;
+      }
+    }
+    return uncompletedBefore >= MAX_UNCOMPLETED_ALLOWED;
+  };
+
   const handleSelectLesson = (lesson: CourseLesson) => {
+    const idx = course.lessons.findIndex((l) => l.id === lesson.id);
+    if (!manageMode && idx >= 0 && isLessonCapBlocked(idx)) {
+      toast.error(
+        "لديك 3 محاضرات غير مكتملة قبل هذه المحاضرة — أكمل محاضرة واحدة على الأقل لتتمكن من المتابعة.",
+      );
+      return;
+    }
     setSelectedLessonId(lesson.id);
     setCourseLastLesson(course.id, lesson.id);
     currentTimeSecRef.current = progress?.lessonPositions[lesson.id]?.positionSec ?? 0;
@@ -186,6 +247,7 @@ export function CourseDetailPage() {
   const renderLessonRow = (lesson: CourseLesson, globalIndex: number) => {
     const isActive = activeLesson?.id === lesson.id;
     const isDone = completedSet.has(lesson.id);
+    const capBlocked = !manageMode && isLessonCapBlocked(globalIndex);
     const displayDur = Math.max(
       lesson.durationSec,
       progress?.lessonPositions[lesson.id]?.durationSec ?? 0,
@@ -231,15 +293,15 @@ export function CourseDetailPage() {
 
             <div className="min-w-0 flex-1">
               <div className="flex items-start gap-1.5">
-                {lesson.locked && !isDone && (
-                  <Lock className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/65" />
+                {(lesson.locked || capBlocked) && !isDone && (
+                  <Lock className="mt-0.5 size-3.5 shrink-0 text-amber-600/80 dark:text-amber-400/80" />
                 )}
                 <p
                   className={cn(
                     "text-[13.5px] leading-snug font-bold",
                     isActive
                       ? "text-foreground"
-                      : lesson.locked
+                      : lesson.locked || capBlocked
                         ? "text-muted-foreground"
                         : "text-foreground/90",
                   )}
@@ -257,6 +319,10 @@ export function CourseDetailPage() {
                 ) : isActive ? (
                   <span className="font-semibold text-[#9E522B] dark:text-[#E5B885]">
                     قيد التشغيل
+                  </span>
+                ) : capBlocked ? (
+                  <span className="font-semibold text-amber-700 dark:text-amber-300">
+                    أكمل محاضرة سابقة لفتحها
                   </span>
                 ) : lesson.locked ? (
                   <span>مقفل</span>
@@ -394,13 +460,45 @@ export function CourseDetailPage() {
                 title={activeLesson.title}
                 initialPositionSec={savedLessonPos}
                 seekToRequest={seekToRequest}
+                pauseRequest={pauseRequest}
+                resumeRequest={resumeRequest}
+                watermarkText={profile?.name?.trim() || user?.email?.split("@")[0] || "nearfa-student"}
+                checkpointMarkers={activeLessonCheckpoints.map((cp) => ({
+                  id: cp.id,
+                  sec: cp.triggerSec,
+                  title: cp.title,
+                  passed: Boolean(checkpointsStore.passed[cp.id]),
+                }))}
+                blockedMaxSec={
+                  !manageMode && nextBlockingCheckpoint
+                    ? nextBlockingCheckpoint.triggerSec
+                    : null
+                }
+                onCheckpointHit={() => {
+                  if (!nextBlockingCheckpoint) return;
+                  updateLessonMaxWatched(
+                    course.id,
+                    activeLesson.id,
+                    nextBlockingCheckpoint.triggerSec,
+                  );
+                  setPauseRequest(Date.now());
+                  setActiveCheckpointGate({
+                    checkpoint: nextBlockingCheckpoint,
+                    isPreview: false,
+                  });
+                }}
                 onTimeChange={(sec) => {
                   currentTimeSecRef.current = sec;
+                  updateLessonMaxWatched(course.id, activeLesson.id, sec);
                 }}
                 onProgressSave={(pos, dur) =>
                   saveLessonPlaybackPosition(course.id, activeLesson.id, pos, dur)
                 }
                 onEnded={() => {
+                  if (nextBlockingCheckpoint) {
+                    toast.info("أجب على اختبار منتصف المحاضرة أولاً لإتمام الدرس.");
+                    return;
+                  }
                   toggleLessonCompleted(course.id, activeLesson.id, true);
                   toast.success("أحسنت! تم تحديد الدرس كمكتمل تلقائياً");
                 }}
@@ -489,6 +587,27 @@ export function CourseDetailPage() {
 
                   <button
                     type="button"
+                    onClick={() => {
+                      const bestQuiz = superState.quizAttempts
+                        .filter((a) => a.courseId === course.id)
+                        .reduce((max, a) => Math.max(max, a.percent), 0);
+                      const cert = issueCourseCertificate(courses, {
+                        courseId: course.id,
+                        courseTitle: course.title,
+                        instructor: course.instructor,
+                        studentName: profile?.name?.trim() || "متعلّم نيرفا",
+                        quizPercent: bestQuiz > 0 ? bestQuiz : undefined,
+                      });
+                      setCertModal(cert);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-amber-700 transition hover:underline dark:text-amber-300"
+                  >
+                    <Award className="size-3.5" />
+                    <span>{stats.percent >= 100 ? "استلم شهادتك" : "معاينة الشهادة"}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setMessagesOpen(true)}
                     className="inline-flex items-center gap-1.5 text-[#9E522B] transition hover:underline dark:text-[#E5B885]"
                   >
@@ -572,30 +691,74 @@ export function CourseDetailPage() {
                   </ul>
                 )}
               </section>
+
+              {/* In-Lesson Timestamped Checkpoints (MCQ, T/F, Fill-in-blank, Complete Sentence) */}
+              <LessonCheckpointsSection
+                courseId={course.id}
+                lessonId={activeLesson.id}
+                canEdit={isDev}
+                getCurrentVideoSec={() => currentTimeSecRef.current}
+                onOpenCheckpoint={(cp, isPreview) => {
+                  setPauseRequest(Date.now());
+                  setActiveCheckpointGate({ checkpoint: cp, isPreview });
+                }}
+              />
+
+              {/* Super-Platform Interactive Learning Toolkit */}
+              <CourseLearningToolkit
+                courses={courses}
+                course={course}
+                activeLessonTitle={activeLesson?.title}
+                studentName={profile?.name?.trim() || "متعلّم نيرفا"}
+              />
+
+              {/* Dedicated Interactive Lesson & Course Discussion Board */}
+              <CourseDiscussionBoard
+                courses={courses}
+                course={course}
+                activeLessonId={activeLesson?.id ?? null}
+                activeLessonTitle={activeLesson?.title}
+                studentName={profile?.name?.trim() || "متعلّم نيرفا"}
+                canModerate={isDev}
+                getCurrentVideoSec={() => currentTimeSecRef.current}
+                onSeekToSec={(sec) =>
+                  setSeekToRequest({ sec, nonce: Date.now() })
+                }
+              />
             </>
           ) : (
-            <div className="flex aspect-video flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-card p-6 text-center">
-              <p className="font-display text-base font-extrabold">
-                لا توجد دروس في هذا الكورس بعد
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                أضف أول درس الآن بلصق رابط فيديو خارجي مباشر (MP4 / R2 / B2 / HLS).
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setLessonModalState({
-                    open: true,
-                    lesson: null,
-                    defaultSectionId: course.sections[0]?.id,
-                  })
-                }
-                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
-              >
-                <Plus className="size-4" />
-                <span>إضافة أول درس</span>
-              </button>
-            </div>
+            <>
+              <div className="flex aspect-video flex-col items-center justify-center rounded-3xl border border-dashed border-border bg-card p-6 text-center">
+                <p className="font-display text-base font-extrabold">
+                  لا توجد دروس في هذا الكورس بعد
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  أضف أول درس الآن بلصق رابط فيديو خارجي مباشر (MP4 / R2 / B2 / HLS).
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLessonModalState({
+                      open: true,
+                      lesson: null,
+                      defaultSectionId: course.sections[0]?.id,
+                    })
+                  }
+                  className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
+                >
+                  <Plus className="size-4" />
+                  <span>إضافة أول درس</span>
+                </button>
+              </div>
+
+              {/* Course-level Discussion Board even before lessons are added */}
+              <CourseDiscussionBoard
+                courses={courses}
+                course={course}
+                studentName={profile?.name?.trim() || "متعلّم نيرفا"}
+                canModerate={isDev}
+              />
+            </>
           )}
         </div>
 
@@ -838,6 +1001,28 @@ export function CourseDetailPage() {
           initialCourseId={course.id}
           studentName={profile?.name?.trim() || "متعلّم نيرفا"}
           onClose={() => setMessagesOpen(false)}
+        />
+      )}
+
+      {certModal && (
+        <CourseCertificateModal
+          certificate={certModal}
+          onClose={() => setCertModal(null)}
+        />
+      )}
+
+      {activeCheckpointGate && (
+        <LessonCheckpointGateOverlay
+          checkpoint={activeCheckpointGate.checkpoint}
+          isPreview={activeCheckpointGate.isPreview}
+          onClosePreview={() => setActiveCheckpointGate(null)}
+          onPassed={() => {
+            const wasPreview = activeCheckpointGate.isPreview;
+            setActiveCheckpointGate(null);
+            if (!wasPreview) {
+              setResumeRequest(Date.now());
+            }
+          }}
         />
       )}
     </main>

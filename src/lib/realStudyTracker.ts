@@ -19,8 +19,8 @@ import {
   auth,
   db,
   hasFirebaseCloudAccess,
-  isFirestoreQuotaCooldownActive,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 import { getSpeechPlaybackState } from "./prefs";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
@@ -1066,7 +1066,7 @@ export async function syncUserLeaderboardToFirestore(opts?: {
       !db ||
       !hasFirebaseCloudAccess(fb) ||
       !VALID_UID_PATTERN.test(fb.uid) ||
-      isFirestoreQuotaCooldownActive()
+      isFirestoreBlocked("leaderboard_days")
     ) {
       return false;
     }
@@ -1084,7 +1084,7 @@ export async function syncUserLeaderboardToFirestore(opts?: {
         lastFsLbSyncState = null;
         return true;
       } catch (err) {
-        markFirestoreQuotaExceeded(err);
+        recordFirestoreError(err, "leaderboard_days");
         return false;
       }
     }
@@ -1152,20 +1152,29 @@ export async function syncUserLeaderboardToFirestore(opts?: {
       try {
         await setDoc(entryRef, buildWritePayload(!existsOnServer, finalSeconds), { merge: true });
       } catch (err) {
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code?: unknown }).code)
-            : "";
-        if (code === "permission-denied") {
+        const errKind = recordFirestoreError(err, "leaderboard_days");
+        if (errKind === "quota") {
+          return false;
+        }
+        if (errKind === "permission") {
           const reProbe = await getDoc(entryRef).catch(() => null);
           const existsNow = Boolean(reProbe?.exists());
-          const remoteSec = existsNow ? Math.floor(Number(reProbe?.data()?.activeSeconds) || 0) : 0;
+          if (!reProbe || existsNow === existsOnServer) {
+            // Genuine permission denial — stop immediately without retrying setDoc
+            return false;
+          }
+          const remoteSec = existsNow ? Math.floor(Number(reProbe.data()?.activeSeconds) || 0) : 0;
           finalSeconds = Math.min(86400, Math.max(localSec, remoteSec));
           if (remoteSec > localSec) {
             setActorMinimumTotalSeconds(user, finalSeconds);
           }
-          await setDoc(entryRef, buildWritePayload(!existsNow, finalSeconds), { merge: true });
-          existsOnServer = true;
+          try {
+            await setDoc(entryRef, buildWritePayload(!existsNow, finalSeconds), { merge: true });
+            existsOnServer = true;
+          } catch (retryErr) {
+            recordFirestoreError(retryErr, "leaderboard_days");
+            return false;
+          }
         } else {
           throw err;
         }
@@ -1176,7 +1185,7 @@ export async function syncUserLeaderboardToFirestore(opts?: {
       lastSyncedAtGlobal = Date.now();
       return true;
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "leaderboard_days");
       return false;
     }
   })().finally(() => {
@@ -1712,7 +1721,7 @@ async function fetchFirestoreLeaderboardEntries(
   if (!canForce && cached && Date.now() - cached.at < ttlMs) {
     return cached.entries;
   }
-  if (!db || isFirestoreQuotaCooldownActive()) {
+  if (!db || isFirestoreBlocked("leaderboard_read")) {
     return cached?.entries ?? [];
   }
   try {
@@ -1746,8 +1755,8 @@ async function fetchFirestoreLeaderboardEntries(
       ),
     ]);
 
-    if (daysRes.status === "rejected") markFirestoreQuotaExceeded(daysRes.reason);
-    if (quickRes.status === "rejected") markFirestoreQuotaExceeded(quickRes.reason);
+    if (daysRes.status === "rejected") recordFirestoreError(daysRes.reason, "leaderboard_read");
+    if (quickRes.status === "rejected") recordFirestoreError(quickRes.reason, "leaderboard_read");
 
     const out: RawMergedEntry[] = [];
     const appendSnap = (snap: Awaited<ReturnType<typeof getDocs>> | null | undefined) => {
@@ -1788,7 +1797,7 @@ async function fetchFirestoreLeaderboardEntries(
     }
     return out.length > 0 ? out : (cached?.entries ?? []);
   } catch (err) {
-    markFirestoreQuotaExceeded(err);
+    recordFirestoreError(err, "leaderboard_read");
     return cached?.entries ?? [];
   }
 }

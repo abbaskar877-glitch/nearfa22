@@ -268,7 +268,7 @@ function ensureDailyBucket(dateKey: string): DailyBucket {
 
 let serverDb: Firestore | null = null;
 let firestoreCooldownUntil = 0;
-let firestorePermissionBlocked = false;
+let firestorePermissionBlocked = true; // firestore.rules forbids all unauthenticated/client writes to analytics*
 let lastFirestoreReadAt = 0;
 let inFlightFirestoreRead: Promise<void> | null = null;
 let inFlightFirestoreWrite: Promise<void> | null = null;
@@ -495,16 +495,9 @@ export async function flushPendingAnalyticsToFirestore(): Promise<void> {
   return inFlightFirestoreWrite;
 }
 
-const syncInterval = setInterval(() => {
-  void flushPendingAnalyticsToFirestore();
-  triggerFirestoreReadSyncIfDue(getTodayDateKeyServer());
-}, FIRESTORE_WRITE_INTERVAL_MS);
-syncInterval.unref?.();
-
-// Kick initial Firestore read shortly after startup
-setTimeout(() => {
-  triggerFirestoreReadSyncIfDue(getTodayDateKeyServer());
-}, 1500).unref?.();
+// Background Firestore analytics writes are disabled because firestore.rules denies unauthenticated client writes.
+// All analytics are persisted reliably to local disk via persistStateNowSync().
+void flushPendingAnalyticsToFirestore;
 
 const handleProcessShutdown = () => {
   persistStateNowSync();

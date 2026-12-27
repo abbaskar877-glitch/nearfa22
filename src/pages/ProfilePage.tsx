@@ -9,6 +9,7 @@ import {
   CalendarClock,
   Camera,
   Check,
+  Copy,
   Crown,
   Feather,
   Flame,
@@ -87,6 +88,40 @@ import { useStoryLibrary } from "../lib/storyLibrary";
 import { cn } from "../lib/utils";
 
 type ProfileTab = "overview" | "read" | "published" | "achievements";
+
+function buildUniqueUsername(userId?: string | null, displayName?: string | null): string {
+  const safeId = (userId || "").trim();
+  if (!safeId || safeId === "guest") return "@guest_nearfa";
+  const storageKey = `nearfa-handle-v1:${safeId}`;
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved && /^@[a-z0-9_.-]+$/i.test(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  // Deterministic unique 6-char base36 hash derived strictly from userId (never exposes email)
+  let h1 = 2166136261;
+  let h2 = 5381;
+  for (let i = 0; i < safeId.length; i++) {
+    const ch = safeId.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 16777619);
+    h2 = (h2 * 33) ^ ch;
+  }
+  const suffix = `${((h1 >>> 0) % 1296).toString(36).padStart(2, "0")}${((h2 >>> 0) % 46656).toString(36).padStart(3, "0")}`.slice(0, 5);
+  const rawBase = (displayName || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "")
+    .slice(0, 8);
+  const prefix = rawBase.length >= 2 ? rawBase : "u";
+  const handle = `@${prefix}_${suffix}`;
+  try {
+    localStorage.setItem(storageKey, handle);
+  } catch {
+    // ignore storage errors
+  }
+  return handle;
+}
 
 
 
@@ -364,6 +399,11 @@ export function ProfilePage() {
   }, [storyLibrary, readStories]);
 
   const displayName = user ? profile?.name || "متعلّم nearfa" : "متعلّم ضيف";
+  const userHandle = useMemo(
+    () => buildUniqueUsername(user?.id, user ? profile?.name : "guest"),
+    [user?.id, user, profile?.name],
+  );
+  const [handleCopied, setHandleCopied] = useState(false);
   const displayedLangs = showAllLangs ? langMasteries : langMasteries.slice(0, 3);
 
   return (
@@ -448,6 +488,30 @@ export function ProfilePage() {
                 <h2 className="truncate text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
                   {displayName}
                 </h2>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(userHandle);
+                      setHandleCopied(true);
+                      toast.success(`تم نسخ اسم المستخدم ${userHandle}`);
+                      window.setTimeout(() => setHandleCopied(false), 1800);
+                    } catch {
+                      toast.error("تعذر النسخ تلقائياً");
+                    }
+                  }}
+                  title="اضغط لنسخ اسم المستخدم"
+                  className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/60 px-2.5 py-0.5 text-[11.5px] font-bold text-muted-foreground transition hover:border-primary/40 hover:text-foreground active:scale-95"
+                >
+                  <span dir="ltr" className="font-mono tracking-tight">
+                    {userHandle}
+                  </span>
+                  {handleCopied ? (
+                    <Check className="size-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="size-3 opacity-75" />
+                  )}
+                </button>
               </div>
             </div>
 
@@ -552,6 +616,41 @@ export function ProfilePage() {
             </div>
           </div>
           <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
+      )}
+
+      {/* Courses Platform Entry Card (Developer Only, Directly Beneath Nir Pass) */}
+      {isDev && (
+        <Link
+          to="/courses"
+          onMouseEnter={() => prefetchRoute("/courses")}
+          className="surface mt-3 flex items-center justify-between gap-3 rounded-2xl border-[#B86A3D]/25 px-4 py-3.5 transition hover:bg-[#FAF4EC]/70 active:scale-[0.99] dark:hover:bg-[#2A1F18]/70"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="grid size-10 shrink-0 place-items-center rounded-xl shadow-xs"
+              style={{
+                background: "linear-gradient(135deg, #231914 0%, #5B3824 100%)",
+                color: "#F3C39C",
+              }}
+            >
+              <GraduationCap className="size-5" strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-sm font-extrabold text-foreground">
+                  منصة الكورسات
+                </p>
+                <span className="shrink-0 rounded-full bg-[#B86A3D]/15 px-2 py-0.5 text-[9.5px] font-extrabold text-[#9E522B] dark:text-[#E5B885]">
+                  للمطوّر
+                </span>
+              </div>
+              <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
+                كورساتي، استكشف، نشاطي الحالي، ولوحة الأستاذ
+              </p>
+            </div>
+          </div>
+          <ArrowLeft className="size-4 shrink-0 text-[#B86A3D]" />
         </Link>
       )}
 
@@ -1325,23 +1424,8 @@ function ProfileEditorModal({
           className="mt-1.5 h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:border-primary"
         />
 
-        <label
-          className="mt-3 block text-xs font-semibold text-muted-foreground"
-          htmlFor="prof-email"
-        >
-          البريد الإلكتروني للحساب
-        </label>
-        <input
-          id="prof-email"
-          type="email"
-          dir="ltr"
-          readOnly
-          value={emailInput}
-          maxLength={80}
-          className="mt-1.5 h-11 w-full cursor-not-allowed rounded-xl border border-input bg-muted/60 px-3 text-sm text-muted-foreground outline-none"
-        />
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          بريد تسجيل الدخول ثابت لحماية حسابك وضمان استرجاع صورك وتقدّمك دائماً.
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          لضمان خصوصيتك وأمان حسابك، لا يُعرض البريد الإلكتروني داخل نافذة التعديل.
         </p>
 
         {!isGoogle && (

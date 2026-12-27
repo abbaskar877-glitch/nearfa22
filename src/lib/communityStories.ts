@@ -20,8 +20,10 @@ import {
   db,
   handleFirestoreError,
   hasFirebaseCloudAccess,
+  isFirestoreBlocked,
   isFirestoreOfflineOrUnavailable,
   OperationType,
+  recordFirestoreError,
 } from "./firebase";
 import { clearQuickSessionCache, getVerifiedCallerAuthHeaders } from "./callerAuth";
 
@@ -449,12 +451,16 @@ async function resolveExtraModeratorAdmin(user: AuthUser | null): Promise<boolea
   const fb = auth.currentUser;
   if (!user || !fb || fb.uid !== user.id || !fb.emailVerified) return false;
   if (checkedExtraAdminUid === fb.uid) return checkedExtraAdminResult;
+  if (!db || isFirestoreBlocked("admins")) return false;
   try {
     const snap = await getDoc(doc(db, "admins", fb.uid));
     checkedExtraAdminUid = fb.uid;
     checkedExtraAdminResult = snap.exists();
     return checkedExtraAdminResult;
-  } catch {
+  } catch (err) {
+    recordFirestoreError(err, "admins");
+    checkedExtraAdminUid = fb.uid;
+    checkedExtraAdminResult = false;
     return false;
   }
 }
@@ -667,23 +673,50 @@ export async function checkAuthorBanStatus(
       // ignore transient network check errors
     }
 
-    if (isVerifiedFirestoreSession(user) && id === auth.currentUser?.uid) {
-      const fsBan = await withTimeout(
-        getDoc(doc(db, "banned_authors", id)).then((snap) => {
-          if (!snap.exists()) return null;
-          const data = snap.data() as Record<string, unknown>;
-          return {
-            banned: true,
-            reason:
-              typeof data.reason === "string" && data.reason.trim()
-                ? data.reason.trim()
-                : "مخالفة معايير المحتوى والأدب العام.",
-          };
-        }),
-        1200,
-        null,
-      );
-      if (fsBan?.banned) return fsBan;
+    if (
+      db &&
+      isVerifiedFirestoreSession(user) &&
+      id === auth.currentUser?.uid &&
+      !isFirestoreBlocked("banned_authors")
+    ) {
+      const banCacheKey = `nearfa-ban-ok:${id}`;
+      let recentlyCheckedClear = false;
+      try {
+        const lastOk = Number(sessionStorage.getItem(banCacheKey) || "0");
+        recentlyCheckedClear = lastOk > 0 && Date.now() - lastOk < 10 * 60_000;
+      } catch {
+        // ignore storage errors
+      }
+      if (!recentlyCheckedClear) {
+        const fsBan = await withTimeout(
+          getDoc(doc(db, "banned_authors", id))
+            .then((snap) => {
+              if (!snap.exists()) {
+                try {
+                  sessionStorage.setItem(banCacheKey, String(Date.now()));
+                } catch {
+                  // ignore storage errors
+                }
+                return null;
+              }
+              const data = snap.data() as Record<string, unknown>;
+              return {
+                banned: true,
+                reason:
+                  typeof data.reason === "string" && data.reason.trim()
+                    ? data.reason.trim()
+                    : "مخالفة معايير المحتوى والأدب العام.",
+              };
+            })
+            .catch((err) => {
+              recordFirestoreError(err, "banned_authors");
+              return null;
+            }),
+          1200,
+          null,
+        );
+        if (fsBan?.banned) return fsBan;
+      }
     }
   }
 

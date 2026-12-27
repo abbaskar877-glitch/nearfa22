@@ -148,6 +148,7 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const chunkStartMsRef = useRef<number>(0);
   const queueRef = useRef<Array<{ text: string; idx: number }>>([]);
   const rateRef = useRef<StorySpeed>(rate);
 
@@ -249,12 +250,12 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
           totalWeight += w;
         }
 
-        const tickCursor = () => {
-          const audio = audioRef.current;
-          if (!audio || runIdRef.current !== myRun) return;
-          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalWeight;
-          const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
-          const targetWeight = frac * totalWeight;
+        let chunkDone = false;
+        chunkStartMsRef.current = performance.now();
+
+        const updateCursorFromFrac = (frac: number) => {
+          const safeFrac = Math.min(0.999, Math.max(0, frac));
+          const targetWeight = safeFrac * totalWeight;
           let acc = 0;
           let activeWord = fromIdx;
           for (let k = 0; k < weights.length; k++) {
@@ -270,10 +271,32 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
               ? prev
               : { line: lineIdx, word: activeWord },
           );
-          if (!audio.paused && !audio.ended) {
-            rafRef.current = requestAnimationFrame(tickCursor);
-          }
         };
+
+        const tickCursor = () => {
+          if (chunkDone || runIdRef.current !== myRun) return;
+          const audio = audioRef.current;
+          if (audio) {
+            if (!audio.ended) {
+              const dur =
+                Number.isFinite(audio.duration) && audio.duration > 0.1
+                  ? audio.duration
+                  : Math.max(0.2, totalWeight);
+              // Keep highlighting smoothly even during tiny initial buffering jitter
+              if (!audio.paused || audio.currentTime > 0) {
+                updateCursorFromFrac(audio.currentTime / dur);
+              }
+            }
+          } else {
+            // Wall-clock fallback for SpeechSynthesis when no HTMLAudioElement is exposed
+            const elapsedSec = (performance.now() - chunkStartMsRef.current) / 1000;
+            updateCursorFromFrac(elapsedSec / Math.max(0.25, totalWeight));
+          }
+          rafRef.current = requestAnimationFrame(tickCursor);
+        };
+
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+        rafRef.current = requestAnimationFrame(tickCursor);
 
         playAudio(chunkText, {
           lang: speechLang,
@@ -281,12 +304,17 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
           exactRate: true,
           voice: ttsVoice,
           key: `community-story-${lineIdx}-${chunkIdx}`,
+          onStart: () => {
+            if (runIdRef.current !== myRun || chunkDone) return;
+            chunkStartMsRef.current = performance.now();
+          },
           onElement: (audio) => {
-            if (runIdRef.current !== myRun) return;
+            if (runIdRef.current !== myRun || chunkDone) return;
             audioRef.current = audio;
-            rafRef.current = requestAnimationFrame(tickCursor);
+            chunkStartMsRef.current = performance.now();
           },
           onEnd: () => {
+            chunkDone = true;
             if (rafRef.current !== null) {
               cancelAnimationFrame(rafRef.current);
               rafRef.current = null;
@@ -295,6 +323,7 @@ function useChapterAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoic
             if (runIdRef.current === myRun) playNeuralChunk(chunkIdx + 1);
           },
           onError: () => {
+            chunkDone = true;
             if (rafRef.current !== null) {
               cancelAnimationFrame(rafRef.current);
               rafRef.current = null;
@@ -424,11 +453,29 @@ export function CommunityStoryReaderPage() {
     : "en-US";
 
   const audio = useChapterAudio(storySpeechLocale, speed, prefs.ttsVoice);
+  const lineRefs = useRef<Array<HTMLElement | null>>([]);
+  const lastScrolledLineRef = useRef<number | null>(null);
 
   useEffect(() => {
     audio.stop();
     setSelectedWord(null);
+    lastScrolledLineRef.current = null;
   }, [chapterIdx]);
+
+  // Smoothly auto-scroll down to the active sentence card whenever audio moves to a new line
+  useEffect(() => {
+    const activeIdx = audio.playing;
+    if (activeIdx === null) {
+      lastScrolledLineRef.current = null;
+      return;
+    }
+    if (lastScrolledLineRef.current === activeIdx) return;
+    lastScrolledLineRef.current = activeIdx;
+    const node = lineRefs.current[activeIdx];
+    if (node) {
+      node.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [audio.playing]);
 
   const wordLookup = useQuery({
     ...wordLookupQuery(
@@ -835,10 +882,13 @@ export function CommunityStoryReaderPage() {
           return (
             <section
               key={`${currentChapter.chapterId}-${idx}`}
+              ref={(el) => {
+                lineRefs.current[idx] = el;
+              }}
               className={cn(
-                "rounded-2xl border p-3.5 transition",
+                "scroll-mt-24 rounded-2xl border p-3.5 transition-all duration-300",
                 isPlayingLine
-                  ? "border-primary/50 bg-primary/8"
+                  ? "border-primary/60 bg-primary/10 shadow-sm ring-1 ring-primary/20"
                   : "border-border/70 bg-card/70",
               )}
             >

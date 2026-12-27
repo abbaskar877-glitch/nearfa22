@@ -25,14 +25,17 @@ import {
   type DailyRoutineRecord,
 } from "./dailyRoutine";
 import { GOALS_CHANGE_EVENT, mergeGoalsProgress } from "./goals";
+import { isPrimaryAdminEmail } from "./communityStories";
 import {
   app,
   auth,
   db,
   handleFirestoreError,
   hasFirebaseCloudAccess,
+  isFirestoreBlocked,
   isFirestoreOfflineOrUnavailable,
   OperationType,
+  recordFirestoreError,
 } from "./firebase";
 import { readLevelZeroProgress, type LevelZeroProgress } from "./levelZero";
 import { clampLevel, type LangProgress } from "./path";
@@ -3016,6 +3019,7 @@ async function writeUnifiedUserDocToFirestore(
   profile: CollectedAccountProfile,
   opts?: { clientUpdatedAt?: number; studyDailyByDate?: Record<string, Record<string, unknown>> },
 ): Promise<boolean> {
+  if (isFirestoreBlocked("users_sync")) return false;
   const userRef = doc(db, "users", fbUid);
   const meta = readSyncMeta();
   const knownExists = Boolean(meta.remoteExistsByUid?.[fbUid]);
@@ -3029,18 +3033,19 @@ async function writeUnifiedUserDocToFirestore(
     await setDoc(userRef, payload, { merge: true });
   };
 
-  const backupProfileOp = writeCompactAccountProfileBackup(fbUid, profile);
-
   try {
     await sendWrite(!knownExists);
-    await backupProfileOp;
+    await writeCompactAccountProfileBackup(fbUid, profile);
     writeSyncMeta({
       remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
     });
     return true;
   } catch (err) {
-    // Handle case where doc actually existed on server despite !knownExists (createdAt immutability)
-    // or was deleted externally despite knownExists (missing createdAt)
+    const errKind = recordFirestoreError(err, "users_sync");
+    if (errKind === "quota") {
+      throw err;
+    }
+    // Single probe ONLY if createdAt immutability/missing mismatch is suspected
     if (isFirestorePermissionError(err)) {
       try {
         const probe = await getDoc(userRef);
@@ -3048,13 +3053,18 @@ async function writeUnifiedUserDocToFirestore(
         writeSyncMeta({
           remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: existsNow },
         });
+        if (existsNow === knownExists) {
+          // Not a createdAt mismatch — stop immediately to avoid repeating a denied write
+          throw err;
+        }
         await sendWrite(!existsNow);
-        await backupProfileOp;
+        await writeCompactAccountProfileBackup(fbUid, profile);
         writeSyncMeta({
           remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
         });
         return true;
       } catch (retryErr) {
+        recordFirestoreError(retryErr, "users_sync");
         if (isFirestorePermissionError(retryErr)) {
           try {
             handleFirestoreError(retryErr, OperationType.WRITE, `users/${fbUid}`);
@@ -3392,9 +3402,16 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
               }
             }
             if (reason === "google-upgrade") {
+              const fbAdmin = auth.currentUser;
+              const canReadQuickSync = Boolean(
+                fbAdmin?.emailVerified && isPrimaryAdminEmail(fbAdmin.email),
+              );
               const quickId = localStorage.getItem(PREV_QUICK_UID_KEY) || localStorage.getItem(QUICK_UID_KEY);
-              if (quickId && VALID_QUICK_ID_RE.test(quickId)) {
-                const qSnap = await getDoc(doc(db, "quick_sync", quickId)).catch(() => null);
+              if (canReadQuickSync && quickId && VALID_QUICK_ID_RE.test(quickId) && !isFirestoreBlocked("quick_sync")) {
+                const qSnap = await getDoc(doc(db, "quick_sync", quickId)).catch((err) => {
+                  recordFirestoreError(err, "quick_sync");
+                  return null;
+                });
                 if (qSnap?.exists()) {
                   merged = mergeSnapshots(merged, qSnap.data());
                 }
@@ -3410,6 +3427,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         }
       }
     } catch (err) {
+      recordFirestoreError(err, "users_sync");
       if (isFirestorePermissionError(err)) {
         firestoreReadPermError = true;
         try {
@@ -3792,23 +3810,29 @@ export async function restoreProgressByCode(codeOrKey: string): Promise<{
   let foundSnapshot: Record<string, unknown> | null = null;
   let foundCode: string | undefined;
 
-  if (hasFirebaseCloudAccess(auth.currentUser) && VALID_SYNC_CODE_RE.test(normalizedCode)) {
+  const fbAdmin = auth.currentUser;
+  const isVerifiedAdmin = Boolean(
+    fbAdmin && hasFirebaseCloudAccess(fbAdmin) && fbAdmin.emailVerified && isPrimaryAdminEmail(fbAdmin.email),
+  );
+  if (isVerifiedAdmin && VALID_SYNC_CODE_RE.test(normalizedCode) && !isFirestoreBlocked("sync_codes")) {
     try {
       const codeSnap = await getDoc(doc(db, "sync_codes", normalizedCode));
       if (codeSnap.exists()) {
         foundSnapshot = codeSnap.data();
         foundCode = normalizedCode;
       }
-    } catch {
+    } catch (err) {
+      recordFirestoreError(err, "sync_codes");
       // fall through to server vault
     }
-  } else if (hasFirebaseCloudAccess(auth.currentUser) && VALID_QUICK_ID_RE.test(trimmed)) {
+  } else if (isVerifiedAdmin && VALID_QUICK_ID_RE.test(trimmed) && !isFirestoreBlocked("quick_sync")) {
     try {
       const qSnap = await getDoc(doc(db, "quick_sync", trimmed));
       if (qSnap.exists()) {
         foundSnapshot = qSnap.data();
       }
-    } catch {
+    } catch (err) {
+      recordFirestoreError(err, "quick_sync");
       // fall through to server vault
     }
   }

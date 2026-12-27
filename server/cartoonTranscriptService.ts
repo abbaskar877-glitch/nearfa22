@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import { readJsonCompressed, writeJsonCompressed } from "./compressedFs.ts";
 import { normalizeTargetLang } from "./targetLangService.ts";
 import type {
@@ -139,13 +139,22 @@ function extractEpisodeAudioSliceMp3(
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const safeStart = Math.max(0, Math.floor(startSec));
-    const safeDur = Math.min(310, Math.max(20, Math.ceil(durationSec)));
+    const safeDur = Math.min(180, Math.max(15, Math.ceil(durationSec)));
+    const timeoutMs = safeDur <= 75 ? 24_000 : 38_000;
     const args = [
       "-hide_banner",
       "-loglevel",
       "error",
+      "-reconnect",
+      "1",
+      "-reconnect_streamed",
+      "1",
+      "-reconnect_delay_max",
+      "2",
+      "-rw_timeout",
+      "12000000",
       "-user_agent",
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
       "-headers",
       "Referer: https://archive.org/\r\n",
       "-ss",
@@ -158,9 +167,9 @@ function extractEpisodeAudioSliceMp3(
       "-ac",
       "1",
       "-ar",
-      "16000",
+      "12000",
       "-b:a",
-      "32k",
+      "24k",
       "-f",
       "mp3",
       "pipe:1",
@@ -170,7 +179,7 @@ function extractEpisodeAudioSliceMp3(
     const chunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
     let totalBytes = 0;
-    const MAX_BYTES = 6 * 1024 * 1024;
+    const MAX_BYTES = 4 * 1024 * 1024;
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -181,9 +190,14 @@ function extractEpisodeAudioSliceMp3(
         } catch {
           // ignore
         }
-        reject(new Error("AUDIO_EXTRACT_TIMEOUT"));
+        const partial = Buffer.concat(chunks);
+        if (partial.length >= 24_000) {
+          resolve(partial);
+        } else {
+          reject(new Error("AUDIO_EXTRACT_TIMEOUT"));
+        }
       }
-    }, 50_000);
+    }, timeoutMs);
 
     proc.stdout.on("data", (chunk: Buffer) => {
       totalBytes += chunk.length;
@@ -218,7 +232,7 @@ function extractEpisodeAudioSliceMp3(
       settled = true;
       clearTimeout(timer);
       const buf = Buffer.concat(chunks);
-      if (code === 0 && buf.length >= 1024) {
+      if ((code === 0 && buf.length >= 1024) || buf.length >= 32_000) {
         resolve(buf);
       } else {
         const stderr = Buffer.concat(errChunks).toString("utf8").trim().slice(0, 240);
@@ -293,26 +307,80 @@ function distributeCuesIntoParts(
   }));
 }
 
+function mergePartTranscripts(
+  episode: RealCartoonEpisodeFull,
+  existing: CachedCartoonTranscript | null,
+  incoming: Array<{ partNumber: number; lines: RealCartoonCue[] }>,
+): CachedCartoonTranscript {
+  const map = new Map<number, RealCartoonCue[]>();
+  for (const p of existing?.parts ?? []) {
+    if (Array.isArray(p.lines) && p.lines.length > 0) {
+      map.set(p.partNumber, p.lines);
+    }
+  }
+  for (const p of incoming) {
+    if (Array.isArray(p.lines) && p.lines.length > 0) {
+      map.set(p.partNumber, p.lines);
+    }
+  }
+  return {
+    episodeId: episode.id,
+    lang: existing?.lang ?? "",
+    createdAt: new Date().toISOString(),
+    parts: episode.parts.map((epPart) => ({
+      partNumber: epPart.partNumber,
+      lines: map.get(epPart.partNumber) ?? [],
+    })),
+  };
+}
+
+function extractJsonText(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{")) return trimmed;
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced && fenced[1]) return fenced[1].trim();
+  const first = trimmed.indexOf("{");
+  const last = trimmed.lastIndexOf("}");
+  if (first >= 0 && last > first) return trimmed.slice(first, last + 1);
+  return trimmed;
+}
+
 export async function transcribeCartoonEpisodeAudio(opts: {
   episode: RealCartoonEpisodeFull;
   lang: string;
+  partNumber?: number;
 }): Promise<RealCartoonEpisodeFull> {
-  const { episode } = opts;
+  const { episode, partNumber } = opts;
   const normLang = normalizeTargetLang(opts.lang);
-  const existingLinesCount = episode.parts.reduce(
-    (sum, p) => sum + (Array.isArray(p.lines) ? p.lines.length : 0),
-    0,
-  );
-  if (existingLinesCount > 0) {
-    return { ...episode, nativeAudioMatchesLang: true };
-  }
+  const parts = Array.isArray(episode.parts) ? episode.parts : [];
+  const requestedPart =
+    typeof partNumber === "number" && Number.isFinite(partNumber) && partNumber > 0
+      ? parts.find((p) => p.partNumber === partNumber) ?? null
+      : null;
 
   const cached = getCachedCartoonTranscript(normLang, episode.id);
-  if (cached && cached.parts.some((p) => p.lines.length > 0)) {
-    return applyTranscriptToEpisode(episode, cached);
+  if (requestedPart) {
+    const existingPartLines =
+      requestedPart.lines?.length > 0
+        ? requestedPart.lines
+        : cached?.parts.find((p) => p.partNumber === requestedPart.partNumber)?.lines ?? [];
+    if (existingPartLines.length > 0) {
+      return cached ? applyTranscriptToEpisode(episode, cached) : { ...episode, nativeAudioMatchesLang: true };
+    }
+  } else {
+    const existingAllCount = parts.reduce(
+      (sum, p) => sum + (Array.isArray(p.lines) ? p.lines.length : 0),
+      0,
+    );
+    if (existingAllCount > 0) {
+      return { ...episode, nativeAudioMatchesLang: true };
+    }
+    if (cached && cached.parts.some((p) => p.lines.length > 0)) {
+      return applyTranscriptToEpisode(episode, cached);
+    }
   }
 
-  const key = `${normLang}::${episode.id}`;
+  const key = `${normLang}::${episode.id}::${requestedPart ? `p${requestedPart.partNumber}` : "first"}`;
   const pending = inFlight.get(key);
   if (pending) return pending;
 
@@ -322,89 +390,108 @@ export async function transcribeCartoonEpisodeAudio(opts: {
       throw new Error("TRANSCRIBE_API_KEY_MISSING");
     }
 
-    const parts = Array.isArray(episode.parts) ? episode.parts : [];
-    const minStart = parts.length > 0 ? Math.min(...parts.map((p) => Number(p.startSec) || 0)) : 0;
+    // Focus on a single ~60-75s scene slice first so subtitles arrive in seconds instead of timing out!
+    const targetParts = requestedPart ? [requestedPart] : parts.length > 0 ? [parts[0]] : [];
+    const minStart =
+      targetParts.length > 0
+        ? Math.min(...targetParts.map((p) => Number(p.startSec) || 0))
+        : 0;
     const maxEnd =
-      parts.length > 0
-        ? Math.max(...parts.map((p) => Number(p.endSec) || minStart + (p.durationSec || 60)))
-        : minStart + Math.max(60, episode.totalClipDurationSec || 180);
-    const clipDurSec = Math.min(305, Math.max(30, Math.round(maxEnd - minStart)));
+      targetParts.length > 0
+        ? Math.max(...targetParts.map((p) => Number(p.endSec) || minStart + (p.durationSec || 60)))
+        : minStart + 65;
+    const clipDurSec = Math.min(90, Math.max(20, Math.round(maxEnd - minStart)));
 
     const audioBuffer = await extractEpisodeAudioSliceMp3(episode.videoUrl, minStart, clipDurSec);
+    const audioB64 = audioBuffer.toString("base64");
     const langName = LANG_ENGLISH_NAMES[normLang] ?? normLang;
     const isArabicTarget = normLang === "ar";
     const translationTarget = isArabicTarget ? "natural English" : "natural Arabic";
     const pronInstruction = isArabicTarget
       ? "Set pronunciation to an empty string."
-      : "Provide a short, clear pronunciation reading in Arabic script (or empty string if redundant).";
+      : "Provide a short clear pronunciation reading in Arabic letters (or empty string if redundant).";
 
     const prompt = [
       `You are an accurate subtitle transcriber for language learners.`,
-      `Listen carefully to this ${clipDurSec}-second cartoon audio clip spoken in ${langName}.`,
-      `Transcribe ONLY the real spoken dialogue lines with accurate timestamps in seconds relative to the start of this audio clip (0 to ${clipDurSec}).`,
-      `Skip pure music, sound effects, and silent pauses. Never invent dialogue that is not spoken.`,
-      `Keep each subtitle line natural and concise (1 short sentence or phrase per cue, up to ~45 cues across the clip).`,
+      `Listen carefully to this ${clipDurSec}-second cartoon audio clip spoken or sung in ${langName}.`,
+      `Transcribe all clearly audible spoken dialogue lines. If this clip contains an opening or ending theme song with clearly audible lyrics in ${langName}, transcribe those lyric lines too so learners can follow along!`,
+      `Use accurate timestamps in seconds relative to the start of this clip (0 to ${clipDurSec}).`,
+      `Return concise, natural subtitle cues (1 short sentence or phrase per cue, up to ~20 cues).`,
+      `Never return an empty array if any voice or singing is audible.`,
       `For each cue return:`,
       `- startOffsetSec: start time in seconds from 0`,
-      `- endOffsetSec: end time in seconds (must be > startOffsetSec and <= ${clipDurSec})`,
-      `- text: exact spoken dialogue in ${langName}`,
-      `- translation: accurate ${translationTarget} translation of the dialogue`,
+      `- endOffsetSec: end time in seconds (> startOffsetSec and <= ${clipDurSec})`,
+      `- text: exact spoken/sung line in ${langName}`,
+      `- translation: accurate ${translationTarget} translation`,
       `- pronunciation: ${pronInstruction}`,
     ].join("\n");
 
-    const modelCandidates = ["gemini-2.5-flash", "gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    const schema = {
+      type: "object",
+      properties: {
+        cues: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              startOffsetSec: { type: "number" },
+              endOffsetSec: { type: "number" },
+              text: { type: "string" },
+              translation: { type: "string" },
+              pronunciation: { type: "string" },
+            },
+            required: ["startOffsetSec", "endOffsetSec", "text", "translation"],
+          },
+        },
+      },
+      required: ["cues"],
+    } as const;
+
+    const modelCandidates = ["gemini-3.5-flash-lite", "gemini-helium"];
     let rawText = "";
     let lastErr: unknown = null;
+
     for (const modelName of modelCandidates) {
       try {
-        const reqConfig: Record<string, unknown> = {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              cues: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    startOffsetSec: { type: Type.NUMBER },
-                    endOffsetSec: { type: Type.NUMBER },
-                    text: { type: Type.STRING },
-                    translation: { type: Type.STRING },
-                    pronunciation: { type: Type.STRING },
-                  },
-                  required: ["startOffsetSec", "endOffsetSec", "text", "translation"],
-                },
-              },
-            },
-            required: ["cues"],
-          },
-        };
-        if (modelName === "gemini-4-hydrogen") {
-          reqConfig.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-        }
-        const response = await ai.models.generateContent({
+        const interaction = await ai.interactions.create({
           model: modelName,
-          contents: [
+          input: [
             {
-              inlineData: {
-                mimeType: "audio/mp3",
-                data: audioBuffer.toString("base64"),
-              },
+              type: "audio",
+              mime_type: "audio/mp3",
+              data: audioB64,
             },
-            { text: prompt },
+            {
+              type: "text",
+              text: prompt,
+            },
           ],
-          config: reqConfig,
+          generation_config: {
+            thinking_level: "minimal",
+          },
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema,
+          },
+          store: false,
         });
-        const candidate = (response.text ?? "").trim();
+        const candidate = (interaction.output_text ?? "").trim();
         if (candidate) {
           rawText = candidate;
           break;
         }
       } catch (err) {
         lastErr = err;
+        console.warn(
+          "[cartoon-transcribe]",
+          modelName,
+          episode.id,
+          err instanceof Error ? err.message : String(err),
+        );
       }
     }
+
     if (!rawText) {
       if (lastErr) throw lastErr;
       throw new Error("EMPTY_TRANSCRIPT_RESPONSE");
@@ -412,7 +499,7 @@ export async function transcribeCartoonEpisodeAudio(opts: {
 
     let parsed: { cues?: RawGeminiCue[] };
     try {
-      parsed = JSON.parse(rawText) as { cues?: RawGeminiCue[] };
+      parsed = JSON.parse(extractJsonText(rawText)) as { cues?: RawGeminiCue[] };
     } catch {
       throw new Error("INVALID_TRANSCRIPT_JSON");
     }
@@ -445,23 +532,24 @@ export async function transcribeCartoonEpisodeAudio(opts: {
 
     normalizedCues.sort((a, b) => a.startSec - b.startSec);
 
-    const transcript: CachedCartoonTranscript = {
-      episodeId: episode.id,
-      lang: normLang,
-      createdAt: new Date().toISOString(),
-      parts: distributeCuesIntoParts(parts, normalizedCues),
-    };
+    const distributed = distributeCuesIntoParts(targetParts.length > 0 ? targetParts : parts, normalizedCues);
+    const merged = mergePartTranscripts(
+      episode,
+      cached,
+      distributed,
+    );
+    merged.lang = normLang;
 
     if (normalizedCues.length > 0) {
-      rememberTranscript(key, transcript);
+      rememberTranscript(`${normLang}::${episode.id}`, merged);
       try {
-        writeJsonCompressed(transcriptFilePath(normLang, episode.id), transcript, 5);
+        writeJsonCompressed(transcriptFilePath(normLang, episode.id), merged, 5);
       } catch {
         // ignore cache write failure
       }
     }
 
-    return applyTranscriptToEpisode(episode, transcript);
+    return applyTranscriptToEpisode(episode, merged);
   })();
 
   inFlight.set(key, job);

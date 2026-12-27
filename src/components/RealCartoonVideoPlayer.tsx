@@ -1947,9 +1947,10 @@ function VideoCartoonPlayerImpl({
       setSelectedWordInfo(null);
       if (v) {
         v.pause();
-        v.src = proxySrc;
-        v.preload = "auto";
-        v.load();
+        if (v.getAttribute("src") !== proxySrc) {
+          v.src = proxySrc;
+          v.preload = "auto";
+        }
       }
       if (initialAutoPlay) {
         initialAutoTriggeredRef.current = idKey;
@@ -1971,16 +1972,33 @@ function VideoCartoonPlayerImpl({
     videoUrl,
   ]);
 
-  // Attach initial video src
+  // Attach initial video src without redundant reload churn
   useEffect(() => {
     const v = videoRef.current;
     if (!v || videoFailedFallback) return;
     if (v.getAttribute("src") !== streamSrc) {
       v.src = streamSrc;
       v.preload = "auto";
-      v.load();
     }
   }, [streamSrc, videoFailedFallback, videoResetSeq]);
+
+  // Fast-fail watchdog: if proxy takes >5.5s to deliver metadata while user is waiting to play, try direct CDN URL
+  useEffect(() => {
+    if (!isBuffering || useDirectUrl || ttsVoiceMode || videoFailedFallback || proxySrc === videoUrl) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const v = videoRef.current;
+      if (!v || !wantPlayRef.current) return;
+      if (v.readyState < 2) {
+        if (pendingSeekRef.current === null) {
+          pendingSeekRef.current = virtualToRaw(absTime, effectiveSegments).rawSec;
+        }
+        setUseDirectUrl(true);
+      }
+    }, 5500);
+    return () => window.clearTimeout(timer);
+  }, [absTime, effectiveSegments, isBuffering, proxySrc, ttsVoiceMode, useDirectUrl, videoFailedFallback, videoUrl]);
 
   useEffect(() => {
     if (!seekRequest || seekRequest.nonce === lastHandledSeekNonceRef.current) return;

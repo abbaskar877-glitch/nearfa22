@@ -10,17 +10,16 @@ import {
   Gift,
   KeyRound,
   Minus,
-  Package,
   Plus,
   RefreshCw,
   Shield,
-  ShoppingBag,
   Sparkles,
-  Ticket,
+  X,
   Zap,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { NiRobot } from "../components/NiRobot";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
 import { useCompanionAppearance } from "../lib/companionAppearance";
@@ -59,7 +58,76 @@ import {
 } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
 
-type StoreTab = "keys" | "vouchers" | "cosmetics" | "extras";
+type StoreTab = "chests_keys" | "vouchers" | "cosmetics" | "extras";
+
+const VOUCHER_ASSET: Record<VoucherColor, string> = {
+  green: REWARD_ASSETS.cardGreen,
+  red: REWARD_ASSETS.cardRed,
+  yellow: REWARD_ASSETS.cardGold,
+};
+
+function getVoucherCount(
+  sk: { vouchersGreen: number; vouchersRed: number; vouchersYellow: number },
+  color: VoucherColor,
+): number {
+  if (color === "green") return sk.vouchersGreen;
+  if (color === "red") return sk.vouchersRed;
+  return sk.vouchersYellow;
+}
+
+const CHEST_CONFIG: Array<{
+  tier: MysteryChestTier;
+  titleAr: string;
+  subtitleAr: string;
+  oddsAr: string;
+  cost: number;
+  image: string;
+  accentColor: string;
+  glowBg: string;
+  borderClass: string;
+  badgeClass: string;
+  tierLabel: string;
+}> = [
+  {
+    tier: "standard",
+    titleAr: "الصندوق العادي",
+    subtitleAr: "مفاتيح، نقاط XP، أو قسيمة خضراء",
+    oddsAr: "مكافآت يومية مضمونة",
+    cost: STORE_PRICES.chestStandardGems,
+    image: REWARD_ASSETS.chestStandard,
+    accentColor: "#9A6B4C",
+    glowBg: "radial-gradient(circle, rgba(184,106,61,0.34) 0%, rgba(184,106,61,0) 72%)",
+    borderClass: "border-[#B86A3D]/35 hover:border-[#B86A3D]/70",
+    badgeClass: "bg-[#B86A3D]/15 text-[#9E522B] dark:text-[#E5B885]",
+    tierLabel: "عادي",
+  },
+  {
+    tier: "epic",
+    titleAr: "الصندوق الإبيك",
+    subtitleAr: "مفاتيح ذهبية وقسائم حمراء أو مضاعفات",
+    oddsAr: "فرصة عالية للقطع النادرة",
+    cost: STORE_PRICES.chestEpicGems,
+    image: REWARD_ASSETS.chestEpic,
+    accentColor: "#7C3AED",
+    glowBg: "radial-gradient(circle, rgba(124,58,237,0.36) 0%, rgba(124,58,237,0) 72%)",
+    borderClass: "border-violet-500/40 hover:border-violet-500/80",
+    badgeClass: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+    tierLabel: "إبيك",
+  },
+  {
+    tier: "golden",
+    titleAr: "الصندوق الأسطوري",
+    subtitleAr: "أندر القسائم الصفراء، ذهبية، ومضاعف ×2",
+    oddsAr: "أقوى جوائز الموسم",
+    cost: STORE_PRICES.chestGoldenGems,
+    image: REWARD_ASSETS.chestGolden,
+    accentColor: "#D97706",
+    glowBg: "radial-gradient(circle, rgba(245,158,11,0.44) 0%, rgba(245,158,11,0) 72%)",
+    borderClass: "border-amber-500/50 hover:border-amber-400",
+    badgeClass: "bg-amber-500/18 text-amber-800 dark:text-amber-300",
+    tierLabel: "أسطوري",
+  },
+];
 
 function QtyStepper({
   value,
@@ -83,18 +151,18 @@ function QtyStepper({
       <div
         role="group"
         aria-label={ariaLabel}
-        className="inline-flex items-center rounded-xl border border-border bg-muted/40 p-0.5"
+        className="inline-flex items-center rounded-xl border border-border bg-muted/45 p-0.5"
       >
         <button
           type="button"
           onClick={() => onChange(Math.max(min, clamped - 1))}
           disabled={clamped <= min}
           aria-label="إنقاص الكمية"
-          className="grid size-9 place-items-center rounded-lg text-foreground transition hover:bg-card active:scale-95 disabled:opacity-40"
+          className="grid size-8 place-items-center rounded-lg text-foreground transition hover:bg-card active:scale-95 disabled:opacity-40"
         >
-          <Minus className="size-4" />
+          <Minus className="size-3.5" />
         </button>
-        <span className="min-w-[2.5rem] text-center font-display text-sm font-bold tabular-nums text-foreground">
+        <span className="min-w-[2.25rem] text-center font-display text-sm font-extrabold tabular-nums text-foreground">
           {clamped}
         </span>
         <button
@@ -102,9 +170,9 @@ function QtyStepper({
           onClick={() => onChange(Math.min(safeMax, clamped + 1))}
           disabled={clamped >= safeMax}
           aria-label="زيادة الكمية"
-          className="grid size-9 place-items-center rounded-lg text-foreground transition hover:bg-card active:scale-95 disabled:opacity-40"
+          className="grid size-8 place-items-center rounded-lg text-foreground transition hover:bg-card active:scale-95 disabled:opacity-40"
         >
-          <Plus className="size-4" />
+          <Plus className="size-3.5" />
         </button>
       </div>
 
@@ -118,13 +186,13 @@ function QtyStepper({
                 type="button"
                 onClick={() => onChange(p)}
                 className={cn(
-                  "min-h-[34px] min-w-[34px] rounded-lg px-2 text-xs font-semibold tabular-nums transition active:scale-95 whitespace-nowrap",
+                  "h-8 min-w-[2rem] rounded-lg border px-2 font-display text-[11px] font-bold tabular-nums transition active:scale-95",
                   clamped === p
-                    ? "bg-foreground text-background"
-                    : "bg-muted/60 text-muted-foreground hover:text-foreground",
+                    ? "border-[#231914] bg-[#231914] text-[#FAF4EC] dark:border-[#B86A3D] dark:bg-[#B86A3D] dark:text-white"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground",
                 )}
               >
-                ×{p}
+                {p}
               </button>
             ))}
         </div>
@@ -133,31 +201,186 @@ function QtyStepper({
   );
 }
 
-function targetLabelAr(target: StoreCosmeticItem["target"]): string {
-  if (target === "na") return "نا";
-  if (target === "ni") return "ني";
-  return "نا وني";
-}
+function CosmeticPreviewCard({
+  item,
+  owned,
+  equipped,
+  voucherBalance,
+  onBuy,
+  onEquip,
+}: {
+  item: StoreCosmeticItem;
+  owned: boolean;
+  equipped: boolean;
+  voucherBalance: number;
+  onBuy: () => void;
+  onEquip: () => void;
+}) {
+  const [previewChar, setPreviewChar] = useState<"na" | "ni">(
+    item.target === "ni" ? "ni" : "na",
+  );
+  const vMeta = VOUCHER_META[item.voucherColor];
+  const vImg = VOUCHER_ASSET[item.voucherColor];
+  const canAfford = voucherBalance >= item.voucherCost;
 
-function formatShortTime(ts: number): string {
-  try {
-    return new Date(ts).toLocaleTimeString("ar-IQ", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
-  }
+  const activePersona: "na" | "ni" =
+    item.target === "both" ? previewChar : item.target === "ni" ? "ni" : "na";
+
+  return (
+    <article
+      className={cn(
+        "group relative flex flex-col overflow-hidden rounded-3xl border bg-card transition hover:shadow-lg",
+        equipped
+          ? "border-[#B86A3D] ring-1 ring-[#B86A3D]/40"
+          : owned
+            ? "border-emerald-500/45"
+            : "border-border/80",
+      )}
+    >
+      {/* Live Character Preview Stage */}
+      <div className="relative flex aspect-[4/3.6] flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_40%,#F8EFE4_0%,#EFE2D3_65%,#E5D2BC_100%)] p-3 dark:bg-[radial-gradient(circle_at_50%_40%,#33241C_0%,#241914_70%,#1B130F_100%)]">
+        {/* Subtle dark pedestal shadow */}
+        <div
+          aria-hidden="true"
+          className="absolute bottom-3.5 h-3.5 w-24 rounded-full bg-black/15 blur-md dark:bg-black/45"
+        />
+
+        {/* Character Badge Top Right */}
+        <span className="absolute right-2.5 top-2.5 rounded-full border border-black/10 bg-white/85 px-2 py-0.5 text-[10px] font-extrabold text-[#231914] backdrop-blur-xs dark:border-white/15 dark:bg-[#231914]/85 dark:text-[#FAF4EC]">
+          {item.target === "both" ? "نا و ني" : item.target === "na" ? "مظهر نا" : "مظهر ني"}
+        </span>
+
+        {/* Owned / Equipped Badge Top Left */}
+        {equipped ? (
+          <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-[#231914] px-2 py-0.5 text-[10px] font-extrabold text-[#E5B885]">
+            <Check className="size-3" />
+            <span>مرتدى</span>
+          </span>
+        ) : owned ? (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+            مملوك
+          </span>
+        ) : null}
+
+        {/* Actual Na / Ni Live Preview wearing the exact black item! */}
+        <div className="relative z-10 -mt-1 transition-transform duration-300 group-hover:scale-105">
+          <NiRobot
+            character={activePersona}
+            mood={equipped ? "celebrate" : "happy"}
+            size={108}
+            appearanceOverride={item.applyPatch}
+          />
+        </div>
+
+        {/* Toggle between Na & Ni for dual-character cosmetics */}
+        {item.target === "both" && (
+          <div className="absolute bottom-2 left-1/2 z-20 inline-flex -translate-x-1/2 rounded-full border border-black/10 bg-white/90 p-0.5 shadow-xs backdrop-blur-xs dark:border-white/15 dark:bg-[#231914]/90">
+            <button
+              type="button"
+              onClick={() => setPreviewChar("na")}
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition",
+                previewChar === "na"
+                  ? "bg-[#231914] text-[#FAF4EC] dark:bg-[#B86A3D]"
+                  : "text-[#6D5546] dark:text-[#D5C0AA]",
+              )}
+            >
+              نا
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewChar("ni")}
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition",
+                previewChar === "ni"
+                  ? "bg-[#231914] text-[#FAF4EC] dark:bg-[#B86A3D]"
+                  : "text-[#6D5546] dark:text-[#D5C0AA]",
+              )}
+            >
+              ني
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Info & Action Footer */}
+      <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+        <div>
+          <div className="flex items-center gap-1.5">
+            <span
+              className="size-2.5 shrink-0 rounded-full ring-2 ring-black/10 dark:ring-white/20"
+              style={{ backgroundColor: item.swatchHex }}
+            />
+            <span className="text-[10.5px] font-bold text-muted-foreground">
+              {item.category === "accessory"
+                ? "إكسسوار أسود"
+                : item.category === "hat"
+                  ? "قبعة سوداء"
+                  : "شعر أسود"}
+            </span>
+          </div>
+          <h3 className="mt-1 line-clamp-2 text-[13px] font-extrabold leading-snug text-foreground">
+            {item.labelAr}
+          </h3>
+        </div>
+
+        {owned ? (
+          <button
+            type="button"
+            disabled={equipped}
+            onClick={onEquip}
+            className={cn(
+              "flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl text-xs font-extrabold transition active:scale-[0.98]",
+              equipped
+                ? "bg-muted text-muted-foreground"
+                : "bg-[#231914] text-[#FAF4EC] hover:bg-[#35261E] dark:bg-[#B86A3D] dark:text-white",
+            )}
+          >
+            {equipped ? (
+              <>
+                <Check className="size-3.5" />
+                <span>مطبّق الآن</span>
+              </>
+            ) : (
+              <span>ارتداء على {item.target === "both" ? "نا وني" : item.target === "na" ? "نا" : "ني"}</span>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onBuy}
+            disabled={!canAfford}
+            className={cn(
+              "flex h-10 w-full items-center justify-center gap-2 rounded-2xl border px-3 text-xs font-extrabold transition active:scale-[0.98]",
+              canAfford
+                ? "border-[#231914] bg-[#231914] text-[#FAF4EC] hover:opacity-95 dark:border-[#B86A3D] dark:bg-[#B86A3D] dark:text-white"
+                : "border-border bg-muted/60 text-muted-foreground",
+            )}
+          >
+            <img
+              src={vImg}
+              alt={vMeta.shortAr}
+              className="h-5 w-4 shrink-0 rounded-[2px] object-contain drop-shadow-xs"
+            />
+            <span className="tabular-nums">
+              {item.voucherCost} {vMeta.shortAr}
+            </span>
+          </button>
+        )}
+      </div>
+    </article>
+  );
 }
 
 export function DevStorePage() {
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
-  const wallet = useStageKeys();
+  const stageKeys = useStageKeys();
   const nirPass = useNirPass();
   const { appearance } = useCompanionAppearance();
 
-  const [activeTab, setActiveTab] = useState<StoreTab>("keys");
+  const [tab, setTab] = useState<StoreTab>("chests_keys");
+  const [cosmeticCategory, setCosmeticCategory] = useState<CosmeticStoreCategory>("accessory");
   const [normalKeyPacks, setNormalKeyPacks] = useState(1);
   const [goldenKeyQty, setGoldenKeyQty] = useState(1);
   const [voucherQty, setVoucherQty] = useState<Record<VoucherColor, number>>({
@@ -165,53 +388,33 @@ export function DevStorePage() {
     red: 1,
     yellow: 1,
   });
+  const [xpQty, setXpQty] = useState(1);
   const [cardQty, setCardQty] = useState<Record<"reroll" | "boost" | "goldBoost", number>>({
     reroll: 1,
     boost: 1,
     goldBoost: 1,
   });
-  const [xpPackQty, setXpPackQty] = useState(1);
-  const [cosmeticFilter, setCosmeticFilter] = useState<"all" | CosmeticStoreCategory>("all");
-  const [selectedSkipTier, setSelectedSkipTier] = useState<number | null>(null);
-  const [lastLoot, setLastLoot] = useState<ChestLootOutcome | null>(null);
   const [history, setHistory] = useState<StoreHistoryEntry[]>(() => readStoreHistory());
 
+  // Dramatic Centered Chest Reveal Modal State
+  const [chestModal, setChestModal] = useState<{
+    tier: MysteryChestTier;
+    phase: "ready" | "opening" | "revealed";
+    loot: ChestLootOutcome | null;
+  } | null>(null);
+
   const cosmeticsCatalog = useMemo(() => buildStoreCosmeticsCatalog(), []);
-
-  const filteredCosmetics = useMemo(() => {
-    if (cosmeticFilter === "all") return cosmeticsCatalog;
-    return cosmeticsCatalog.filter((it) => it.category === cosmeticFilter);
-  }, [cosmeticFilter, cosmeticsCatalog]);
-
-  const lockedTiers = useMemo(
-    () => nirPass.tiers.filter((t) => !t.claimed && !t.skipped && nirPass.passPoints < t.requiredPoints),
-    [nirPass.tiers, nirPass.passPoints],
+  const filteredCosmetics = useMemo(
+    () => cosmeticsCatalog.filter((item) => item.category === cosmeticCategory),
+    [cosmeticsCatalog, cosmeticCategory],
   );
 
-  const claimableSkippedTiers = useMemo(
-    () => nirPass.tiers.filter((t) => t.skipped && !t.claimed),
+  const nextLockedTier = useMemo(
+    () => nirPass.tiers.find((t) => !t.unlocked) ?? null,
     [nirPass.tiers],
   );
 
-  const activeSkipTier = useMemo(() => {
-    if (selectedSkipTier !== null) {
-      const exact = lockedTiers.find((t) => t.tier === selectedSkipTier);
-      if (exact) return exact;
-    }
-    return lockedTiers[0] ?? null;
-  }, [lockedTiers, selectedSkipTier]);
-
   const refreshHistory = () => setHistory(readStoreHistory());
-
-  const handleFeedback = (res: { ok: boolean; messageAr: string; chestLoot?: ChestLootOutcome }) => {
-    if (res.ok) {
-      toast.success(res.messageAr);
-      if (res.chestLoot) setLastLoot(res.chestLoot);
-      refreshHistory();
-    } else {
-      toast.error(res.messageAr);
-    }
-  };
 
   if (!isDev) {
     return (
@@ -219,106 +422,83 @@ export function DevStorePage() {
         dir="rtl"
         className="mx-auto flex min-h-[75dvh] max-w-md flex-col items-center justify-center px-5 text-center text-foreground"
       >
-        <div className="grid size-16 place-items-center rounded-2xl border border-border bg-card shadow-sm">
-          <Shield className="size-7 text-muted-foreground" />
+        <div className="grid size-14 place-items-center rounded-2xl border border-border bg-card text-muted-foreground">
+          <Shield className="size-7" />
         </div>
-        <h1 className="mt-4 font-display text-xl font-bold">المتجر مخصّص للمطوّر حالياً</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          هذا القسم قيد التطوير والإعداد ضمن نسخة المطوّر فقط، وسيتم إتاحته للجميع قريباً.
+        <h1 className="mt-4 font-display text-lg font-extrabold">المتجر متاح للمطوّر فقط</h1>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          هذا المتجر قيد التجربة الداخلية في نسخة المطوّر فقط ولا يظهر للمتعلّمين حالياً.
         </p>
         <Link
           to="/"
-          className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground transition active:scale-95"
+          className="mt-5 inline-flex h-11 items-center justify-center rounded-xl bg-[#231914] px-5 text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
         >
-          <ArrowRight className="size-4" />
-          <span>العودة للرئيسية</span>
+          العودة للرئيسية
         </Link>
       </main>
     );
   }
 
-  const maxNormalPacks = Math.max(
+  const normalMaxPacks = Math.max(
     1,
-    Math.floor((COMPENSATION_MAX_KEYS - wallet.keys) / STORE_PRICES.normalKeyPackAmount),
+    Math.floor((COMPENSATION_MAX_KEYS - stageKeys.keys) / STORE_PRICES.normalKeyPackAmount),
   );
-  const canBuyNormalKeys = wallet.keys + STORE_PRICES.normalKeyPackAmount <= COMPENSATION_MAX_KEYS;
-  const maxGoldenQty = Math.max(1, MAX_GOLDEN_KEYS - wallet.goldenKeys);
-  const canBuyGoldenKeys = wallet.goldenKeys < MAX_GOLDEN_KEYS;
+  const goldenMaxQty = Math.max(1, MAX_GOLDEN_KEYS - stageKeys.goldenKeys);
 
-  const normalTotalGems = normalKeyPacks * STORE_PRICES.normalKeyPackGems;
-  const normalTotalKeys = normalKeyPacks * STORE_PRICES.normalKeyPackAmount;
-  const goldenTotalGems = goldenKeyQty * STORE_PRICES.goldenKeyGems;
+  const handleOpenChestModal = (tier: MysteryChestTier) => {
+    setChestModal({ tier, phase: "ready", loot: null });
+  };
 
-  const tabs: Array<{ id: StoreTab; label: string; icon: typeof KeyRound }> = [
-    { id: "keys", label: "المفاتيح والنير باس", icon: KeyRound },
-    { id: "vouchers", label: "القسائم", icon: Ticket },
-    { id: "cosmetics", label: "الإكسسوارات", icon: Sparkles },
-    { id: "extras", label: "الصناديق والإضافات", icon: Package },
-  ];
+  const handleConfirmOpenChest = () => {
+    if (!chestModal || chestModal.phase !== "ready") return;
+    const cfg = CHEST_CONFIG.find((c) => c.tier === chestModal.tier)!;
+    if (stageKeys.gems < cfg.cost) {
+      toast.error(`رصيد الجواهر غير كافٍ. تحتاج ${cfg.cost} جوهرة.`);
+      return;
+    }
+    setChestModal({ tier: chestModal.tier, phase: "opening", loot: null });
+    window.setTimeout(() => {
+      const res = buyMysteryChestWithGems(chestModal.tier);
+      if (res.ok && res.chestLoot) {
+        setChestModal({ tier: chestModal.tier, phase: "revealed", loot: res.chestLoot });
+        refreshHistory();
+      } else {
+        setChestModal(null);
+        toast.error(res.messageAr);
+      }
+    }, 850);
+  };
 
-  const cosmeticFilters: Array<{ id: "all" | CosmeticStoreCategory; label: string }> = [
-    { id: "all", label: `الكل (${cosmeticsCatalog.length})` },
-    { id: "accessory", label: "الإكسسوارات السوداء · 5 خضراء" },
-    { id: "hat", label: "القبعات السوداء · 4 حمراء" },
-    { id: "hair", label: "الشعر الأسود · 3 صفراء" },
-  ];
-
-  const chestDefs: Array<{
-    tier: MysteryChestTier;
-    titleAr: string;
-    descAr: string;
-    gemPrice: number;
-    priceUnitAr: string;
-    imgSrc: string;
-    accentClass: string;
-  }> = [
-    {
-      tier: "standard",
-      titleAr: "الصندوق العادي",
-      descAr: "مفاتيح عادية، خبرة XP، جواهر أو بطاقة تبديل مهام.",
-      gemPrice: STORE_PRICES.chestStandardGems,
-      priceUnitAr: "جواهر",
-      imgSrc: REWARD_ASSETS.chestStandard,
-      accentClass: "border-emerald-300/70 bg-emerald-50/70 dark:border-emerald-700/60 dark:bg-emerald-950/30",
-    },
-    {
-      tier: "epic",
-      titleAr: "الصندوق الإبيك",
-      descAr: "فرصة أكبر لمفتاح ذهبي، نقاط نير باس ومضاعفات.",
-      gemPrice: STORE_PRICES.chestEpicGems,
-      priceUnitAr: "جواهر",
-      imgSrc: REWARD_ASSETS.chestEpic,
-      accentClass: "border-indigo-300/70 bg-indigo-50/70 dark:border-indigo-700/60 dark:bg-indigo-950/30",
-    },
-    {
-      tier: "golden",
-      titleAr: "الصندوق الأسطوري",
-      descAr: "أعلى غنيمة: جواهر، مفاتيح ذهبية وبطاقات ×2.0.",
-      gemPrice: STORE_PRICES.chestGoldenGems,
-      priceUnitAr: "جوهرة",
-      imgSrc: REWARD_ASSETS.chestGolden,
-      accentClass: "border-amber-300/80 bg-amber-50/80 dark:border-amber-700/60 dark:bg-amber-950/35",
-    },
-  ];
+  const activeChestCfg = chestModal
+    ? CHEST_CONFIG.find((c) => c.tier === chestModal.tier) ?? CHEST_CONFIG[0]
+    : null;
 
   return (
-    <main dir="rtl" className="mx-auto min-h-screen max-w-5xl px-4 pb-24 pt-5 sm:px-6">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
+    <main
+      dir="rtl"
+      className="mx-auto min-h-screen w-full max-w-4xl px-4 pb-28 pt-4 text-foreground sm:px-6 sm:pt-6"
+    >
+      {/* Clean Top Bar */}
+      <header className="mb-4 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
           <Link
             to="/"
-            aria-label="العودة للرئيسية"
-            className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground transition hover:bg-muted active:scale-95"
+            aria-label="العودة إلى الرئيسية"
+            className="grid size-10 shrink-0 place-items-center rounded-2xl border border-border bg-card text-foreground transition hover:bg-muted active:scale-95"
           >
-            <ArrowRight className="size-4" />
+            <ArrowRight className="size-4.5" />
           </Link>
           <div className="min-w-0">
-            <h1 className="truncate font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-              متجر نيرفا
-            </h1>
-            <p className="truncate text-xs text-muted-foreground">
-              مخصّص لنسخة المطوّر · جميع الأسعار والمشتريات حقيقية ومحفوظة
+            <div className="flex items-center gap-2">
+              <h1 className="truncate font-display text-xl font-extrabold tracking-tight sm:text-2xl">
+                متجر نيرفا
+              </h1>
+              <span className="shrink-0 rounded-full bg-[#B86A3D]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#9E522B] dark:text-[#E5B885]">
+                للمطوّر
+              </span>
+            </div>
+            <p className="truncate text-[11px] font-medium text-muted-foreground">
+              الصناديق والمفاتيح، القسائم الملونة، والمجموعة السوداء لـ نا وني
             </p>
           </div>
         </div>
@@ -327,368 +507,451 @@ export function DevStorePage() {
           type="button"
           onClick={() => {
             const added = grantDevTestGems(25);
-            toast.success(added > 0 ? `تمت إضافة +${added} جوهرة لاختبار المتجر.` : "الرصيد وصل للحد الأقصى.");
+            toast.success(`تم شحن +${added} جوهرة للاختبار`);
           }}
-          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-muted active:scale-95 whitespace-nowrap"
-          title="إضافة جواهر لاختبار الشراء في نسخة المطوّر"
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-2xl border border-border bg-card px-3 text-[11px] font-extrabold text-foreground transition hover:bg-muted active:scale-95"
         >
           <Gem className="size-3.5 text-sky-500" />
-          <span>+25 تجربة</span>
+          <span>+25 جوهرة</span>
         </button>
       </header>
 
-      {/* Live Wallet Strip */}
-      <section
-        aria-label="رصيد الحساب الحالي"
-        className="mt-4 rounded-2xl border border-border bg-card p-3.5 sm:p-4"
-      >
-        <div className="grid grid-cols-3 gap-x-3 gap-y-3 sm:grid-cols-6">
-          <WalletStat icon={<Gem className="size-4 text-sky-500" />} label="الجواهر" value={wallet.gems} />
-          <WalletStat icon={<KeyRound className="size-4 text-foreground/80" />} label="عادية" value={wallet.keys} sub={`/${COMPENSATION_MAX_KEYS}`} />
-          <WalletStat icon={<Crown className="size-4 text-amber-500" />} label="ذهبية" value={wallet.goldenKeys} sub={`/${MAX_GOLDEN_KEYS}`} />
-          <WalletStat icon={<span className="size-2.5 rounded-full bg-emerald-600" />} label="خضراء" value={wallet.vouchersGreen} />
-          <WalletStat icon={<span className="size-2.5 rounded-full bg-rose-600" />} label="حمراء" value={wallet.vouchersRed} />
-          <WalletStat icon={<span className="size-2.5 rounded-full bg-amber-500" />} label="صفراء" value={wallet.vouchersYellow} />
+      {/* Dark Espresso Wallet Hero */}
+      <section className="relative overflow-hidden rounded-[28px] border border-[#3E2B21] bg-[#231914] p-5 text-[#FAF4EC] shadow-[0_22px_50px_-28px_rgba(35,25,20,0.68)] sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-16 -top-20 size-56 rounded-full bg-[#B86A3D]/25 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-16 right-12 size-48 rounded-full bg-amber-500/12 blur-3xl"
+        />
+
+        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[11px] font-semibold text-[#E5B885]">رصيد محفظتك الحالية</p>
+            <div className="mt-1.5 flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="grid size-10 place-items-center rounded-2xl bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/30">
+                  <Gem className="size-5" />
+                </span>
+                <div>
+                  <p className="font-display text-2xl font-extrabold leading-none tabular-nums">
+                    {stageKeys.gems}
+                  </p>
+                  <p className="mt-0.5 text-[10.5px] text-[#E8D8C6]/75">جوهرة</p>
+                </div>
+              </div>
+
+              <div className="h-8 w-px bg-white/12" aria-hidden="true" />
+
+              <div className="flex items-center gap-2">
+                <img
+                  src={REWARD_ASSETS.keyNormal}
+                  alt="مفاتيح عادية"
+                  className="size-8 object-contain drop-shadow"
+                />
+                <div>
+                  <p className="font-display text-lg font-extrabold leading-none tabular-nums">
+                    {stageKeys.keys}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-[#E8D8C6]/70">عادي</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <img
+                  src={REWARD_ASSETS.keyGolden}
+                  alt="مفاتيح ذهبية"
+                  className="size-8 object-contain drop-shadow"
+                />
+                <div>
+                  <p className="font-display text-lg font-extrabold leading-none tabular-nums">
+                    {stageKeys.goldenKeys}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-[#E8D8C6]/70">ذهبي</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Visual Mini Voucher Balance Chips */}
+          <div className="grid grid-cols-3 gap-2 sm:w-auto">
+            {(["green", "red", "yellow"] as VoucherColor[]).map((color) => {
+              const meta = VOUCHER_META[color];
+              const count = getVoucherCount(stageKeys, color);
+              return (
+                <button
+                  key={color}
+                  type="button"
+                  onClick={() => setTab("vouchers")}
+                  className="flex min-w-[78px] items-center justify-center gap-2 rounded-2xl border border-white/12 bg-white/8 px-3 py-2 backdrop-blur-xs transition hover:bg-white/14 active:scale-95"
+                >
+                  <img
+                    src={VOUCHER_ASSET[color]}
+                    alt={meta.shortAr}
+                    className="h-7 w-5 shrink-0 object-contain drop-shadow"
+                  />
+                  <div className="text-right leading-tight">
+                    <p className="font-display text-sm font-extrabold tabular-nums">{count}</p>
+                    <p className="text-[9.5px] text-[#E8D8C6]/75">{meta.shortAr}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      {/* Segmented Store Tabs */}
+      {/* Clean Segmented Tabs */}
       <nav
+        role="tablist"
         aria-label="أقسام المتجر"
-        className="mt-4 flex gap-1 overflow-x-auto rounded-xl bg-muted/70 p-1 [scrollbar-width:none]"
+        className="mt-4 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-muted/60 p-1"
       >
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
+        {(
+          [
+            { id: "chests_keys", label: "الصناديق والمفاتيح", icon: Gift },
+            { id: "vouchers", label: "القسائم", icon: Sparkles },
+            { id: "cosmetics", label: "نا وني الأسود", icon: Crown },
+            { id: "extras", label: "النير باس", icon: Zap },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
           return (
             <button
-              key={tab.id}
+              key={item.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(item.id)}
               className={cn(
-                "inline-flex min-h-[42px] flex-1 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition active:scale-[0.98] whitespace-nowrap",
+                "flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 text-[10.5px] font-extrabold transition sm:flex-row sm:gap-1.5 sm:text-xs",
                 active
-                  ? "bg-card text-foreground shadow-sm"
+                  ? "bg-[#231914] text-[#FAF4EC] shadow-xs dark:bg-[#B86A3D] dark:text-white"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Icon className="size-3.5 shrink-0" />
-              <span>{tab.label}</span>
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
       </nav>
 
-      {/* TAB 1: Keys & Nir Pass Skip */}
-      {activeTab === "keys" && (
-        <div className="mt-5 space-y-5">
-          {/* Starter Value Bundle */}
-          <section className="rounded-2xl border border-amber-300/60 bg-gradient-to-l from-amber-50/90 via-card to-card p-4 dark:border-amber-700/50 dark:from-amber-950/30 sm:p-5">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                  عرض توفير · اختيار المتجر
-                </p>
-                <h2 className="mt-1 font-display text-lg font-bold text-foreground">
-                  باقة البداية السريعة
+      {/* ============================================================
+       * TAB 1: الصناديق والمفاتيح (Keep the beloved Chest & Key artwork!)
+       * ============================================================ */}
+      {tab === "chests_keys" && (
+        <div className="mt-5 space-y-6">
+          {/* Mystery Chests Grid */}
+          <section>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-foreground">
+                  صناديق الكنز
                 </h2>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  10 مفاتيح عادية · 1 مفتاح ذهبي · 1 بطاقة مضاعفة ×1.5 في حزمة واحدة.
+                <p className="text-[11.5px] text-muted-foreground">
+                  اضغط على أي صندوق لعرضه في وسط الشاشة وفتحه بنفسك
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={wallet.gems < STORE_PRICES.starterBundleGems}
-                onClick={() => handleFeedback(buyStarterBundleWithGems())}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-foreground px-5 py-2.5 text-sm font-bold text-background transition hover:opacity-90 active:scale-95 disabled:opacity-45 whitespace-nowrap"
-              >
-                <Gem className="size-4 text-sky-400" />
-                <span className="tabular-nums">{STORE_PRICES.starterBundleGems} جواهر</span>
-              </button>
+            </div>
+
+            <div className="grid gap-3.5 sm:grid-cols-3">
+              {CHEST_CONFIG.map((chest) => {
+                const canAfford = stageKeys.gems >= chest.cost;
+                return (
+                  <button
+                    key={chest.tier}
+                    type="button"
+                    onClick={() => handleOpenChestModal(chest.tier)}
+                    className={cn(
+                      "group relative flex flex-col items-center overflow-hidden rounded-3xl border bg-card p-5 text-center transition hover:-translate-y-0.5 hover:shadow-xl active:scale-[0.98]",
+                      chest.borderClass,
+                    )}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-2 size-40 rounded-full opacity-80 transition duration-300 group-hover:scale-110"
+                      style={{ background: chest.glowBg }}
+                    />
+
+                    <span
+                      className={cn(
+                        "relative z-10 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold",
+                        chest.badgeClass,
+                      )}
+                    >
+                      {chest.tierLabel}
+                    </span>
+
+                    <img
+                      src={chest.image}
+                      alt={chest.titleAr}
+                      className="relative z-10 my-2 size-28 object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.22)] transition duration-300 group-hover:scale-110"
+                    />
+
+                    <h3 className="relative z-10 font-display text-base font-extrabold text-foreground">
+                      {chest.titleAr}
+                    </h3>
+                    <p className="relative z-10 mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                      {chest.subtitleAr}
+                    </p>
+
+                    <div
+                      className={cn(
+                        "relative z-10 mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl text-xs font-extrabold transition",
+                        canAfford
+                          ? "bg-[#231914] text-[#FAF4EC] dark:bg-[#B86A3D] dark:text-white"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      <Gem className="size-3.5 text-sky-400" />
+                      <span className="tabular-nums">{chest.cost} جوهرة · فتح</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </section>
 
-          {/* Normal & Golden Keys Grid */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {/* Regular Keys */}
-            <article className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5">
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs text-muted-foreground">حزمة مفاتيح عادية</p>
-                    <h3 className="mt-0.5 font-display text-lg font-bold text-foreground">
-                      3 مفاتيح عادية
-                    </h3>
-                  </div>
-                  <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted/80 p-1.5">
+          {/* Keys Cards */}
+          <section>
+            <h2 className="mb-3 font-display text-base font-extrabold text-foreground">
+              المفاتيح
+            </h2>
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              {/* Normal Keys */}
+              <article className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-card p-5 shadow-xs">
+                <div className="flex items-center gap-4">
+                  <div className="grid size-20 shrink-0 place-items-center rounded-2xl bg-[radial-gradient(circle,#F6ECE0_0%,#EADAC6_100%)] p-2 dark:bg-[radial-gradient(circle,#362820_0%,#251B15_100%)]">
                     <img
                       src={REWARD_ASSETS.keyNormal}
                       alt="مفتاح عادي"
-                      className="size-full object-contain"
+                      className="size-16 object-contain drop-shadow"
                     />
                   </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-extrabold">
+                      حزمة {STORE_PRICES.normalKeyPackAmount} مفاتيح عادية
+                    </h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      كل حزمة تمنحك {STORE_PRICES.normalKeyPackAmount} مفاتيح مقابل{" "}
+                      {STORE_PRICES.normalKeyPackGems} جوهرة فقط.
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  جوهرتان لكل 3 مفاتيح عادية · الرصيد الحالي{" "}
-                  <span className="font-semibold tabular-nums text-foreground">
-                    {wallet.keys}/{COMPENSATION_MAX_KEYS}
-                  </span>
-                </p>
-              </div>
 
-              <div className="space-y-3 border-t border-border/70 pt-3.5">
                 <QtyStepper
                   value={normalKeyPacks}
                   min={1}
-                  max={maxNormalPacks}
+                  max={normalMaxPacks}
                   onChange={setNormalKeyPacks}
-                  presets={[1, 3, 5]}
-                  ariaLabel="كمية حزم المفاتيح العادية"
+                  presets={[1, 2, 5]}
+                  ariaLabel="عدد حزم المفاتيح العادية"
                 />
+
                 <button
                   type="button"
-                  disabled={!canBuyNormalKeys || wallet.gems < normalTotalGems}
-                  onClick={() => handleFeedback(buyNormalKeysWithGems(normalKeyPacks))}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition hover:opacity-95 active:scale-[0.98] disabled:opacity-45"
+                  onClick={() => {
+                    const res = buyNormalKeysWithGems(normalKeyPacks);
+                    if (res.ok) {
+                      toast.success(res.messageAr);
+                      refreshHistory();
+                    } else {
+                      toast.error(res.messageAr);
+                    }
+                  }}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-[#231914] text-xs font-extrabold text-[#FAF4EC] transition hover:opacity-95 active:scale-[0.98] dark:bg-[#B86A3D] dark:text-white"
                 >
-                  <ShoppingBag className="size-4" />
+                  <KeyRound className="size-4" />
                   <span className="tabular-nums">
-                    {!canBuyNormalKeys
-                      ? "وصلت للحد الأقصى"
-                      : `شراء ${normalTotalKeys} مفتاح · ${normalTotalGems} جواهر`}
+                    شراء {normalKeyPacks * STORE_PRICES.normalKeyPackAmount} مفتاح ·{" "}
+                    {normalKeyPacks * STORE_PRICES.normalKeyPackGems} جوهرة
                   </span>
                 </button>
-              </div>
-            </article>
+              </article>
 
-            {/* Golden Keys */}
-            <article className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5">
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs text-muted-foreground">مفتاح ذهبي</p>
-                    <h3 className="mt-0.5 font-display text-lg font-bold text-foreground">
-                      1 مفتاح ذهبي
-                    </h3>
-                  </div>
-                  <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-amber-500/15 p-1.5">
+              {/* Golden Keys */}
+              <article className="flex flex-col justify-between gap-4 rounded-3xl border border-amber-500/40 bg-card p-5 shadow-xs">
+                <div className="flex items-center gap-4">
+                  <div className="grid size-20 shrink-0 place-items-center rounded-2xl bg-[radial-gradient(circle,#FEF3C7_0%,#FDE68A_100%)] p-2 dark:bg-[radial-gradient(circle,#4B3510_0%,#2E210C_100%)]">
                     <img
                       src={REWARD_ASSETS.keyGolden}
                       alt="مفتاح ذهبي"
-                      className="size-full object-contain"
+                      className="size-16 object-contain drop-shadow"
                     />
                   </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-extrabold">المفاتيح الذهبية</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      لفتح المراحل والكنوز الذهبية · {STORE_PRICES.goldenKeyGems} جوهرة لكل مفتاح.
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  جوهرتان لكل مفتاح ذهبي · الرصيد الحالي{" "}
-                  <span className="font-semibold tabular-nums text-foreground">
-                    {wallet.goldenKeys}/{MAX_GOLDEN_KEYS}
-                  </span>
-                </p>
-              </div>
 
-              <div className="space-y-3 border-t border-border/70 pt-3.5">
                 <QtyStepper
                   value={goldenKeyQty}
                   min={1}
-                  max={maxGoldenQty}
+                  max={goldenMaxQty}
                   onChange={setGoldenKeyQty}
-                  presets={[1, 2, 5]}
-                  ariaLabel="كمية المفاتيح الذهبية"
+                  presets={[1, 2, 3]}
+                  ariaLabel="عدد المفاتيح الذهبية"
                 />
+
                 <button
                   type="button"
-                  disabled={!canBuyGoldenKeys || wallet.gems < goldenTotalGems}
-                  onClick={() => handleFeedback(buyGoldenKeysWithGems(goldenKeyQty))}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-amber-700 active:scale-[0.98] disabled:opacity-45"
+                  onClick={() => {
+                    const res = buyGoldenKeysWithGems(goldenKeyQty);
+                    if (res.ok) {
+                      toast.success(res.messageAr);
+                      refreshHistory();
+                    } else {
+                      toast.error(res.messageAr);
+                    }
+                  }}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl bg-amber-600 text-xs font-extrabold text-white transition hover:bg-amber-700 active:scale-[0.98]"
                 >
-                  <Crown className="size-4" />
+                  <Sparkles className="size-4" />
                   <span className="tabular-nums">
-                    {!canBuyGoldenKeys
-                      ? "وصلت للحد الأقصى"
-                      : `شراء ${goldenKeyQty} ذهبي · ${goldenTotalGems} جواهر`}
+                    شراء {goldenKeyQty} ذهبي · {goldenKeyQty * STORE_PRICES.goldenKeyGems} جوهرة
                   </span>
                 </button>
-              </div>
-            </article>
-          </div>
-
-          {/* Nir Pass Tier Skip */}
-          <section className="rounded-2xl border border-border bg-card p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs text-muted-foreground">
-                  النير باس · {nirPass.seasonTitle}
-                </p>
-                <h2 className="mt-0.5 font-display text-lg font-bold text-foreground">
-                  تخطي مرحلة من النير باس (مع حفظ نقاط XP)
-                </h2>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  تفتح لك المرحلة فوراً لاستلام جائزتها بدون لعب مهامها، وتبقى نقاط الخبرة{" "}
-                  <span className="font-semibold tabular-nums text-foreground">
-                    ({nirPass.passPoints.toLocaleString("en-US")} XP)
-                  </span>{" "}
-                  محفوظة بالكامل.
-                </p>
-              </div>
-              <Link
-                to="/nir-pass"
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 text-xs font-bold text-primary hover:bg-muted whitespace-nowrap"
-              >
-                <span>فتح النير باس</span>
-                <ChevronLeft className="size-3.5" />
-              </Link>
+              </article>
             </div>
-
-            {claimableSkippedTiers.length > 0 && (
-              <div className="mt-4 space-y-2 rounded-xl border border-emerald-300/70 bg-emerald-50/70 p-3.5 dark:border-emerald-800/60 dark:bg-emerald-950/30">
-                <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
-                  مراحل تم تخطيها وجاهزة للاستلام:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {claimableSkippedTiers.map((t) => {
-                    const needsChoice = Boolean(t.reward.choiceOptions && t.reward.choiceOptions.length > 0);
-                    return needsChoice ? (
-                      <Link
-                        key={t.tier}
-                        to="/nir-pass"
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition active:scale-95"
-                      >
-                        <Gift className="size-3.5" />
-                        <span>اختر جائزة مرحلة {t.tier}</span>
-                      </Link>
-                    ) : (
-                      <button
-                        key={t.tier}
-                        type="button"
-                        onClick={() => {
-                          const res = claimNirPassTier(t.tier, { isAdmin: true });
-                          if (res.ok) toast.success(res.messageAr);
-                          else toast.error(res.messageAr);
-                        }}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-800 active:scale-95"
-                      >
-                        <Gift className="size-3.5" />
-                        <span>استلام جائزة مرحلة {t.tier}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {activeSkipTier ? (
-              <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <label className="flex flex-1 flex-col gap-1.5 text-xs font-semibold text-foreground">
-                    <span>اختر المرحلة المطلوب تخطيها:</span>
-                    <select
-                      value={activeSkipTier.tier}
-                      onChange={(e) => setSelectedSkipTier(Number(e.target.value))}
-                      className="min-h-[44px] w-full rounded-xl border border-border bg-background px-3 text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      {lockedTiers.map((t) => (
-                        <option key={t.tier} value={t.tier}>
-                          المرحلة {t.tier} · {t.reward.labelAr}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <div className="sm:pt-5">
-                    <button
-                      type="button"
-                      disabled={wallet.gems < STORE_PRICES.nirPassSkipGems}
-                      onClick={() => handleFeedback(buyNirPassTierSkip(activeSkipTier.tier))}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-foreground px-5 py-2.5 text-sm font-bold text-background transition hover:opacity-90 active:scale-95 disabled:opacity-45 sm:w-auto whitespace-nowrap"
-                    >
-                      <FastForward className="size-4" />
-                      <span className="tabular-nums">
-                        تخطي المرحلة {activeSkipTier.tier} · {STORE_PRICES.nirPassSkipGems} جواهر
-                      </span>
-                    </button>
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  الجائزة: <span className="font-semibold text-foreground">{activeSkipTier.reward.labelAr}</span>
-                  {" · "}
-                  تتطلب عادةً{" "}
-                  <span className="tabular-nums">{activeSkipTier.requiredPoints.toLocaleString("en-US")}</span>{" "}
-                  نقطة نير باس.
-                </p>
-              </div>
-            ) : (
-              <p className="mt-4 rounded-xl bg-muted/50 px-4 py-3 text-xs text-muted-foreground">
-                جميع مراحل النير باس (30 مرحلة) مفتوحة لديك بالفعل.
-              </p>
-            )}
           </section>
         </div>
       )}
 
-      {/* TAB 2: Colored Vouchers */}
-      {activeTab === "vouchers" && (
-        <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+      {/* ============================================================
+       * TAB 2: القسائم (Real Visual Ticket Art!)
+       * ============================================================ */}
+      {tab === "vouchers" && (
+        <div className="mt-5 grid gap-4 sm:grid-cols-3">
           {(["green", "red", "yellow"] as VoucherColor[]).map((color) => {
             const meta = VOUCHER_META[color];
+            const imgSrc = VOUCHER_ASSET[color];
             const qty = voucherQty[color];
+            const balance = getVoucherCount(stageKeys, color);
             const totalGems = qty * meta.gemPrice;
-            const balance =
+            const canAfford = stageKeys.gems >= totalGems;
+
+            const theme =
               color === "green"
-                ? wallet.vouchersGreen
+                ? {
+                    bg: "from-emerald-950/90 via-emerald-900/85 to-[#162B22]",
+                    glow: "bg-emerald-400/25",
+                    ring: "border-emerald-400/40",
+                    btn: "bg-emerald-600 hover:bg-emerald-700 text-white",
+                    chip: "bg-emerald-500/20 text-emerald-200",
+                  }
                 : color === "red"
-                  ? wallet.vouchersRed
-                  : wallet.vouchersYellow;
+                  ? {
+                      bg: "from-rose-950/90 via-rose-900/85 to-[#2D1418]",
+                      glow: "bg-rose-400/25",
+                      ring: "border-rose-400/40",
+                      btn: "bg-rose-600 hover:bg-rose-700 text-white",
+                      chip: "bg-rose-500/20 text-rose-200",
+                    }
+                  : {
+                      bg: "from-amber-950/90 via-amber-900/85 to-[#2E210A]",
+                      glow: "bg-amber-300/30",
+                      ring: "border-amber-400/45",
+                      btn: "bg-amber-500 hover:bg-amber-600 text-[#231914]",
+                      chip: "bg-amber-400/20 text-amber-200",
+                    };
 
             return (
               <article
                 key={color}
                 className={cn(
-                  "flex flex-col justify-between gap-4 rounded-2xl border p-5",
-                  meta.surfaceClass,
-                  meta.borderClass,
+                  "flex flex-col overflow-hidden rounded-[28px] border bg-card shadow-sm",
+                  theme.ring,
                 )}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className={cn("text-xs font-semibold tabular-nums", meta.textClass)}>
-                        رصيدك: {balance}
-                      </p>
-                      <h2 className="mt-0.5 font-display text-lg font-bold text-foreground">
-                        {meta.labelAr}
-                      </h2>
-                    </div>
-                    <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-card/85 shadow-sm">
-                      <Ticket className={cn("size-5", meta.textClass)} />
-                    </div>
+                {/* Ticket Artwork Top Stage */}
+                <div
+                  className={cn(
+                    "relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br px-4 pb-6 pt-5 text-white",
+                    theme.bg,
+                  )}
+                >
+                  <div
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute top-4 size-28 rounded-full blur-2xl",
+                      theme.glow,
+                    )}
+                  />
+                  {/* Ticket Side Notches */}
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-2.5 bottom-0 size-5 rounded-full bg-card"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-2.5 bottom-0 size-5 rounded-full bg-card"
+                  />
+
+                  <div className="mb-2 flex w-full items-center justify-between">
+                    <span className={cn("rounded-full px-2.5 py-0.5 text-[10px] font-extrabold", theme.chip)}>
+                      بطاقة رسمية
+                    </span>
+                    <span className="text-[11px] font-bold text-white/80 tabular-nums">
+                      معك: {balance}
+                    </span>
                   </div>
-                  <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
-                    {meta.usageAr}
-                  </p>
-                  <p className="mt-1.5 text-xs font-bold tabular-nums text-foreground">
-                    السعر: {meta.gemPrice} جواهر للبطاقة
-                  </p>
+
+                  <img
+                    src={imgSrc}
+                    alt={meta.labelAr}
+                    className="relative z-10 h-32 w-24 object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.45)] transition duration-300 hover:scale-105"
+                  />
                 </div>
 
-                <div className="space-y-3 border-t border-border/60 pt-3.5">
+                {/* Perforated Divider */}
+                <div className="border-t border-dashed border-border" />
+
+                <div className="flex flex-1 flex-col justify-between gap-3.5 p-4">
+                  <div className="text-center">
+                    <h3 className="font-display text-base font-extrabold text-foreground">
+                      {meta.labelAr}
+                    </h3>
+                    <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                      {meta.usageAr}
+                    </p>
+                  </div>
+
                   <QtyStepper
                     value={qty}
                     min={1}
-                    max={25}
-                    onChange={(next) => setVoucherQty((prev) => ({ ...prev, [color]: next }))}
+                    max={20}
+                    onChange={(v) => setVoucherQty((prev) => ({ ...prev, [color]: v }))}
                     presets={[1, 3, 5]}
                     ariaLabel={`كمية ${meta.labelAr}`}
                   />
+
                   <button
                     type="button"
-                    disabled={wallet.gems < totalGems}
-                    onClick={() => handleFeedback(buyColorVoucherWithGems(color, qty))}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-2.5 text-sm font-bold text-background transition hover:opacity-90 active:scale-[0.98] disabled:opacity-45"
+                    disabled={!canAfford}
+                    onClick={() => {
+                      const res = buyColorVoucherWithGems(color, qty);
+                      if (res.ok) {
+                        toast.success(res.messageAr);
+                        refreshHistory();
+                      } else {
+                        toast.error(res.messageAr);
+                      }
+                    }}
+                    className={cn(
+                      "flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl text-xs font-extrabold transition active:scale-[0.98] disabled:opacity-45",
+                      theme.btn,
+                    )}
                   >
-                    <Gem className="size-4 text-sky-400" />
+                    <Gem className="size-3.5" />
                     <span className="tabular-nums">
-                      شراء {qty} · {totalGems} جواهر
+                      شراء {qty} · {totalGems} جوهرة
                     </span>
                   </button>
                 </div>
@@ -698,338 +961,446 @@ export function DevStorePage() {
         </div>
       )}
 
-      {/* TAB 3: Na & Ni Black Cosmetics with Colored Vouchers */}
-      {activeTab === "cosmetics" && (
+      {/* ============================================================
+       * TAB 3: نا وني الأسود (Live Avatar Previews Wearing Every Item!)
+       * ============================================================ */}
+      {tab === "cosmetics" && (
         <div className="mt-5 space-y-4">
-          <p className="text-xs text-muted-foreground">
-            المجموعة المتوفرة في المتجر حالياً:{" "}
-            <span className="font-bold text-foreground">
-              المجموعة السوداء فقط
-            </span>{" "}
-            (الشعر الأسود · الإكسسوارات السوداء · القبعات السوداء).
-          </p>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {cosmeticFilters.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setCosmeticFilter(f.id)}
-                className={cn(
-                  "min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-bold transition active:scale-95 whitespace-nowrap",
-                  cosmeticFilter === f.id
-                    ? "bg-foreground text-background"
-                    : "border border-border bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
+          {/* Category Sub-Tabs with Visual Ticket Badges */}
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                {
+                  id: "accessory",
+                  label: "إكسسوارات سوداء",
+                  cost: `${STORE_PRICES.cosmeticAccessoryGreenCost} خضراء`,
+                  img: REWARD_ASSETS.cardGreen,
+                },
+                {
+                  id: "hat",
+                  label: "قبعات سوداء",
+                  cost: `${STORE_PRICES.cosmeticHatRedCost} حمراء`,
+                  img: REWARD_ASSETS.cardRed,
+                },
+                {
+                  id: "hair",
+                  label: "شعر أسود",
+                  cost: `${STORE_PRICES.cosmeticHairYellowCost} صفراء`,
+                  img: REWARD_ASSETS.cardGold,
+                },
+              ] as const
+            ).map((cat) => {
+              const active = cosmeticCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCosmeticCategory(cat.id)}
+                  className={cn(
+                    "flex items-center justify-center gap-2 rounded-2xl border px-2.5 py-2.5 transition active:scale-[0.98]",
+                    active
+                      ? "border-[#231914] bg-[#231914] text-[#FAF4EC] dark:border-[#B86A3D] dark:bg-[#B86A3D] dark:text-white"
+                      : "border-border bg-card text-foreground hover:bg-muted",
+                  )}
+                >
+                  <img
+                    src={cat.img}
+                    alt={cat.label}
+                    className="h-7 w-5 shrink-0 object-contain drop-shadow-xs"
+                  />
+                  <div className="min-w-0 text-right">
+                    <p className="truncate text-[11px] font-extrabold">{cat.label}</p>
+                    <p className="text-[9.5px] opacity-75 tabular-nums">{cat.cost}</p>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
             {filteredCosmetics.map((item) => {
-              const meta = VOUCHER_META[item.voucherColor];
               const owned = appearance.unlockedRewardIds.includes(item.rewardId);
               const equipped = item.isEquipped(appearance);
-              const balance =
-                item.voucherColor === "green"
-                  ? wallet.vouchersGreen
-                  : item.voucherColor === "red"
-                    ? wallet.vouchersRed
-                    : wallet.vouchersYellow;
-              const canAfford = balance >= item.voucherCost;
-
+              const vBal = getVoucherCount(stageKeys, item.voucherColor);
               return (
-                <article
+                <CosmeticPreviewCard
                   key={item.id}
-                  className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4 transition hover:-translate-y-0.5"
-                >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className="size-12 shrink-0 rounded-xl border border-black/10 shadow-inner"
-                      style={{
-                        background: `radial-gradient(circle at 30% 30%, #ffffff99, ${item.swatchHex} 65%)`,
-                      }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[11px] text-muted-foreground">
-                        {targetLabelAr(item.target)} ·{" "}
-                        {item.category === "accessory"
-                          ? "إكسسوار"
-                          : item.category === "hat"
-                            ? "قبعة"
-                            : "شعر"}
-                      </p>
-                      <h3 className="mt-0.5 truncate text-sm font-bold text-foreground">
-                        {item.labelAr}
-                      </h3>
-                      <p className={cn("mt-1 inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums", meta.textClass)}>
-                        <span className={cn("size-2 rounded-full", meta.dotClass)} />
-                        <span>
-                          {item.voucherCost} {meta.shortAr}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-
-                  {owned ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        equipStoreCosmetic(item);
-                        toast.success(`تم تجهيز «${item.labelAr}».`);
-                      }}
-                      className={cn(
-                        "inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition active:scale-[0.98]",
-                        equipped
-                          ? "border border-emerald-400/70 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200"
-                          : "border border-border bg-muted/60 text-foreground hover:bg-muted",
-                      )}
-                    >
-                      <Check className="size-3.5" />
-                      <span>{equipped ? "مملوك ومُجهّز" : "مملوك · تجهيز الآن"}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => handleFeedback(buyCosmeticWithVouchers(item))}
-                      className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-95 active:scale-[0.98] disabled:opacity-45"
-                    >
-                      <Ticket className="size-3.5" />
-                      <span className="tabular-nums">
-                        شراء بـ {item.voucherCost} {meta.shortAr}
-                      </span>
-                    </button>
-                  )}
-                </article>
+                  item={item}
+                  owned={owned}
+                  equipped={equipped}
+                  voucherBalance={vBal}
+                  onBuy={() => {
+                    const res = buyCosmeticWithVouchers(item);
+                    if (res.ok) {
+                      toast.success(res.messageAr);
+                      refreshHistory();
+                    } else {
+                      toast.error(res.messageAr);
+                    }
+                  }}
+                  onEquip={() => {
+                    equipStoreCosmetic(item);
+                    toast.success(`تم تطبيق «${item.labelAr}»`);
+                  }}
+                />
               );
             })}
           </div>
         </div>
       )}
 
-      {/* TAB 4: Extras (Mystery Chests, Boost Cards, XP Packs, History) */}
-      {activeTab === "extras" && (
-        <div className="mt-5 space-y-5">
-          {lastLoot && (
-            <section className="rounded-2xl border border-amber-400/70 bg-amber-50/80 p-4 dark:border-amber-700/60 dark:bg-amber-950/35">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
-                    آخر غنيمة صندوق
-                  </p>
-                  <h3 className="mt-0.5 font-display text-base font-bold text-foreground">
-                    {lastLoot.headlineAr}
-                  </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    {lastLoot.items.join(" · ")}
-                  </p>
+      {/* ============================================================
+       * TAB 4: النير باس والإضافات
+       * ============================================================ */}
+      {tab === "extras" && (
+        <div className="mt-5 space-y-4">
+          {/* Starter Bundle Highlight */}
+          <article className="flex flex-col justify-between gap-4 rounded-3xl border border-[#B86A3D]/40 bg-[linear-gradient(135deg,#231914_0%,#3B281E_100%)] p-5 text-[#FAF4EC] shadow-md sm:flex-row sm:items-center">
+            <div className="flex items-center gap-4">
+              <div className="flex shrink-0 -space-x-4 space-x-reverse">
+                <img src={REWARD_ASSETS.keyNormal} alt="" className="size-12 object-contain drop-shadow" />
+                <img src={REWARD_ASSETS.keyGolden} alt="" className="size-14 object-contain drop-shadow" />
+              </div>
+              <div>
+                <span className="rounded-full bg-[#B86A3D]/30 px-2.5 py-0.5 text-[10px] font-extrabold text-[#F5C59D]">
+                  أفضل قيمة
+                </span>
+                <h3 className="mt-1 font-display text-base font-extrabold">
+                  باقة البداية السريعة
+                </h3>
+                <p className="mt-0.5 text-xs text-[#E8D8C6]/80">
+                  10 مفاتيح عادية + مفتاح ذهبي + بطاقة مضاعفة ×1.5
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const res = buyStarterBundleWithGems();
+                if (res.ok) {
+                  toast.success(res.messageAr);
+                  refreshHistory();
+                } else {
+                  toast.error(res.messageAr);
+                }
+              }}
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#B86A3D] px-5 text-xs font-extrabold text-white transition hover:bg-[#C97C4B] active:scale-[0.98]"
+            >
+              <Gem className="size-4" />
+              <span className="tabular-nums">{STORE_PRICES.starterBundleGems} جوهرة</span>
+            </button>
+          </article>
+
+          {/* Nir Pass Skip Card */}
+          <article className="flex flex-col justify-between gap-4 rounded-3xl border border-amber-500/35 bg-card p-5 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3.5">
+              <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <FastForward className="size-6" />
+              </span>
+              <div>
+                <h3 className="font-display text-base font-extrabold">
+                  تخطي مرحلة في النير باس
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  {nextLockedTier
+                    ? `افتح المرحلة رقم ${nextLockedTier.tier} فوراً واحصل على جائزتها مع الاحتفاظ الكامل بنقاط XP.`
+                    : "جميع مراحل النير باس مفتوحة بالفعل!"}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!nextLockedTier}
+              onClick={() => {
+                if (!nextLockedTier) return;
+                const res = buyNirPassTierSkip(nextLockedTier.tier);
+                if (res.ok) {
+                  claimNirPassTier(nextLockedTier.tier);
+                  toast.success(res.messageAr);
+                  refreshHistory();
+                } else {
+                  toast.error(res.messageAr);
+                }
+              }}
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-amber-600 px-5 text-xs font-extrabold text-white transition hover:bg-amber-700 active:scale-[0.98] disabled:opacity-45"
+            >
+              <Gem className="size-4" />
+              <span className="tabular-nums">
+                {nextLockedTier ? `تخطي م.${nextLockedTier.tier} · ${STORE_PRICES.nirPassSkipGems} جوهرة` : "مكتمل"}
+              </span>
+            </button>
+          </article>
+
+          {/* Cards & XP Packs */}
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            {(
+              [
+                {
+                  kind: "reroll" as const,
+                  title: "بطاقة تبديل مهام",
+                  desc: "تستبدل مهمة اليومية بمهمة جديدة فوراً",
+                  price: STORE_PRICES.cardRerollGems,
+                  img: REWARD_ASSETS.cardGreen,
+                },
+                {
+                  kind: "boost" as const,
+                  title: "بطاقة مضاعفة ×1.5",
+                  desc: "ترفع نقاط XP المكتسبة بنسبة 50%",
+                  price: STORE_PRICES.cardBoostGems,
+                  img: REWARD_ASSETS.cardRed,
+                },
+                {
+                  kind: "goldBoost" as const,
+                  title: "بطاقة مضاعفة ×2.0",
+                  desc: "تضاعف نقاط XP بالكامل طوال التفعيل",
+                  price: STORE_PRICES.cardGoldBoostGems,
+                  img: REWARD_ASSETS.cardGold,
+                },
+              ]
+            ).map((card) => (
+              <article
+                key={card.kind}
+                className="flex flex-col justify-between gap-3.5 rounded-3xl border border-border bg-card p-4"
+              >
+                <div className="flex items-center gap-3.5">
+                  <img src={card.img} alt={card.title} className="h-16 w-12 shrink-0 object-contain drop-shadow" />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-foreground">{card.title}</h3>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">{card.desc}</p>
+                  </div>
                 </div>
+                <QtyStepper
+                  value={cardQty[card.kind]}
+                  min={1}
+                  max={10}
+                  onChange={(v) => setCardQty((p) => ({ ...p, [card.kind]: v }))}
+                  ariaLabel={card.title}
+                />
                 <button
                   type="button"
-                  onClick={() => setLastLoot(null)}
-                  className="text-xs font-semibold text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    const res = buyNirPassCardPack(card.kind, cardQty[card.kind]);
+                    if (res.ok) {
+                      toast.success(res.messageAr);
+                      refreshHistory();
+                    } else {
+                      toast.error(res.messageAr);
+                    }
+                  }}
+                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl bg-[#231914] text-xs font-extrabold text-[#FAF4EC] transition hover:opacity-95 active:scale-[0.98] dark:bg-[#B86A3D] dark:text-white"
                 >
-                  إخفاء
+                  <Gem className="size-3.5 text-sky-400" />
+                  <span className="tabular-nums">
+                    شراء {cardQty[card.kind]} · {cardQty[card.kind] * card.price} جوهرة
+                  </span>
                 </button>
-              </div>
-            </section>
-          )}
+              </article>
+            ))}
 
-          {/* Mystery Chests */}
-          <section className="space-y-3">
-            <h2 className="font-display text-base font-bold text-foreground">صناديق الحظ</h2>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              {chestDefs.map((chest) => (
-                <article
-                  key={chest.tier}
-                  className={cn("flex flex-col justify-between gap-4 rounded-2xl border p-5", chest.accentClass)}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display text-base font-bold text-foreground">
-                        {chest.titleAr}
-                      </h3>
-                      <img
-                        src={chest.imgSrc}
-                        alt={chest.titleAr}
-                        className="size-12 shrink-0 object-contain drop-shadow-sm"
-                      />
-                    </div>
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                      {chest.descAr}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={wallet.gems < chest.gemPrice}
-                    onClick={() => handleFeedback(buyMysteryChestWithGems(chest.tier))}
-                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-foreground px-4 py-2 text-xs font-bold text-background transition hover:opacity-90 active:scale-[0.98] disabled:opacity-45"
-                  >
-                    <Gem className="size-3.5 text-sky-400" />
-                    <span className="tabular-nums">
-                      فتح بـ {chest.gemPrice} {chest.priceUnitAr}
-                    </span>
-                  </button>
-                </article>
-              ))}
-            </div>
-          </section>
-
-          {/* Cards & XP Pack */}
-          <section className="space-y-3">
-            <h2 className="font-display text-base font-bold text-foreground">بطاقات النير باس والخبرة</h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {(
-                [
-                  {
-                    kind: "reroll" as const,
-                    title: "تبديل مهام (خضراء)",
-                    desc: `رصيدك: ${nirPass.rerollCharges}`,
-                    price: STORE_PRICES.cardRerollGems,
-                    icon: <RefreshCw className="size-4 text-emerald-600" />,
-                  },
-                  {
-                    kind: "boost" as const,
-                    title: "مضاعفة ×1.5 (صفراء)",
-                    desc: `رصيدك: ${nirPass.boostCharges}`,
-                    price: STORE_PRICES.cardBoostGems,
-                    icon: <Zap className="size-4 text-amber-500" />,
-                  },
-                  {
-                    kind: "goldBoost" as const,
-                    title: "مضاعفة ×2.0 (ذهبية)",
-                    desc: `رصيدك: ${nirPass.goldBoostCharges}`,
-                    price: STORE_PRICES.cardGoldBoostGems,
-                    icon: <Award className="size-4 text-amber-600" />,
-                  },
-                ]
-              ).map((card) => {
-                const qty = cardQty[card.kind];
-                const cost = qty * card.price;
-                return (
-                  <article
-                    key={card.kind}
-                    className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-foreground">{card.title}</h3>
-                        {card.icon}
-                      </div>
-                      <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-                        {card.desc} · {card.price} جواهر/بطاقة
-                      </p>
-                    </div>
-                    <div className="space-y-2.5 border-t border-border/70 pt-3">
-                      <QtyStepper
-                        value={qty}
-                        min={1}
-                        max={10}
-                        onChange={(next) => setCardQty((prev) => ({ ...prev, [card.kind]: next }))}
-                        ariaLabel={`كمية ${card.title}`}
-                      />
-                      <button
-                        type="button"
-                        disabled={wallet.gems < cost}
-                        onClick={() => handleFeedback(buyNirPassCardPack(card.kind, qty))}
-                        className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground transition active:scale-[0.98] disabled:opacity-45"
-                      >
-                        <span className="tabular-nums">شراء · {cost} جواهر</span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-
-              {/* Instant XP Pack */}
-              <article className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-4">
+            {/* XP Pack */}
+            <article className="flex flex-col justify-between gap-3.5 rounded-3xl border border-border bg-card p-4">
+              <div className="flex items-center gap-3.5">
+                <img src={REWARD_ASSETS.xpBadge} alt="نقاط خبرة" className="size-14 shrink-0 object-contain drop-shadow" />
                 <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-foreground">حزمة خبرة XP</h3>
-                    <Sparkles className="size-4 text-primary" />
-                  </div>
-                  <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-                    +{STORE_PRICES.xpPackAmount} XP · {STORE_PRICES.xpPackGems} جواهر/حزمة
+                  <h3 className="text-sm font-extrabold text-foreground">
+                    حزمة +{STORE_PRICES.xpPackAmount} XP
+                  </h3>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    تُضاف مباشرة لرصيد حسابك وترفع مستواك
                   </p>
                 </div>
-                <div className="space-y-2.5 border-t border-border/70 pt-3">
-                  <QtyStepper
-                    value={xpPackQty}
-                    min={1}
-                    max={20}
-                    onChange={setXpPackQty}
-                    ariaLabel="كمية حزم الخبرة"
-                  />
+              </div>
+              <QtyStepper
+                value={xpQty}
+                min={1}
+                max={20}
+                onChange={setXpQty}
+                presets={[1, 3, 5]}
+                ariaLabel="عدد حزم الخبرة"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const res = buyXpPackWithGems(xpQty);
+                  if (res.ok) {
+                    toast.success(res.messageAr);
+                    refreshHistory();
+                  } else {
+                    toast.error(res.messageAr);
+                  }
+                }}
+                className="flex h-10 w-full items-center justify-center gap-1.5 rounded-2xl bg-[#231914] text-xs font-extrabold text-[#FAF4EC] transition hover:opacity-95 active:scale-[0.98] dark:bg-[#B86A3D] dark:text-white"
+              >
+                <Award className="size-3.5 text-amber-400" />
+                <span className="tabular-nums">
+                  شراء +{xpQty * STORE_PRICES.xpPackAmount} XP · {xpQty * STORE_PRICES.xpPackGems} جوهرة
+                </span>
+              </button>
+            </article>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Recent Purchases Log */}
+      {history.length > 0 && (
+        <section className="mt-7 rounded-3xl border border-border bg-card/70 p-4">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h2 className="text-xs font-extrabold text-foreground">آخر المشتريات</h2>
+            <span className="text-[10.5px] text-muted-foreground tabular-nums">
+              {history.length} عملية
+            </span>
+          </div>
+          <div className="divide-y divide-border/60">
+            {history.slice(0, 5).map((entry) => (
+              <div
+                key={entry.id}
+                className="flex items-center justify-between gap-2 py-2 text-xs"
+              >
+                <span className="truncate font-semibold text-foreground">{entry.labelAr}</span>
+                <span className="shrink-0 font-bold text-[#9E522B] dark:text-[#E5B885] tabular-nums">
+                  {entry.costLabelAr}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* ============================================================
+       * DRAMATIC CENTERED CHEST OPENING MODAL
+       * (Chest sits centered on screen -> tap "افتح الصندوق" -> shake & reveal!)
+       * ============================================================ */}
+      {chestModal && activeChestCfg && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeChestCfg.titleAr}
+          dir="rtl"
+          onClick={() => {
+            if (chestModal.phase !== "opening") setChestModal(null);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex w-full max-w-sm flex-col items-center overflow-hidden rounded-[32px] border border-[#E5B885]/30 bg-[radial-gradient(circle_at_50%_30%,#38271E_0%,#211712_70%,#150E0B_100%)] p-6 text-center text-[#FAF4EC] shadow-[0_30px_80px_rgba(0,0,0,0.65)] animate-rise"
+          >
+            {chestModal.phase !== "opening" && (
+              <button
+                type="button"
+                onClick={() => setChestModal(null)}
+                aria-label="إغلاق"
+                className="absolute left-4 top-4 grid size-9 place-items-center rounded-full bg-white/10 text-white/80 transition hover:bg-white/20"
+              >
+                <X className="size-4" />
+              </button>
+            )}
+
+            <span
+              className="rounded-full px-3 py-1 text-[11px] font-extrabold"
+              style={{
+                backgroundColor: "rgba(229,184,133,0.16)",
+                color: "#F3C99F",
+              }}
+            >
+              {activeChestCfg.titleAr}
+            </span>
+
+            {/* Centered Pedestal Chest */}
+            <div className="relative my-5 flex size-48 items-center justify-center">
+              <div
+                aria-hidden="true"
+                className={cn(
+                  "absolute inset-0 rounded-full transition-all duration-500",
+                  chestModal.phase === "opening"
+                    ? "scale-125 opacity-100 blur-md"
+                    : chestModal.phase === "revealed"
+                      ? "scale-110 opacity-95 blur-lg"
+                      : "scale-95 opacity-80",
+                )}
+                style={{ background: activeChestCfg.glowBg }}
+              />
+              <img
+                src={activeChestCfg.image}
+                alt={activeChestCfg.titleAr}
+                className={cn(
+                  "relative z-10 size-40 object-contain drop-shadow-[0_22px_32px_rgba(0,0,0,0.55)] transition-transform duration-300",
+                  chestModal.phase === "opening" && "animate-bounce scale-110",
+                  chestModal.phase === "revealed" && "scale-95 opacity-95",
+                )}
+              />
+            </div>
+
+            {chestModal.phase === "ready" && (
+              <>
+                <h2 className="font-display text-xl font-extrabold">
+                  جاهز لفتح الصندوق؟
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#E8D8C6]/80">
+                  {activeChestCfg.subtitleAr}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleConfirmOpenChest}
+                  className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#B86A3D] text-sm font-extrabold text-white shadow-lg transition hover:bg-[#C97C4B] active:scale-95"
+                >
+                  <Sparkles className="size-4" />
+                  <span className="tabular-nums">افتح الصندوق ({activeChestCfg.cost} جوهرة)</span>
+                </button>
+                <p className="mt-2.5 text-[10.5px] text-[#E8D8C6]/55 tabular-nums">
+                  رصيدك الحالي: {stageKeys.gems} جوهرة
+                </p>
+              </>
+            )}
+
+            {chestModal.phase === "opening" && (
+              <div className="py-2">
+                <p className="flex items-center justify-center gap-2 font-display text-base font-extrabold text-[#F5C59D]">
+                  <RefreshCw className="size-4 animate-spin" />
+                  <span>جارٍ فتح الصندوق...</span>
+                </p>
+              </div>
+            )}
+
+            {chestModal.phase === "revealed" && chestModal.loot && (
+              <div className="w-full">
+                <h2 className="font-display text-lg font-extrabold text-[#F5C59D]">
+                  {chestModal.loot.headlineAr}
+                </h2>
+                <ul className="mt-3.5 space-y-2">
+                  {chestModal.loot.items.map((rewardText, idx) => (
+                    <li
+                      key={`${rewardText}-${idx}`}
+                      className="flex items-center justify-center gap-2 rounded-2xl border border-[#E5B885]/25 bg-white/10 px-4 py-2.5 text-xs font-extrabold text-white"
+                    >
+                      <Gift className="size-4 shrink-0 text-amber-300" />
+                      <span>{rewardText}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-5 flex gap-2">
                   <button
                     type="button"
-                    disabled={wallet.gems < xpPackQty * STORE_PRICES.xpPackGems}
-                    onClick={() => handleFeedback(buyXpPackWithGems(xpPackQty))}
-                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground transition active:scale-[0.98] disabled:opacity-45"
+                    onClick={() => setChestModal({ tier: chestModal.tier, phase: "ready", loot: null })}
+                    className="flex h-11 flex-1 items-center justify-center gap-1 rounded-2xl border border-white/20 bg-white/10 text-xs font-extrabold text-white transition hover:bg-white/15 active:scale-95"
                   >
-                    <span className="tabular-nums">
-                      +{(xpPackQty * STORE_PRICES.xpPackAmount).toLocaleString("en-US")} XP ·{" "}
-                      {xpPackQty * STORE_PRICES.xpPackGems} جواهر
-                    </span>
+                    <ChevronLeft className="size-3.5" />
+                    <span>فتح واحد آخر</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChestModal(null)}
+                    className="flex h-11 flex-1 items-center justify-center rounded-2xl bg-[#B86A3D] text-xs font-extrabold text-white transition hover:bg-[#C97C4B] active:scale-95"
+                  >
+                    تم الاستلام
                   </button>
                 </div>
-              </article>
-            </div>
-          </section>
-
-          {/* Recent Store History */}
-          <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
-            <h2 className="font-display text-sm font-bold text-foreground">آخر المشتريات</h2>
-            {history.length === 0 ? (
-              <p className="mt-2 text-xs text-muted-foreground">
-                لم يتم إجراء أي عملية شراء بعد.
-              </p>
-            ) : (
-              <ul className="mt-3 divide-y divide-border/70">
-                {history.slice(0, 10).map((entry) => (
-                  <li
-                    key={entry.id}
-                    className="flex items-center justify-between gap-3 py-2.5 text-xs"
-                  >
-                    <span className="min-w-0 truncate font-medium text-foreground">
-                      {entry.labelAr}
-                    </span>
-                    <span className="shrink-0 tabular-nums text-muted-foreground">
-                      {entry.costLabelAr} · {formatShortTime(entry.at)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              </div>
             )}
-          </section>
+          </div>
         </div>
       )}
     </main>
-  );
-}
-
-function WalletStat({
-  icon,
-  label,
-  value,
-  sub,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: number;
-  sub?: string;
-}) {
-  return (
-    <div className="flex items-center gap-2 rounded-xl bg-muted/45 px-2.5 py-2">
-      <span className="shrink-0">{icon}</span>
-      <div className="min-w-0">
-        <p className="truncate text-[10.5px] text-muted-foreground">{label}</p>
-        <p className="font-display text-sm font-bold leading-tight tabular-nums text-foreground">
-          {value.toLocaleString("en-US")}
-          {sub && <span className="text-[10.5px] font-normal text-muted-foreground">{sub}</span>}
-        </p>
-      </div>
-    </div>
   );
 }

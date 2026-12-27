@@ -3,8 +3,8 @@ import { isPrimaryAdminEmail } from "./communityStories";
 import {
   auth,
   db,
-  isFirestoreQuotaCooldownActive,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 
 export type SyncSignalChannel = "broadcasts" | "gifts" | "support" | "events";
@@ -160,7 +160,7 @@ export async function fetchSyncSignals(force = false): Promise<SyncSignalsState>
     }
   }
 
-  if (!db || isFirestoreQuotaCooldownActive()) {
+  if (!db || isFirestoreBlocked("sync_signals")) {
     return cached?.data ?? { ...DEFAULT_SIGNALS };
   }
 
@@ -181,7 +181,7 @@ export async function fetchSyncSignals(force = false): Promise<SyncSignalsState>
       writeCachedRemoteSignals(next);
       return next;
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "sync_signals");
       return cached?.data ?? { ...DEFAULT_SIGNALS };
     } finally {
       if (task && inFlightFetch === task) {
@@ -208,7 +208,7 @@ export async function bumpSyncSignal(
   if (!fb || !fb.emailVerified || !isPrimaryAdminEmail(fb.email)) {
     return false;
   }
-  if (!db || isFirestoreQuotaCooldownActive()) {
+  if (!db || isFirestoreBlocked("sync_signals")) {
     return false;
   }
   const list = Array.isArray(channels) ? channels : [channels];
@@ -248,7 +248,7 @@ export async function bumpSyncSignal(
     }
     return true;
   } catch (err) {
-    markFirestoreQuotaExceeded(err);
+    recordFirestoreError(err, "sync_signals");
     return false;
   }
 }

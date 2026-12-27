@@ -15,9 +15,8 @@ import { getTodayDateKey } from "./analytics";
 import {
   auth,
   db,
-  isFirestoreQuotaCooldownActive,
-  isFirestoreQuotaExceeded,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 import { sanitizeUserOverrides } from "./levelUnlocks";
 import { fetchWithAdminToken } from "./moderationAdmin";
@@ -355,7 +354,7 @@ function extractProgressDocSummary(
 
 export async function fetchAdminTotalUsersCount(): Promise<number | null> {
   let count: number | null = null;
-  if (db && !isFirestoreQuotaCooldownActive()) {
+  if (db && !isFirestoreBlocked("users_admin")) {
     try {
       const snap = await Promise.race([
         getCountFromServer(collection(db, "users")),
@@ -365,7 +364,7 @@ export async function fetchAdminTotalUsersCount(): Promise<number | null> {
         count = snap.data().count;
       }
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "users_admin");
     }
   }
   try {
@@ -385,7 +384,13 @@ export async function fetchAdminTotalUsersCount(): Promise<number | null> {
   return count;
 }
 
-export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem[]> {
+const ADMIN_DIR_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedAdminDir: { at: number; items: AdminUserDirectoryItem[] } | null = null;
+
+export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<AdminUserDirectoryItem[]> {
+  if (!forceRefresh && cachedAdminDir && Date.now() - cachedAdminDir.at < ADMIN_DIR_CACHE_TTL_MS) {
+    return cachedAdminDir.items;
+  }
   const byUid = new Map<string, AdminUserDirectoryItem>();
   let serverOk = false;
   let serverErrMsg: string | null = null;
@@ -515,18 +520,18 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
 
   // Merge Firestore users, overrides, support threads & subscriptions
   let fsOk = false;
-  if (db && !isFirestoreQuotaCooldownActive()) {
+  if (db && !isFirestoreBlocked("admin_directory")) {
     try {
       const [usersRes, overridesRes, threadsRes, subsRes] = await Promise.allSettled([
-        getDocs(query(collection(db, "users"), limit(300))),
-        getDocs(query(collection(db, "user_overrides"), limit(200))),
-        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(100))),
-        getDocs(query(collection(db, "subscriptions"), limit(150))),
+        getDocs(query(collection(db, "users"), limit(200))),
+        getDocs(query(collection(db, "user_overrides"), limit(120))),
+        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(60))),
+        getDocs(query(collection(db, "subscriptions"), limit(100))),
       ]);
 
       for (const r of [usersRes, overridesRes, threadsRes, subsRes]) {
         if (r.status === "rejected") {
-          markFirestoreQuotaExceeded(r.reason);
+          recordFirestoreError(r.reason, "admin_directory");
         } else {
           fsOk = true;
         }
@@ -727,7 +732,7 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
         }
       });
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "admin_directory");
     }
   }
 
@@ -735,9 +740,11 @@ export async function fetchAdminUsersDirectory(): Promise<AdminUserDirectoryItem
     throw new Error(serverErrMsg || "تعذّر تحميل قائمة المستخدمين حالياً، يرجى التحقق من جلسة المطوّر.");
   }
 
-  return Array.from(byUid.values()).sort(
+  const items = Array.from(byUid.values()).sort(
     (a, b) => b.lastSeenAt - a.lastSeenAt || b.xp - a.xp || b.todayStudySeconds - a.todayStudySeconds,
   );
+  cachedAdminDir = { at: Date.now(), items };
+  return items;
 }
 
 export async function inspectUserAccountAdmin(
@@ -843,7 +850,7 @@ export async function inspectUserAccountAdmin(
 
   // 2) Cloud Firestore inspection (strictly non-PII paths only — NEVER reads account/profile email!)
   let fsOk = false;
-  if (db && !isFirestoreQuotaCooldownActive()) {
+  if (db && !isFirestoreBlocked("admin_inspect")) {
     try {
       const unifiedRef = !isQuick ? doc(db, "users", cleanUid) : null;
       const legacyProgressRef = isQuick
@@ -868,7 +875,7 @@ export async function inspectUserAccountAdmin(
 
       for (const r of [unifiedRes, legacyRes, studyRes, subRes, banRes, overrideRes]) {
         if (r.status === "rejected") {
-          markFirestoreQuotaExceeded(r.reason);
+          recordFirestoreError(r.reason, "admin_inspect");
         } else if (r.value !== null) {
           fsOk = true;
         }
@@ -998,7 +1005,7 @@ export async function inspectUserAccountAdmin(
         base.unlockedFeatures = clean.unlockedFeatures;
       }
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "admin_inspect");
     }
   }
 
@@ -1039,8 +1046,8 @@ export async function saveUserOverrideAdmin(params: {
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    if (isFirestoreQuotaExceeded(err)) {
-      markFirestoreQuotaExceeded(err);
+    const kind = recordFirestoreError(err, "user_overrides");
+    if (kind === "quota") {
       throw new Error("تم استنفاد حصة قاعدة البيانات السحابية مؤقتاً، حاول لاحقاً.");
     }
     throw err;

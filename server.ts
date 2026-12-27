@@ -3942,6 +3942,10 @@ async function startServer() {
 
   app.post("/api/real-cartoons/:id/transcribe", aiLimiter, async (req, res) => {
     const lang = String(req.query.lang ?? (req.body as { lang?: string } | undefined)?.lang ?? "en");
+    const rawPart = Number(
+      req.query.part ?? (req.body as { partNumber?: number } | undefined)?.partNumber ?? NaN,
+    );
+    const partNumber = Number.isFinite(rawPart) && rawPart > 0 ? Math.floor(rawPart) : undefined;
     const uiLang = getRequestUiLang(req);
     const glossDeps = {
       enHelper: englishDictHelper,
@@ -3966,6 +3970,7 @@ async function startServer() {
       const transcribed = await transcribeCartoonEpisodeAudio({
         episode: baseEpisode,
         lang,
+        partNumber,
       });
 
       if (isEnglish) {
@@ -3982,6 +3987,7 @@ async function startServer() {
       res.json(await enrichCartoonEpisodeWithGlosses(uiLocalized, lang, uiLang, glossDeps));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "TRANSCRIBE_FAILED";
+      console.warn("[cartoon-transcribe-route]", req.params.id, lang, msg);
       const status = msg === "TRANSCRIBE_API_KEY_MISSING" ? 503 : 502;
       res.status(status).json({ error: "تعذر استخراج الترجمة تلقائياً، يمكنك الاستماع للصوت الأصلي" });
     }

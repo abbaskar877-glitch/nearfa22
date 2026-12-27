@@ -16,8 +16,8 @@ import {
   auth,
   db,
   hasFirebaseCloudAccess,
-  isFirestoreQuotaCooldownActive,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 import { fetchWithAdminToken } from "./moderationAdmin";
 
@@ -368,7 +368,7 @@ async function syncPresenceToFirestoreIfVerified(params: {
   force?: boolean;
 }): Promise<void> {
   const fb = auth.currentUser;
-  if (!fb || fb.uid !== params.user.id || !hasFirebaseCloudAccess(fb) || isFirestoreQuotaCooldownActive()) return;
+  if (!db || !fb || fb.uid !== params.user.id || !hasFirebaseCloudAccess(fb) || isFirestoreBlocked("live_presence")) return;
 
   const now = Date.now();
   const cleanPath = (params.currentPath || "/").slice(0, 80) || "/";
@@ -410,7 +410,8 @@ async function syncPresenceToFirestoreIfVerified(params: {
       lastSeenMs: Math.floor(now),
       updatedAt: serverTimestamp(),
     });
-  } catch {
+  } catch (err) {
+    recordFirestoreError(err, "live_presence");
     // non-fatal; Express server presence continues independently
   }
 }
@@ -634,13 +635,19 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
   let firestoreSucceeded = false;
   let firestoreUsersCount = 0;
   try {
-    if (auth.currentUser?.emailVerified && db && !isFirestoreQuotaCooldownActive()) {
+    const needFirestoreFallback = !serverData?.users || serverData.users.length === 0;
+    if (
+      needFirestoreFallback &&
+      auth.currentUser?.emailVerified &&
+      db &&
+      !isFirestoreBlocked("live_presence")
+    ) {
       const [presenceRes, usersRes] = await Promise.allSettled([
-        getDocs(query(collection(db, "live_presence"), limit(300))),
-        getDocs(query(collection(db, "users"), limit(300))),
+        getDocs(query(collection(db, "live_presence"), limit(150))),
+        getDocs(query(collection(db, "users"), limit(150))),
       ]);
-      if (presenceRes.status === "rejected") markFirestoreQuotaExceeded(presenceRes.reason);
-      if (usersRes.status === "rejected") markFirestoreQuotaExceeded(usersRes.reason);
+      if (presenceRes.status === "rejected") recordFirestoreError(presenceRes.reason, "live_presence");
+      if (usersRes.status === "rejected") recordFirestoreError(usersRes.reason, "users_admin");
 
       if (presenceRes.status === "fulfilled") {
         firestoreSucceeded = true;

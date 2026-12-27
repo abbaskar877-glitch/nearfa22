@@ -8,8 +8,8 @@ import {
 import {
   auth,
   db,
-  isFirestoreQuotaCooldownActive,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 
 const ADMIN_EMAILS = new Set(["ak44801991@gmail.com", "ab4141ai@gmail.com"]);
@@ -434,7 +434,7 @@ function isVerifiedDeveloperUser(): boolean {
  * NEVER called automatically on mount, timer, focus, or for regular users.
  */
 export async function refreshAdminFirestoreStatsNow(): Promise<Partial<AppUserStats> | null> {
-  if (!isVerifiedDeveloperUser() || !db || isFirestoreQuotaCooldownActive()) {
+  if (!isVerifiedDeveloperUser() || !db || isFirestoreBlocked("analytics_admin")) {
     return null;
   }
   const dateKey = getTodayDateKey();
@@ -467,7 +467,7 @@ export async function refreshAdminFirestoreStatsNow(): Promise<Partial<AppUserSt
       dailyUsageRes,
     ]) {
       if (r && r.status === "rejected") {
-        markFirestoreQuotaExceeded(r.reason);
+        recordFirestoreError(r.reason, "analytics_admin");
       }
     }
 

@@ -16,8 +16,8 @@ import {
   auth,
   db,
   hasFirebaseCloudAccess,
-  isFirestoreQuotaCooldownActive,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 import { fetchWithAdminToken, getAdminIdToken } from "./moderationAdmin";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
@@ -212,6 +212,8 @@ export async function getMySubscription(
     const cacheFresh = Boolean(cachedFs && Date.now() - cachedFs.at < SUB_FIRESTORE_TTL_MS);
     if (!forceCloud && (cacheFresh || serverAnswered)) {
       fsSub = cachedFs?.sub ?? null;
+    } else if (!db || isFirestoreBlocked("subscriptions")) {
+      fsSub = cachedFs?.sub ?? null;
     } else {
       try {
         const snap = await getDoc(doc(db, SUBSCRIPTIONS_COL, userId));
@@ -219,8 +221,8 @@ export async function getMySubscription(
           fsSub = mapSubDoc(snap.id, snap.data() as Record<string, unknown>);
         }
         writePersistedSubCheck(userId, fsSub);
-      } catch {
-        // ignore quota/offline error
+      } catch (err) {
+        recordFirestoreError(err, "subscriptions");
         fsSub = cachedFs?.sub ?? null;
       }
     }
@@ -289,7 +291,7 @@ export async function listSubscriptionsAdmin(): Promise<UserSubscription[]> {
     // ignore transient error
   }
 
-  if (db && !isFirestoreQuotaCooldownActive()) {
+  if (db && byId.size === 0 && !isFirestoreBlocked("subscriptions")) {
     try {
       const snap = await getDocs(query(collection(db, SUBSCRIPTIONS_COL), limit(200)));
       snap.forEach((d) => {
@@ -300,7 +302,7 @@ export async function listSubscriptionsAdmin(): Promise<UserSubscription[]> {
         }
       });
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "subscriptions");
     }
   }
 
@@ -367,7 +369,7 @@ export async function grantSubscriptionAdmin(params: {
   }
 
   let fsOk = false;
-  if (db && !isFirestoreQuotaCooldownActive()) {
+  if (db && !isFirestoreBlocked("subscriptions")) {
     try {
       const subRef = doc(db, SUBSCRIPTIONS_COL, cleanUid);
       const existingSnap = await getDoc(subRef);
@@ -390,7 +392,7 @@ export async function grantSubscriptionAdmin(params: {
       }
       fsOk = true;
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "subscriptions");
     }
   }
 
@@ -448,7 +450,7 @@ export async function revokeSubscriptionAdmin(userId: string): Promise<void> {
   }
 
   let fsOk = false;
-  if (db && !isFirestoreQuotaCooldownActive()) {
+  if (db && !isFirestoreBlocked("subscriptions")) {
     try {
       const subRef = doc(db, SUBSCRIPTIONS_COL, cleanUid);
       const snap = await getDoc(subRef);
@@ -461,7 +463,7 @@ export async function revokeSubscriptionAdmin(userId: string): Promise<void> {
       }
       fsOk = true;
     } catch (err) {
-      markFirestoreQuotaExceeded(err);
+      recordFirestoreError(err, "subscriptions");
     }
   }
 

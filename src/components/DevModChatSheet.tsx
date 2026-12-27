@@ -11,8 +11,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
+import { isFirestoreBlocked } from "../lib/firebase";
 import {
   fetchModChatMessages,
+  fetchModChatMetaTimestamp,
   markModChatAsRead,
   sendModChatMessage,
   type ModChatMessage,
@@ -66,6 +68,7 @@ export function DevModChatSheet({
   const endRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const onReadSyncRef = useRef(onReadSync);
+  const lastKnownMsgAtRef = useRef(0);
 
   useEffect(() => {
     onReadSyncRef.current = onReadSync;
@@ -76,6 +79,8 @@ export function DevModChatSheet({
       const snap = await fetchModChatMessages();
       setMessages(snap.messages);
       setOtherLastReadAt(snap.otherLastReadAt);
+      const latestTs = snap.messages.reduce((max, m) => Math.max(max, m.createdAt || 0), 0);
+      lastKnownMsgAtRef.current = Math.max(lastKnownMsgAtRef.current, latestTs);
       setError(null);
       if (markRead || snap.unreadCount > 0) {
         await markModChatAsRead();
@@ -91,10 +96,14 @@ export function DevModChatSheet({
   useEffect(() => {
     void load(true);
     const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void load(false);
-      }
-    }, 6000);
+      if (document.visibilityState !== "visible") return;
+      if (isFirestoreBlocked("dev_mod_chat")) return;
+      void fetchModChatMetaTimestamp().then((remoteLastAt) => {
+        if (remoteLastAt !== null && remoteLastAt > lastKnownMsgAtRef.current) {
+          void load(false);
+        }
+      });
+    }, 60_000);
     return () => window.clearInterval(interval);
   }, [load]);
 

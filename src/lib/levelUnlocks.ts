@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { doc, getDoc } from "firebase/firestore";
-import { db } from "./firebase";
+import { auth, db, hasFirebaseCloudAccess, isFirestoreBlocked, recordFirestoreError } from "./firebase";
 import { totalXpForLevel, useLevelProgress } from "./levelSystem";
 
 export interface FeatureUnlockRule {
@@ -96,6 +96,10 @@ export function writeCachedUserOverrides(overrides: UserFeatureOverrides): void 
 
 export async function syncMyUserOverrides(uid: string | null | undefined): Promise<void> {
   if (!uid || typeof window === "undefined") return;
+  const fb = auth?.currentUser;
+  if (!db || !fb || fb.uid !== uid || !hasFirebaseCloudAccess(fb) || isFirestoreBlocked("user_overrides")) {
+    return;
+  }
   try {
     if (sessionStorage.getItem(USER_OVERRIDES_SYNC_SESSION_KEY) === uid) {
       return;
@@ -146,7 +150,16 @@ export async function syncMyUserOverrides(uid: string | null | undefined): Promi
         updatedAt: Date.now(),
       });
     }
-  } catch {
+  } catch (err) {
+    recordFirestoreError(err, "user_overrides");
+    try {
+      localStorage.setItem(
+        USER_OVERRIDES_SYNC_META_KEY,
+        JSON.stringify({ uid, at: Date.now() }),
+      );
+    } catch {
+      // ignore storage errors
+    }
     // offline or rules pending; keep cached value
   }
 }

@@ -18,12 +18,25 @@ import { cn } from "../lib/utils";
 
 const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2] as const;
 
+export interface VideoCheckpointMarker {
+  id: string;
+  sec: number;
+  title: string;
+  passed: boolean;
+}
+
 export interface CourseVideoPlayerProps {
   src: string;
   poster?: string;
   title: string;
   initialPositionSec?: number;
   seekToRequest?: { sec: number; nonce: number } | null;
+  checkpointMarkers?: VideoCheckpointMarker[];
+  blockedMaxSec?: number | null;
+  pauseRequest?: number | null;
+  resumeRequest?: number | null;
+  watermarkText?: string;
+  onCheckpointHit?: (sec: number) => void;
   onTimeChange?: (positionSec: number) => void;
   onProgressSave?: (positionSec: number, durationSec: number) => void;
   onEnded?: () => void;
@@ -51,6 +64,12 @@ export function CourseVideoPlayer({
   title,
   initialPositionSec = 0,
   seekToRequest,
+  checkpointMarkers = [],
+  blockedMaxSec = null,
+  pauseRequest = null,
+  resumeRequest = null,
+  watermarkText,
+  onCheckpointHit,
   onTimeChange,
   onProgressSave,
   onEnded,
@@ -84,6 +103,10 @@ export function CourseVideoPlayer({
   onEndedRef.current = onEnded;
   const onTimeChangeRef = useRef(onTimeChange);
   onTimeChangeRef.current = onTimeChange;
+  const blockedMaxSecRef = useRef(blockedMaxSec);
+  blockedMaxSecRef.current = blockedMaxSec;
+  const onCheckpointHitRef = useRef(onCheckpointHit);
+  onCheckpointHitRef.current = onCheckpointHit;
 
   const flushSavedPosition = useCallback((video: HTMLVideoElement | null) => {
     if (!video) return;
@@ -130,7 +153,16 @@ export function CourseVideoPlayer({
     const video = videoRef.current;
     if (!video) return;
     const maxDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : seekToRequest.sec;
-    const target = Math.max(0, Math.min(maxDur, seekToRequest.sec));
+    const blockCap = blockedMaxSecRef.current;
+    let target = Math.max(0, Math.min(maxDur, seekToRequest.sec));
+    if (blockCap !== null && target >= blockCap) {
+      target = blockCap;
+      video.pause();
+      setCurrentTime(target);
+      onTimeChangeRef.current?.(target);
+      onCheckpointHitRef.current?.(blockCap);
+      return;
+    }
     try {
       video.currentTime = target;
       setCurrentTime(target);
@@ -142,6 +174,23 @@ export function CourseVideoPlayer({
       // ignore if metadata isn't ready yet
     }
   }, [seekToRequest, flushSavedPosition, scheduleHideControls]);
+
+  // External pause / resume triggers (used by mandatory checkpoint quizzes)
+  useEffect(() => {
+    if (!pauseRequest) return;
+    const video = videoRef.current;
+    if (video && !video.paused) {
+      video.pause();
+    }
+  }, [pauseRequest]);
+
+  useEffect(() => {
+    if (!resumeRequest) return;
+    const video = videoRef.current;
+    if (video && video.paused) {
+      void video.play().catch(() => {});
+    }
+  }, [resumeRequest]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -265,7 +314,17 @@ export function CourseVideoPlayer({
     (deltaSec: number) => {
       const video = videoRef.current;
       if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
-      const next = Math.max(0, Math.min(video.duration, video.currentTime + deltaSec));
+      let next = Math.max(0, Math.min(video.duration, video.currentTime + deltaSec));
+      const blockCap = blockedMaxSecRef.current;
+      if (blockCap !== null && next >= blockCap) {
+        next = blockCap;
+        video.currentTime = next;
+        video.pause();
+        setCurrentTime(next);
+        onTimeChangeRef.current?.(next);
+        onCheckpointHitRef.current?.(blockCap);
+        return;
+      }
       video.currentTime = next;
       setCurrentTime(next);
       onTimeChangeRef.current?.(next);
@@ -299,6 +358,15 @@ export function CourseVideoPlayer({
   const handleSeekInput = (value: number) => {
     const video = videoRef.current;
     if (!video) return;
+    const blockCap = blockedMaxSecRef.current;
+    if (blockCap !== null && value >= blockCap) {
+      video.currentTime = blockCap;
+      video.pause();
+      setCurrentTime(blockCap);
+      onTimeChangeRef.current?.(blockCap);
+      onCheckpointHitRef.current?.(blockCap);
+      return;
+    }
     video.currentTime = value;
     setCurrentTime(value);
     onTimeChangeRef.current?.(value);
@@ -416,8 +484,18 @@ export function CourseVideoPlayer({
         }}
         onTimeUpdate={(e) => {
           const video = e.currentTarget;
-          const cur = video.currentTime || 0;
+          let cur = video.currentTime || 0;
           const dur = Number.isFinite(video.duration) ? video.duration : 0;
+          const blockCap = blockedMaxSecRef.current;
+          if (blockCap !== null && cur >= blockCap) {
+            cur = blockCap;
+            video.currentTime = blockCap;
+            video.pause();
+            setCurrentTime(cur);
+            onTimeChangeRef.current?.(cur);
+            onCheckpointHitRef.current?.(blockCap);
+            return;
+          }
           setCurrentTime(cur);
           onTimeChangeRef.current?.(cur);
           if (dur > 0 && duration !== dur) setDuration(dur);
@@ -450,6 +528,17 @@ export function CourseVideoPlayer({
         onError={handleVideoError}
         className="size-full object-contain"
       />
+
+      {/* Subtle Student Protection Watermark */}
+      {watermarkText && !errorMsg && (
+        <div
+          aria-hidden="true"
+          dir="ltr"
+          className="pointer-events-none absolute right-4 top-10 z-10 select-none rounded-md bg-black/25 px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-white/45"
+        >
+          {watermarkText}
+        </div>
+      )}
 
       {/* Ambient Title Overlay (shown cleanly when paused) */}
       {!errorMsg && !playing && !buffering && (
@@ -665,6 +754,22 @@ export function CourseVideoPlayer({
               className="pointer-events-none absolute left-0 h-[3px] rounded-full bg-[#C97C4B]"
               style={{ width: `${progressPct}%` }}
             />
+            {/* Checkpoint marker pins along timeline */}
+            {duration > 0 &&
+              checkpointMarkers.map((mk) => {
+                const leftPct = Math.max(1, Math.min(99, (mk.sec / duration) * 100));
+                return (
+                  <span
+                    key={mk.id}
+                    title={`${mk.title} (${formatVideoTimestamp(mk.sec)})`}
+                    className={cn(
+                      "pointer-events-none absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#1D1510]",
+                      mk.passed ? "bg-emerald-400" : "bg-amber-400",
+                    )}
+                    style={{ left: `${leftPct}%` }}
+                  />
+                );
+              })}
             <div
               className="pointer-events-none absolute size-3 -translate-x-1/2 rounded-full border-2 border-[#1D1510] bg-[#E8A97C] shadow"
               style={{ left: `${progressPct}%` }}

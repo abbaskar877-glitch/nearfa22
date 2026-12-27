@@ -14,7 +14,13 @@ import {
 } from "firebase/firestore";
 import type { AuthUser } from "./auth";
 import { isPrimaryAdminEmail } from "./communityStories";
-import { auth, db, hasFirebaseCloudAccess } from "./firebase";
+import {
+  auth,
+  db,
+  hasFirebaseCloudAccess,
+  isFirestoreBlocked,
+  recordFirestoreError,
+} from "./firebase";
 import {
   acknowledgeSignalVersion,
   bumpSyncSignal,
@@ -267,12 +273,18 @@ export async function searchUsersForGiftAdmin(
   }
 
   const byId = new Map<string, GiftSearchCandidate>();
+  if (!db || isFirestoreBlocked("developer_gifts_search")) {
+    return cachedGiftSearchPool?.items.slice(0, 20) ?? [];
+  }
 
   const [presenceRes, threadsRes, subsRes] = await Promise.allSettled([
     getDocs(query(collection(db, "live_presence"), limit(80))),
     getDocs(query(collection(db, "support_threads"), limit(80))),
     getDocs(query(collection(db, "subscriptions"), limit(80))),
   ]);
+  for (const r of [presenceRes, threadsRes, subsRes]) {
+    if (r.status === "rejected") recordFirestoreError(r.reason, "developer_gifts_search");
+  }
 
   if (presenceRes.status === "fulfilled") {
     for (const snap of presenceRes.value.docs) {
@@ -350,12 +362,14 @@ export async function searchUsersForGiftAdmin(
 
 export async function listDeveloperGiftsAdmin(): Promise<DeveloperGiftRecord[]> {
   if (!getVerifiedDevUser()) throw new Error("يجب تسجيل الدخول بحساب المطوّر الموثّق.");
+  if (!db || isFirestoreBlocked("developer_gifts")) return [];
   try {
     const snap = await getDocs(
       query(collection(db, GIFTS_COL), orderBy("createdAt", "desc"), limit(60)),
     );
     return snap.docs.map((d) => parseGiftDoc(d.id, d.data() as Record<string, unknown>));
-  } catch {
+  } catch (err) {
+    recordFirestoreError(err, "developer_gifts");
     return [];
   }
 }
@@ -483,6 +497,9 @@ export async function fetchPendingDeveloperGifts(
 ): Promise<DeveloperGiftRecord[]> {
   const fb = auth.currentUser;
   if (!user || !fb || !hasFirebaseCloudAccess(fb) || user.id !== fb.uid) return [];
+  if (!db || isFirestoreBlocked("developer_gifts")) {
+    return getCachedPendingGifts(fb.uid);
+  }
 
   const found = new Map<string, DeveloperGiftRecord>();
   const emailLower = fb.emailVerified ? (fb.email || "").trim().toLowerCase() : "";
@@ -502,7 +519,9 @@ export async function fetchPendingDeveloperGifts(
           found.set(d.id, parseGiftDoc(d.id, d.data() as Record<string, unknown>));
         }
       })
-      .catch(() => {}),
+      .catch((err) => {
+        recordFirestoreError(err, "developer_gifts");
+      }),
     getDocs(
       query(
         collection(db, GIFTS_COL),
@@ -515,6 +534,7 @@ export async function fetchPendingDeveloperGifts(
         const candidates = snap.docs
           .filter((d) => !claimedLocal.has(d.id))
           .map((d) => parseGiftDoc(d.id, d.data() as Record<string, unknown>));
+        if (isFirestoreBlocked("developer_gifts")) return;
         await Promise.all(
           candidates.map(async (g) => {
             try {
@@ -524,13 +544,16 @@ export async function fetchPendingDeveloperGifts(
               } else {
                 found.set(g.giftId, g);
               }
-            } catch {
+            } catch (err) {
+              recordFirestoreError(err, "developer_gifts");
               // skip if claim status cannot be checked
             }
           }),
         );
       })
-      .catch(() => {}),
+      .catch((err) => {
+        recordFirestoreError(err, "developer_gifts");
+      }),
   ];
 
   if (emailLower) {
@@ -548,7 +571,9 @@ export async function fetchPendingDeveloperGifts(
             found.set(d.id, parseGiftDoc(d.id, d.data() as Record<string, unknown>));
           }
         })
-        .catch(() => {}),
+        .catch((err) => {
+          recordFirestoreError(err, "developer_gifts");
+        }),
     );
   }
 

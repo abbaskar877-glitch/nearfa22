@@ -5,9 +5,8 @@ import { isDeveloperAdmin } from "./communityStories";
 import {
   auth,
   db,
-  isFirestoreQuotaCooldownActive,
-  isFirestoreQuotaExceeded,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 
 export const NIR_PASS_CONFIG_CACHE_KEY = "nearfa-nir-pass-config-v1";
@@ -302,7 +301,7 @@ export async function syncNirPassConfigFromCloud(force = false): Promise<NirPass
   if (!force && prevSync > 0 && now - prevSync < NIR_PASS_SYNC_TTL_MS) {
     return readCachedNirPassConfig();
   }
-  if (!db || isFirestoreQuotaCooldownActive()) {
+  if (!db || isFirestoreBlocked("app_config_nir_pass")) {
     return readCachedNirPassConfig();
   }
   if (inFlightSync) return inFlightSync;
@@ -317,9 +316,8 @@ export async function syncNirPassConfigFromCloud(force = false): Promise<NirPass
         return normalized;
       }
     } catch (err) {
-      if (isFirestoreQuotaExceeded(err)) {
-        markFirestoreQuotaExceeded();
-      }
+      recordFirestoreError(err, "app_config_nir_pass");
+      writeLastNirSyncAt(Date.now());
     }
     return readCachedNirPassConfig();
   })().finally(() => {
@@ -343,7 +341,7 @@ export async function saveNirPassConfigAdmin(
   });
   writeCachedNirPassConfig(normalized);
 
-  if (!db || !fb || isFirestoreQuotaCooldownActive()) {
+  if (!db || !fb || isFirestoreBlocked("app_config_nir_pass")) {
     return { config: normalized, source: "local" };
   }
 
@@ -377,11 +375,8 @@ export async function saveNirPassConfigAdmin(
     writeLastNirSyncAt(Date.now());
     return { config: normalized, source: "cloud" };
   } catch (err) {
-    if (isFirestoreQuotaExceeded(err)) {
-      markFirestoreQuotaExceeded();
-    }
-    const code = (err as { code?: string })?.code || "";
-    if (code === "permission-denied") {
+    const kind = recordFirestoreError(err, "app_config_nir_pass");
+    if (kind === "permission") {
       throw new Error("قواعد Firestore تحتاج تحديثاً لحفظ إعدادات نير باس.");
     }
     return { config: normalized, source: "local" };

@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -16,7 +17,13 @@ import {
 import type { AuthUser } from "./auth";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 import { isPrimaryAdminEmail } from "./communityStories";
-import { auth, db, hasFirebaseCloudAccess } from "./firebase";
+import {
+  auth,
+  db,
+  hasFirebaseCloudAccess,
+  isFirestoreBlocked,
+  recordFirestoreError,
+} from "./firebase";
 import { getAdminIdToken } from "./moderationAdmin";
 import {
   acknowledgeSignalVersion,
@@ -305,75 +312,83 @@ export async function fetchActiveBroadcasts(params: {
   const queryLimit = includeDismissed ? 40 : 10;
   const maxItems = includeDismissed ? 30 : 5;
 
-  try {
-    const byId = new Map<string, Record<string, unknown>>();
-    const qAll = query(
-      BROADCASTS_COL(),
-      where("active", "==", true),
-      where("targetMode", "==", "all"),
-      limit(queryLimit),
-    );
-    const allSnap = await getDocs(qAll);
-    allSnap.forEach((d) => {
-      byId.set(d.id, d.data() as Record<string, unknown>);
-    });
-
-    const fbUser = auth.currentUser;
-    if (hasFirebaseCloudAccess(fbUser) && fbUser) {
-      const qMine = query(
+  if (db && !isFirestoreBlocked("broadcasts")) {
+    try {
+      const byId = new Map<string, Record<string, unknown>>();
+      const qAll = query(
         BROADCASTS_COL(),
         where("active", "==", true),
-        where("targetUserIds", "array-contains", fbUser.uid),
+        where("targetMode", "==", "all"),
         limit(queryLimit),
       );
-      const mineSnap = await getDocs(qMine).catch(() => null);
-      mineSnap?.forEach((d) => {
+      const allSnap = await getDocs(qAll);
+      allSnap.forEach((d) => {
         byId.set(d.id, d.data() as Record<string, unknown>);
       });
-    }
 
-    const activeEntries = Array.from(byId.entries())
-      .filter(([id]) => includeDismissed || !dismissedLocal.has(id))
-      .sort((a, b) => toEpochMs(b[1].createdAt) - toEpochMs(a[1].createdAt))
-      .slice(0, maxItems);
+      const fbUser = auth.currentUser;
+      if (hasFirebaseCloudAccess(fbUser) && fbUser) {
+        const qMine = query(
+          BROADCASTS_COL(),
+          where("active", "==", true),
+          where("targetUserIds", "array-contains", fbUser.uid),
+          limit(queryLimit),
+        );
+        const mineSnap = await getDocs(qMine).catch((err) => {
+          recordFirestoreError(err, "broadcasts");
+          return null;
+        });
+        mineSnap?.forEach((d) => {
+          byId.set(d.id, d.data() as Record<string, unknown>);
+        });
+      }
 
-    const results: PublicBroadcastItem[] = [];
-    for (const [id, data] of activeEntries) {
-      let myVote: string | null = localVotes[id] ?? null;
-      const hasPollOptions = Array.isArray(data.pollOptions) && data.pollOptions.length > 0;
-      if (fbUser) {
-        try {
-          if (!includeDismissed) {
-            const dismissSnap = await getDoc(doc(db, "broadcasts", id, "dismissals", fbUser.uid));
-            if (dismissSnap.exists()) {
-              addGuestDismissed(id);
-              continue;
-            }
-          }
-          if (!myVote && hasPollOptions) {
-            const voteSnap = await getDoc(doc(db, "broadcasts", id, "votes", fbUser.uid));
-            if (voteSnap.exists()) {
-              const optId = (voteSnap.data() as { optionId?: unknown }).optionId;
-              if (typeof optId === "string" && optId) {
-                myVote = optId;
-                saveLocalVote(id, optId);
+      const activeEntries = Array.from(byId.entries())
+        .filter(([id]) => includeDismissed || !dismissedLocal.has(id))
+        .sort((a, b) => toEpochMs(b[1].createdAt) - toEpochMs(a[1].createdAt))
+        .slice(0, maxItems);
+
+      const results: PublicBroadcastItem[] = [];
+      const canUseSubcollections = Boolean(fbUser && hasFirebaseCloudAccess(fbUser) && !isFirestoreBlocked("broadcasts"));
+      for (const [id, data] of activeEntries) {
+        let myVote: string | null = localVotes[id] ?? null;
+        const hasPollOptions = Array.isArray(data.pollOptions) && data.pollOptions.length > 0;
+        if (canUseSubcollections && fbUser) {
+          try {
+            if (!includeDismissed) {
+              const dismissSnap = await getDoc(doc(db, "broadcasts", id, "dismissals", fbUser.uid));
+              if (dismissSnap.exists()) {
+                addGuestDismissed(id);
+                continue;
               }
             }
+            if (!myVote && hasPollOptions) {
+              const voteSnap = await getDoc(doc(db, "broadcasts", id, "votes", fbUser.uid));
+              if (voteSnap.exists()) {
+                const optId = (voteSnap.data() as { optionId?: unknown }).optionId;
+                if (typeof optId === "string" && optId) {
+                  myVote = optId;
+                  saveLocalVote(id, optId);
+                }
+              }
+            }
+          } catch (err) {
+            recordFirestoreError(err, "broadcasts");
+            // keep local state if subcollection lookup fails
           }
-        } catch {
-          // keep local state if subcollection lookup fails
         }
+        results.push(mapBroadcastDocToPublic(id, data, myVote));
       }
-      results.push(mapBroadcastDocToPublic(id, data, myVote));
-    }
 
-    if (includeDismissed) {
-      saveCachedBroadcastsRaw(results);
+      if (includeDismissed) {
+        saveCachedBroadcastsRaw(results);
+      }
+      if (results.length > 0) return mergeBuiltInBroadcasts(results, includeDismissed);
+      if (includeDismissed) saveCachedBroadcastsRaw([]);
+    } catch (err) {
+      recordFirestoreError(err, "broadcasts");
+      // Fallback to Express backend if Firestore query fails
     }
-    if (results.length > 0) return mergeBuiltInBroadcasts(results, includeDismissed);
-    if (includeDismissed) saveCachedBroadcastsRaw([]);
-  } catch {
-    // Fallback to Express backend if Firestore query fails
   }
 
   const headers = params.user ? await getVerifiedCallerAuthHeaders(params.user) : {};
@@ -425,10 +440,12 @@ export async function syncActiveBroadcastsIfSignaled(params: {
 export async function dismissBroadcast(user: AuthUser | null, broadcastId: string): Promise<void> {
   addGuestDismissed(broadcastId);
   const fbUser = auth.currentUser;
-  if (fbUser) {
+  if (db && fbUser && hasFirebaseCloudAccess(fbUser) && !isFirestoreBlocked("broadcasts")) {
     await setDoc(doc(db, "broadcasts", broadcastId, "dismissals", fbUser.uid), {
       dismissedAt: serverTimestamp(),
-    }).catch(() => {});
+    }).catch((err) => {
+      recordFirestoreError(err, "broadcasts");
+    });
   }
   if (!user) return;
   const headers = await getVerifiedCallerAuthHeaders(user);
@@ -450,7 +467,7 @@ export async function voteOnBroadcast(params: {
     throw new Error("سجّل الدخول للمشاركة في التصويت.");
   }
 
-  if (fbUser) {
+  if (db && fbUser && hasFirebaseCloudAccess(fbUser) && !isFirestoreBlocked("broadcasts")) {
     try {
       await setDoc(doc(db, "broadcasts", params.broadcastId, "votes", fbUser.uid), {
         optionId: params.optionId,
@@ -466,13 +483,8 @@ export async function voteOnBroadcast(params: {
         );
       }
     } catch (err) {
+      recordFirestoreError(err, "broadcasts");
       // Try backend fallback below if Firestore rules aren't updated yet
-      if (
-        !(err as { code?: string })?.code ||
-        (err as { code?: string }).code !== "permission-denied"
-      ) {
-        // continue to fallback
-      }
     }
   }
 
@@ -529,8 +541,13 @@ export async function listBroadcastsAdminClient(): Promise<AdminBroadcastItem[]>
       let totalVotes = 0;
       let dismissCount = 0;
 
-      if (idx < 8 && pollOptions.length > 0) {
-        const votesSnap = await getDocs(query(collection(db, "broadcasts", d.id, "votes"), limit(200))).catch(() => null);
+      if (idx < 8 && pollOptions.length > 0 && !isFirestoreBlocked("broadcasts")) {
+        const votesSnap = await getDocs(
+          query(collection(db, "broadcasts", d.id, "votes"), limit(100)),
+        ).catch((err) => {
+          recordFirestoreError(err, "broadcasts");
+          return null;
+        });
         votesSnap?.forEach((vDoc) => {
           const optId = (vDoc.data() as { optionId?: unknown }).optionId;
           if (typeof optId === "string" && optId) {
@@ -539,9 +556,14 @@ export async function listBroadcastsAdminClient(): Promise<AdminBroadcastItem[]>
           }
         });
       }
-      if (idx < 8) {
-        const dismissSnap = await getDocs(query(collection(db, "broadcasts", d.id, "dismissals"), limit(200))).catch(() => null);
-        if (dismissSnap) dismissCount = dismissSnap.size;
+      if (idx < 8 && !isFirestoreBlocked("broadcasts")) {
+        const countSnap = await getCountFromServer(
+          collection(db, "broadcasts", d.id, "dismissals"),
+        ).catch((err) => {
+          recordFirestoreError(err, "broadcasts");
+          return null;
+        });
+        if (countSnap) dismissCount = countSnap.data().count;
       }
 
       items.push({

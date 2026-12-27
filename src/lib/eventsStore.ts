@@ -8,6 +8,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  where,
 } from "firebase/firestore";
 import type { LearningSummary } from "./achievements";
 import type { AuthUser } from "./auth";
@@ -15,9 +16,12 @@ import { isDeveloperAdmin } from "./communityStories";
 import {
   auth,
   db,
+  hasFirebaseCloudAccess,
+  isFirestoreBlocked,
   isFirestoreQuotaCooldownActive,
   isFirestoreQuotaExceeded,
   markFirestoreQuotaExceeded,
+  recordFirestoreError,
 } from "./firebase";
 import { addAccountBonusXp } from "./levelSystem";
 import { grantNirPassCardCharges, rollMysteryChestLoot, type ChestLootOutcome } from "./nirPass";
@@ -998,8 +1002,8 @@ function getEffectiveUid(user: AuthUser | null): string {
   return auth?.currentUser?.uid || user?.id || "local";
 }
 
-function canUseFirestore(): boolean {
-  return Boolean(db && auth?.currentUser && !isFirestoreQuotaCooldownActive());
+function canUseFirestore(scope = "app_events"): boolean {
+  return Boolean(db && auth?.currentUser && !isFirestoreBlocked(scope));
 }
 
 function isEventVisibleToUser(ev: AppEventConfig, user: AuthUser | null): boolean {
@@ -1302,19 +1306,53 @@ export async function listAppEvents(
   }
 
   try {
-    const snap = await getDocs(
-      query(collection(db, APP_EVENTS_COLLECTION), limit(30)),
-    );
     const cloudList: AppEventConfig[] = [];
     const cloudIds = new Set<string>();
-    snap.forEach((d) => {
-      const data = d.data() as Partial<AppEventConfig>;
-      const normalized = normalizeEventConfig({ ...data, id: d.id });
-      cloudIds.add(normalized.id);
-      if (isDev || isEventVisibleToUser(normalized, user)) {
-        cloudList.push(normalized);
+    const addDocs = (snap: Awaited<ReturnType<typeof getDocs>>) => {
+      snap.forEach((d) => {
+        if (cloudIds.has(d.id)) return;
+        const data = d.data() as Partial<AppEventConfig>;
+        const normalized = normalizeEventConfig({ ...data, id: d.id });
+        cloudIds.add(normalized.id);
+        if (isDev || isEventVisibleToUser(normalized, user)) {
+          cloudList.push(normalized);
+        }
+      });
+    };
+
+    if (isDev && hasFirebaseCloudAccess(auth.currentUser)) {
+      const snap = await getDocs(
+        query(collection(db, APP_EVENTS_COLLECTION), limit(30)),
+      );
+      addDocs(snap);
+    } else {
+      const publicSnap = await getDocs(
+        query(
+          collection(db, APP_EVENTS_COLLECTION),
+          where("status", "==", "published"),
+          where("visibility", "==", "all"),
+          limit(30),
+        ),
+      );
+      addDocs(publicSnap);
+
+      const fb = auth.currentUser;
+      if (fb && hasFirebaseCloudAccess(fb)) {
+        const targetedSnap = await getDocs(
+          query(
+            collection(db, APP_EVENTS_COLLECTION),
+            where("status", "==", "published"),
+            where("visibility", "==", "single_user"),
+            where("targetUserId", "==", fb.uid),
+            limit(10),
+          ),
+        ).catch((err) => {
+          recordFirestoreError(err, "app_events");
+          return null;
+        });
+        if (targetedSnap) addDocs(targetedSnap);
       }
-    });
+    }
 
     // Preserve any locally-saved events that have not yet synced to Firestore so they NEVER disappear
     const unsynced = readUnsyncedEventIds();
@@ -1335,9 +1373,7 @@ export async function listAppEvents(
     const visibleResult = mergeLaunchSeason1Event(cloudList);
     return { events: isDev ? visibleResult : visibleResult.filter((e) => isEventVisibleToUser(e, user)), source: "cloud" };
   } catch (err) {
-    if (isFirestoreQuotaExceeded(err)) {
-      markFirestoreQuotaExceeded();
-    }
+    recordFirestoreError(err, "app_events");
     return { events: cached, source: "local" };
   }
 }
@@ -1463,8 +1499,15 @@ export async function loadUserEventProgress(
   forceCloud = false,
 ): Promise<UserEventProgress> {
   const cached = getCachedEventProgress(eventId, user);
-  const uid = auth?.currentUser?.uid;
-  if (!canUseFirestore() || !uid) return cached;
+  const fb = auth?.currentUser;
+  const uid = fb?.uid;
+  if (!canUseFirestore("app_events_progress") || !uid || !hasFirebaseCloudAccess(fb)) return cached;
+  if (
+    eventId === LAUNCH_SEASON1_EVENT_ID &&
+    !readCachedEvents().some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)
+  ) {
+    return cached;
+  }
 
   const syncKey = `${uid}:${eventId}`;
   const lastSync = readProgressSyncAtMap()[syncKey] ?? 0;
@@ -1503,15 +1546,16 @@ export async function loadUserEventProgress(
     saveCachedEventProgress(merged);
     return merged;
   } catch (err) {
-    if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+    recordFirestoreError(err, "app_events_progress");
     return cached;
   }
 }
 
 async function persistUserEventProgress(progress: UserEventProgress): Promise<void> {
   saveCachedEventProgress(progress);
-  const uid = auth?.currentUser?.uid;
-  if (!canUseFirestore() || !uid) return;
+  const fb = auth?.currentUser;
+  const uid = fb?.uid;
+  if (!canUseFirestore("app_events_progress") || !uid || !hasFirebaseCloudAccess(fb)) return;
   if (
     progress.eventId === LAUNCH_SEASON1_EVENT_ID &&
     !readCachedEvents().some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)
@@ -1536,7 +1580,7 @@ async function persistUserEventProgress(progress: UserEventProgress): Promise<vo
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
-    if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+    recordFirestoreError(err, "app_events_progress");
   }
 }
 
@@ -1654,10 +1698,19 @@ export async function syncAndLoadCollectiveStats(
   let participantsCount = Math.max(myValue > 0 ? 1 : 0, cachedStats?.participantsCount ?? 0);
   let qualifiedCount = Math.max(myQualified ? 1 : 0, cachedStats?.qualifiedCount ?? 0);
 
-  if (canUseFirestore() && !cachedStats) {
+  const eventExistsInCloud = !(
+    ev.id === LAUNCH_SEASON1_EVENT_ID &&
+    !readCachedEvents().some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)
+  );
+  if (
+    eventExistsInCloud &&
+    canUseFirestore("app_events_progress") &&
+    hasFirebaseCloudAccess(auth?.currentUser) &&
+    !cachedStats
+  ) {
     try {
       const snap = await getDocs(
-        query(collection(db, APP_EVENTS_COLLECTION, ev.id, "progress"), limit(300)),
+        query(collection(db, APP_EVENTS_COLLECTION, ev.id, "progress"), limit(50)),
       );
       let aggTotal = 0;
       let aggParticipants = 0;
@@ -1696,7 +1749,7 @@ export async function syncAndLoadCollectiveStats(
         // ignore storage errors
       }
     } catch (err) {
-      if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+      recordFirestoreError(err, "app_events_progress");
     }
   }
 

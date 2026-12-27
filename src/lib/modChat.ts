@@ -11,7 +11,7 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { isPrimaryAdminEmail, STORY_REPORTS_MODERATOR_EMAIL } from "./communityStories";
-import { auth, db } from "./firebase";
+import { auth, db, isFirestoreBlocked, recordFirestoreError } from "./firebase";
 
 export type ModChatRole = "dev" | "mod";
 
@@ -97,7 +97,7 @@ function writeModUnreadCache(email: string, count: number): void {
 
 export async function fetchModChatUnreadCount(force = false): Promise<number> {
   const identity = resolveVerifiedChatIdentity();
-  if (!identity) return 0;
+  if (!identity || !db || isFirestoreBlocked("dev_mod_chat")) return 0;
   if (!force) {
     const cached = readModUnreadCache(identity.email);
     if (cached && Date.now() - cached.at < MOD_CHAT_UNREAD_TTL_MS) {
@@ -122,8 +122,23 @@ export async function fetchModChatUnreadCount(force = false): Promise<number> {
     const count = lastMessageAt > myLastReadAt ? 1 : 0;
     writeModUnreadCache(identity.email, count);
     return count;
-  } catch {
+  } catch (err) {
+    recordFirestoreError(err, "dev_mod_chat");
     return 0;
+  }
+}
+
+export async function fetchModChatMetaTimestamp(): Promise<number | null> {
+  const identity = resolveVerifiedChatIdentity();
+  if (!identity || !db || isFirestoreBlocked("dev_mod_chat")) return null;
+  try {
+    const metaSnap = await getDoc(CHAT_META_DOC());
+    if (!metaSnap.exists()) return 0;
+    const data = metaSnap.data() as Record<string, unknown>;
+    return toEpochMs(data.lastMessageAt);
+  } catch (err) {
+    recordFirestoreError(err, "dev_mod_chat");
+    return null;
   }
 }
 
@@ -131,6 +146,9 @@ export async function fetchModChatMessages(): Promise<ModChatSnapshot> {
   const identity = resolveVerifiedChatIdentity();
   if (!identity) {
     throw new Error("المحادثة الخاصة متاحة فقط للمطوّر ومشرف البلاغات بحساب موثّق.");
+  }
+  if (!db || isFirestoreBlocked("dev_mod_chat")) {
+    throw new Error("تم إيقاف التحميل مؤقتاً لتوفير حصة Firestore أو لعدم توفر الصلاحية.");
   }
 
   try {
@@ -179,8 +197,8 @@ export async function fetchModChatMessages(): Promise<ModChatSnapshot> {
       myRole: identity.role,
     };
   } catch (err) {
-    const code = (err as { code?: string })?.code || "";
-    if (code === "permission-denied") {
+    const kind = recordFirestoreError(err, "dev_mod_chat");
+    if (kind === "permission") {
       throw new Error("قواعد Firestore الحالية تمنع المحادثة الخاصة. حدّث قواعد الأمان في Firebase Console.");
     }
     throw new Error("تعذّر تحميل المحادثة الخاصة حالياً.");
@@ -189,7 +207,7 @@ export async function fetchModChatMessages(): Promise<ModChatSnapshot> {
 
 export async function markModChatAsRead(): Promise<void> {
   const identity = resolveVerifiedChatIdentity();
-  if (!identity) return;
+  if (!identity || !db || isFirestoreBlocked("dev_mod_chat")) return;
   writeModUnreadCache(identity.email, 0);
   try {
     await setDoc(
@@ -200,7 +218,8 @@ export async function markModChatAsRead(): Promise<void> {
       },
       { merge: true },
     );
-  } catch {
+  } catch (err) {
+    recordFirestoreError(err, "dev_mod_chat");
     // non-fatal
   }
 }
@@ -297,8 +316,8 @@ export async function sendModChatMessage(input: {
       createdAt: Date.now(),
     };
   } catch (err) {
-    const code = (err as { code?: string })?.code || "";
-    if (code === "permission-denied") {
+    const kind = recordFirestoreError(err, "dev_mod_chat");
+    if (kind === "permission") {
       throw new Error("قواعد Firestore الحالية تمنع الإرسال. حدّث قواعد الأمان في Firebase Console.");
     }
     throw new Error("تعذّر إرسال الرسالة حالياً.");

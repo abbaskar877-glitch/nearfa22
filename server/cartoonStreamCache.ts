@@ -5,14 +5,14 @@ import path from "node:path";
 import type { Request, Response } from "express";
 import { assertSafeExternalUrl, safeExternalFetch } from "./security.ts";
 
-const BLOCK_SIZE = 512 * 1024; // 512 KB aligned blocks = 2x faster first byte & instant seeking
-const MAX_RESPONSE_WINDOW = 3 * 1024 * 1024; // 3 MB per 206 response for snappy seeking
-const PREFETCH_AHEAD_BLOCKS = 10; // Keep ~5 MB hot ahead of playhead
-const MAX_PARALLEL_PREFETCH = 6; // 6 concurrent range fetches for much higher Archive.org throughput
-const MAX_RAM_BLOCKS = 56; // ~28 MB max hot RAM cache (safe on 4GB container)
+const BLOCK_SIZE = 256 * 1024; // 256 KB aligned blocks = fast first frame & instant seeking
+const MAX_RESPONSE_WINDOW = 1536 * 1024; // 1.5 MB per 206 response for immediate decode start
+const PREFETCH_AHEAD_BLOCKS = 4; // Keep ~1 MB hot ahead without saturating Archive.org
+const MAX_PARALLEL_PREFETCH = 3; // Gentle concurrency avoids upstream throttling
+const MAX_RAM_BLOCKS = 80; // ~20 MB max hot RAM cache
 const MAX_DISK_BYTES = 280 * 1024 * 1024; // ~280 MB ephemeral SSD LRU cache in /tmp
-const META_TTL_MS = 30 * 60 * 1000;
-const DISK_CACHE_DIR = "/tmp/cartoon-stream-blocks";
+const META_TTL_MS = 60 * 60 * 1000;
+const DISK_CACHE_DIR = "/tmp/cartoon-stream-blocks-v2";
 
 const UPSTREAM_HEADERS: Record<string, string> = {
   "User-Agent":
@@ -147,7 +147,7 @@ async function resolveVideoMeta(baseUrl: string, forceRefresh = false): Promise<
           ...UPSTREAM_HEADERS,
           Range: "bytes=0-0",
         },
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (!r.ok && r.status !== 206) {
@@ -212,7 +212,7 @@ async function fetchBlockFromUpstream(
         ...UPSTREAM_HEADERS,
         Range: `bytes=${start}-${end}`,
       },
-      signal: AbortSignal.timeout(22_000),
+      signal: AbortSignal.timeout(14_000),
     });
 
     if ((r.status === 403 || r.status === 404 || r.status >= 500) && allowRetry) {
@@ -317,18 +317,15 @@ export function warmCartoonVideoStream(
     const meta = await resolveVideoMeta(baseUrl, false);
     if (!meta) return;
     const maxBlock = Math.floor((meta.totalSize - 1) / BLOCK_SIZE);
-    const toWarm = new Set<number>([0, 1, 2, maxBlock]);
-    if (maxBlock > 1) toWarm.add(maxBlock - 1);
+    const toWarm = new Set<number>([0, 1, maxBlock]);
 
     const startSec = Number(opts?.startSec ?? 0);
     const fullDur = Number(opts?.fullDurationSec ?? 0);
     if (startSec > 15 && fullDur > startSec + 10) {
       const ratio = Math.max(0, Math.min(0.95, startSec / fullDur));
       const estBlock = Math.floor((ratio * meta.totalSize) / BLOCK_SIZE);
-      toWarm.add(Math.max(0, estBlock - 1));
       toWarm.add(estBlock);
       toWarm.add(Math.min(maxBlock, estBlock + 1));
-      toWarm.add(Math.min(maxBlock, estBlock + 2));
     }
 
     prefetchBlocksInBackground(meta, [...toWarm]);
@@ -415,20 +412,20 @@ export async function handleAcceleratedCartoonStream(
   const firstBlock = Math.floor(start / BLOCK_SIZE);
   const lastBlock = Math.floor(end / BLOCK_SIZE);
 
-  // Kick off parallel read-ahead BEFORE waiting so blocks 1..6 arrive at 6x throughput!
-  const aheadList: number[] = [];
-  for (let b = firstBlock + 1; b <= lastBlock + PREFETCH_AHEAD_BLOCKS; b++) {
-    aheadList.push(b);
-  }
-  prefetchBlocksInBackground(meta, aheadList);
-
-  // Fetch the first block before committing status headers so we can still return 502 cleanly on error
+  // Fetch the critical first block FIRST so background prefetches never starve first-frame playback!
   const firstBuf = await getBlock(meta, firstBlock);
   if (clientClosed) return;
   if (!firstBuf) {
     if (!res.headersSent) res.status(502).end();
     return;
   }
+
+  // Only start read-ahead once the first block is already in hand
+  const aheadList: number[] = [];
+  for (let b = firstBlock + 1; b <= Math.min(lastBlock, firstBlock + PREFETCH_AHEAD_BLOCKS); b++) {
+    aheadList.push(b);
+  }
+  prefetchBlocksInBackground(meta, aheadList);
 
   if (isPartial) {
     res.status(206);

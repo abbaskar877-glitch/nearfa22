@@ -11,9 +11,8 @@ import {
 import {
   auth,
   db,
-  isFirestoreQuotaCooldownActive,
-  isFirestoreQuotaExceeded,
-  markFirestoreQuotaExceeded,
+  isFirestoreBlocked,
+  recordFirestoreError,
 } from "./firebase";
 import { addAccountBonusXp } from "./levelSystem";
 import type { ChestLootOutcome } from "./nirPass";
@@ -344,7 +343,7 @@ export async function syncDailyMissionsConfigFromCloud(
   force = false,
 ): Promise<DailyMissionsGlobalConfig> {
   const cached = readCachedDailyMissionsConfig();
-  if (typeof window === "undefined" || !db || isFirestoreQuotaCooldownActive()) {
+  if (typeof window === "undefined" || !db || isFirestoreBlocked("app_config_daily_missions")) {
     return cached;
   }
   const now = Date.now();
@@ -365,7 +364,8 @@ export async function syncDailyMissionsConfigFromCloud(
       writeCachedDailyMissionsConfig(norm);
       return norm;
     } catch (err) {
-      if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+      recordFirestoreError(err, "app_config_daily_missions");
+      writeLastDailySyncAt(Date.now());
       return cached;
     } finally {
       inFlightSync = null;
@@ -391,7 +391,7 @@ export async function saveDailyMissionsConfig(
   });
   writeCachedDailyMissionsConfig(prepared);
 
-  if (!db || !auth?.currentUser || isFirestoreQuotaCooldownActive()) {
+  if (!db || !auth?.currentUser || isFirestoreBlocked("app_config_daily_missions")) {
     return { config: prepared, source: "local", errorMessage: "تم الحفظ محلياً (لم يتصل بالسحابة)" };
   }
 
@@ -409,7 +409,7 @@ export async function saveDailyMissionsConfig(
     writeLastDailySyncAt(Date.now());
     return { config: prepared, source: "cloud" };
   } catch (err) {
-    if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
+    recordFirestoreError(err, "app_config_daily_missions");
     const msg = err instanceof Error ? err.message : "تعذّر النشر على السحابة.";
     return { config: prepared, source: "local", errorMessage: msg };
   }

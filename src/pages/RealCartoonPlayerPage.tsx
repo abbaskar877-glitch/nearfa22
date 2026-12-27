@@ -125,21 +125,25 @@ function RealCartoonPlayerPageInner() {
   }, [currentTimeSec, sceneWindows]);
 
   const requestTranscription = useCallback(
-    async (targetEp: RealCartoonEpisodeFull, force = false) => {
-      const attemptKey = `${lang}:${uiLang}:${targetEp.id}`;
+    async (targetEp: RealCartoonEpisodeFull, force = false, specificPart?: number) => {
+      const partNum = specificPart ?? 1;
+      const attemptKey = `${lang}:${uiLang}:${targetEp.id}:p${partNum}`;
       if (!force && transcribedAttemptRef.current === attemptKey) return;
       transcribedAttemptRef.current = attemptKey;
-      setTranscribeStatus("loading");
+      const alreadyHasAnyLines = targetEp.parts.some((p) => p.lines?.length > 0);
+      if (!alreadyHasAnyLines) {
+        setTranscribeStatus("loading");
+      }
       try {
         const res = await fetch(
-          `/api/real-cartoons/${encodeURIComponent(targetEp.id)}/transcribe?lang=${encodeURIComponent(lang)}`,
+          `/api/real-cartoons/${encodeURIComponent(targetEp.id)}/transcribe?lang=${encodeURIComponent(lang)}&part=${partNum}`,
           {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
               "X-UI-Lang": uiLang,
             },
-            body: JSON.stringify({ lang }),
+            body: JSON.stringify({ lang, partNumber: partNum }),
           },
         );
         if (!res.ok) {
@@ -152,15 +156,15 @@ function RealCartoonPlayerPageInner() {
           setTranscribeStatus("idle");
         } else if (!autoRetryDoneRef.current.has(attemptKey)) {
           autoRetryDoneRef.current.add(attemptKey);
-          window.setTimeout(() => void requestTranscription(targetEp, true), 2500);
-        } else {
+          window.setTimeout(() => void requestTranscription(targetEp, true, partNum), 2000);
+        } else if (!alreadyHasAnyLines) {
           setTranscribeStatus("error");
         }
       } catch {
         if (!autoRetryDoneRef.current.has(attemptKey)) {
           autoRetryDoneRef.current.add(attemptKey);
-          window.setTimeout(() => void requestTranscription(targetEp, true), 3000);
-        } else {
+          window.setTimeout(() => void requestTranscription(targetEp, true, partNum), 2500);
+        } else if (!alreadyHasAnyLines) {
           setTranscribeStatus("error");
         }
       }
@@ -168,18 +172,20 @@ function RealCartoonPlayerPageInner() {
     [id, lang, queryClient, uiLang],
   );
 
+  // Immediately transcribe Scene 1 (or the currently active scene if it has no subtitles yet)
   useEffect(() => {
     if (!episode || !timeline) return;
-    if (timeline.lines.length > 0) {
-      setTranscribeStatus("idle");
+    const activePart = episode.parts[activeSceneIdx] ?? episode.parts[0];
+    if (!activePart) return;
+    if (activePart.lines && activePart.lines.length > 0) {
+      if (timeline.lines.length > 0) setTranscribeStatus("idle");
       return;
     }
-    // Start automatic background subtitle extraction immediately (non-blocking)
     const timer = window.setTimeout(() => {
-      void requestTranscription(episode, false);
-    }, 200);
+      void requestTranscription(episode, false, activePart.partNumber || activeSceneIdx + 1);
+    }, 150);
     return () => window.clearTimeout(timer);
-  }, [episode, requestTranscription, timeline]);
+  }, [activeSceneIdx, episode, requestTranscription, timeline]);
 
   const handlePlayerStateChange = useCallback((state: CartoonVideoPlayerState) => {
     if (typeof state.currentTimeSec === "number") {
@@ -282,7 +288,13 @@ function RealCartoonPlayerPageInner() {
           </div>
           <button
             type="button"
-            onClick={() => void requestTranscription(episode, true)}
+            onClick={() =>
+              void requestTranscription(
+                episode,
+                true,
+                episode.parts[activeSceneIdx]?.partNumber || activeSceneIdx + 1,
+              )
+            }
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium text-foreground shadow-xs transition hover:bg-muted"
           >
             <RefreshCw className="size-3.5" />
