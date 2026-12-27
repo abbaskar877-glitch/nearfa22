@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Crown, Gift, LoaderCircle, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Crown, Gift, LoaderCircle, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
@@ -7,8 +7,10 @@ import { notifyLessonOrMilestoneCompleted } from "../lib/cloudSync";
 import { unlockCustomRewards } from "../lib/companionAppearance";
 import {
   claimDeveloperGift,
+  dismissDeveloperGift,
   formatGiftProLabelAr,
   getCachedPendingGifts,
+  readDismissedDeveloperGifts,
   syncPendingGiftsIfSignaled,
   type DeveloperGiftRecord,
 } from "../lib/developerGifts";
@@ -22,6 +24,9 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
   const [queue, setQueue] = useState<DeveloperGiftRecord[]>([]);
   const [claiming, setClaiming] = useState(false);
   const inFlightRef = useRef(false);
+  const dismissedThisSessionRef = useRef<Set<string>>(new Set());
+
+  const verifiedCachedOnceRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!ready || !user || user.id === "guest") {
@@ -29,14 +34,27 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
       return;
     }
 
-    setQueue(getCachedPendingGifts(user.id));
+    const filterVisible = (list: DeveloperGiftRecord[]) => {
+      const persisted = readDismissedDeveloperGifts(user.id);
+      return list.filter(
+        (g) => !persisted.has(g.giftId) && !dismissedThisSessionRef.current.has(g.giftId),
+      );
+    };
+
+    const cachedVisible = filterVisible(getCachedPendingGifts(user.id));
+    setQueue(cachedVisible);
 
     const runCheck = () => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
-      void syncPendingGiftsIfSignaled(user, profile?.name, false)
+      const shouldVerifyStaleCache =
+        cachedVisible.length > 0 && verifiedCachedOnceRef.current !== user.id;
+      if (shouldVerifyStaleCache) {
+        verifiedCachedOnceRef.current = user.id;
+      }
+      void syncPendingGiftsIfSignaled(user, profile?.name, shouldVerifyStaleCache)
         .then((pending) => {
-          setQueue(pending);
+          setQueue(filterVisible(pending));
         })
         .catch(() => {
           // ignore transient network errors
@@ -52,14 +70,38 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
   }, [ready, user, profile?.name]);
 
   const currentGift = !blocked ? queue[0] ?? null : null;
+
+  const handleDismiss = useCallback(() => {
+    if (!currentGift) return;
+    const giftId = currentGift.giftId;
+    dismissedThisSessionRef.current.add(giftId);
+    if (user && user.id !== "guest") {
+      dismissDeveloperGift(user.id, giftId);
+    }
+    setClaiming(false);
+    setQueue((prev) => prev.filter((item) => item.giftId !== giftId));
+  }, [currentGift, user]);
+
+  useEffect(() => {
+    if (!currentGift) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        handleDismiss();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [currentGift, handleDismiss]);
+
   if (!currentGift) return null;
 
   const handleClaim = async () => {
     if (claiming || !user) return;
+    const targetGiftId = currentGift.giftId;
     setClaiming(true);
     try {
       const { gift, subscriptionGranted } = await claimDeveloperGift(
-        currentGift.giftId,
+        targetGiftId,
         user,
         profile?.name,
       );
@@ -75,9 +117,17 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
       }
       notifyLessonOrMilestoneCompleted();
       toast.success("تمت إضافة الهدية إلى حسابك!");
-      setQueue((prev) => prev.filter((item) => item.giftId !== currentGift.giftId));
+      dismissedThisSessionRef.current.add(targetGiftId);
+      setQueue((prev) => prev.filter((item) => item.giftId !== targetGiftId));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر استلام الهدية الآن.");
+      if (dismissedThisSessionRef.current.has(targetGiftId)) return;
+      const msg = err instanceof Error ? err.message : "تعذّر استلام الهدية الآن.";
+      if (/مسبقاً|غير موجودة|لحساب آخر/.test(msg)) {
+        dismissedThisSessionRef.current.add(targetGiftId);
+        dismissDeveloperGift(user.id, targetGiftId);
+        setQueue((prev) => prev.filter((item) => item.giftId !== targetGiftId));
+      }
+      toast.error(msg);
     } finally {
       setClaiming(false);
     }
@@ -96,9 +146,22 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="dev-gift-modal-title"
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) handleDismiss();
+      }}
       className="fixed inset-0 z-[125] flex items-center justify-center bg-[#2A1B12]/55 p-4 backdrop-blur-[2px]"
     >
-      <div className="keep-cream-ink w-full max-w-sm animate-pop rounded-[28px] border border-[#C99B63]/55 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)]">
+      <div className="keep-cream-ink relative w-full max-w-sm animate-pop rounded-[28px] border border-[#C99B63]/55 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)]">
+        <button
+          type="button"
+          onClick={handleDismiss}
+          aria-label="إغلاق وتخطي الهدية"
+          title="تخطي الآن"
+          className="absolute left-3.5 top-3.5 grid size-9 place-items-center rounded-full border border-[#C99B63]/40 bg-[#F2E9DA] text-[#5B3A1F] transition hover:bg-[#E8DBC5] active:scale-95"
+        >
+          <X className="size-4.5" />
+        </button>
+
         <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-[#B67A28] to-[#5B3A1F] text-[#FAF6EE] shadow-md">
           <Gift className="size-7 text-[#FAF6EE]" />
         </div>

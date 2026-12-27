@@ -1039,14 +1039,14 @@ service cloud.firestore {
     match /developer_gifts/{giftId} {
       allow get: if isValidId(giftId) && (
         isPrimaryAdmin()
-        || (isActiveAccount() && resource.data.targetAll == true)
-        || (isActiveAccount() && resource.data.targetUserId == request.auth.uid)
-        || (isVerified() && resource.data.targetEmail == tokenEmail())
+        || (isActiveAccount() && ('targetAll' in resource.data) && resource.data.targetAll == true)
+        || (isActiveAccount() && ('targetUserId' in resource.data) && resource.data.targetUserId == request.auth.uid)
+        || (isVerified() && ('targetEmail' in resource.data) && resource.data.targetEmail is string && resource.data.targetEmail.lower() == tokenEmail())
       );
       allow list: if isPrimaryAdmin()
-        || (isActiveAccount() && resource.data.targetAll == true)
-        || (isActiveAccount() && resource.data.targetUserId == request.auth.uid)
-        || (isVerified() && resource.data.targetEmail == tokenEmail());
+        || (isActiveAccount() && ('targetAll' in resource.data) && resource.data.targetAll == true)
+        || (isActiveAccount() && ('targetUserId' in resource.data) && resource.data.targetUserId == request.auth.uid)
+        || (isVerified() && ('targetEmail' in resource.data) && resource.data.targetEmail is string && resource.data.targetEmail.lower() == tokenEmail());
       allow create: if isPrimaryAdmin()
         && isValidId(giftId)
         && incoming().bonusXp is int
@@ -1063,15 +1063,15 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if isActiveAccount()
         && isValidId(giftId)
-        && existing().targetAll != true
+        && (!('targetAll' in existing()) || existing().targetAll != true)
         && existing().status == 'pending'
         && incoming().status == 'claimed'
         && incoming().claimedByUid == request.auth.uid
         && incoming().claimedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt', 'claimedByUid', 'claimedByName'])
         && (
-          existing().targetUserId == request.auth.uid
-          || (isVerified() && existing().targetEmail == tokenEmail())
+          (('targetUserId' in existing()) && existing().targetUserId == request.auth.uid)
+          || (isVerified() && ('targetEmail' in existing()) && existing().targetEmail is string && existing().targetEmail.lower() == tokenEmail())
         );
       allow delete: if isValidId(giftId) && isPrimaryAdmin();
 
@@ -1084,6 +1084,7 @@ service cloud.firestore {
           && request.auth.uid == userId
           && incoming().userId == userId
           && incoming().claimedAt == request.time
+          && ('targetAll' in get(/databases/$(database)/documents/developer_gifts/$(giftId)).data)
           && get(/databases/$(database)/documents/developer_gifts/$(giftId)).data.targetAll == true;
         allow update, delete: if false;
       }

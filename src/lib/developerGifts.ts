@@ -123,6 +123,7 @@ const MAX_GIFT_KEYS = 500;
 const MAX_GIFT_GOLDEN_KEYS = 200;
 const MAX_GIFT_GEMS = 9999;
 const CLAIMED_GLOBAL_GIFTS_KEY = "nearfa-claimed-global-gifts-v1";
+const DISMISSED_GIFTS_KEY = "nearfa-dismissed-gifts-v1:";
 const PENDING_GIFTS_CACHE_PREFIX = "nearfa-pending-gifts-cache-v1:";
 const GIFT_SEARCH_CACHE_TTL_MS = 10 * 60_000;
 let cachedGiftSearchPool: { at: number; items: GiftSearchCandidate[] } | null = null;
@@ -150,13 +151,43 @@ function saveLocalClaimedGlobalGift(uid: string, giftId: string): void {
   }
 }
 
+export function readDismissedDeveloperGifts(uid: string): Set<string> {
+  if (!uid || uid === "guest") return new Set();
+  try {
+    const raw = localStorage.getItem(`${DISMISSED_GIFTS_KEY}${uid}`);
+    const arr = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function dismissDeveloperGift(uid: string, giftId: string): void {
+  if (!uid || uid === "guest" || !giftId) return;
+  try {
+    const next = readDismissedDeveloperGifts(uid);
+    next.add(giftId);
+    localStorage.setItem(
+      `${DISMISSED_GIFTS_KEY}${uid}`,
+      JSON.stringify(Array.from(next).slice(-150)),
+    );
+  } catch {
+    // ignore storage errors
+  }
+  const remaining = getCachedPendingGifts(uid).filter((g) => g.giftId !== giftId);
+  saveCachedPendingGifts(uid, remaining);
+}
+
 export function getCachedPendingGifts(uid: string): DeveloperGiftRecord[] {
   if (!uid || uid === "guest") return [];
   try {
+    const dismissed = readDismissedDeveloperGifts(uid);
     const raw = localStorage.getItem(`${PENDING_GIFTS_CACHE_PREFIX}${uid}`);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as DeveloperGiftRecord[]) : [];
+    return Array.isArray(parsed)
+      ? (parsed as DeveloperGiftRecord[]).filter((g) => g && !dismissed.has(g.giftId))
+      : [];
   } catch {
     return [];
   }
@@ -165,9 +196,11 @@ export function getCachedPendingGifts(uid: string): DeveloperGiftRecord[] {
 export function saveCachedPendingGifts(uid: string, list: DeveloperGiftRecord[]): void {
   if (!uid || uid === "guest") return;
   try {
+    const dismissed = readDismissedDeveloperGifts(uid);
+    const filtered = list.filter((g) => g && !dismissed.has(g.giftId)).slice(0, 30);
     localStorage.setItem(
       `${PENDING_GIFTS_CACHE_PREFIX}${uid}`,
-      JSON.stringify(list.slice(0, 30)),
+      JSON.stringify(filtered),
     );
   } catch {
     // ignore storage errors
@@ -578,7 +611,10 @@ export async function fetchPendingDeveloperGifts(
   }
 
   await Promise.all(tasks);
-  const result = Array.from(found.values()).sort((a, b) => b.createdAt - a.createdAt);
+  const dismissed = readDismissedDeveloperGifts(fb.uid);
+  const result = Array.from(found.values())
+    .filter((g) => !dismissed.has(g.giftId))
+    .sort((a, b) => b.createdAt - a.createdAt);
   saveCachedPendingGifts(fb.uid, result);
   return result;
 }
@@ -696,9 +732,19 @@ export async function claimDeveloperGift(
       subscriptionGranted: false,
     };
   } catch (err) {
-    if (err instanceof Error && err.message && !err.message.includes("FirebaseError")) {
-      throw err;
+    const code = (err as { code?: string })?.code || "";
+    const msg = err instanceof Error ? err.message : "";
+    if (
+      code === "permission-denied" ||
+      /missing or insufficient permissions|permission[- ]denied/i.test(msg)
+    ) {
+      throw new Error(
+        "تعذّر استلام الهدية الآن بسبب صلاحيات الحساب. يمكنك الضغط على علامة (X) لإغلاقها والدخول للتطبيق فوراً.",
+      );
     }
-    throw new Error("تعذّر استلام الهدية حالياً.");
+    if (msg && !msg.includes("FirebaseError")) {
+      throw err instanceof Error ? err : new Error(msg);
+    }
+    throw new Error("تعذّر استلام الهدية حالياً. يمكنك تخطيها والدخول للتطبيق.");
   }
 }
