@@ -46,15 +46,6 @@ declare global {
   }
 }
 
-export interface SavedDeviceGoogleHint {
-  email: string;
-  name?: string;
-  avatarSrc?: string;
-  provider: "google" | "email";
-  lastUsedAt: number;
-}
-
-const DEVICE_ACCOUNT_HINTS_KEY = "nearfa-device-account-hints-v1";
 const GSI_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 
 let gsiLoadPromise: Promise<boolean> | null = null;
@@ -73,59 +64,6 @@ export function markGsiOriginUnsupported(): void {
 
 export function getGoogleOAuthClientId(): string {
   return (ACTIVE_FIREBASE_CONFIG?.oAuthClientId || "").trim();
-}
-
-export function readSavedDeviceAccountHints(): SavedDeviceGoogleHint[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(DEVICE_ACCOUNT_HINTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (item): item is SavedDeviceGoogleHint =>
-          Boolean(
-            item &&
-              typeof item === "object" &&
-              typeof (item as SavedDeviceGoogleHint).email === "string" &&
-              (item as SavedDeviceGoogleHint).email.includes("@"),
-          ),
-      )
-      .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
-      .slice(0, 4);
-  } catch {
-    return [];
-  }
-}
-
-export function rememberDeviceAccountHint(hint: Omit<SavedDeviceGoogleHint, "lastUsedAt">): void {
-  if (typeof window === "undefined") return;
-  const cleanEmail = (hint.email || "").trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes("@") || cleanEmail.endsWith("@nearfa.app")) {
-    return;
-  }
-  try {
-    const existing = readSavedDeviceAccountHints().filter(
-      (item) => item.email.toLowerCase() !== cleanEmail,
-    );
-    const next: SavedDeviceGoogleHint[] = [
-      {
-        email: cleanEmail,
-        name: hint.name?.trim().slice(0, 40) || undefined,
-        avatarSrc:
-          hint.avatarSrc && hint.avatarSrc.length < 2000 && !hint.avatarSrc.startsWith("data:")
-            ? hint.avatarSrc
-            : undefined,
-        provider: hint.provider,
-        lastUsedAt: Date.now(),
-      },
-      ...existing,
-    ].slice(0, 4);
-    localStorage.setItem(DEVICE_ACCOUNT_HINTS_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage errors
-  }
 }
 
 export function loadGoogleIdentityScript(): Promise<boolean> {

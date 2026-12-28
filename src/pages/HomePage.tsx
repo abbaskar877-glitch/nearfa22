@@ -37,6 +37,7 @@ import {
   Sparkles,
   SpellCheck,
   Star,
+  Swords,
   Target,
   Trophy,
   UserRound,
@@ -91,6 +92,7 @@ import {
   getLocalizedSpecialtyName,
 } from "../lib/medicalIcons";
 import {
+  openNiChat,
   readNiHidden,
   subscribeNiVisibility,
   writeNiHidden,
@@ -283,8 +285,8 @@ export function HomePage() {
   );
 
   const COMING_SOON_ITEM_IDS = useMemo(
-    () => new Set<HomeItemId>(["translate", "ai_coach", "ni_na_call"]),
-    [],
+    () => (isDev ? new Set<HomeItemId>() : new Set<HomeItemId>(["translate", "ai_coach", "ni_na_call"])),
+    [isDev],
   );
 
   const itemDefinitions = useMemo<
@@ -339,13 +341,20 @@ export function HomePage() {
           ? `مستواك: ${placementResult.cefrCode} (${placementResult.levelName})`
           : "حدد مستواك A1–C2",
       },
-      translate: {
-        icon: Languages,
-        title: "المترجم الشامل",
-        sub: "صور، ملفات PDF، فيديو ونصوص",
-        comingSoon: true,
-        onPress: () => toast.info("المترجم الشامل سيتوفر قريباً"),
-      },
+      translate: isDev
+        ? {
+            to: "/translate",
+            icon: Languages,
+            title: "المترجم الشامل",
+            sub: "صور، ملفات PDF، فيديو ونصوص",
+          }
+        : {
+            icon: Languages,
+            title: "المترجم الشامل",
+            sub: "صور، ملفات PDF، فيديو ونصوص",
+            comingSoon: true,
+            onPress: () => toast.info("المترجم الشامل سيتوفر قريباً"),
+          },
       vision_vocab: {
         to: "/specialties",
         icon: GraduationCap,
@@ -418,20 +427,34 @@ export function HomePage() {
         title: "المقاطع الكرتونية",
         sub: "كرتونات عالمية 3–5 دقائق · كل دقيقة مشهد",
       },
-      ai_coach: {
-        icon: Sparkles,
-        title: "المعلم الذكي للقراءة",
-        sub: "قراءة صوتية وتصحيح نطق",
-        comingSoon: true,
-        onPress: () => toast.info("المعلم الذكي سيتوفر قريباً"),
-      },
-      ni_na_call: {
-        icon: Headphones,
-        title: "حوار مع Ni, NA",
-        sub: "مكالمة تعليمية أو ونسة صوتية",
-        comingSoon: true,
-        onPress: () => toast.info("المكالمة الصوتية ستتوفر قريباً"),
-      },
+      ai_coach: isDev
+        ? {
+            to: "/ai-coach",
+            icon: Sparkles,
+            title: "المعلم الذكي للقراءة",
+            sub: "قراءة صوتية وتصحيح نطق",
+          }
+        : {
+            icon: Sparkles,
+            title: "المعلم الذكي للقراءة",
+            sub: "قراءة صوتية وتصحيح نطق",
+            comingSoon: true,
+            onPress: () => toast.info("المعلم الذكي سيتوفر قريباً"),
+          },
+      ni_na_call: isDev
+        ? {
+            to: "/ni-na-call",
+            icon: Headphones,
+            title: "حوار مع Ni, NA",
+            sub: "مكالمة تعليمية أو ونسة صوتية",
+          }
+        : {
+            icon: Headphones,
+            title: "حوار مع Ni, NA",
+            sub: "مكالمة تعليمية أو ونسة صوتية",
+            comingSoon: true,
+            onPress: () => toast.info("المكالمة الصوتية ستتوفر قريباً"),
+          },
       anatomy: {
         to: "/anatomy",
         icon: Bone,
@@ -457,7 +480,7 @@ export function HomePage() {
         sub: "الأبجدية والإشارات اليومية",
       },
     }),
-    [todayTotalCount, todayUnreviewedCount, dueCount, totalCount, placementResult],
+    [todayTotalCount, todayUnreviewedCount, dueCount, totalCount, placementResult, isDev],
   );
 
   const visibleBlocks = useMemo(() => {
@@ -2155,71 +2178,160 @@ export function HomePage() {
           reduceMotion={reduceMotion}
         />
 
-        {/* 11. Coming Soon Features at the Very Bottom */}
+        {/* 11. Coming Soon Features at the Very Bottom (unlocked exclusively in Developer Mode) */}
         <section
-          aria-label="قريباً"
+          aria-label={isDev ? "مختبرات التطوير المفتوحة للمطوّر" : "قريباً"}
           style={{ "--stagger-idx": 10 } as React.CSSProperties}
           className="stagger-in mt-6 space-y-3 border-t border-[#9E6E46]/25 pt-5"
         >
           <div className="flex items-center justify-between px-0.5">
             <h2 className="font-display text-[14px] font-extrabold text-[#3B2518]">
-              قريباً
+              {isDev ? "أقسام قيد التطوير" : "قريباً"}
             </h2>
             <span className="rounded-full border border-[#9E6E46]/40 bg-[#9E6E46]/12 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#4A3222]">
-              قيد التطوير
+              {isDev ? "مفتوح للمطوّر" : "قيد التطوير"}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            {([
-              {
-                id: "ai-coach",
-                title: "المعلم الذكي",
-                sub: "الذكاء الاصطناعي · قراءة وتصحيح نطق",
-                iconName: "ai-coach",
-              },
-              {
-                id: "translate",
-                title: "المترجم",
-                sub: "نصوص · صور · ملفات",
-                iconName: "translate",
-              },
-              {
-                id: "ni-na-chat",
-                title: "المحادثة مع نا وني",
-                sub: "دردشة وخطة ذكية مع Ni و NA",
-                iconName: "ni-na-chat",
-              },
-              {
-                id: "ni-na-call",
-                title: "المكالمة الصوتية",
-                sub: "حوار صوتي مباشر مع نا وني",
-                iconName: "ni-na-call",
-              },
-            ] as const).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => toast.info(`${item.title} ستتوفر قريباً`)}
-                className="group flex min-h-[76px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/60 active:scale-[0.98]"
+          {isDev ? (
+            <div className="grid grid-cols-2 gap-2.5">
+              <Link
+                to="/ai-coach"
+                onMouseEnter={() => prefetchRoute("/ai-coach")}
+                className="group flex min-h-[76px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/70 active:scale-[0.98]"
               >
-                <TileIcon3D name={item.iconName} size="sm" />
+                <TileIcon3D name="ai-coach" size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-1.5">
-                    <span className="truncate text-[12px] font-bold text-[#3B2518]">
-                      {item.title}
-                    </span>
-                    <span className="shrink-0 text-[9.5px] font-extrabold text-[#9E6E46]">
-                      قريباً
-                    </span>
+                    <span className="truncate text-[12px] font-bold text-[#3B2518]">المعلم الذكي</span>
+                    <ArrowLeft className="size-3.5 shrink-0 text-[#9E6E46]" />
                   </span>
                   <span className="mt-0.5 block truncate text-[10px] text-[#755B4A]">
-                    {item.sub}
+                    الذكاء الاصطناعي · قراءة وتصحيح نطق
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/translate"
+                onMouseEnter={() => prefetchRoute("/translate")}
+                className="group flex min-h-[76px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/70 active:scale-[0.98]"
+              >
+                <TileIcon3D name="translate" size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1.5">
+                    <span className="truncate text-[12px] font-bold text-[#3B2518]">المترجم</span>
+                    <ArrowLeft className="size-3.5 shrink-0 text-[#9E6E46]" />
+                  </span>
+                  <span className="mt-0.5 block truncate text-[10px] text-[#755B4A]">
+                    نصوص · صور · ملفات
+                  </span>
+                </span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => openNiChat()}
+                className="group flex min-h-[76px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/70 active:scale-[0.98]"
+              >
+                <TileIcon3D name="ni-na-chat" size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1.5">
+                    <span className="truncate text-[12px] font-bold text-[#3B2518]">المحادثة مع نا وني</span>
+                    <ArrowLeft className="size-3.5 shrink-0 text-[#9E6E46]" />
+                  </span>
+                  <span className="mt-0.5 block truncate text-[10px] text-[#755B4A]">
+                    دردشة وخطة ذكية مع Ni و NA
                   </span>
                 </span>
               </button>
-            ))}
-          </div>
+
+              <Link
+                to="/ni-na-call"
+                onMouseEnter={() => prefetchRoute("/ni-na-call")}
+                className="group flex min-h-[76px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/70 active:scale-[0.98]"
+              >
+                <TileIcon3D name="ni-na-call" size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1.5">
+                    <span className="truncate text-[12px] font-bold text-[#3B2518]">المكالمة الصوتية</span>
+                    <ArrowLeft className="size-3.5 shrink-0 text-[#9E6E46]" />
+                  </span>
+                  <span className="mt-0.5 block truncate text-[10px] text-[#755B4A]">
+                    حوار صوتي مباشر مع نا وني
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/duel"
+                onMouseEnter={() => prefetchRoute("/duel")}
+                className="group col-span-2 flex min-h-[72px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/70 active:scale-[0.98]"
+              >
+                <TileIcon3D name="zap" size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1.5">
+                    <span className="truncate text-[12px] font-bold text-[#3B2518]">مبارزة اللغة (١ ضد ١)</span>
+                    <ArrowLeft className="size-3.5 shrink-0 text-[#9E6E46]" />
+                  </span>
+                  <span className="mt-0.5 block truncate text-[10px] text-[#755B4A]">
+                    ساحة التحديات المباشرة واللعب ضد البوت أو الأصدقاء
+                  </span>
+                </span>
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              {([
+                {
+                  id: "ai-coach",
+                  title: "المعلم الذكي",
+                  sub: "الذكاء الاصطناعي · قراءة وتصحيح نطق",
+                  iconName: "ai-coach",
+                },
+                {
+                  id: "translate",
+                  title: "المترجم",
+                  sub: "نصوص · صور · ملفات",
+                  iconName: "translate",
+                },
+                {
+                  id: "ni-na-chat",
+                  title: "المحادثة مع نا وني",
+                  sub: "دردشة وخطة ذكية مع Ni و NA",
+                  iconName: "ni-na-chat",
+                },
+                {
+                  id: "ni-na-call",
+                  title: "المكالمة الصوتية",
+                  sub: "حوار صوتي مباشر مع نا وني",
+                  iconName: "ni-na-call",
+                },
+              ] as const).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => toast.info(`${item.title} ستتوفر قريباً`)}
+                  className="group flex min-h-[76px] min-w-0 items-center gap-2.5 overflow-hidden rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.28)] transition hover:border-[#9E6E46]/60 active:scale-[0.98]"
+                >
+                  <TileIcon3D name={item.iconName} size="sm" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-[12px] font-bold text-[#3B2518]">
+                        {item.title}
+                      </span>
+                      <span className="shrink-0 text-[9.5px] font-extrabold text-[#9E6E46]">
+                        قريباً
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] text-[#755B4A]">
+                      {item.sub}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         {customizeOpen && (
@@ -2845,75 +2957,164 @@ export function HomePage() {
 
         {/* Coming Soon Features at the Very Bottom */}
         <section
-          aria-label="قريباً"
+          aria-label={isDev ? "أقسام قيد التطوير المفتوحة للمطوّر" : "قريباً"}
           style={{ "--stagger-idx": 7 } as React.CSSProperties}
           className="stagger-in mt-8 border-t border-foreground/15 pt-6"
         >
           <div className="mb-3 flex items-center justify-between px-0.5">
             <h2 className="font-display text-[17px] font-extrabold tracking-tight text-foreground">
-              قريباً
+              {isDev ? "أقسام قيد التطوير" : "قريباً"}
             </h2>
             <span className="rounded-full border border-foreground bg-secondary px-2.5 py-0.5 text-[11px] font-extrabold text-foreground">
-              قيد التطوير
+              {isDev ? "مفتوح للمطوّر" : "قيد التطوير"}
             </span>
           </div>
-          <div className="surface divide-y overflow-hidden rounded-[26px]" style={{ borderColor: "var(--list-divider)" }}>
-            {[
-              {
-                id: "ai-coach",
-                title: "المعلم الذكي",
-                sub: "الذكاء الاصطناعي · قراءة وتصحيح نطق",
-                icon: Sparkles,
-              },
-              {
-                id: "translate",
-                title: "المترجم الشامل",
-                sub: "صور، ملفات PDF، فيديو ونصوص",
-                icon: Languages,
-              },
-              {
-                id: "ni-na-chat",
-                title: "المحادثة مع نا وني",
-                sub: "دردشة وخطة ذكية مع Ni و NA",
-                icon: MessagesSquare,
-              },
-              {
-                id: "ni-na-call",
-                title: "المكالمة الصوتية",
-                sub: "حوار صوتي مباشر مع Ni و NA",
-                icon: Headphones,
-              },
-            ].map((item, idx) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => toast.info(`${item.title} ستتوفر قريباً`)}
-                  className={cn(
-                    "flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-start opacity-85 transition hover:bg-secondary/45 active:bg-secondary/70",
-                    idx < 3 && "border-b",
-                  )}
-                  style={idx < 3 ? { borderColor: "var(--list-divider)" } : undefined}
-                >
-                  <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-muted-foreground">
-                    <Icon className="size-[18px]" strokeWidth={1.9} />
+          {isDev ? (
+            <div className="surface divide-y overflow-hidden rounded-[26px]" style={{ borderColor: "var(--list-divider)" }}>
+              <Link
+                to="/ai-coach"
+                onMouseEnter={() => prefetchRoute("/ai-coach")}
+                className="flex min-h-[60px] w-full items-center gap-3 border-b px-3.5 py-2.5 text-start transition hover:bg-secondary/45 active:bg-secondary/70"
+                style={{ borderColor: "var(--list-divider)" }}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-foreground">
+                  <Sparkles className="size-[18px]" strokeWidth={1.9} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-extrabold text-foreground">المعلم الذكي</span>
+                  <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
+                    الذكاء الاصطناعي · قراءة وتصحيح نطق
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-extrabold text-foreground">
-                      {item.title}
+                </span>
+                <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
+              </Link>
+              <Link
+                to="/translate"
+                onMouseEnter={() => prefetchRoute("/translate")}
+                className="flex min-h-[60px] w-full items-center gap-3 border-b px-3.5 py-2.5 text-start transition hover:bg-secondary/45 active:bg-secondary/70"
+                style={{ borderColor: "var(--list-divider)" }}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-foreground">
+                  <Languages className="size-[18px]" strokeWidth={1.9} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-extrabold text-foreground">المترجم الشامل</span>
+                  <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
+                    صور، ملفات PDF، فيديو ونصوص
+                  </span>
+                </span>
+                <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => openNiChat()}
+                className="flex min-h-[60px] w-full items-center gap-3 border-b px-3.5 py-2.5 text-start transition hover:bg-secondary/45 active:bg-secondary/70"
+                style={{ borderColor: "var(--list-divider)" }}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-foreground">
+                  <MessagesSquare className="size-[18px]" strokeWidth={1.9} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-extrabold text-foreground">المحادثة مع نا وني</span>
+                  <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
+                    دردشة وخطة ذكية مع Ni و NA
+                  </span>
+                </span>
+                <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+              <Link
+                to="/ni-na-call"
+                onMouseEnter={() => prefetchRoute("/ni-na-call")}
+                className="flex min-h-[60px] w-full items-center gap-3 border-b px-3.5 py-2.5 text-start transition hover:bg-secondary/45 active:bg-secondary/70"
+                style={{ borderColor: "var(--list-divider)" }}
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-foreground">
+                  <Headphones className="size-[18px]" strokeWidth={1.9} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-extrabold text-foreground">المكالمة الصوتية</span>
+                  <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
+                    حوار صوتي مباشر مع Ni و NA
+                  </span>
+                </span>
+                <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
+              </Link>
+              <Link
+                to="/duel"
+                onMouseEnter={() => prefetchRoute("/duel")}
+                className="flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-start transition hover:bg-secondary/45 active:bg-secondary/70"
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-foreground">
+                  <Swords className="size-[18px]" strokeWidth={1.9} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-extrabold text-foreground">مبارزة اللغة (١ ضد ١)</span>
+                  <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
+                    تحدّيات مباشرة ضد البوت أو الأصدقاء
+                  </span>
+                </span>
+                <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
+              </Link>
+            </div>
+          ) : (
+            <div className="surface divide-y overflow-hidden rounded-[26px]" style={{ borderColor: "var(--list-divider)" }}>
+              {[
+                {
+                  id: "ai-coach",
+                  title: "المعلم الذكي",
+                  sub: "الذكاء الاصطناعي · قراءة وتصحيح نطق",
+                  icon: Sparkles,
+                },
+                {
+                  id: "translate",
+                  title: "المترجم الشامل",
+                  sub: "صور، ملفات PDF، فيديو ونصوص",
+                  icon: Languages,
+                },
+                {
+                  id: "ni-na-chat",
+                  title: "المحادثة مع نا وني",
+                  sub: "دردشة وخطة ذكية مع Ni و NA",
+                  icon: MessagesSquare,
+                },
+                {
+                  id: "ni-na-call",
+                  title: "المكالمة الصوتية",
+                  sub: "حوار صوتي مباشر مع Ni و NA",
+                  icon: Headphones,
+                },
+              ].map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => toast.info(`${item.title} ستتوفر قريباً`)}
+                    className={cn(
+                      "flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-start opacity-85 transition hover:bg-secondary/45 active:bg-secondary/70",
+                      idx < 3 && "border-b",
+                    )}
+                    style={idx < 3 ? { borderColor: "var(--list-divider)" } : undefined}
+                  >
+                    <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-muted-foreground">
+                      <Icon className="size-[18px]" strokeWidth={1.9} />
                     </span>
-                    <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
-                      {item.sub}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-extrabold text-foreground">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
+                        {item.sub}
+                      </span>
                     </span>
-                  </span>
-                  <span className="shrink-0 rounded-full border border-foreground bg-secondary px-2.5 py-0.5 text-[11px] font-extrabold text-foreground">
-                    قريباً
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <span className="shrink-0 rounded-full border border-foreground bg-secondary px-2.5 py-0.5 text-[11px] font-extrabold text-foreground">
+                      قريباً
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {isDev && customizeOpen && (
@@ -3917,43 +4118,80 @@ export function HomePage() {
       )}
 
       {/* Coming Soon Features at the Very Bottom */}
-      <section aria-label="قريباً" className="mt-8 border-t border-border/70 pt-5">
+      <section aria-label={isDev ? "أقسام قيد التطوير المفتوحة للمطوّر" : "قريباً"} className="mt-8 border-t border-border/70 pt-5">
         <div className="mb-2.5 flex items-center justify-between px-0.5">
-          <h2 className="text-sm font-bold text-foreground">قريباً</h2>
+          <h2 className="text-sm font-bold text-foreground">
+            {isDev ? "أقسام قيد التطوير" : "قريباً"}
+          </h2>
           <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-[10.5px] font-semibold text-muted-foreground">
-            قيد التطوير
+            {isDev ? "مفتوح للمطوّر" : "قيد التطوير"}
           </span>
         </div>
-        <div className="surface divide-y divide-border overflow-hidden rounded-2xl">
-          <SectionRow
-            icon={Sparkles}
-            title="المعلم الذكي"
-            sub="الذكاء الاصطناعي · قراءة وتصحيح نطق"
-            comingSoon
-            onPress={() => toast.info("المعلم الذكي سيتوفر قريباً")}
-          />
-          <SectionRow
-            icon={Languages}
-            title="المترجم الشامل"
-            sub="صور، ملفات PDF، فيديو ونصوص"
-            comingSoon
-            onPress={() => toast.info("المترجم الشامل سيتوفر قريباً")}
-          />
-          <SectionRow
-            icon={MessagesSquare}
-            title="المحادثة مع نا وني"
-            sub="دردشة وخطة ذكية مع Ni و NA"
-            comingSoon
-            onPress={() => toast.info("المحادثة مع نا وني ستتوفر قريباً")}
-          />
-          <SectionRow
-            icon={Headphones}
-            title="المكالمة الصوتية"
-            sub="حوار صوتي مباشر مع Ni و NA"
-            comingSoon
-            onPress={() => toast.info("المكالمة الصوتية ستتوفر قريباً")}
-          />
-        </div>
+        {isDev ? (
+          <div className="surface divide-y divide-border overflow-hidden rounded-2xl">
+            <SectionRow
+              to="/ai-coach"
+              icon={Sparkles}
+              title="المعلم الذكي"
+              sub="الذكاء الاصطناعي · قراءة وتصحيح نطق"
+            />
+            <SectionRow
+              to="/translate"
+              icon={Languages}
+              title="المترجم الشامل"
+              sub="صور، ملفات PDF، فيديو ونصوص"
+            />
+            <SectionRow
+              icon={MessagesSquare}
+              title="المحادثة مع نا وني"
+              sub="دردشة وخطة ذكية مع Ni و NA"
+              onPress={() => openNiChat()}
+            />
+            <SectionRow
+              to="/ni-na-call"
+              icon={Headphones}
+              title="المكالمة الصوتية"
+              sub="حوار صوتي مباشر مع Ni و NA"
+            />
+            <SectionRow
+              to="/duel"
+              icon={Swords}
+              title="مبارزة اللغة (١ ضد ١)"
+              sub="تحدّيات مباشرة ضد البوت أو الأصدقاء"
+            />
+          </div>
+        ) : (
+          <div className="surface divide-y divide-border overflow-hidden rounded-2xl">
+            <SectionRow
+              icon={Sparkles}
+              title="المعلم الذكي"
+              sub="الذكاء الاصطناعي · قراءة وتصحيح نطق"
+              comingSoon
+              onPress={() => toast.info("المعلم الذكي سيتوفر قريباً")}
+            />
+            <SectionRow
+              icon={Languages}
+              title="المترجم الشامل"
+              sub="صور، ملفات PDF، فيديو ونصوص"
+              comingSoon
+              onPress={() => toast.info("المترجم الشامل سيتوفر قريباً")}
+            />
+            <SectionRow
+              icon={MessagesSquare}
+              title="المحادثة مع نا وني"
+              sub="دردشة وخطة ذكية مع Ni و NA"
+              comingSoon
+              onPress={() => toast.info("المحادثة مع نا وني ستتوفر قريباً")}
+            />
+            <SectionRow
+              icon={Headphones}
+              title="المكالمة الصوتية"
+              sub="حوار صوتي مباشر مع Ni و NA"
+              comingSoon
+              onPress={() => toast.info("المكالمة الصوتية ستتوفر قريباً")}
+            />
+          </div>
+        )}
       </section>
 
       {isDev && customizeOpen && (

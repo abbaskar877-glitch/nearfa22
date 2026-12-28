@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { NiRobot } from "./NiRobot";
 import { prefetchUiLanguageBundle } from "./UiTranslator";
 import {
+  AUTH_PREFILL_EMAIL_EVENT,
   detectInAppBrowser,
   REDIRECT_ERROR_SESSION_KEY,
   useAuth,
@@ -97,6 +98,7 @@ export function MandatoryAuthScreen() {
   const [copiedHost, setCopiedHost] = useState(false);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const gsiHandledRef = useRef(false);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(() => {
     try {
@@ -116,8 +118,19 @@ export function MandatoryAuthScreen() {
       const msg = (ev as CustomEvent<string>).detail;
       if (msg) setErrorMsg(msg);
     };
+    const onPrefillEmail = (ev: Event) => {
+      const nextEmail = (ev as CustomEvent<string>).detail;
+      if (nextEmail && typeof nextEmail === "string") {
+        setEmail(nextEmail);
+        setAuthMode("signin");
+      }
+    };
     window.addEventListener("nearfa-google-redirect-error", onRedirErr);
-    return () => window.removeEventListener("nearfa-google-redirect-error", onRedirErr);
+    window.addEventListener(AUTH_PREFILL_EMAIL_EVENT, onPrefillEmail);
+    return () => {
+      window.removeEventListener("nearfa-google-redirect-error", onRedirErr);
+      window.removeEventListener(AUTH_PREFILL_EMAIL_EVENT, onPrefillEmail);
+    };
   }, []);
 
   const inAppInfo = detectInAppBrowser();
@@ -365,14 +378,14 @@ export function MandatoryAuthScreen() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (loginHint?: string) => {
     if (busyGoogle || busySubmit) return;
     setErrorMsg(null);
     setInfoMsg(null);
     setBusyGoogle(true);
     setTemporaryReaction("think", "think");
     try {
-      const err = await signInWithGoogle();
+      const err = await signInWithGoogle(loginHint);
       if (err) {
         setErrorMsg(err);
         setTemporaryReaction("sad", "comfort", 2000);
@@ -641,17 +654,44 @@ export function MandatoryAuthScreen() {
             >
               <p>{errorMsg}</p>
               <div className="mt-2.5 flex flex-wrap gap-2">
-                {(errorMsg.includes("Google") || errorMsg.includes("مسجّل مسبقاً")) && (
+                {((authMode === "signup" && errorMsg.includes("مسجّل مسبقاً")) ||
+                  errorMsg.includes("بطريقة دخول أخرى")) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode("signin");
+                      setErrorMsg(null);
+                      setInfoMsg(
+                        isEn
+                          ? "Enter your password below and tap Sign In."
+                          : "أدخل كلمة مرور حسابك بالأسفل واضغط «تسجيل الدخول».",
+                      );
+                      window.setTimeout(() => passwordInputRef.current?.focus(), 60);
+                    }}
+                    className="inline-flex h-9 items-center rounded-xl bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95 whitespace-nowrap"
+                  >
+                    {errorMsg.includes("بطريقة دخول أخرى")
+                      ? isEn
+                        ? "Sign in with Email & Password"
+                        : "الدخول بالبريد وكلمة السر"
+                      : isEn
+                        ? "Sign in with this account"
+                        : "تسجيل الدخول بهذا الحساب"}
+                  </button>
+                )}
+                {errorMsg.includes("Google") && !errorMsg.includes("بطريقة دخول أخرى") && (
                   <button
                     type="button"
                     disabled={busyGoogle}
-                    onClick={() => void handleGoogleSignIn()}
+                    onClick={() => void handleGoogleSignIn(email.trim() || undefined)}
                     className="inline-flex h-9 items-center rounded-xl bg-[#4A3222] px-3 text-[11px] font-bold text-[#FAF6EE] transition active:scale-95 disabled:opacity-60 whitespace-nowrap"
                   >
-                    {isEn ? "Continue with Google" : "المتابعة بحساب Google"}
+                    {isEn ? "Sign in with Google" : "الدخول عبر Google مباشرة"}
                   </button>
                 )}
-                {(errorMsg.includes("كلمة المرور") || errorMsg.includes("مسجّل مسبقاً")) && (
+                {(errorMsg.includes("كلمة المرور") ||
+                  errorMsg.includes("كلمة السر") ||
+                  errorMsg.includes("مسجّل مسبقاً")) && (
                   <button
                     type="button"
                     disabled={busyReset}
@@ -663,22 +703,23 @@ export function MandatoryAuthScreen() {
                         ? "Sending..."
                         : "جارٍ الإرسال..."
                       : isEn
-                        ? "Send password reset link"
-                        : "تعيين / استعادة كلمة المرور"}
+                        ? "Reset password"
+                        : "استعادة كلمة السر"}
                   </button>
                 )}
-                {authMode === "signin" && errorMsg.includes("لا يوجد حساب") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode("signup");
-                      setErrorMsg(null);
-                    }}
-                    className="inline-flex h-9 items-center rounded-xl border border-[#7B2323]/30 bg-white px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95 whitespace-nowrap"
-                  >
-                    {isEn ? "Create new account" : "إنشاء حساب جديد"}
-                  </button>
-                )}
+                {authMode === "signin" &&
+                  (errorMsg.includes("لم يُعثر") || errorMsg.includes("لا يوجد حساب")) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode("signup");
+                        setErrorMsg(null);
+                      }}
+                      className="inline-flex h-9 items-center rounded-xl border border-[#7B2323]/30 bg-white px-3 text-[11px] font-bold text-[#7B2323] transition active:scale-95 whitespace-nowrap"
+                    >
+                      {isEn ? "Create new account" : "إنشاء حساب جديد"}
+                    </button>
+                  )}
                 {isUnauthorizedDomainError && currentHost && (
                   <button
                     type="button"
@@ -797,6 +838,7 @@ export function MandatoryAuthScreen() {
               <div className="relative">
                 <Lock className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-[#8C5E3A]" />
                 <input
+                  ref={passwordInputRef}
                   id="nearfa-auth-password"
                   name="password"
                   type={showPassword ? "text" : "password"}

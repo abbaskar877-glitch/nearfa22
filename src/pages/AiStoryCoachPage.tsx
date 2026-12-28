@@ -29,6 +29,8 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { STORY_LEVEL_CODES, StoryCover } from "../components/StoryCover";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
   type CoachHistoryEntry,
   appendCoachHistory,
@@ -314,10 +316,10 @@ async function postCoachJson<T>(url: string, body: unknown, timeoutMs = 45000): 
   }
 }
 
-const COMING_SOON_LOCKED = true;
-
 export function AiStoryCoachPage() {
-  if (COMING_SOON_LOCKED) {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  if (!isDev) {
     return (
       <main className="mx-auto flex min-h-[82vh] max-w-md flex-col items-center justify-center px-5 py-10 text-center">
         <div className="surface w-full rounded-3xl border border-border/80 p-7 shadow-sm">

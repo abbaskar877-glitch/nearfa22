@@ -42,6 +42,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { toast } from "sonner";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { AnatomyFullPageModal } from "../components/AnatomyFullPageModal";
 import {
   ANATOMY_BONES,
@@ -316,6 +318,8 @@ function sideLabelAr(side: AnatomicalSide): string {
 }
 
 export function Anatomy3DPage() {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const [searchParams, setSearchParams] = useSearchParams();
   const canvasHostRef = useRef<HTMLDivElement>(null);
 
@@ -347,9 +351,10 @@ export function Anatomy3DPage() {
   const ensureNervousRef = useRef<() => void>(() => {});
   const ensureVisceralRef = useRef<(sysId: VisceralSystemId) => void>(() => {});
 
-  // 10-System & Atlas UI State (Only skeleton, muscles, nervous active; 7 visceral coming soon)
+  // 10-System & Atlas UI State (Only skeleton, muscles, nervous active for regular users; 7 visceral unlocked for developer)
   const [systemMode, setSystemMode] = useState<AnatomySystemMode>(() => {
     const sys = searchParams.get("system");
+    if (isDev && isVisceralMode(sys)) return sys;
     if (sys === "nervous") return "nervous";
     if (sys === "muscles") return "muscles";
     return "skeleton";
@@ -1922,10 +1927,12 @@ export function Anatomy3DPage() {
       setSystemMode("nervous");
     } else if (sysParam === "muscles") {
       setSystemMode("muscles");
+    } else if (isDev && isVisceralMode(sysParam)) {
+      setSystemMode(sysParam);
     } else if (sysParam === "skeleton" || organParam || isVisceralMode(sysParam)) {
       setSystemMode("skeleton");
     }
-  }, [focusTarget, searchParams]);
+  }, [focusTarget, isDev, searchParams]);
 
   // Sync model visibility, full-body solid dissection context, extraction offset & highlights
   useEffect(() => {
@@ -2374,7 +2381,7 @@ export function Anatomy3DPage() {
   };
 
   const handleSwitchSystem = (nextMode: AnatomySystemMode) => {
-    if (isVisceralMode(nextMode) || nextMode === systemMode) return;
+    if ((!isDev && isVisceralMode(nextMode)) || nextMode === systemMode) return;
     systemModeRef.current = nextMode;
     setSystemMode(nextMode);
     setSelected(null);
@@ -3168,32 +3175,55 @@ export function Anatomy3DPage() {
             {VISCERAL_SYSTEM_ORDER.map((sysId) => {
               const meta = VISCERAL_SYSTEM_META[sysId];
               const Icon = VISCERAL_SYSTEM_ICONS[sysId];
+              const isActive = systemMode === sysId;
+              if (!isDev) {
+                return (
+                  <button
+                    key={sysId}
+                    type="button"
+                    role="tab"
+                    disabled
+                    aria-disabled="true"
+                    aria-selected={false}
+                    title="قريباً"
+                    className={cn(
+                      "flex h-8 shrink-0 cursor-not-allowed items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap opacity-60",
+                      mutedText,
+                    )}
+                  >
+                    <Icon className="size-3.5 shrink-0 opacity-75" />
+                    <span>{meta.titleAr}</span>
+                    <span
+                      className={cn(
+                        "rounded border px-1 py-0.5 text-[9.5px] font-bold leading-none",
+                        atlasLightTheme
+                          ? "border-slate-300 bg-slate-100 text-slate-600"
+                          : "border-white/15 bg-white/5 text-slate-300",
+                      )}
+                    >
+                      قريباً
+                    </span>
+                  </button>
+                );
+              }
               return (
                 <button
                   key={sysId}
                   type="button"
                   role="tab"
-                  disabled
-                  aria-disabled="true"
-                  aria-selected={false}
-                  title="قريباً"
+                  aria-selected={isActive}
+                  onClick={() => handleSwitchSystem(sysId)}
                   className={cn(
-                    "flex h-8 shrink-0 cursor-not-allowed items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap opacity-60",
-                    mutedText,
+                    "flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold whitespace-nowrap transition-colors",
+                    isActive
+                      ? atlasLightTheme
+                        ? "bg-[#0f172a] text-white"
+                        : "bg-white text-slate-950"
+                      : cn(mutedText, atlasLightTheme ? "hover:text-[#0f172a]" : "hover:text-white"),
                   )}
                 >
-                  <Icon className="size-3.5 shrink-0 opacity-75" />
+                  <Icon className="size-3.5 shrink-0" />
                   <span>{meta.titleAr}</span>
-                  <span
-                    className={cn(
-                      "rounded border px-1 py-0.5 text-[9.5px] font-bold leading-none",
-                      atlasLightTheme
-                        ? "border-slate-300 bg-slate-100 text-slate-600"
-                        : "border-white/15 bg-white/5 text-slate-300",
-                    )}
-                  >
-                    قريباً
-                  </span>
                 </button>
               );
             })}

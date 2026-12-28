@@ -1041,12 +1041,12 @@ service cloud.firestore {
         isPrimaryAdmin()
         || (isActiveAccount() && ('targetAll' in resource.data) && resource.data.targetAll == true)
         || (isActiveAccount() && ('targetUserId' in resource.data) && resource.data.targetUserId == request.auth.uid)
-        || (isVerified() && ('targetEmail' in resource.data) && resource.data.targetEmail is string && resource.data.targetEmail.lower() == tokenEmail())
+        || (isVerified() && ('targetEmail' in resource.data) && resource.data.targetEmail is string && resource.data.targetEmail == tokenEmail())
       );
       allow list: if isPrimaryAdmin()
         || (isActiveAccount() && ('targetAll' in resource.data) && resource.data.targetAll == true)
         || (isActiveAccount() && ('targetUserId' in resource.data) && resource.data.targetUserId == request.auth.uid)
-        || (isVerified() && ('targetEmail' in resource.data) && resource.data.targetEmail is string && resource.data.targetEmail.lower() == tokenEmail());
+        || (isVerified() && ('targetEmail' in resource.data) && resource.data.targetEmail is string && resource.data.targetEmail == tokenEmail());
       allow create: if isPrimaryAdmin()
         && isValidId(giftId)
         && incoming().bonusXp is int

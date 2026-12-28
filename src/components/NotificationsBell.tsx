@@ -28,6 +28,7 @@ import {
   invalidateMySupportUnreadCache,
   SUPPORT_UPDATED_EVENT,
 } from "../lib/developerChat";
+import { sanitizeUserFacingErrorAr } from "../lib/firebase";
 import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
 import { cn } from "../lib/utils";
 import { AppleEmojiText } from "./AppleEmojiText";
@@ -186,7 +187,7 @@ export function NotificationsBell({
       setBroadcasts((prev) => prev.map((b) => (b.id === broadcastId ? updated : b)));
       toast.success("تم تسجيل تصويتك بنجاح");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر تسجيل التصويت");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذّر تسجيل التصويت"));
     } finally {
       setVotingKey(null);
     }
@@ -200,7 +201,7 @@ export function NotificationsBell({
       setBroadcasts((prev) => prev.filter((b) => b.id !== id));
       toast.success("تم حذف الإشعار نهائياً");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر حذف الإشعار");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذّر حذف الإشعار"));
     } finally {
       setDeletingId(null);
     }

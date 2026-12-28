@@ -18,7 +18,7 @@ import {
   type ConfirmationResult,
   type User as FirebaseUser,
 } from "firebase/auth";
-import { auth } from "./firebase";
+import { auth, authPersistenceReady, clearFirestorePermissionBlock } from "./firebase";
 import {
   ACCOUNT_PROFILE_RESTORED_EVENT,
   cancelPendingCloudSyncAndBumpEpoch,
@@ -34,7 +34,6 @@ import {
   getDeviceQuickProof,
   getVerifiedCallerAuthHeaders,
 } from "./callerAuth";
-import { rememberDeviceAccountHint } from "./googleGsi";
 
 function buildGoogleProvider(loginHint?: string): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
@@ -48,6 +47,7 @@ function buildGoogleProvider(loginHint?: string): GoogleAuthProvider {
 }
 
 export const REDIRECT_ERROR_SESSION_KEY = "nearfa-google-redirect-error-v1";
+export const AUTH_PREFILL_EMAIL_EVENT = "nearfa-auth-prefill-email";
 const REDIRECT_TRIED_SESSION_KEY = "nearfa-google-redirect-tried-v1";
 
 export function detectInAppBrowser(): { isInApp: boolean; name: string } {
@@ -113,20 +113,35 @@ export function normalizePhoneE164(rawPhone: string, dialCode = "+964"): string 
   return full.length >= 8 && full.length <= 15 ? `+${full}` : null;
 }
 
-function mapGoogleAuthError(code: string): string {
+function extractAuthErrorEmail(err: unknown): string {
+  if (!err || typeof err !== "object") return "";
+  const customData = (err as { customData?: { email?: unknown } }).customData;
+  return typeof customData?.email === "string" ? customData.email.trim().toLowerCase() : "";
+}
+
+function dispatchPrefillEmail(email: string): void {
+  if (typeof window === "undefined" || !email) return;
+  window.dispatchEvent(new CustomEvent(AUTH_PREFILL_EMAIL_EVENT, { detail: email }));
+}
+
+function mapGoogleAuthError(code: string, conflictEmail?: string): string {
   const host = typeof window !== "undefined" ? window.location.hostname : "";
   const inApp = detectInAppBrowser();
   if (code === "auth/unauthorized-domain") {
-    return `النطاق (${host}) غير مضاف بعد في Authorized domains داخل Firebase Authentication. أضفه من لوحة Firebase ثم أعد المحاولة.`;
+    return `النطاق (${host || "الحالي"}) غير مضاف في Authorized domains. يرجى من المشرف إضافته من: Firebase Console → Authentication → Settings → Authorized domains`;
+  }
+  if (code === "auth/account-exists-with-different-credential") {
+    const emailLabel = conflictEmail ? ` (${conflictEmail})` : "";
+    return `هذا البريد${emailLabel} مسجّل مسبقاً بطريقة دخول أخرى (مثل البريد الإلكتروني وكلمة السر). سجّل الدخول بالبريد وكلمة السر أو اضغط «استعادة كلمة السر».`;
   }
   if (inApp.isInApp) {
     return `Google تمنع تسجيل الدخول داخل متصفح ${inApp.name}. اضغط «نسخ الرابط» بالأسفل وافتح التطبيق في Safari أو Chrome لتسجيل الدخول مباشرة.`;
   }
   if (code === "auth/popup-blocked") {
-    return "المتصفح حظر نافذة Google المنبثقة. اسمح بالنوافذ المنبثقة أو افتح الرابط في Safari / Chrome.";
+    return "المتصفح حظر نافذة Google المنبثقة. اسمح بالنوافذ المنبثقة أو افتح التطبيق في Safari / Chrome ثم أعد المحاولة.";
   }
   if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-    return "تم إغلاق نافذة تسجيل الدخول عبر Google قبل إتمام العملية. اضغط «المتابعة بحساب Google» للمحاولة مجدداً.";
+    return "تم إغلاق نافذة تسجيل الدخول عبر Google قبل إتمام العملية. اضغط «المتابعة بحساب Google» لاختيار حسابك.";
   }
   if (code === "auth/network-request-failed") {
     return "تعذّر الاتصال بخدمة Google. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.";
@@ -134,36 +149,54 @@ function mapGoogleAuthError(code: string): string {
   if (code === "auth/operation-not-allowed") {
     return "تسجيل الدخول بحساب Google غير مفعّل في إعدادات Firebase Authentication.";
   }
+  if (code === "auth/user-disabled") {
+    return "تم إيقاف هذا الحساب من الإدارة.";
+  }
+  if (code === "auth/too-many-requests") {
+    return "تم إرسال محاولات دخول كثيرة متتالية. انتظر قليلاً ثم حاول مجدداً.";
+  }
   if (code === "auth/web-storage-unsupported") {
     return "المتصفح يمنع حفظ الجلسة. افتح التطبيق في Safari أو Chrome العادي (ليس التصفح الخاص).";
   }
-  return "تعذّر إتمام تسجيل الدخول بحساب Google. جرّب فتح التطبيق في Safari أو Chrome ثم أعد المحاولة.";
+  return code
+    ? `تعذّر إتمام تسجيل الدخول بحساب Google (${code}). جرّب فتح التطبيق في Safari أو Chrome ثم أعد المحاولة.`
+    : "تعذّر إتمام تسجيل الدخول بحساب Google. جرّب فتح التطبيق في Safari أو Chrome ثم أعد المحاولة.";
 }
 
 function mapEmailAuthError(code: string): string {
+  const host = typeof window !== "undefined" ? window.location.hostname : "";
   switch (code) {
     case "auth/invalid-email":
       return "صيغة البريد الإلكتروني غير صحيحة (مثال: name@gmail.com).";
+    case "auth/unauthorized-domain":
+      return `النطاق (${host || "الحالي"}) غير مضاف في Authorized domains. أضفه من: Firebase Console → Authentication → Settings → Authorized domains`;
     case "auth/user-not-found":
-      return "لا يوجد حساب بكلمة مرور مسجّل بهذا البريد بعد. اضغط «إنشاء حساب جديد» أو ادخل بحساب Google.";
+      return "لم يُعثر على كلمة مرور مسجّلة لهذا البريد. يمكنك «إنشاء حساب جديد» أو «الدخول عبر Google مباشرة».";
     case "auth/wrong-password":
-      return "كلمة المرور غير مطابقة لهذا البريد. تحقق منها أو اضغط «نسيت كلمة المرور؟» لتعيين كلمة جديدة.";
+      return "كلمة المرور غير مطابقة لهذا البريد. تحقق منها أو اضغط «استعادة كلمة السر» لتعيين كلمة جديدة.";
     case "auth/invalid-credential":
-      return "تعذّر الدخول بهذه البيانات: قد تكون كلمة المرور غير مطابقة، أو أن البريد مسجّل عبر Google ولا يملك كلمة مرور خاصة بالتطبيق. اضغط «المتابعة بحساب Google» أو «تعيين / استعادة كلمة المرور».";
+      return "البريد أو كلمة المرور غير مطابقة، أو أن البريد مسجّل عبر Google بدون كلمة مرور خاصة بالتطبيق. جرّب «الدخول عبر Google مباشرة» أو «استعادة كلمة السر».";
     case "auth/email-already-in-use":
-      return "هذا البريد الإلكتروني مسجّل مسبقاً (غالباً عبر Google أو بكلمة مرور أخرى). اضغط «المتابعة بحساب Google» أو أرسل رابط تعيين كلمة مرور جديدة لبريدك.";
+      return "هذا البريد الإلكتروني مسجّل مسبقاً. يمكنك «تسجيل الدخول بهذا الحساب» أو «الدخول عبر Google مباشرة» أو «استعادة كلمة السر».";
+    case "auth/account-exists-with-different-credential":
+    case "auth/credential-already-in-use":
+      return "هذا البريد الإلكتروني مسجّل بطريقة دخول أخرى (مثل Google). يمكنك «الدخول عبر Google مباشرة» أو «استعادة كلمة السر».";
     case "auth/weak-password":
       return "كلمة المرور قصيرة؛ استخدم 6 أحرف أو أرقام على الأقل.";
     case "auth/too-many-requests":
       return "تم إرسال محاولات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.";
     case "auth/operation-not-allowed":
-      return "خدمة الدخول بالبريد تتطلب التفعيل أو المتابعة بحساب Google.";
+      return "خدمة الدخول بالبريد تتطلب التفعيل في Firebase Authentication أو المتابعة بحساب Google.";
     case "auth/network-request-failed":
       return "تعذّر الاتصال بالشبكة. تحقق من الإنترنت وحاول مجدداً.";
     case "auth/user-disabled":
       return "تم إيقاف هذا الحساب من الإدارة.";
+    case "auth/internal-error":
+      return "حدث خلل مؤقت في خدمة المصادقة. تأكد من الاتصال بالإنترنت وأعد المحاولة.";
     default:
-      return "تعذّر إتمام العملية. تحقق من البريد وكلمة المرور والاتصال بالإنترنت ثم حاول مجدداً.";
+      return code
+        ? `تعذّر إتمام العملية (${code}). تحقق من البريد وكلمة المرور والاتصال بالإنترنت ثم حاول مجدداً.`
+        : "تعذّر إتمام العملية. تحقق من البريد وكلمة المرور والاتصال بالإنترنت ثم حاول مجدداً.";
   }
 }
 
@@ -520,26 +553,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(() =>
     hasValidStored ? initialStored.profile : null,
   );
-  // Instant boot when local session exists so the app NEVER stalls on a blank loading spinner!
-  const [ready, setReady] = useState<boolean>(() => hasValidStored);
+  const isStoredFirebaseAccount = Boolean(
+    hasValidStored &&
+      initialStored.user &&
+      initialStored.user.id !== "guest" &&
+      !/^u_[a-zA-Z0-9_-]{8,78}$/.test(initialStored.user.id),
+  );
+  // Instant boot for guest/quick local sessions; for returning Firebase-backed users,
+  // briefly wait for Firebase Auth persistence hydration so auth.currentUser is settled
+  // before cloud queries and listeners run (eliminating startup permission-denied flashes).
+  const [ready, setReady] = useState<boolean>(() =>
+    hasValidStored ? !isStoredFirebaseAccount || !auth : false,
+  );
   const signingOutRef = useRef(false);
   const pendingSignupNameRef = useRef<string | null>(null);
   const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
 
   const commitFirebaseUser = useCallback((fbUser: FirebaseUser, preferredName?: string) => {
     setGuestSessionFlagged(false);
+    clearFirestorePermissionBlock("users_sync");
+    clearFirestorePermissionBlock("developer_gifts");
     const { nextUser, nextProfile } = mergeFirebaseUser(fbUser, preferredName);
     setUser(nextUser);
     setProfile(nextProfile);
     writeStoredAuth(nextUser, nextProfile);
-    if (nextUser.email && (nextUser.provider === "google" || nextUser.provider === "email")) {
-      rememberDeviceAccountHint({
-        email: nextUser.email,
-        name: nextProfile.name,
-        avatarSrc: fbUser.photoURL || undefined,
-        provider: nextUser.provider,
-      });
-    }
     emitAuthChanged();
     return { nextUser, nextProfile };
   }, []);
@@ -555,7 +592,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const readyFallbackTimer = window.setTimeout(() => {
       setReady(true);
-    }, 1200);
+    }, isStoredFirebaseAccount ? 1600 : 2200);
 
     if (!auth) {
       setReady(true);
@@ -564,54 +601,111 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    try {
-      void setPersistence(auth, browserLocalPersistence).catch(() => {});
-    } catch {
-      // ignore persistence errors
-    }
+    let cancelled = false;
+    let redirectDone = false;
+    let authSettled = false;
+    let pendingUnsubscribe: (() => void) | null = null;
 
-    try {
-      void getRedirectResult(auth)
-        .then((res) => {
+    void (async () => {
+      try {
+        await authPersistenceReady;
+        await setPersistence(auth, browserLocalPersistence).catch(() => {});
+      } catch {
+        // ignore persistence errors
+      }
+
+      if (cancelled) return;
+
+      try {
+        const res = await getRedirectResult(auth);
+        try {
+          sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+        } catch {
+          // ignore
+        }
+        if (res?.user && !signingOutRef.current && !cancelled) {
           try {
-            sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+            sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
           } catch {
             // ignore
           }
-          if (res?.user && !signingOutRef.current) {
-            try {
-              sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
-            } catch {
-              // ignore
-            }
-            commitFirebaseUser(res.user);
-          }
-        })
-        .catch((err) => {
+          commitFirebaseUser(res.user);
+          void syncCloudProgressNow("google-signin").catch(() => false);
+        }
+      } catch (err) {
+        try {
+          sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+        } catch {
+          // ignore
+        }
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        if (code && code !== "auth/no-auth-event") {
+          const conflictEmail = extractAuthErrorEmail(err);
+          dispatchPrefillEmail(conflictEmail);
+          const msg = mapGoogleAuthError(code, conflictEmail);
           try {
-            sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
+            sessionStorage.setItem(REDIRECT_ERROR_SESSION_KEY, msg);
           } catch {
             // ignore
           }
-          const code =
-            typeof err === "object" && err !== null && "code" in err
-              ? String((err as { code?: unknown }).code)
-              : "";
-          if (code && code !== "auth/no-auth-event") {
-            const msg = mapGoogleAuthError(code);
-            try {
-              sessionStorage.setItem(REDIRECT_ERROR_SESSION_KEY, msg);
-            } catch {
-              // ignore
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("nearfa-google-redirect-error", { detail: msg }));
+          }
+        }
+      } finally {
+        redirectDone = true;
+      }
+
+      try {
+        await auth.authStateReady();
+      } catch {
+        // ignore
+      } finally {
+        authSettled = true;
+      }
+
+      if (cancelled) return;
+
+      try {
+        pendingUnsubscribe = onAuthStateChanged(auth, (fbUser: FirebaseUser | null) => {
+          if (redirectDone && authSettled) {
+            window.clearTimeout(readyFallbackTimer);
+          }
+          if (signingOutRef.current) {
+            setReady(true);
+            return;
+          }
+          if (fbUser && !fbUser.isAnonymous) {
+            commitFirebaseUser(fbUser, pendingSignupNameRef.current || undefined);
+            setReady(true);
+          } else {
+            const currentStored = readStoredAuth();
+            const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+            if (
+              redirectDone &&
+              authSettled &&
+              !offline &&
+              currentStored.user &&
+              currentStored.user.id !== "guest" &&
+              !/^u_[a-zA-Z0-9_-]{8,78}$/.test(currentStored.user.id)
+            ) {
+              writeStoredAuth(null, null);
+              setUser(null);
+              setProfile(null);
             }
-            if (typeof window !== "undefined") {
-              window.dispatchEvent(new CustomEvent("nearfa-google-redirect-error", { detail: msg }));
+            if (redirectDone && authSettled) {
+              setReady(true);
             }
           }
         });
-    } catch {
-      // ignore unavailable redirect result
-    }
+      } catch {
+        window.clearTimeout(readyFallbackTimer);
+        setReady(true);
+      }
+    })();
 
     const onProfileRestored = (ev: Event) => {
       if (signingOutRef.current) return;
@@ -635,39 +729,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener(ACCOUNT_PROFILE_RESTORED_EVENT, onProfileRestored);
 
-    let unsubscribe: () => void = () => {};
-    try {
-      unsubscribe = onAuthStateChanged(auth, (fbUser: FirebaseUser | null) => {
-        window.clearTimeout(readyFallbackTimer);
-        if (signingOutRef.current) {
-          setReady(true);
-          return;
-        }
-        if (fbUser && !fbUser.isAnonymous) {
-          commitFirebaseUser(fbUser, pendingSignupNameRef.current || undefined);
-        } else {
-          const currentStored = readStoredAuth();
-          if (
-            currentStored.user &&
-            currentStored.user.id !== "guest" &&
-            !/^u_[a-zA-Z0-9_-]{8,78}$/.test(currentStored.user.id)
-          ) {
-            writeStoredAuth(null, null);
-            setUser(null);
-            setProfile(null);
-          }
-        }
-        setReady(true);
-      });
-    } catch {
-      window.clearTimeout(readyFallbackTimer);
-      setReady(true);
-    }
-
     return () => {
+      cancelled = true;
       window.clearTimeout(readyFallbackTimer);
       window.removeEventListener(ACCOUNT_PROFILE_RESTORED_EVENT, onProfileRestored);
-      unsubscribe();
+      pendingUnsubscribe?.();
     };
   }, [commitFirebaseUser]);
 
@@ -677,6 +743,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return "خدمة تسجيل الدخول بحساب Google غير متاحة حالياً.";
       }
       try {
+        await authPersistenceReady;
         const cred = GoogleAuthProvider.credential(idToken);
         const result = await signInWithCredential(auth, cred);
         commitFirebaseUser(result.user);
@@ -687,7 +754,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           typeof err === "object" && err !== null && "code" in err
             ? String((err as { code?: unknown }).code)
             : "";
-        return mapGoogleAuthError(code);
+        const conflictEmail = extractAuthErrorEmail(err);
+        dispatchPrefillEmail(conflictEmail);
+        return mapGoogleAuthError(code, conflictEmail);
       }
     },
     [commitFirebaseUser],
@@ -708,6 +777,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (inApp.isInApp) {
         return mapGoogleAuthError("in-app-browser");
       }
+
+      await authPersistenceReady;
 
       const provider = buildGoogleProvider(loginHint);
       const isTopWindow = typeof window !== "undefined" && window.self === window.top;
@@ -739,7 +810,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             typeof redirErr === "object" && redirErr !== null && "code" in redirErr
               ? String((redirErr as { code?: unknown }).code)
               : "";
-          return mapGoogleAuthError(redirCode);
+          const conflictEmail = extractAuthErrorEmail(redirErr);
+          dispatchPrefillEmail(conflictEmail);
+          return mapGoogleAuthError(redirCode, conflictEmail);
         }
       };
 
@@ -752,6 +825,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // ignore
         }
         commitFirebaseUser(result.user);
+        await syncCloudProgressNow("google-signin").catch(() => false);
         return null;
       } catch (err) {
         const code =
@@ -769,7 +843,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ) {
           return await tryRedirect();
         }
-        return mapGoogleAuthError(code);
+        const conflictEmail = extractAuthErrorEmail(err);
+        dispatchPrefillEmail(conflictEmail);
+        return mapGoogleAuthError(code, conflictEmail);
       }
     },
     [commitFirebaseUser],
@@ -808,11 +884,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         nameCustom: existingOv?.nameCustom,
       };
       writeStoredAuth(nextUser, nextProfile);
-      rememberDeviceAccountHint({
-        email: nextUser.email,
-        name: nextProfile.name,
-        provider: "email",
-      });
       setUser(nextUser);
       setProfile(nextProfile);
       emitAuthChanged();
@@ -849,6 +920,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       let lastFirebaseCode = "";
       if (auth) {
+        await authPersistenceReady;
         for (const candidatePwd of candidates) {
           try {
             const res = await signInWithEmailAndPassword(auth, cleanEmail, candidatePwd);
@@ -887,7 +959,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (canTryExpressServer && typeof fetch === "function") {
         for (const candidatePwd of candidates) {
           const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 3500);
+          const timer = window.setTimeout(() => controller.abort(), 2500);
           try {
             const res = await fetch("/api/auth/email/login", {
               method: "POST",
@@ -939,19 +1011,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (serverCode === "WRONG_PASSWORD") {
-        return serverError || "كلمة المرور غير مطابقة لهذا البريد. تحقق منها أو اضغط «إرسال رابط تعيين كلمة المرور» بالأسفل.";
+        return serverError || "كلمة المرور غير مطابقة لهذا البريد. تحقق منها أو اضغط «استعادة كلمة السر» بالأسفل.";
       }
 
-      if (lastFirebaseCode === "auth/user-not-found") {
-        return "لا يوجد حساب بكلمة مرور لهذا البريد بعد — اضغط «إنشاء حساب جديد بنفس البيانات» أو ادخل بحساب Google إذا كنت سجّلت به سابقاً.";
-      }
-
-      if (lastFirebaseCode === "auth/wrong-password") {
-        return "كلمة المرور غير صحيحة لهذا البريد الإلكتروني. تحقق منها أو اضغط «إرسال رابط تعيين كلمة المرور».";
-      }
-
-      if (lastFirebaseCode === "auth/invalid-credential") {
-        return "تعذّر الدخول بهذه البيانات: قد تكون كلمة المرور غير مطابقة، أو أن البريد مسجّل عبر Google ولا يملك كلمة مرور خاصة بالتطبيق. اضغط «المتابعة بحساب Google» أو «تعيين / استعادة كلمة المرور».";
+      if (lastFirebaseCode) {
+        return mapEmailAuthError(lastFirebaseCode);
       }
 
       if (!auth) {
@@ -985,6 +1049,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       let firebaseCode = "";
       if (auth) {
+        await authPersistenceReady;
         pendingSignupNameRef.current = cleanName;
         try {
           const res = await createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword);
@@ -1013,7 +1078,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 await syncCloudProgressNow("email-password").catch(() => false);
                 return null;
               } catch {
-                // try next password variant or Express
+                // try next password variant or show explicit login/google/reset options
               }
             }
           }
@@ -1036,7 +1101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ? "/api/auth/email/login"
             : "/api/auth/email/register";
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 4500);
+        const timer = window.setTimeout(() => controller.abort(), 3000);
         try {
           const res = await fetch(endpoint, {
             method: "POST",
@@ -1082,7 +1147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (firebaseCode === "auth/email-already-in-use") {
-        return "هذا البريد الإلكتروني مسجّل مسبقاً (غالباً عبر Google أو بكلمة مرور أخرى). اضغط «المتابعة بحساب Google» بالأسفل، أو اضغط «تعيين / استعادة كلمة المرور» للدخول بكلمة مرور.";
+        return mapEmailAuthError("auth/email-already-in-use");
       }
 
       if (!auth) {

@@ -288,10 +288,19 @@ function mapBroadcastDocToPublic(
 
 function friendlyFirestoreBroadcastError(err: unknown, fallback: string): string {
   const code = (err as { code?: string })?.code || "";
-  if (code === "permission-denied" || /insufficient permissions/i.test(String(err))) {
-    return "قواعد الأمان تمنع تنفيذ العملية حالياً. أعد المحاولة بعد تحديث القواعد.";
+  const raw = err instanceof Error ? err.message : String(err ?? "");
+  if (
+    code === "permission-denied" ||
+    /missing or insufficient permissions|insufficient permissions|permission[-_ ]denied/i.test(raw)
+  ) {
+    return "تعذّرت المزامنة مؤقتاً؛ أعد المحاولة بعد قليل.";
   }
-  if (err instanceof Error && err.message) return err.message;
+  if (/client is offline|unavailable|network|failed to fetch/i.test(raw)) {
+    return "تعذّر الاتصال بالخادم حالياً؛ تأكد من الإنترنت وحاول مجدداً.";
+  }
+  if (/[\u0600-\u06FF]/.test(raw) && !/firebaseerror|firestore/i.test(raw)) {
+    return raw;
+  }
   return fallback;
 }
 

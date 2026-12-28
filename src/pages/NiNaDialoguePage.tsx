@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
 import { NiRobot } from "../components/NiRobot";
 import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { markDailyRoutineStep } from "../lib/dailyRoutine";
 import { buildNiContext, type NiMood } from "../lib/niCompanion";
 import { usePlacementResult } from "../lib/placement";
@@ -292,10 +293,10 @@ function inferLiveMoodsFromChunk(
   return null;
 }
 
-const COMING_SOON_LOCKED = true;
-
 export function NiNaDialoguePage() {
-  if (COMING_SOON_LOCKED) {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  if (!isDev) {
     return (
       <main className="mx-auto flex min-h-[82vh] max-w-md flex-col items-center justify-center px-5 py-10 text-center">
         <div className="surface w-full rounded-3xl border border-border/80 p-7 shadow-sm">

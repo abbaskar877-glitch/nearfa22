@@ -1,5 +1,6 @@
 import React from "react";
 import { RotateCcw, ShieldAlert } from "lucide-react";
+import { sanitizeUserFacingErrorAr } from "../lib/firebase";
 import { clearAppCachesSafely, tryAutoReloadOnModuleError } from "../lib/lazyRetry";
 
 interface ErrorBoundaryState {
@@ -19,7 +20,10 @@ export class ErrorBoundary extends React.Component<
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      message: error?.message || "حدث خطأ غير متوقع في التطبيق",
+      message: sanitizeUserFacingErrorAr(
+        error,
+        "حدث خطأ تقني مؤقت أثناء عرض الصفحة، ويمكنك المتابعة بأمان.",
+      ),
     };
   }
 

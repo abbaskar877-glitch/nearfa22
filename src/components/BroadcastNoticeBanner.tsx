@@ -11,6 +11,7 @@ import {
   voteOnBroadcast,
   type PublicBroadcastItem,
 } from "../lib/broadcasts";
+import { sanitizeUserFacingErrorAr } from "../lib/firebase";
 import { usePrefs } from "../lib/prefs";
 import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
 import { getUiLangInfo } from "../lib/uiLanguages";
@@ -66,7 +67,7 @@ export function BroadcastNoticeBanner({ className }: { className?: string }) {
       setItems((prev) => prev.map((x) => (x.id === broadcastId ? updated : x)));
       toast.success(isAr ? "تم تسجيل تصويتك!" : "Vote recorded!");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : isAr ? "تعذّر التصويت" : "Vote failed");
+      toast.error(sanitizeUserFacingErrorAr(err, isAr ? "تعذّر التصويت" : "Vote failed"));
     } finally {
       setVotingKey(null);
     }

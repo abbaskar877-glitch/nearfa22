@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { X } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { BottomNav, hasBottomNav } from "./components/BottomNav";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -257,7 +258,7 @@ function AppShell() {
   const [iphonePreview, setIphonePreview] = useIphonePreview();
   const { isRealDev, previewingAsUser, isDev: isDevUser, setPreview } = useDevUserPreview(user);
   const isDevIphonePreview = isDevUser && iphonePreview;
-  useLivePresenceTracker(user, profile, pathname);
+  useLivePresenceTracker(authReady ? user : null, profile, pathname);
   const prevLangPairRef = useRef<string | null>(null);
   const prevAuthUidRef = useRef<string | null | undefined>(undefined);
   const coldLaunchCheckedRef = useRef(false);
@@ -326,9 +327,6 @@ function AppShell() {
   };
 
   useEffect(() => {
-    void syncNirPassPublicVisibility(true);
-    void syncNirPassConfigFromCloud(false);
-    void syncDailyMissionsConfigFromCloud(false);
     const gift = grantCompensationGiftIfEligible();
     if (gift.granted) {
       setCompGift(gift);
@@ -336,10 +334,12 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (user?.id) {
-      void syncMyUserOverrides(user.id);
-    }
-  }, [user?.id]);
+    if (!authReady || !user) return;
+    void syncNirPassPublicVisibility(true);
+    void syncNirPassConfigFromCloud(false);
+    void syncDailyMissionsConfigFromCloud(false);
+    void syncMyUserOverrides(user.id);
+  }, [authReady, user]);
 
   useEffect(() => {
     prewarmCoreRoutes();
@@ -387,6 +387,7 @@ function AppShell() {
   }, [prefs.active, prefs.uiLang]);
 
   useEffect(() => {
+    if (!authReady || !user) return;
     void recordUserVisit();
     recordStudyActivity(prefs.active);
     const onVisible = () => {
@@ -397,9 +398,10 @@ function AppShell() {
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [prefs.active]);
+  }, [authReady, user, prefs.active]);
 
   useEffect(() => {
+    if (!authReady || !user) return;
     const stopUsage = startUsageTimeTracking();
     const stopRealStudy = startRealStudyTracking();
     const stopCloudSync = startAutoCloudSync();
@@ -466,7 +468,18 @@ function AppShell() {
       stopRealStudy();
       stopCloudSync();
     };
-  }, []);
+  }, [authReady, user]);
+
+  useEffect(() => {
+    if (!compGift || showSplash) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        setCompGift(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [compGift, showSplash]);
 
   const wallpaper = customization.wallpaper;
 
@@ -641,6 +654,7 @@ function AppShell() {
             <Route path="/review" element={<LazyPages.ReviewPage />} />
             <Route path="/ai-coach" element={<LazyPages.AiStoryCoachPage />} />
             <Route path="/ni-na-call" element={<LazyPages.NiNaDialoguePage />} />
+            <Route path="/duel" element={<LazyPages.DuelArenaPage />} />
             <Route path="/top-300" element={<LazyPages.Top300Page />} />
             <Route path="/placement" element={<LazyPages.PlacementTestPage />} />
             <Route path="/oxford-path" element={<LazyPages.OxfordPathPage />} />
@@ -707,9 +721,20 @@ function AppShell() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="comp-gift-title"
+          onClick={(ev) => {
+            if (ev.target === ev.currentTarget) setCompGift(null);
+          }}
           className="fixed inset-0 z-[120] flex items-center justify-center bg-[#2A1B12]/55 p-4 backdrop-blur-[2px]"
         >
-          <div className="w-full max-w-sm rounded-[28px] border border-[#C99B63]/55 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)] animate-pop">
+          <div className="relative w-full max-w-sm rounded-[28px] border border-[#C99B63]/55 bg-[#FAF6EE] p-6 text-center text-[#3B2518] shadow-[0_24px_60px_-20px_rgba(35,20,10,0.55)] animate-pop">
+            <button
+              type="button"
+              onClick={() => setCompGift(null)}
+              aria-label="إغلاق"
+              className="absolute left-3.5 top-3.5 grid size-8 place-items-center rounded-full border border-[#C99B63]/40 bg-[#F2E9DA] text-[#5B3A1F] transition hover:bg-[#E8DBC5] active:scale-95"
+            >
+              <X className="size-4" />
+            </button>
             <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-[#6B462B] to-[#362014] text-[#F1CFA0] shadow-md">
               <img src={REWARD_ASSETS.keyNormal} alt="مفتاح" className="size-9 object-contain drop-shadow" />
             </div>

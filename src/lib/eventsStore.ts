@@ -1230,17 +1230,23 @@ function formatCloudErrorAr(err: unknown): string {
     typeof err === "object" && err !== null && "code" in err
       ? String((err as { code?: unknown }).code)
       : "";
-  if (code === "permission-denied") {
-    return "تم رفض الحفظ من قواعد Firestore (تحقّق من صلاحيات المطوّر أو قواعد الأمان).";
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (
+    code === "permission-denied" ||
+    /missing or insufficient permissions|insufficient permissions|permission[-_ ]denied/i.test(msg)
+  ) {
+    return "تعذّرت المزامنة السحابية مؤقتاً؛ بياناتك محفوظة محلياً بأمان.";
   }
   if (code === "invalid-argument") {
-    return "بيانات الحدث تحتوي على حقل غير صالح في Firestore.";
+    return "بيانات الحدث تحتوي على حقل غير صالح في المزامنة.";
   }
   if (isFirestoreQuotaExceeded(err)) {
-    return "تم بلوغ حد القراءة/الكتابة المؤقت في Firestore.";
+    return "الخدمة مزدحمة مؤقتاً الآن؛ تم حفظ تقدّمك محلياً وسيتم التحديث لاحقاً.";
   }
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return msg ? `تعذرت المزامنة السحابية: ${msg.slice(0, 120)}` : "تعذرت المزامنة السحابية.";
+  if (/[\u0600-\u06FF]/.test(msg) && !/firebaseerror|firestore/i.test(msg)) {
+    return `تعذرت المزامنة السحابية: ${msg.slice(0, 120)}`;
+  }
+  return "تعذرت المزامنة السحابية مؤقتاً.";
 }
 
 function readEventsLastSyncMs(): number {

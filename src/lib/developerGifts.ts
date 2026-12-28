@@ -642,6 +642,24 @@ export async function syncPendingGiftsIfSignaled(
   return fetched;
 }
 
+function withGiftTimeout<T>(promise: Promise<T>, ms = 10_000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => {
+      reject(new Error("تعذّر استلام الهدية الآن بسبب بطء الشبكة. يمكنك إغلاقها والدخول للتطبيق."));
+    }, ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(t);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(t);
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function claimDeveloperGift(
   giftId: string,
   user: AuthUser | null,
@@ -658,7 +676,7 @@ export async function claimDeveloperGift(
 
   try {
     const giftRef = doc(db, GIFTS_COL, cleanId);
-    const snap = await getDoc(giftRef);
+    const snap = await withGiftTimeout(getDoc(giftRef));
     if (!snap.exists()) {
       throw new Error("الهدية غير موجودة.");
     }
@@ -667,16 +685,18 @@ export async function claimDeveloperGift(
 
     if (gift.targetAll) {
       const claimRef = doc(db, GIFTS_COL, cleanId, "claims", fb.uid);
-      const claimSnap = await getDoc(claimRef);
+      const claimSnap = await withGiftTimeout(getDoc(claimRef));
       if (claimSnap.exists()) {
         saveLocalClaimedGlobalGift(fb.uid, cleanId);
         throw new Error("تم استلام هذه الهدية مسبقاً.");
       }
-      await setDoc(claimRef, {
-        userId: fb.uid,
-        claimedByName: cleanName,
-        claimedAt: serverTimestamp(),
-      });
+      await withGiftTimeout(
+        setDoc(claimRef, {
+          userId: fb.uid,
+          claimedByName: cleanName,
+          claimedAt: serverTimestamp(),
+        }),
+      );
       saveLocalClaimedGlobalGift(fb.uid, cleanId);
       saveCachedPendingGifts(
         fb.uid,
@@ -710,12 +730,14 @@ export async function claimDeveloperGift(
       throw new Error("هذه الهدية مخصّصة لحساب آخر.");
     }
 
-    await updateDoc(giftRef, {
-      status: "claimed",
-      claimedAt: serverTimestamp(),
-      claimedByUid: fb.uid,
-      claimedByName: cleanName,
-    });
+    await withGiftTimeout(
+      updateDoc(giftRef, {
+        status: "claimed",
+        claimedAt: serverTimestamp(),
+        claimedByUid: fb.uid,
+        claimedByName: cleanName,
+      }),
+    );
     saveCachedPendingGifts(
       fb.uid,
       getCachedPendingGifts(fb.uid).filter((g) => g.giftId !== cleanId),
@@ -742,7 +764,7 @@ export async function claimDeveloperGift(
         "تعذّر استلام الهدية الآن بسبب صلاحيات الحساب. يمكنك الضغط على علامة (X) لإغلاقها والدخول للتطبيق فوراً.",
       );
     }
-    if (msg && !msg.includes("FirebaseError")) {
+    if (/مسبقاً|غير موجودة|لحساب آخر|بطء الشبكة|تسجيل الدخول/.test(msg)) {
       throw err instanceof Error ? err : new Error(msg);
     }
     throw new Error("تعذّر استلام الهدية حالياً. يمكنك تخطيها والدخول للتطبيق.");

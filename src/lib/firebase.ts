@@ -5,7 +5,7 @@ import {
   initializeAppCheck,
   type AppCheck,
 } from "firebase/app-check";
-import { getAuth } from "firebase/auth";
+import { browserLocalPersistence, getAuth, setPersistence } from "firebase/auth";
 import {
   doc,
   getDocFromServer,
@@ -103,6 +103,10 @@ export const auth = (() => {
     return null as unknown as ReturnType<typeof getAuth>;
   }
 })();
+
+export const authPersistenceReady: Promise<void> = auth
+  ? setPersistence(auth, browserLocalPersistence).catch(() => {})
+  : Promise.resolve();
 
 export function hasFirebaseCloudAccess(
   fbUser: {
@@ -377,6 +381,95 @@ async function isConfiguredDatabaseReachable(): Promise<boolean> {
   }
 }
 
+export function sanitizeUserFacingErrorAr(err: unknown, fallback: string): string {
+  let raw = "";
+  if (typeof err === "string") {
+    raw = err.trim();
+  } else if (err instanceof Error) {
+    raw = String(err.message || "").trim();
+  } else if (err && typeof err === "object" && "message" in err) {
+    raw = String((err as { message?: unknown }).message || "").trim();
+  }
+
+  if (!raw) return fallback;
+
+  if (raw.startsWith("{") && raw.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: unknown };
+      if (typeof parsed.error === "string" && parsed.error.trim()) {
+        raw = parsed.error.trim();
+      }
+    } catch {
+      // ignore JSON parse failure
+    }
+  }
+
+  const lower = raw.toLowerCase();
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code?: unknown }).code || "").toLowerCase()
+      : "";
+
+  if (
+    code.includes("permission-denied") ||
+    lower.includes("missing or insufficient permissions") ||
+    lower.includes("insufficient permissions") ||
+    lower.includes("permission-denied") ||
+    lower.includes("permission_denied")
+  ) {
+    return "تعذّرت المزامنة مؤقتاً؛ بياناتك وتقدّمك محفوظان بأمان.";
+  }
+
+  if (
+    code.includes("resource-exhausted") ||
+    lower.includes("quota exceeded") ||
+    lower.includes("resource-exhausted") ||
+    lower.includes("too many requests") ||
+    lower.includes("http 429")
+  ) {
+    return "الخدمة مزدحمة مؤقتاً الآن؛ تم حفظ تقدّمك محلياً وسيتم التحديث لاحقاً.";
+  }
+
+  if (
+    code.includes("unauthenticated") ||
+    lower.includes("unauthenticated") ||
+    lower.includes("requires authentication") ||
+    lower.includes("auth/requires-recent-login")
+  ) {
+    return "تحتاج هذه العملية لتأكيد تسجيل الدخول أولاً.";
+  }
+
+  if (
+    code.includes("unavailable") ||
+    code.includes("deadline-exceeded") ||
+    lower.includes("client is offline") ||
+    lower.includes("network error") ||
+    lower.includes("failed to fetch") ||
+    lower.includes("firestore request timed out") ||
+    lower.includes("network-request-failed") ||
+    lower.includes("unavailable")
+  ) {
+    return "تعذّر الاتصال بالخادم حالياً؛ تأكد من الإنترنت وحاول مجدداً.";
+  }
+
+  const hasArabic = /[\u0600-\u06FF]/.test(raw);
+  const looksTechnicalEnglish =
+    lower.includes("firebaseerror") ||
+    lower.includes("firestore") ||
+    lower.includes("typeerror:") ||
+    lower.includes("syntaxerror:") ||
+    lower.includes("referenceerror:") ||
+    lower.includes("cannot read properties") ||
+    lower.includes("chunkloaderror") ||
+    /\bat\s+https?:\/\//.test(lower);
+
+  if (hasArabic && !looksTechnicalEnglish) {
+    return raw;
+  }
+
+  return fallback;
+}
+
 const CONN_CHECK_CACHE_KEY = "nearfa-fs-conn-checked-v1";
 const CONN_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 let connectionTested = false;
@@ -447,5 +540,5 @@ export async function testConnection(force = false): Promise<void> {
 if (typeof window !== "undefined") {
   window.setTimeout(() => {
     void testConnection(false).catch(() => {});
-  }, 500);
+  }, 1500);
 }

@@ -25,6 +25,7 @@ import {
 import { toast } from "sonner";
 import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
   isDuelSoundMuted,
   playCorrectSfx,
@@ -153,10 +154,10 @@ function DuelAvatar({
   );
 }
 
-const DUEL_LOCKED = true;
-
 export function DuelArenaPage() {
-  if (DUEL_LOCKED) {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  if (!isDev) {
     return (
       <main className="mx-auto flex min-h-[82vh] max-w-md flex-col items-center justify-center px-5 py-10 text-center">
         <div className="surface w-full rounded-3xl border border-border/80 p-7 shadow-sm">

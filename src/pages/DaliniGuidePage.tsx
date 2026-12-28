@@ -47,6 +47,8 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
   DALINI_CATEGORIES,
   DALINI_FAQS,
@@ -58,6 +60,7 @@ import {
   type DaliniIconKey,
   type DaliniSectionGuide,
 } from "../lib/daliniGuideData";
+import { openNiChat } from "../lib/niCompanion";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 
@@ -168,6 +171,8 @@ function DaliniIcon({
 }
 
 export function DaliniGuidePage() {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const [activeTab, setActiveTab] = useState<GuideTab>("simple");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<DaliniCategoryId | "all">("all");
@@ -881,11 +886,16 @@ export function DaliniGuidePage() {
                   <button
                     type="button"
                     onClick={() => {
-                      toast.info("المحادثة مع نا وني ستتوفر قريباً");
+                      if (!isDev) {
+                        toast.info("المحادثة مع نا وني ستتوفر قريباً");
+                        return;
+                      }
+                      setActiveSectionId(null);
+                      openNiChat();
                     }}
                     className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-xl border border-border bg-secondary px-3 text-xs font-bold text-foreground transition hover:bg-secondary/80 whitespace-nowrap"
                   >
-                    Ni·NA (قريباً)
+                    {isDev ? "افتح Ni·NA" : "Ni·NA (قريباً)"}
                   </button>
                 )}
               </div>

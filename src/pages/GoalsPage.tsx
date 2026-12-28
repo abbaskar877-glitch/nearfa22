@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { Goals } from "../components/Goals";
 import { useAchievements } from "../lib/achievements";
 import { useAuth } from "../lib/auth";
+import { sanitizeUserFacingErrorAr } from "../lib/firebase";
 import { isDeveloperAdmin } from "../lib/communityStories";
 import {
   EVENT_REWARD_OPTIONS,
@@ -273,7 +274,7 @@ export function GoalsPage() {
         toast.warning(res.errorMessage || "تم الحفظ محلياً فقط.");
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر حفظ الإعدادات.");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذّر حفظ الإعدادات."));
     } finally {
       setSavingDev(false);
     }
@@ -287,7 +288,7 @@ export function GoalsPage() {
       await saveDailyMissionsConfig(user, def);
       toast.success("تمت استعادة الإعدادات الافتراضية");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر الاستعادة.");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذّر الاستعادة."));
     } finally {
       setSavingDev(false);
     }

@@ -234,10 +234,11 @@ export async function getVerifiedCallerAuthHeaders(
     }
   }
 
+  const prefersFirebaseUid = Boolean(preferredUid && !VALID_QUICK_ID_RE.test(preferredUid));
   const quickUid =
     (preferredUid && VALID_QUICK_ID_RE.test(preferredUid) ? preferredUid : null) ??
-    (user?.id && VALID_QUICK_ID_RE.test(user.id) ? user.id : null) ??
-    resolveCurrentQuickUid();
+    (!prefersFirebaseUid && user?.id && VALID_QUICK_ID_RE.test(user.id) ? user.id : null) ??
+    (!prefersFirebaseUid ? resolveCurrentQuickUid() : null);
 
   if (quickUid) {
     const token = await ensureQuickSessionToken({ uid: quickUid });

@@ -126,6 +126,9 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
         dismissedThisSessionRef.current.add(targetGiftId);
         dismissDeveloperGift(user.id, targetGiftId);
         setQueue((prev) => prev.filter((item) => item.giftId !== targetGiftId));
+      } else if (/صلاحيات|بطء الشبكة|تعذّر استلام الهدية|المزامنة|الجلسة/.test(msg)) {
+        dismissedThisSessionRef.current.add(targetGiftId);
+        setQueue((prev) => prev.filter((item) => item.giftId !== targetGiftId));
       }
       toast.error(msg);
     } finally {
@@ -250,6 +253,14 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
         >
           {claiming ? <LoaderCircle className="size-4 animate-spin" /> : <Gift className="size-4" />}
           <span>استلام الهدية</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleDismiss}
+          className="mt-2.5 inline-flex h-8 items-center justify-center px-3 text-xs font-bold text-[#755B4A] underline-offset-4 transition hover:text-[#3B2518] hover:underline"
+        >
+          تخطي الآن والدخول للتطبيق
         </button>
       </div>
     </div>

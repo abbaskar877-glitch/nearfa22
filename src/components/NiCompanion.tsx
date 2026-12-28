@@ -26,6 +26,7 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { NiBrain, type NiBrainSnapshot } from "../lib/niBrain";
 import {
   buildNiContext,
@@ -158,7 +159,6 @@ interface DustPuff {
 const NI_HOME_SIZE = 44;
 const NI_HOME_H = Math.round((NI_HOME_SIZE * 440) / 380); // ~51px
 const NI_FEET_OFFSET_Y = Math.round((NI_HOME_H * 400) / 440); // ~46px
-const NI_CHAT_COMING_SOON = true;
 
 const AI_MODES: Array<{
   id: NiAssistantMode;
@@ -236,7 +236,10 @@ const IDLE_STUDY_BANTER: Array<{ who: "ni" | "na"; mood: NiMood; text: string }>
 export function NiCompanion() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  const isDevRef = useRef(isDev);
+  isDevRef.current = isDev;
   const isHome = pathname === "/";
   const isDebug = useMemo(() => {
     const q = search || (typeof window !== "undefined" ? window.location.search : "");
@@ -482,7 +485,7 @@ export function NiCompanion() {
 
   useEffect(() => {
     return subscribeNiOpen((mode, persona) => {
-      if (NI_CHAT_COMING_SOON) {
+      if (!isDevRef.current) {
         toast.info("المحادثة مع نا وني ستتوفر قريباً");
         return;
       }
@@ -1871,7 +1874,7 @@ export function NiCompanion() {
   };
 
   const handleOpenPanel = (persona?: NiPersona) => {
-    if (NI_CHAT_COMING_SOON) {
+    if (!isDevRef.current) {
       toast.info("المحادثة مع نا وني ستتوفر قريباً");
       return;
     }

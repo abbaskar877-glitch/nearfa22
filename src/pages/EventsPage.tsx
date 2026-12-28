@@ -18,6 +18,7 @@ import { EventBannerFrame } from "../components/EventBannerArt";
 import { EventDetailView } from "../components/EventDetailView";
 import { useAchievements } from "../lib/achievements";
 import { useAuth } from "../lib/auth";
+import { sanitizeUserFacingErrorAr } from "../lib/firebase";
 import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import {
   APP_EVENTS_CHANGE_EVENT,
@@ -243,7 +244,7 @@ export function EventsPage() {
       setProgressMap((prev) => ({ ...prev, [ev.id]: next }));
       toast.success("تم تسجيل حضورك في الحدث!");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر تسجيل الحضور.");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذّر تسجيل الحضور."));
     } finally {
       setBusyId(null);
     }
@@ -264,7 +265,7 @@ export function EventsPage() {
         toast.success(`أحسنت! ${parts.join(" · ")}`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر استلام المكافأة.");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذّر استلام المكافأة."));
     } finally {
       setBusyId(null);
     }
@@ -284,7 +285,7 @@ export function EventsPage() {
         toast.success(`مبروك! استلمت: ${granted.labelAr || milestone.label}`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر استلام الجائزة.");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذّر استلام الجائزة."));
     } finally {
       setBusyId(null);
     }

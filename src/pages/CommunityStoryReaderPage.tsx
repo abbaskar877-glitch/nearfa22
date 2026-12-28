@@ -22,6 +22,7 @@ import { StoryActionBar } from "../components/StoryActionBar";
 import { estimateStoryMinutes, STORY_LEVEL_CODES, StoryCover } from "../components/StoryCover";
 import { Button } from "../components/ui/button";
 import { useAuth } from "../lib/auth";
+import { sanitizeUserFacingErrorAr } from "../lib/firebase";
 import {
   type CommunityStoryDetail,
   getCommunityStoryDetail,
@@ -524,7 +525,7 @@ export function CommunityStoryReaderPage() {
       toggleStoryLibraryFlag(storyLibraryMeta, "liked", res.liked);
       void queryClient.invalidateQueries({ queryKey: ["community-stories"] });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذر تسجيل الإعجاب");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذر تسجيل الإعجاب"));
     } finally {
       setLiking(false);
     }
@@ -540,7 +541,7 @@ export function CommunityStoryReaderPage() {
       setDeleteModalOpen(false);
       navigate("/stories?tab=community", { replace: true });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذر حذف القصة.");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذر حذف القصة."));
     } finally {
       setDeletingStory(false);
     }
@@ -566,7 +567,7 @@ export function CommunityStoryReaderPage() {
       setBanModalOpen(false);
       navigate("/stories?tab=community", { replace: true });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذر حظر الكاتب.");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذر حظر الكاتب."));
     } finally {
       setBanningAuthor(false);
     }
@@ -601,7 +602,7 @@ export function CommunityStoryReaderPage() {
       }
       setTranslations((prev) => ({ ...prev, [key]: payload.translation! }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذرت ترجمة الفقرة");
+      toast.error(sanitizeUserFacingErrorAr(err, "تعذرت ترجمة الفقرة"));
     } finally {
       setTranslatingKeys((prev) => ({ ...prev, [key]: false }));
     }

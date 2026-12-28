@@ -32,6 +32,7 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Suspense } from "react";
+import { sanitizeUserFacingErrorAr } from "../lib/firebase";
 import { lazyWithRetry } from "../lib/lazyRetry";
 
 const LazyWardrobeSheet = lazyWithRetry(() =>
@@ -1462,7 +1463,7 @@ function ProfileEditorModal({
                 toast.success("تم تحديث الملف الشخصي");
                 onClose();
               } catch (err) {
-                toast.error(err instanceof Error ? err.message : "تعذّر الحفظ");
+                toast.error(sanitizeUserFacingErrorAr(err, "تعذّر الحفظ"));
               } finally {
                 setBusy(false);
               }

@@ -2939,9 +2939,11 @@ function buildUnifiedUserDocPayload(
     // ignore storage errors
   }
 
+  const safeDailyGoal = Math.max(1, Math.min(180, Math.floor(Number(cleanSnap.dailyGoal) || 10)));
   const docData: Record<string, unknown> = {
     ...profileFields,
     ...cleanSnap,
+    dailyGoal: safeDailyGoal,
     userId: fbUid,
     version: SYNC_VERSION,
     xp: Math.max(0, Math.min(5_000_000, Math.floor(totalAccountXp))),
@@ -3207,6 +3209,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
     reason === "restore-code" ||
     reason === "restore-previous-db" ||
     reason === "import-json" ||
+    reason === "google-signin" ||
     reason === "google-upgrade" ||
     reason === "pin-signin" ||
     reason === "email-password" ||
@@ -3218,6 +3221,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
     reason === "profile-save" ||
     reason === "email-signup" ||
     reason === "email-password" ||
+    reason === "google-signin" ||
     reason === "quick-start" ||
     reason === "google-upgrade" ||
     reason === "before-signout" ||
@@ -3267,7 +3271,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         reason === "restore-code" ||
         reason === "restore-previous-db" ||
         reason === "import-json" ||
-        (reason === "auth-or-online" && !meta.remoteExistsByUid?.[fbUid]) ||
+        !meta.remoteExistsByUid?.[fbUid] ||
         (isDirty &&
           (reason === "visibility-hidden" ||
             reason === "pagehide" ||
@@ -3521,7 +3525,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         reason === "email-signup" ||
         reason === "google-upgrade" ||
         reason === "manual" ||
-        (reason === "auth-or-online" && !remoteUnifiedExists) ||
+        !remoteUnifiedExists ||
         reason === "before-signout" ||
         reason === "generate-code" ||
         reason === "restore-code" ||
