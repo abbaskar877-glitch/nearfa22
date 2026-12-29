@@ -55,7 +55,7 @@ import {
   getUnifiedSchoolGradeById,
   getUnifiedSchoolGradeResources,
 } from './server/arabCurriculaService.ts';
-import { buildExpandedSpecialtyBucket } from './server/specialtyExpansion.ts';
+import { buildExpandedSpecialtyBucket, getExpandedSpecialtyMetas } from './server/specialtyExpansion.ts';
 import {
   getSpeakingVideosCatalog,
   getSpeakingVideoById,
@@ -519,7 +519,12 @@ async function main() {
   // 8. Specialties metadata + gzipped per-specialty buckets (all 250 specialties, ~18x smaller)
   try {
     const specDir = path.join(DATA_DIR, 'specialties');
-    const allSpecs = readJsonCompressedStrict<MedicalSpecialtyMeta[]>(path.join(specDir, 'index.json'));
+    const baseSpecs = readJsonCompressedStrict<MedicalSpecialtyMeta[]>(path.join(specDir, 'index.json'));
+    const baseSpecIds = new Set(baseSpecs.map((s) => s.id));
+    const allSpecs = [
+      ...baseSpecs,
+      ...getExpandedSpecialtyMetas().filter((s) => !baseSpecIds.has(s.id)),
+    ];
     track(writeJson('specialties.json', allSpecs));
     for (const meta of allSpecs) {
       const diskBucket = readJsonCompressed<SpecialtyBucket>(path.join(specDir, `${meta.id}.json`));

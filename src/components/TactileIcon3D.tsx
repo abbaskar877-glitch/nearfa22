@@ -69,11 +69,41 @@ const DOMAIN_3D_STYLE: Record<
     rim: "rgba(251, 113, 133, 0.4)",
     fg: "#FFE4E6",
   },
+  sciences: {
+    bg: "linear-gradient(155deg, #252C63 0%, #161A3E 58%, #0C0F24 100%)",
+    lip: "#060714",
+    rim: "rgba(129, 140, 248, 0.42)",
+    fg: "#E0E7FF",
+  },
   science: {
     bg: "linear-gradient(155deg, #252C63 0%, #161A3E 58%, #0C0F24 100%)",
     lip: "#060714",
     rim: "rgba(129, 140, 248, 0.42)",
     fg: "#E0E7FF",
+  },
+  arts: {
+    bg: "linear-gradient(155deg, #6B2158 0%, #421235 58%, #25091E 100%)",
+    lip: "#140410",
+    rim: "rgba(244, 114, 182, 0.44)",
+    fg: "#FCE7F3",
+  },
+  hospitality: {
+    bg: "linear-gradient(155deg, #7C3612 0%, #4F210A 58%, #2B1105 100%)",
+    lip: "#170902",
+    rim: "rgba(251, 146, 60, 0.44)",
+    fg: "#FFEDD5",
+  },
+  humanities: {
+    bg: "linear-gradient(155deg, #432B70 0%, #291A47 58%, #160E28 100%)",
+    lip: "#0B0615",
+    rim: "rgba(192, 132, 252, 0.42)",
+    fg: "#F3E8FF",
+  },
+  trades: {
+    bg: "linear-gradient(155deg, #1E4D2B 0%, #122F1B 58%, #09190E 100%)",
+    lip: "#040D07",
+    rim: "rgba(74, 222, 128, 0.42)",
+    fg: "#DCFCE7",
   },
   default: {
     bg: "linear-gradient(155deg, #1D3557 0%, #112138 58%, #0A1322 100%)",

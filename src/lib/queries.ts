@@ -255,7 +255,17 @@ export const pathStageQuery = (lang: string, stage: number) => {
   });
 };
 
-export type SpecialtyDomain = "medical" | "engineering" | "tech" | "business" | "sciences";
+export type SpecialtyDomain =
+  | "medical"
+  | "engineering"
+  | "tech"
+  | "business"
+  | "sciences"
+  | "law"
+  | "arts"
+  | "hospitality"
+  | "humanities"
+  | "trades";
 
 export interface MedicalSpecialtyMeta {
   id: string;
@@ -295,7 +305,7 @@ function readCachedSpecialties(
 ): { data: MedicalSpecialtyMeta[]; updatedAt: number } | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(`lugha_spec_cache_v5_${lang}_${uiLang}_${domain}`);
+    const raw = window.localStorage.getItem(`lugha_spec_cache_v6_${lang}_${uiLang}_${domain}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { ts?: number; data?: MedicalSpecialtyMeta[] };
     if (!Array.isArray(parsed.data) || parsed.data.length === 0) return null;
@@ -316,7 +326,7 @@ function writeCachedSpecialties(
   if (typeof window === "undefined" || !Array.isArray(data) || data.length === 0) return;
   try {
     window.localStorage.setItem(
-      `lugha_spec_cache_v5_${lang}_${uiLang}_${domain}`,
+      `lugha_spec_cache_v6_${lang}_${uiLang}_${domain}`,
       JSON.stringify({ ts: Date.now(), data }),
     );
   } catch {

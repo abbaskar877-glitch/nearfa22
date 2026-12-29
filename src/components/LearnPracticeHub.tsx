@@ -339,7 +339,7 @@ export function LearnPracticeHub({
         id: "specialties",
         to: "/specialties",
         title: "التخصصات المهنية والأكاديمية",
-        sub: "أكثر من 250 تخصصاً طبياً وهندسياً ومهنياً",
+        sub: "300 تخصص متنوع: طب، هندسة، قانون، فنون، حرف ورياضة",
         icon: Stethoscope,
       },
       {

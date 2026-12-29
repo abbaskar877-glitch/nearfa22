@@ -292,7 +292,7 @@ import {
 import { getMovieClipById, getMoviesList, getMovieStreamUrlById } from "./server/moviesService.ts";
 import { attachDuelGameWebSocket, getDuelLobbyStats } from "./server/duelGameServer.ts";
 import { generatePlacementTest, type PlacementTestMode } from "./server/placementEngine.ts";
-import { buildExpandedSpecialtyBucket } from "./server/specialtyExpansion.ts";
+import { buildExpandedSpecialtyBucket, getExpandedSpecialtyMetas } from "./server/specialtyExpansion.ts";
 import { getLocalizedSpecialtyLab } from "./server/specialtyLabService.ts";
 import {
   checkinEventForUser,
@@ -503,7 +503,17 @@ interface MedicalTuple extends Array<string | number> {
   4: number;
 }
 
-type SpecialtyDomain = "medical" | "engineering" | "tech" | "business" | "sciences";
+type SpecialtyDomain =
+  | "medical"
+  | "engineering"
+  | "tech"
+  | "business"
+  | "sciences"
+  | "law"
+  | "arts"
+  | "hospitality"
+  | "humanities"
+  | "trades";
 
 interface MedicalSpecialtyMeta {
   id: string;
@@ -524,11 +534,16 @@ interface SpecialtyBucket {
 }
 
 const SPECIALTIES_DIR = path.join(__dirname, "data/specialties");
-const allSpecialties: MedicalSpecialtyMeta[] = readStartupJsonOrFallback<MedicalSpecialtyMeta[]>(
+const baseSpecialties: MedicalSpecialtyMeta[] = readStartupJsonOrFallback<MedicalSpecialtyMeta[]>(
   "specialties-index",
   path.join(SPECIALTIES_DIR, "index.json"),
   [],
 );
+const baseSpecialtyIds = new Set(baseSpecialties.map((s) => s.id));
+const allSpecialties: MedicalSpecialtyMeta[] = [
+  ...baseSpecialties,
+  ...getExpandedSpecialtyMetas().filter((s) => !baseSpecialtyIds.has(s.id)),
+];
 const specialtyById = new Map<string, MedicalSpecialtyMeta>(
   allSpecialties.map((s) => [s.id, s]),
 );

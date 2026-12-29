@@ -24,6 +24,11 @@ const DOMAIN_ORDER: Array<"all" | SpecialtyDomain> = [
   "tech",
   "business",
   "sciences",
+  "law",
+  "arts",
+  "hospitality",
+  "humanities",
+  "trades",
 ];
 
 function normalizeAr(text: string) {
@@ -56,6 +61,11 @@ export function MedicalHubPage() {
       tech: 0,
       business: 0,
       sciences: 0,
+      law: 0,
+      arts: 0,
+      hospitality: 0,
+      humanities: 0,
+      trades: 0,
     };
     for (const s of list) {
       const d = s.domain ?? "medical";
@@ -131,7 +141,7 @@ export function MedicalHubPage() {
         </div>
       </header>
 
-      {/* Domain Filter Tabs (All 250 across 5 domains) */}
+      {/* Domain Filter Tabs (All 300 across 10 diverse domains) */}
       <nav
         aria-label="تصنيف التخصصات"
         className="no-scrollbar mt-3.5 flex gap-1.5 overflow-x-auto pb-0.5"
@@ -206,7 +216,7 @@ export function MedicalHubPage() {
           aria-label="ابحث في التخصصات"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="ابحث باسم التخصص (طب، هندسة، برمجة، قانون، علوم…)"
+          placeholder="ابحث في 300 تخصص (طب، هندسة، قانون، فنون، طهي، حرف، رياضة…)"
           className="h-10 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
         />
       </label>

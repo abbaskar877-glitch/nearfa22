@@ -8,7 +8,17 @@ const TARGET_COUNT = 5000;
 
 export interface ExpandedSpecialtyMeta {
   id: string;
-  domain: "medical" | "engineering" | "tech" | "business" | "sciences";
+  domain:
+    | "medical"
+    | "engineering"
+    | "tech"
+    | "business"
+    | "sciences"
+    | "law"
+    | "arts"
+    | "hospitality"
+    | "humanities"
+    | "trades";
   nameAr: string;
   nameEn: string;
   taglineAr: string;
@@ -258,6 +268,10 @@ function getCatalogMap(): Map<string, ExpandedSpecialtyCatalogEntry> {
   }
   catalogByIdCache = new Map(list.map((entry) => [entry.meta.id, entry]));
   return catalogByIdCache;
+}
+
+export function getExpandedSpecialtyMetas(): ExpandedSpecialtyMeta[] {
+  return Array.from(getCatalogMap().values()).map((entry) => entry.meta);
 }
 
 export function buildExpandedSpecialtyBucket(id: string): ExpandedSpecialtyBucket | null {

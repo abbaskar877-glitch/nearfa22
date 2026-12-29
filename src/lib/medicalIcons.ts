@@ -122,30 +122,98 @@ export const DOMAIN_LABELS_AR: Record<SpecialtyDomain, string> = {
   tech: "تقني",
   business: "أعمال",
   sciences: "علوم",
+  law: "قانون",
+  arts: "فنون وإعلام",
+  hospitality: "ضيافة وطهي",
+  humanities: "إنسانيات ولغات",
+  trades: "حِرف ومهن",
 };
 
 const DOMAIN_LABELS_BY_UI: Record<string, Record<SpecialtyDomain, string>> = {
-  en: { medical: "Medical", engineering: "Engineering", tech: "Tech", business: "Business", sciences: "Sciences" },
-  de: { medical: "Medizin", engineering: "Ingenieurwesen", tech: "Technik", business: "Wirtschaft", sciences: "Wissenschaft" },
-  ja: { medical: "医学", engineering: "工学", tech: "IT・技術", business: "ビジネス", sciences: "科学" },
-  ko: { medical: "의학", engineering: "공학", tech: "기술", business: "비즈니스", sciences: "과학" },
-  fr: { medical: "Médical", engineering: "Ingénierie", tech: "Tech", business: "Affaires", sciences: "Sciences" },
-  es: { medical: "Medicina", engineering: "Ingeniería", tech: "Tecnología", business: "Negocios", sciences: "Ciencias" },
-  zh: { medical: "医学", engineering: "工程", tech: "技术", business: "商业", sciences: "科学" },
-  "zh-tw": { medical: "醫學", engineering: "工程", tech: "技術", business: "商業", sciences: "科學" },
-  tr: { medical: "Tıp", engineering: "Mühendislik", tech: "Teknoloji", business: "İşletme", sciences: "Bilimler" },
-  ru: { medical: "Медицина", engineering: "Инженерия", tech: "Технологии", business: "Бизнес", sciences: "Науки" },
-  uk: { medical: "Медицина", engineering: "Інженерія", tech: "Технології", business: "Бізнес", sciences: "Науки" },
-  fa: { medical: "پزشکی", engineering: "مهندسی", tech: "فناوری", business: "کسب‌وکار", sciences: "علوم" },
-  ur: { medical: "طب", engineering: "انجینئرنگ", tech: "ٹیکنالوجی", business: "کاروبار", sciences: "سائنس" },
-  ckb: { medical: "پزیشکی", engineering: "ئەندازیاری", tech: "تەکنەلۆژیا", business: "بازرگانی", sciences: "زانست" },
-  hi: { medical: "चिकित्सा", engineering: "इंजीनियरिंग", tech: "प्रौद्योगिकी", business: "व्यवसाय", sciences: "विज्ञान" },
-  id: { medical: "Kedokteran", engineering: "Teknik", tech: "Teknologi", business: "Bisnis", sciences: "Sains" },
-  it: { medical: "Medicina", engineering: "Ingegneria", tech: "Tecnologia", business: "Business", sciences: "Scienze" },
-  pt: { medical: "Medicina", engineering: "Engenharia", tech: "Tecnologia", business: "Negócios", sciences: "Ciências" },
-  nl: { medical: "Medisch", engineering: "Techniek", tech: "Technologie", business: "Zakelijk", sciences: "Wetenschap" },
-  pl: { medical: "Medycyna", engineering: "Inżynieria", tech: "Technologia", business: "Biznes", sciences: "Nauki" },
-  sv: { medical: "Medicin", engineering: "Teknik", tech: "Tech", business: "Affärer", sciences: "Vetenskap" },
+  en: {
+    medical: "Medical", engineering: "Engineering", tech: "Tech", business: "Business", sciences: "Sciences",
+    law: "Law", arts: "Arts & Media", hospitality: "Hospitality", humanities: "Humanities", trades: "Trades & Sports",
+  },
+  de: {
+    medical: "Medizin", engineering: "Ingenieurwesen", tech: "Technik", business: "Wirtschaft", sciences: "Wissenschaft",
+    law: "Recht", arts: "Kunst & Medien", hospitality: "Gastgewerbe", humanities: "Geisteswiss.", trades: "Handwerk",
+  },
+  ja: {
+    medical: "医学", engineering: "工学", tech: "IT・技術", business: "ビジネス", sciences: "科学",
+    law: "法律", arts: "芸術・メディア", hospitality: "観光・料理", humanities: "人文・教育", trades: "実技・スポーツ",
+  },
+  ko: {
+    medical: "의학", engineering: "공학", tech: "기술", business: "비즈니스", sciences: "과학",
+    law: "법률", arts: "예술·미디어", hospitality: "관광·요리", humanities: "인문·교육", trades: "기술·스포츠",
+  },
+  fr: {
+    medical: "Médical", engineering: "Ingénierie", tech: "Tech", business: "Affaires", sciences: "Sciences",
+    law: "Droit", arts: "Arts & Médias", hospitality: "Hôtellerie", humanities: "Lettres", trades: "Métiers",
+  },
+  es: {
+    medical: "Medicina", engineering: "Ingeniería", tech: "Tecnología", business: "Negocios", sciences: "Ciencias",
+    law: "Derecho", arts: "Arte y Medios", hospitality: "Turismo", humanities: "Humanidades", trades: "Oficios",
+  },
+  zh: {
+    medical: "医学", engineering: "工程", tech: "技术", business: "商业", sciences: "科学",
+    law: "法律", arts: "艺术传媒", hospitality: "酒店餐饮", humanities: "人文教育", trades: "技艺体育",
+  },
+  "zh-tw": {
+    medical: "醫學", engineering: "工程", tech: "技術", business: "商業", sciences: "科學",
+    law: "法律", arts: "藝術傳媒", hospitality: "飯店餐飲", humanities: "人文教育", trades: "技藝體育",
+  },
+  tr: {
+    medical: "Tıp", engineering: "Mühendislik", tech: "Teknoloji", business: "İşletme", sciences: "Bilimler",
+    law: "Hukuk", arts: "Sanat & Medya", hospitality: "Turizm", humanities: "Beşeri", trades: "Meslekler",
+  },
+  ru: {
+    medical: "Медицина", engineering: "Инженерия", tech: "Технологии", business: "Бизнес", sciences: "Науки",
+    law: "Право", arts: "Искусство", hospitality: "Гостеприимство", humanities: "Гуманит.", trades: "Ремёсла",
+  },
+  uk: {
+    medical: "Медицина", engineering: "Інженерія", tech: "Технології", business: "Бізнес", sciences: "Науки",
+    law: "Право", arts: "Мистецтво", hospitality: "Гостинність", humanities: "Гуманіт.", trades: "Ремесла",
+  },
+  fa: {
+    medical: "پزشکی", engineering: "مهندسی", tech: "فناوری", business: "کسب‌وکار", sciences: "علوم",
+    law: "حقوق", arts: "هنر و رسانه", hospitality: "گردشگری", humanities: "علوم انسانی", trades: "حرفه‌ها",
+  },
+  ur: {
+    medical: "طب", engineering: "انجینئرنگ", tech: "ٹیکنالوجی", business: "کاروبار", sciences: "سائنس",
+    law: "قانون", arts: "فنون و میڈیا", hospitality: "مہمان نوازی", humanities: "انسانی علوم", trades: "ہنر و پیشے",
+  },
+  ckb: {
+    medical: "پزیشکی", engineering: "ئەندازیاری", tech: "تەکنەلۆژیا", business: "بازرگانی", sciences: "زانست",
+    law: "یاسا", arts: "هونەر و میدیا", hospitality: "گەشتیاری", humanities: "مرۆڤایەتی", trades: "پیشەکان",
+  },
+  hi: {
+    medical: "चिकित्सा", engineering: "इंजीनियरिंग", tech: "प्रौद्योगिकी", business: "व्यवसाय", sciences: "विज्ञान",
+    law: "कानून", arts: "कला व मीडिया", hospitality: "आतिथ्य", humanities: "मानविकी", trades: "कौशल व खेल",
+  },
+  id: {
+    medical: "Kedokteran", engineering: "Teknik", tech: "Teknologi", business: "Bisnis", sciences: "Sains",
+    law: "Hukum", arts: "Seni & Media", hospitality: "Perhotelan", humanities: "Humaniora", trades: "Keahlian",
+  },
+  it: {
+    medical: "Medicina", engineering: "Ingegneria", tech: "Tecnologia", business: "Business", sciences: "Scienze",
+    law: "Diritto", arts: "Arti e Media", hospitality: "Ospitalità", humanities: "Umanistica", trades: "Mestieri",
+  },
+  pt: {
+    medical: "Medicina", engineering: "Engenharia", tech: "Tecnologia", business: "Negócios", sciences: "Ciências",
+    law: "Direito", arts: "Artes e Mídia", hospitality: "Hotelaria", humanities: "Humanas", trades: "Ofícios",
+  },
+  nl: {
+    medical: "Medisch", engineering: "Techniek", tech: "Technologie", business: "Zakelijk", sciences: "Wetenschap",
+    law: "Recht", arts: "Kunst & Media", hospitality: "Horeca", humanities: "Geesteswet.", trades: "Ambachten",
+  },
+  pl: {
+    medical: "Medycyna", engineering: "Inżynieria", tech: "Technologia", business: "Biznes", sciences: "Nauki",
+    law: "Prawo", arts: "Sztuka i Media", hospitality: "Turystyka", humanities: "Humanist.", trades: "Rzemiosło",
+  },
+  sv: {
+    medical: "Medicin", engineering: "Teknik", tech: "Tech", business: "Affärer", sciences: "Vetenskap",
+    law: "Juridik", arts: "Konst & Media", hospitality: "Turism", humanities: "Humaniora", trades: "Yrken",
+  },
 };
 
 export function getLocalizedDomainLabel(domain: SpecialtyDomain, uiLang = "ar"): string {
@@ -442,6 +510,47 @@ export const MEDICAL_ICONS: Record<string, LucideIcon> = {
   "music-audio-production": Mic,
   "filmmaking-scriptwriting": Film,
   "early-childhood-montessori": Sprout,
+  // 40 Diverse expansion specialties
+  "constitutional-law-rights": Landmark,
+  "criminal-justice-forensics": ShieldAlert,
+  "family-personal-status-law": Users,
+  "intellectual-property-patents": Award,
+  "international-arbitration-adr": Handshake,
+  "maritime-admiralty-law": Anchor,
+  "human-rights-advocacy": HeartHandshake,
+  "public-policy-governance": ScrollText,
+  "theater-acting-stagecraft": Sparkles,
+  "calligraphy-arabic-typography": Paintbrush,
+  "ceramics-sculpture-crafts": Box,
+  "jewelry-goldsmithing-design": Sparkles,
+  "tv-radio-broadcasting": Radio,
+  "book-publishing-editing": BookOpen,
+  "museum-curation-heritage": Library,
+  "animation-2d-3d-motion": Film,
+  "special-education-inclusion": HeartHandshake,
+  "academic-career-counseling": Compass,
+  "anthropology-cultural-studies": Globe,
+  "comparative-literature-criticism": ScrollText,
+  "creative-writing-storytelling": BookOpen,
+  "sign-language-interpreting": Languages,
+  "simultaneous-interpretation": Mic,
+  "ngo-humanitarian-relief": Heart,
+  "patisserie-pastry-baking": ChefHat,
+  "eco-tourism-tour-guiding": Mountain,
+  "cruise-yacht-hospitality": Anchor,
+  "airline-catering-safety": Plane,
+  "tea-herbal-apothecary": Leaf,
+  "wedding-luxury-events": Calendar,
+  "automotive-diagnostics-repair": Car,
+  "residential-electrical-wiring": Zap,
+  "plumbing-sanitary-systems": Droplets,
+  "carpentry-woodworking-crafts": Hammer,
+  "landscaping-garden-design": Sprout,
+  "beekeeping-apiary-honey": Sun,
+  "aquaculture-fish-farming": Waves,
+  "equestrian-horse-training": Award,
+  "personal-fitness-coaching": Dumbbell,
+  "football-soccer-coaching": Activity,
 };
 
 export interface SpecialtyPalette {
@@ -474,6 +583,11 @@ export const DOMAIN_PALETTES: Record<SpecialtyDomain, SpecialtyPalette> = {
   tech: PALETTES.indigo,
   business: PALETTES.amber,
   sciences: PALETTES.teal,
+  law: PALETTES.ruby,
+  arts: PALETTES.magenta,
+  hospitality: PALETTES.orange,
+  humanities: PALETTES.violet,
+  trades: PALETTES.forest,
 };
 
 const SPECIALTY_PALETTE_KEYS: Record<string, keyof typeof PALETTES> = {

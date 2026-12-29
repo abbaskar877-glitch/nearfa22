@@ -37,6 +37,11 @@ const DOMAIN_FILTERS: DomainFilter[] = [
   "tech",
   "business",
   "sciences",
+  "law",
+  "arts",
+  "hospitality",
+  "humanities",
+  "trades",
 ];
 
 function normalizeAr(s: string): string {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Flame } from "lucide-react";
 import { Link } from "react-router-dom";
+import iconArabCurriculaImg from "../assets/images/icon3d_arab_curricula_1798559805936.jpg";
 import iconBuilderImg from "../assets/images/icon3d_builder_1798469714465.jpg";
 import iconConfusablesImg from "../assets/images/icon3d_confusables_v2_1798531342554.jpg";
 import iconDictationImg from "../assets/images/icon3d_dictation_1798469762706.jpg";
@@ -562,6 +563,77 @@ export function VocabSentencesHubPage() {
             </p>
           </Link>
         </div>
+      </section>
+
+      {/* Section: المناهج الدراسية العربية (3D Card at bottom of Vocab & Sentences Hub) */}
+      <section aria-label="المناهج الدراسية العربية" className="mt-5 pb-6">
+        <div className="mb-3 flex items-baseline justify-between gap-2 px-0.5">
+          <h2 className="text-[19px] font-extrabold text-[#2F1B0E]">
+            المناهج الدراسية العربية
+          </h2>
+          <span className="text-[11.5px] font-bold text-[#8A5A2B]">
+            22 دولة · كاملة
+          </span>
+        </div>
+
+        <Link
+          to="/school"
+          onMouseEnter={() => prefetchRoute("/school")}
+          onTouchStart={() => prefetchRoute("/school")}
+          className="group relative flex flex-col gap-3 overflow-hidden rounded-[26px] border border-[#D4B07A]/90 bg-[linear-gradient(180deg,#FFFDF7_0%,#F3E4C6_55%,#EBD4A8_100%)] p-4 text-[#3A2213] shadow-[0_7px_0_#C9A66E,0_20px_32px_-16px_rgba(59,37,24,0.42),inset_0_1.5px_0_rgba(255,255,255,0.96)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#C29552] active:translate-y-[4px] active:shadow-[0_3px_0_#C9A66E]"
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-10 -start-10 size-36 rounded-full bg-[radial-gradient(circle,rgba(255,255,255,0.68)_0%,rgba(255,255,255,0)_72%)]"
+          />
+
+          <div className="relative z-10 flex items-center gap-3.5">
+            <span className="size-[72px] shrink-0 overflow-hidden rounded-[20px] border-2 border-white/90 bg-[#F5EBDC] shadow-[0_5px_0_#CFAF7E,0_14px_24px_-10px_rgba(62,38,18,0.4),inset_0_1px_0_rgba(255,255,255,0.95)] transition-transform duration-200 group-hover:scale-105">
+              <img
+                src={iconArabCurriculaImg}
+                alt="المناهج الدراسية العربية"
+                className="size-full object-cover"
+              />
+            </span>
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <h3 className="text-[16px] font-extrabold leading-snug text-[#2F1B0E]">
+                مناهج 22 دولة عربية كاملة
+              </h3>
+              <p className="text-[11.5px] font-semibold leading-relaxed text-[#65442D]">
+                العراق، السعودية، مصر، الأردن، الإمارات وبقية الدول العربية — من الابتدائي حتى السادس الإعدادي والوزاري وموسوعة القواعد
+              </p>
+            </div>
+          </div>
+
+          <div className="relative z-10 grid grid-cols-3 gap-2">
+            <div className="rounded-[14px] border border-[#D8BE95]/85 bg-white/75 px-2.5 py-2 text-center shadow-[0_2px_0_#DCC39A,inset_0_1px_0_#FFFFFF]">
+              <p className="font-display text-[13px] font-extrabold text-[#3A2213] tabular-nums">
+                22
+              </p>
+              <p className="text-[10px] font-bold text-[#7A5638]">دولة عربية</p>
+            </div>
+            <div className="rounded-[14px] border border-[#D8BE95]/85 bg-white/75 px-2.5 py-2 text-center shadow-[0_2px_0_#DCC39A,inset_0_1px_0_#FFFFFF]">
+              <p className="font-display text-[13px] font-extrabold text-[#3A2213] tabular-nums">
+                13
+              </p>
+              <p className="text-[10px] font-bold text-[#7A5638]">صفاً وقواعد</p>
+            </div>
+            <div className="rounded-[14px] border border-[#D8BE95]/85 bg-white/75 px-2.5 py-2 text-center shadow-[0_2px_0_#DCC39A,inset_0_1px_0_#FFFFFF]">
+              <p className="font-display text-[13px] font-extrabold text-[#3A2213] tabular-nums">
+                +5K
+              </p>
+              <p className="text-[10px] font-bold text-[#7A5638]">سؤال وملزمة</p>
+            </div>
+          </div>
+
+          <div className="relative z-10 flex items-center justify-between gap-2 rounded-[16px] border border-[#4E311D]/25 bg-[linear-gradient(180deg,#5A3822_0%,#3C2314_100%)] px-4 py-2.5 text-[#FFF8EA] shadow-[0_4px_0_#24140A,inset_0_1px_0_rgba(255,235,205,0.28)]">
+            <span className="text-[12.5px] font-extrabold">
+              تصفّح المناهج والإنشاءات والقطع والنشاط
+            </span>
+            <ArrowLeft className="size-4 shrink-0 transition-transform duration-150 group-hover:-translate-x-1" />
+          </div>
+        </Link>
       </section>
     </main>
   );

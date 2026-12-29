@@ -4562,12 +4562,23 @@ function SpecialtiesShowcase({
   const { data } = useQuery(medicalSpecialtiesQuery("all", lang, uiLang));
   const specialties = data?.length ? data : DEFAULT_MEDICAL_SPECIALTIES;
   const featuredSpecialties = useMemo(() => {
-    const domains = ["medical", "engineering", "tech", "business", "sciences"] as const;
+    const domains = [
+      "medical",
+      "engineering",
+      "tech",
+      "business",
+      "sciences",
+      "law",
+      "arts",
+      "hospitality",
+      "humanities",
+      "trades",
+    ] as const;
     const picked: typeof specialties = [];
     for (const dom of domains) {
-      picked.push(...specialties.filter((s) => (s.domain ?? "medical") === dom).slice(0, 3));
+      picked.push(...specialties.filter((s) => (s.domain ?? "medical") === dom).slice(0, 2));
     }
-    return picked.length > 0 ? picked : specialties.slice(0, 15);
+    return picked.length > 0 ? picked : specialties.slice(0, 20);
   }, [specialties]);
 
   return (
