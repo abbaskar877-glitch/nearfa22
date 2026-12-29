@@ -3971,20 +3971,7 @@ async function startServer() {
     const pageSize = Math.min(40, Math.max(6, Number(req.query.pageSize ?? 16) || 16));
     res.setHeader("Vary", "X-UI-Lang");
 
-    if (lang !== "en" && lang !== "en-gb") {
-      if (!hasForeignCartoonsForLang(lang)) {
-        res.json({
-          items: [],
-          total: 0,
-          totalEpisodes: 0,
-          totalClips: 0,
-          page: 0,
-          pageSize,
-          series: [],
-          levelCounts: [0, 0, 0, 0],
-        });
-        return;
-      }
+    if (lang !== "en" && lang !== "en-gb" && hasForeignCartoonsForLang(lang)) {
       const foreignList = await getForeignCartoonsList(lang, {
         series,
         level: Number.isFinite(level) ? level : -1,
@@ -4101,11 +4088,7 @@ async function startServer() {
     };
     res.setHeader("Vary", "X-UI-Lang");
 
-    if (lang !== "en" && lang !== "en-gb") {
-      if (!hasForeignCartoonsForLang(lang)) {
-        res.status(404).json({ error: "المقاطع الكرتونية غير متوفرة لهذه اللغة حالياً" });
-        return;
-      }
+    if (lang !== "en" && lang !== "en-gb" && hasForeignCartoonsForLang(lang)) {
       const foreignEp = await getForeignCartoonEpisodeById(lang, req.params.id);
       if (!foreignEp) {
         res.status(404).json({ error: "المقطع الكرتوني غير موجود" });

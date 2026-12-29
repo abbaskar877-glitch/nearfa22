@@ -2379,10 +2379,35 @@ const INTERNATIONAL_LOANWORDS = new Set([
 
 const ROMANCE_LANGS = new Set(["fr", "es", "pt", "it", "ro"]);
 
+const VALID_2_LETTER_EN_SRC = new Set([
+  "of", "to", "in", "is", "on", "by", "it", "me", "or", "be", "at", "as",
+  "we", "he", "my", "no", "up", "oh", "an", "us", "go", "do", "if", "so",
+  "am", "ok", "hi", "ah", "ox", "tv", "vs", "ad", "ex",
+]);
+
+const SINGLE_CHAR_OK_LANGS = new Set(["zh", "yue", "ja", "ko"]);
+
+function normalizeDictDedupKey(lang: SupportedForeignLang, raw: string): string {
+  let s = raw.trim().toLowerCase();
+  if (!SINGLE_CHAR_OK_LANGS.has(lang)) {
+    // Strip Unicode combining marks (accents/diacritics) and Arabic harakat/tatweel
+    s = s
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "");
+    // Strip common leading infinitive/article wrappers when checking collisions
+    s = s.replace(/^(to|the|an|el|la|los|las|le|les|un|une|der|die|das|ein|eine)\s+/i, "");
+  }
+  return s.replace(/[\s\-_'’`.,;:!?()[\]{}«»"“”/\\]+/g, "");
+}
+
 export function isCleanEnglishSourceWord(w: WordTuple): boolean {
   const src = String(w[0] ?? "").trim();
   const ar = String(w[2] ?? "").trim();
-  if (!/^[a-z][a-z'-]{1,28}$/.test(src)) return false;
+  if (src.length < 2 || src.length > 28) return false;
+  if (src.length === 2 && !VALID_2_LETTER_EN_SRC.has(src.toLowerCase())) return false;
+  if (!/^[a-zA-Z]+(?:[-'][a-zA-Z]+)?$/.test(src)) return false;
+  if (!/[aeiouyAEIOUY]/.test(src)) return false;
+  if (/^([a-z])\1+$/i.test(src)) return false;
   if (!ar || ar.length < 2) return false;
   return true;
 }
@@ -2394,9 +2419,13 @@ export function isValidTranslatedDictWord(
 ): boolean {
   const clean = target.trim();
   if (!clean || clean.length > 48) return false;
+  if (!SINGLE_CHAR_OK_LANGS.has(lang) && clean.replace(/[\s\-_'’`.,;:!?()]/g, "").length < 2) {
+    return false;
+  }
   if (!/\p{L}/u.test(clean)) return false;
-  if (/[~_{}[\]<>0-9]|99099|\[BLANK\]|http/i.test(clean)) return false;
-  if (clean.split(/\s+/).length > 5) return false;
+  if (/[~_{}[\]<>0-9&#@%^*=+|\\]|99099|\[BLANK\]|http|www\./i.test(clean)) return false;
+  if (clean.split(/\s+/).length > 4) return false;
+  if (/^([a-zA-Z])\1+$/.test(clean)) return false;
 
   const isNonLatin =
     lang === "ko" ||
@@ -2583,7 +2612,15 @@ export async function getLocalizedWords(
   if (inflight) return inflight;
 
   const job = (async () => {
-    const cleanPool = rawWords.filter(isCleanEnglishSourceWord);
+    const seenSrcKeys = new Set<string>();
+    const cleanPool: WordTuple[] = [];
+    for (const w of rawWords) {
+      if (!isCleanEnglishSourceWord(w)) continue;
+      const sk = String(w[0]).trim().toLowerCase();
+      if (seenSrcKeys.has(sk)) continue;
+      seenSrcKeys.add(sk);
+      cleanPool.push(w);
+    }
     const seenTargets = new Set<string>();
     const out: WordTuple[] = [];
 
@@ -2638,8 +2675,8 @@ export async function getLocalizedWords(
         const ov = overrideMap.get(i);
         if (ov) {
           const target = ov.target.trim();
-          const key = target.toLowerCase();
-          if (target && !seenTargets.has(key)) {
+          const key = normalizeDictDedupKey(lang, target);
+          if (target && key && !seenTargets.has(key) && (SINGLE_CHAR_OK_LANGS.has(lang) || target.length >= 2)) {
             seenTargets.add(key);
             const pron =
               lang === "ja"
@@ -2652,8 +2689,8 @@ export async function getLocalizedWords(
 
         const target = (translatedResults[i] || "").trim();
         if (!isValidTranslatedDictWord(lang, src, target)) continue;
-        const key = target.toLowerCase();
-        if (seenTargets.has(key)) continue;
+        const key = normalizeDictDedupKey(lang, target);
+        if (!key || seenTargets.has(key)) continue;
         seenTargets.add(key);
         const pron = formatPhonetic(lang, target, "");
         out.push([target, pron || target, String(w[2]), lvl] as WordTuple);
@@ -3014,7 +3051,7 @@ async function ensureStoryTitlesMap(
     const translated = await translateUniqueStrings(
       missing.map((m) => m.title),
       lang,
-      { chunkSize: 25, concurrency: 4 },
+      { chunkSize: 60, concurrency: 6 },
     );
     let dirty = false;
     for (const m of missing) {

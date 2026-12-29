@@ -3255,16 +3255,20 @@ export async function resolveStaticApiFallback(
       try {
         data = await loadGzJson(nativeFetch, relFile);
       } catch {
-        return jsonResponse({
-          items: [],
-          total: 0,
-          totalEpisodes: 0,
-          totalClips: 0,
-          page: 0,
-          pageSize: Math.min(40, Math.max(6, Number(q.get('pageSize') ?? 16) || 16)),
-          series: [],
-          levelCounts: [0, 0, 0, 0],
-        });
+        try {
+          data = await loadGzJson(nativeFetch, 'real-cartoons.gzbin');
+        } catch {
+          return jsonResponse({
+            items: [],
+            total: 0,
+            totalEpisodes: 0,
+            totalClips: 0,
+            page: 0,
+            pageSize: Math.min(40, Math.max(6, Number(q.get('pageSize') ?? 16) || 16)),
+            series: [],
+            levelCounts: [0, 0, 0, 0],
+          });
+        }
       }
       const series = (q.get('series') ?? 'all').trim();
       const level = Number(q.get('level') ?? -1);
@@ -3321,7 +3325,11 @@ export async function resolveStaticApiFallback(
       try {
         data = await loadGzJson(nativeFetch, relFile);
       } catch {
-        return jsonResponse({ error: 'المقطع غير متوفر لهذه اللغة حالياً' }, 404);
+        try {
+          data = await loadGzJson(nativeFetch, 'real-cartoons.gzbin');
+        } catch {
+          return jsonResponse({ error: 'المقطع غير متوفر لهذه اللغة حالياً' }, 404);
+        }
       }
       const idx = data.episodes.findIndex((e) => e.id === id);
       if (idx < 0) return jsonResponse({ error: 'المقطع غير موجود' }, 404);
