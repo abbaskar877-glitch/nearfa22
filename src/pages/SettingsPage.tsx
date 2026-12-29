@@ -21,6 +21,7 @@ import {
   Layers,
   Link2,
   LoaderCircle,
+  Lock,
   LogOut,
   MapPin,
   MessageCircle,
@@ -561,7 +562,7 @@ export function SettingsPage() {
           value="المظهر، القبعات، الهدايا"
           onClick={() => setWardrobeOpen(true)}
         />
-        <ThemeAppearanceCard />
+        <ThemeAppearanceCard isDev={isPrimaryDev} />
         <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
           <div className="flex min-w-0 items-center gap-2.5">
             <IconBox>
@@ -570,7 +571,7 @@ export function SettingsPage() {
             <div className="min-w-0">
               <span className="block truncate text-[13px] font-medium">الوضع الليلي الأسود (OLED)</span>
               <span className="block truncate text-[10.5px] text-muted-foreground">
-                {oledDark ? "أسود ليلي مريح للعين مفعّل" : "خلفية فاتحة أو ملوّنة حسب اختيارك"}
+                {oledDark ? "أسود ليلي مريح للعين مفعّل" : "الوضع الأبيض الفاتح مفعّل"}
               </span>
             </div>
           </div>
@@ -601,30 +602,46 @@ export function SettingsPage() {
         <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
           <div className="flex min-w-0 items-center gap-2.5">
             <IconBox>
-              <Layers className={prefs.glassMode ? "text-primary" : undefined} />
+              <Layers className={isPrimaryDev && prefs.glassMode ? "text-primary" : undefined} />
             </IconBox>
             <div className="min-w-0">
-              <span className="block truncate text-[13px] font-medium">وضع الخلفيات الزجاجية</span>
+              <div className="flex items-center gap-1.5">
+                <span className="block truncate text-[13px] font-medium">وضع الخلفيات الزجاجية</span>
+                {!isPrimaryDev && <Lock className="size-3 shrink-0 text-muted-foreground" />}
+              </div>
               <span className="block truncate text-[10.5px] text-muted-foreground">
-                {prefs.glassMode
-                  ? "مفعّل · بطاقات ومسارات وقوائم زجاجية بلورية تُظهر ما خلفها"
-                  : "اختياري · تحويل البطاقات والمسارات والشاشات لزجاج بلوري"}
+                {!isPrimaryDev
+                  ? "مقفل حالياً للمستخدمين"
+                  : prefs.glassMode
+                    ? "مفعّل · بطاقات ومسارات وقوائم زجاجية بلورية تُظهر ما خلفها"
+                    : "اختياري · تحويل البطاقات والمسارات والشاشات لزجاج بلوري"}
               </span>
             </div>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={prefs.glassMode}
+            aria-checked={isPrimaryDev ? prefs.glassMode : false}
+            aria-disabled={!isPrimaryDev}
             aria-label="تبديل وضع الخلفيات الزجاجية"
-            onClick={() => updatePrefs({ glassMode: !prefs.glassMode })}
-            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-              prefs.glassMode ? "bg-primary" : "bg-muted-foreground/25"
+            onClick={() => {
+              if (!isPrimaryDev) {
+                toast.info("وضع الخلفيات الزجاجية مقفل حالياً");
+                return;
+              }
+              updatePrefs({ glassMode: !prefs.glassMode });
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+              !isPrimaryDev
+                ? "cursor-not-allowed bg-muted-foreground/20 opacity-55"
+                : prefs.glassMode
+                  ? "cursor-pointer bg-primary"
+                  : "cursor-pointer bg-muted-foreground/25"
             }`}
           >
             <span
               className={`inline-block size-5 transform rounded-full bg-background shadow transition-transform ${
-                prefs.glassMode ? "-translate-x-5" : "-translate-x-0.5"
+                isPrimaryDev && prefs.glassMode ? "-translate-x-5" : "-translate-x-0.5"
               }`}
             />
           </button>

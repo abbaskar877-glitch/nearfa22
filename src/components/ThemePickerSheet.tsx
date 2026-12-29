@@ -1,10 +1,14 @@
 import { useRef, useState } from "react";
-import { ArrowLeftRight, Check, Palette, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeftRight, Check, Lock, Palette, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { getFlippedThemePair, THEMES, useTheme, type ThemeOption } from "../lib/themes";
 import { cn } from "../lib/utils";
 
 type FilterTab = "all" | "new" | "light" | "dark" | "custom";
+
+const USER_ALLOWED_LEGACY_THEMES = new Set(["blobs-ink", "white", "obsidian", "night"]);
 
 export function ThemePickerSheet({
   open,
@@ -13,8 +17,10 @@ export function ThemePickerSheet({
   open: boolean;
   onClose: () => void;
 }) {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const [theme, setTheme, customColors, setCustomColors] = useTheme();
-  const [tab, setTab] = useState<FilterTab>(theme === "custom" ? "custom" : "all");
+  const [tab, setTab] = useState<FilterTab>(isDev && theme === "custom" ? "custom" : "all");
   const lastTapRef = useRef<{ id: string; at: number } | null>(null);
 
   const flipPair = (opt?: ThemeOption) => {
@@ -38,7 +44,7 @@ export function ThemePickerSheet({
     { id: "new", label: `المختارة (${featuredCount})` },
     { id: "light", label: "فاتح" },
     { id: "dark", label: "داكن" },
-    { id: "custom", label: "لون مخصص" },
+    ...(isDev ? [{ id: "custom" as const, label: "لون مخصص" }] : []),
   ];
 
   return (
@@ -195,28 +201,38 @@ export function ThemePickerSheet({
             </div>
             <ul className="grid grid-cols-2 gap-3 px-5 pb-8 pt-1">
               {filteredThemes.map((opt) => {
+                const isUnlocked = isDev || USER_ALLOWED_LEGACY_THEMES.has(opt.id);
                 const active = theme === opt.id;
                 return (
                   <li key={opt.id}>
                     <button
                       type="button"
                       aria-pressed={active}
+                      aria-disabled={!isUnlocked}
                       onClick={() => {
-                        const now = Date.now();
-                        const prev = lastTapRef.current;
-                        if (prev && prev.id === opt.id && now - prev.at < 380) {
-                          lastTapRef.current = null;
-                          flipPair(opt);
+                        if (!isUnlocked) {
+                          toast.info("هذا اللون مقفل حالياً — المتاح الأبيض والأسود فقط");
                           return;
                         }
-                        lastTapRef.current = { id: opt.id, at: now };
+                        if (isDev) {
+                          const now = Date.now();
+                          const prev = lastTapRef.current;
+                          if (prev && prev.id === opt.id && now - prev.at < 380) {
+                            lastTapRef.current = null;
+                            flipPair(opt);
+                            return;
+                          }
+                          lastTapRef.current = { id: opt.id, at: now };
+                        }
                         setTheme(opt.id);
                       }}
                       className={cn(
-                        "group w-full overflow-hidden rounded-2xl border-2 text-right transition active:scale-[0.98]",
-                        active
-                          ? "border-primary ring-2 ring-primary/25"
-                          : "border-border/60 hover:border-border",
+                        "group w-full overflow-hidden rounded-2xl border-2 text-right transition",
+                        !isUnlocked
+                          ? "cursor-not-allowed border-border/40 opacity-55"
+                          : active
+                            ? "border-primary ring-2 ring-primary/25 active:scale-[0.98]"
+                            : "border-border/60 hover:border-border active:scale-[0.98]",
                       )}
                     >
                     {/* Two-tone swatch preview matching uploaded aesthetic cards */}
@@ -226,7 +242,9 @@ export function ThemePickerSheet({
                         style={{ backgroundColor: opt.pair[0], color: opt.pair[1] }}
                       >
                         <span>أهلاً بك</span>
-                        {active ? (
+                        {!isUnlocked ? (
+                          <Lock className="size-3.5" />
+                        ) : active ? (
                           <span
                             className="grid size-5 place-items-center rounded-full"
                             style={{ backgroundColor: opt.pair[1], color: opt.pair[0] }}

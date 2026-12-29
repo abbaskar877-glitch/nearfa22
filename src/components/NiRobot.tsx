@@ -41,6 +41,12 @@ interface NiRobotProps {
   appearanceOverride?: Partial<CompanionAppearanceConfig>;
   /** Optional custom AI/developer cosmetic items override for previews */
   customItemsOverride?: CustomCompanionItem[];
+  /** Explicit static gesture pose rendered directly via SVG transform attributes (clean in PNG exports!) */
+  staticPose?: "point-right" | "point-left" | "wave" | "cheer" | "think" | "present";
+  /** Disable CSS keyframe animations (e.g. for crisp static snapshot & PNG export) */
+  disableCssAnimations?: boolean;
+  /** Optional ref to front SVG node for high-DPI rasterization */
+  staticSvgRef?: React.RefObject<SVGSVGElement | null>;
 }
 
 function RenderVectorLayers({ layers, prefix }: { layers: VectorLayerShape[]; prefix: string }) {
@@ -143,6 +149,9 @@ export const NiRobot = React.memo(function NiRobot({
   external3d = false,
   appearanceOverride,
   customItemsOverride,
+  staticPose,
+  disableCssAnimations = false,
+  staticSvgRef,
 }: NiRobotProps) {
   const uid = useId().replace(/:/g, "");
   const isNa = character === "na";
@@ -314,10 +323,70 @@ export const NiRobot = React.memo(function NiRobot({
                           ? "nr-think"
                           : "nr-idle";
 
+  const staticPoseTransforms = useMemo(() => {
+    if (!staticPose) return null;
+    switch (staticPose) {
+      case "point-right":
+        return {
+          root: "rotate(2 62 118)",
+          head: "rotate(5 62 58)",
+          armL: "rotate(12 35 84)",
+          armR: "rotate(-102 89 84)",
+          legL: undefined,
+          legR: undefined,
+        };
+      case "point-left":
+        return {
+          root: "rotate(-2 62 118)",
+          head: "rotate(-5 62 58)",
+          armL: "rotate(102 35 84)",
+          armR: "rotate(-12 89 84)",
+          legL: undefined,
+          legR: undefined,
+        };
+      case "wave":
+        return {
+          root: "translate(0 -3)",
+          head: "rotate(-6 62 58)",
+          armL: "rotate(16 35 84)",
+          armR: "rotate(-122 89 84)",
+          legL: undefined,
+          legR: undefined,
+        };
+      case "cheer":
+        return {
+          root: "translate(0 -5)",
+          head: "rotate(2 62 58)",
+          armL: "rotate(82 35 84)",
+          armR: "rotate(-82 89 84)",
+          legL: "rotate(8 50 114)",
+          legR: "rotate(-8 74 114)",
+        };
+      case "think":
+        return {
+          root: "rotate(-1 62 118)",
+          head: "rotate(-8 62 58)",
+          armL: "rotate(14 35 84)",
+          armR: "rotate(56 89 84)",
+          legL: undefined,
+          legR: undefined,
+        };
+      case "present":
+        return {
+          root: "translate(0 -2)",
+          head: "rotate(3 62 58)",
+          armL: "rotate(66 35 84)",
+          armR: "rotate(-66 89 84)",
+          legL: undefined,
+          legR: undefined,
+        };
+    }
+  }, [staticPose]);
+
   const height = Math.round(size * 1.22);
   const depthPx = Math.max(5.5, +(size * 0.16).toFixed(1));
   const normalizedTurn = Math.abs((((Math.round(effectiveTurnY) % 360) + 540) % 360) - 180);
-  const showBackShell = external3d || normalizedTurn > 82;
+  const showBackShell = !disableCssAnimations && (external3d || normalizedTurn > 82);
 
   // Shared helper for rendering Ni's customizable hat shape across Front & Back shells
   const renderNiHat = (isBack = false) => {
@@ -844,6 +913,7 @@ export const NiRobot = React.memo(function NiRobot({
 
         {/* Front Studio-Lit Sculpted 3D Figurine */}
         <svg
+          ref={staticSvgRef}
           width={size}
           height={height}
           viewBox="0 0 124 150"
@@ -937,12 +1007,12 @@ export const NiRobot = React.memo(function NiRobot({
             .nr-root-${uid} { transform-origin: 62px 118px; }
             .nr-head-${uid} { transform-origin: 62px 58px; }
             .nr-hat-${uid} { transform-origin: 62px 26px; }
-            .nr-hair-back-${uid} { transform-origin: 62px 38px; animation: nrHairSway-${uid} 2.6s ease-in-out infinite; }
+            .nr-hair-back-${uid} { transform-origin: 62px 38px; ${disableCssAnimations ? "" : `animation: nrHairSway-${uid} 2.6s ease-in-out infinite;`} }
             .nr-arm-l-${uid} { transform-origin: 35px 84px; }
             .nr-arm-r-${uid} { transform-origin: 89px 84px; }
             .nr-leg-l-${uid} { transform-origin: 50px 114px; }
             .nr-leg-r-${uid} { transform-origin: 74px 114px; }
-            .nr-blink-${uid} { transform-origin: 62px 55px; animation: nrBlink-${uid} 4.2s ease-in-out infinite; }
+            .nr-blink-${uid} { transform-origin: 62px 55px; ${disableCssAnimations ? "" : `animation: nrBlink-${uid} 4.2s ease-in-out infinite;`} }
             .nr-shadow-${uid} { transform-origin: 62px 138px; }
 
             /* 1. Alive Idle Breathing + Curious Head Tilt */
@@ -1262,7 +1332,10 @@ export const NiRobot = React.memo(function NiRobot({
             className={`nr-shadow-${uid}`}
           />
 
-          <g className={`nr-root-${uid} ${bodyAnim}-${uid}`}>
+          <g
+            className={disableCssAnimations || staticPoseTransforms ? undefined : `nr-root-${uid} ${bodyAnim}-${uid}`}
+            transform={staticPoseTransforms?.root}
+          >
             {/* === FULL VOLUMINOUS BACK HAIR BEHIND SHOULDERS & EARS === */}
             {isNa ? (
               naHairStyle === "long-curly" ? (
@@ -1328,7 +1401,10 @@ export const NiRobot = React.memo(function NiRobot({
             ) : null}
 
             {/* === LEFT LEG & BOOT === */}
-            <g className={`nr-leg-l-${uid}`}>
+            <g
+              className={disableCssAnimations || staticPoseTransforms ? undefined : `nr-leg-l-${uid}`}
+              transform={staticPoseTransforms?.legL}
+            >
               <path
                 d="M46 109 C45 115 44 121 44 126 C44 130 47 133 52 133 C56 133 58 130 58 126 C58 121 57 115 56 109 Z"
                 fill={`url(#limb-${uid})`}
@@ -1344,7 +1420,10 @@ export const NiRobot = React.memo(function NiRobot({
             </g>
 
             {/* === RIGHT LEG & BOOT === */}
-            <g className={`nr-leg-r-${uid}`}>
+            <g
+              className={disableCssAnimations || staticPoseTransforms ? undefined : `nr-leg-r-${uid}`}
+              transform={staticPoseTransforms?.legR}
+            >
               <path
                 d="M68 109 C67 115 66 121 66 126 C66 130 68 133 72 133 C76 133 80 131 80 127 C80 123 79 117 78 109 Z"
                 fill={`url(#limb-${uid})`}
@@ -1360,7 +1439,10 @@ export const NiRobot = React.memo(function NiRobot({
             </g>
 
             {/* === LEFT ARM === */}
-            <g className={`nr-arm-l-${uid}`}>
+            <g
+              className={disableCssAnimations || staticPoseTransforms ? undefined : `nr-arm-l-${uid}`}
+              transform={staticPoseTransforms?.armL}
+            >
               <path
                 d="M39 81 C30 84 24 92 25 101 C25.6 105.5 29.8 107.8 33.8 106.2 C37.2 104.8 38.4 100.5 39 95.5 C39.6 90.5 41.2 86.5 43.5 83.5 Z"
                 fill={`url(#limb-${uid})`}
@@ -1374,7 +1456,14 @@ export const NiRobot = React.memo(function NiRobot({
             </g>
 
             {/* === RIGHT ARM === */}
-            <g className={cn(`nr-arm-r-${uid}`, isWaving && `nr-wave-arm-${uid}`)}>
+            <g
+              className={
+                disableCssAnimations || staticPoseTransforms
+                  ? undefined
+                  : cn(`nr-arm-r-${uid}`, isWaving && `nr-wave-arm-${uid}`)
+              }
+              transform={staticPoseTransforms?.armR}
+            >
               <path
                 d="M85 81 C94 84 100 92 99 101 C98.4 105.5 94.2 107.8 90.2 106.2 C86.8 104.8 85.6 100.5 85 95.5 C84.4 90.5 82.8 86.5 80.5 83.5 Z"
                 fill={`url(#limb-${uid})`}
@@ -1439,7 +1528,10 @@ export const NiRobot = React.memo(function NiRobot({
             {!isNa && renderNiFlowerNecklace(false)}
 
             {/* === ARTICULATED 3D HELMET HEAD GROUP === */}
-            <g className={`nr-head-${uid}`}>
+            <g
+              className={disableCssAnimations || staticPoseTransforms ? undefined : `nr-head-${uid}`}
+              transform={staticPoseTransforms?.head}
+            >
               {/* Sculpted 3D Ear-Pods with Rim Highlight */}
               <ellipse cx="26.5" cy="54" rx="5.8" ry="9.4" fill={`url(#limb-${uid})`} stroke={p.outline} strokeWidth="1.35" />
               <ellipse cx="26.5" cy="54" rx="2.4" ry="4.6" fill={p.accent} />

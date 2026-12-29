@@ -35,6 +35,11 @@ export interface MascotBallSvgProps {
   /** Static fallback gaze offset when not animating via ref */
   gazeX?: number;
   gazeY?: number;
+  /** Optional explicit arm rotations (degrees around shoulder joints) for pointing/waving gestures */
+  leftArmDeg?: number;
+  rightArmDeg?: number;
+  /** Optional ref to outer SVG element for high-DPI raster export */
+  svgRef?: RefObject<SVGSVGElement | null>;
   className?: string;
 }
 
@@ -55,6 +60,9 @@ export function MascotBallSvg({
   legsRef,
   gazeX = 0,
   gazeY = 0,
+  leftArmDeg,
+  rightArmDeg,
+  svgRef,
   className,
 }: MascotBallSvgProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -71,7 +79,9 @@ export function MascotBallSvg({
 
   return (
     <svg
+      ref={svgRef}
       viewBox="0 0 120 120"
+      xmlns="http://www.w3.org/2000/svg"
       className={cn("block size-full overflow-visible", className)}
       aria-hidden="true"
     >
@@ -181,26 +191,30 @@ export function MascotBallSvg({
 
       {/* Tiny stubby rounded arms */}
       <g ref={armsRef} style={{ transformOrigin: "60px 66px", willChange: "transform" }}>
-        <ellipse
-          cx="14.5"
-          cy="68"
-          rx="11.5"
-          ry="7.5"
-          transform="rotate(-24 14.5 68)"
-          fill={`url(#${uid}-ear-l)`}
-          stroke={outlineStroke}
-          strokeWidth={isWhite ? 1.15 : 0}
-        />
-        <ellipse
-          cx="105.5"
-          cy="68"
-          rx="11.5"
-          ry="7.5"
-          transform="rotate(24 105.5 68)"
-          fill={`url(#${uid}-ear-r)`}
-          stroke={outlineStroke}
-          strokeWidth={isWhite ? 1.15 : 0}
-        />
+        <g transform={leftArmDeg !== undefined ? `rotate(${leftArmDeg} 22 68)` : undefined}>
+          <ellipse
+            cx="14.5"
+            cy="68"
+            rx="11.5"
+            ry="7.5"
+            transform="rotate(-24 14.5 68)"
+            fill={`url(#${uid}-ear-l)`}
+            stroke={outlineStroke}
+            strokeWidth={isWhite ? 1.15 : 0}
+          />
+        </g>
+        <g transform={rightArmDeg !== undefined ? `rotate(${rightArmDeg} 98 68)` : undefined}>
+          <ellipse
+            cx="105.5"
+            cy="68"
+            rx="11.5"
+            ry="7.5"
+            transform="rotate(24 105.5 68)"
+            fill={`url(#${uid}-ear-r)`}
+            stroke={outlineStroke}
+            strokeWidth={isWhite ? 1.15 : 0}
+          />
+        </g>
       </g>
 
       {/* Pointy triangular cat ears with soft rounded tips & inner detail */}

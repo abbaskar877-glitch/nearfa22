@@ -510,6 +510,13 @@ export function getSavedPaletteState(): { paletteId: string; flipped: boolean } 
   }
 }
 
+/** Regular users only have access to White/Light & Black/OLED appearances; colored themes stay dev-locked. */
+export function isUserPaletteSelectionAllowed(paletteId: string, flipped: boolean): boolean {
+  if (paletteId === "oled-black") return true;
+  if (paletteId === "brown-cream" && !flipped) return true;
+  return false;
+}
+
 function contrastRatio(hexA: string, hexB: string): number {
   const l1 = relativeLuminance(hexA);
   const l2 = relativeLuminance(hexB);

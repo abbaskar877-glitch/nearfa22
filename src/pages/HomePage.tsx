@@ -51,7 +51,7 @@ import { toast } from "sonner";
 import { Suspense } from "react";
 import { assetUrl } from "../lib/assetUrl";
 import { REWARD_ASSETS } from "../lib/rewardAssets";
-import { CuteStudyMiceDuo } from "../components/CuteStudyMiceDuo";
+import { StudyCatsDuo } from "../components/StudyCatsDuo";
 import { lazyWithRetry } from "../lib/lazyRetry";
 import { FeaturedSpotlightCard } from "../components/FeaturedSpotlightCard";
 import { LearnPracticeHub } from "../components/LearnPracticeHub";
@@ -60,6 +60,9 @@ import { Goals } from "../components/Goals";
 
 const LazyCustomizationSheet = lazyWithRetry(() =>
   import("../components/CustomizationSheet").then((m) => ({ default: m.CustomizationSheet })),
+);
+const LazyDevCloudPosterStudio = lazyWithRetry(() =>
+  import("../components/DevCloudPosterStudio").then((m) => ({ default: m.DevCloudPosterStudio })),
 );
 import { AudioCover } from "../components/AudioCover";
 import { DailyStudyPlanCard } from "../components/DailyStudyPlanCard";
@@ -1823,9 +1826,9 @@ export function HomePage() {
               </div>
             </div>
 
-            {/* Animated Cute White & Black Mice holding a Notebook beside the Cloud */}
+            {/* Animated Ran (White Cat) & Ramo (Black Sphere Cat) beside the Cloud */}
             <div className="relative z-10 -ms-3 h-[126px] w-[138px] shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5 sm:-ms-4 sm:h-[154px] sm:w-[168px]">
-              <CuteStudyMiceDuo
+              <StudyCatsDuo
                 pulseKey={factIdx}
                 reduceMotion={reduceMotion}
                 className="size-full"
@@ -2013,6 +2016,12 @@ export function HomePage() {
             </div>
           )}
         </section>
+
+        {isDev && (
+          <Suspense fallback={null}>
+            <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
+          </Suspense>
+        )}
 
         <AppDirectoryDrawer open={appMenuOpen} onClose={() => setAppMenuOpen(false)} />
 
@@ -2798,6 +2807,12 @@ export function HomePage() {
             </div>
           )}
         </section>
+
+        {isDev && (
+          <Suspense fallback={null}>
+            <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
+          </Suspense>
+        )}
 
         {isDev && customizeOpen && (
           <Suspense fallback={null}>
@@ -3876,6 +3891,12 @@ export function HomePage() {
         )}
       </section>
 
+
+      {isDev && (
+        <Suspense fallback={null}>
+          <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
+        </Suspense>
+      )}
 
       {isDev && customizeOpen && (
         <Suspense fallback={null}>

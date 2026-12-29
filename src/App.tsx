@@ -23,7 +23,7 @@ import { useCustomization } from "./lib/customization";
 import { lazyWithRetry } from "./lib/lazyRetry";
 import { syncMyUserOverrides } from "./lib/levelUnlocks";
 import { useLivePresenceTracker } from "./lib/locationPresence";
-import { usePrefs } from "./lib/prefs";
+import { applyGlassModeAttribute, usePrefs } from "./lib/prefs";
 import {
   fetchTop300ForDate,
   flushRealStudyTime,
@@ -37,7 +37,14 @@ import {
   syncTop300RankRewards,
   type CompensationGiftResult,
 } from "./lib/stageKeys";
-import { applyIphonePreview, useIphonePreview, useTheme } from "./lib/themes";
+import {
+  applyAppPalette,
+  applyIphonePreview,
+  isUserPaletteSelectionAllowed,
+  useAppPalette,
+  useIphonePreview,
+  useTheme,
+} from "./lib/themes";
 import { HomePage } from "./pages/HomePage";
 import { stopAudio } from "./utils/audioEngine";
 
@@ -255,9 +262,10 @@ function AppShell() {
   const { user, profile, ready: authReady } = useAuth();
   const [showSplash, setShowSplash] = useState(true);
   const [onboardingVersion, setOnboardingVersion] = useState(0);
-  const [prefs] = usePrefs();
+  const [prefs, updatePrefs] = usePrefs();
   const { customization } = useCustomization();
   const [theme, setTheme] = useTheme();
+  const { paletteId: activePaletteId, flipped: activePaletteFlipped } = useAppPalette();
   const [iphonePreview, setIphonePreview] = useIphonePreview();
   const { isRealDev, previewingAsUser, isDev: isDevUser, setPreview } = useDevUserPreview(user);
   const isDevIphonePreview = isDevUser && iphonePreview;
@@ -304,11 +312,29 @@ function AppShell() {
   }, [isDevIphonePreview]);
 
   useEffect(() => {
+    if (!authReady) return;
+    applyGlassModeAttribute(isDevUser ? prefs.glassMode : false);
+    if (!isRealDev && prefs.glassMode) {
+      updatePrefs({ glassMode: false });
+    }
+  }, [authReady, isDevUser, isRealDev, prefs.glassMode, updatePrefs]);
+
+  useEffect(() => {
     if (!authReady || isRealDev) return;
-    if (theme !== "blobs-ink" && theme !== "white") {
+    if (!isUserPaletteSelectionAllowed(activePaletteId, activePaletteFlipped)) {
+      applyAppPalette("brown-cream", false);
+      return;
+    }
+    if (
+      theme !== "blobs-ink" &&
+      theme !== "white" &&
+      theme !== "night" &&
+      theme !== "obsidian" &&
+      !(activePaletteId === "oled-black" && theme === "custom")
+    ) {
       setTheme("blobs-ink");
     }
-  }, [authReady, isRealDev, theme, setTheme]);
+  }, [authReady, isRealDev, activePaletteId, activePaletteFlipped, theme, setTheme]);
 
   const onboardingDone = user ? onboardingVersion >= 0 && hasCompletedOnboardingFast(user.id) : true;
   const [mountCompanion, setMountCompanion] = useState(false);
