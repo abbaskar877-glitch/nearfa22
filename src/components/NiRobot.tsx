@@ -747,49 +747,64 @@ export const NiRobot = React.memo(function NiRobot({
               /* Na's Full Lush Volumetric Long Curly Cascading Back Hair */
               <g className={`nr-hair-back-${uid}`}>
                 <path
-                  d="M23 44 C15 51 12 63 17 72 C11 81 12 94 20 102 C16 112 22 122 33 122 C41 126 52 125 62 122 C72 125 83 126 91 122 C102 122 108 112 104 102 C112 94 113 81 107 72 C112 63 109 51 101 44 C98 25 82 14 62 14 C42 14 26 25 23 44 Z"
+                  d={
+                    naHatStyle === "none"
+                      ? "M23 44 C15 51 12 63 17 72 C11 81 12 94 20 102 C16 112 22 122 33 122 C41 126 52 125 62 122 C72 125 83 126 91 122 C102 122 108 112 104 102 C112 94 113 81 107 72 C112 63 109 51 101 44 C100 20 84 7 62 7 C40 7 24 20 23 44 Z"
+                      : "M23 44 C15 51 12 63 17 72 C11 81 12 94 20 102 C16 112 22 122 33 122 C41 126 52 125 62 122 C72 125 83 126 91 122 C102 122 108 112 104 102 C112 94 113 81 107 72 C112 63 109 51 101 44 C98 25 82 14 62 14 C42 14 26 25 23 44 Z"
+                  }
                   fill={`url(#hair-${uid})`}
                   stroke="#0F203D"
                   strokeWidth="1.35"
                 />
                 {/* Soft billowing curl ridges & highlights */}
-                <path d="M35 30 C27 42 38 51 31 64 C24 76 35 88 28 100 C25 107 30 115 36 117" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.46" />
-                <path d="M51 25 C46 39 56 52 50 66 C44 80 55 94 49 109 C46 114 50 118 54 119" fill="none" stroke={p.hairSheen} strokeWidth="2.0" strokeLinecap="round" opacity="0.38" />
-                <path d="M73 25 C78 39 68 52 74 66 C80 80 69 94 75 109 C78 114 74 118 70 119" fill="none" stroke={p.hairSheen} strokeWidth="2.0" strokeLinecap="round" opacity="0.38" />
-                <path d="M89 30 C97 42 86 51 93 64 C100 76 89 88 96 100 C99 107 94 115 88 117" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.46" />
+                <path d="M35 28 C27 42 38 51 31 64 C24 76 35 88 28 100 C25 107 30 115 36 117" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.46" />
+                <path d="M51 22 C46 39 56 52 50 66 C44 80 55 94 49 109 C46 114 50 118 54 119" fill="none" stroke={p.hairSheen} strokeWidth="2.0" strokeLinecap="round" opacity="0.38" />
+                <path d="M73 22 C78 39 68 52 74 66 C80 80 69 94 75 109 C78 114 74 118 70 119" fill="none" stroke={p.hairSheen} strokeWidth="2.0" strokeLinecap="round" opacity="0.38" />
+                <path d="M89 28 C97 42 86 51 93 64 C100 76 89 88 96 100 C99 107 94 115 88 117" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.46" />
                 {renderNaHat(true)}
               </g>
             ) : (
               /* Na's Full Silky Cascading Back Hair Cape down to her lower back! */
               <g className={`nr-hair-back-${uid}`}>
                 <path
-                  d="M27 50 C20 68 18 98 25 115 C30 123 45 123 62 121 C79 123 94 123 99 115 C106 98 104 68 97 50 C93 29 79 19 62 19 C45 19 31 29 27 50 Z"
+                  d={
+                    naHatStyle === "none"
+                      ? "M27 50 C20 68 18 98 25 115 C30 123 45 123 62 121 C79 123 94 123 99 115 C106 98 104 68 97 50 C94 24 80 14 62 14 C44 14 30 24 27 50 Z"
+                      : "M27 50 C20 68 18 98 25 115 C30 123 45 123 62 121 C79 123 94 123 99 115 C106 98 104 68 97 50 C93 29 79 19 62 19 C45 19 31 29 27 50 Z"
+                  }
                   fill={`url(#hair-${uid})`}
                   stroke="#0F203D"
                   strokeWidth="1.35"
                 />
                 {/* Silky multi-ribbon hair sheen lines down the back */}
-                <path d="M42 32 C35 55 34 86 38 112" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.38" />
-                <path d="M62 28 C62 56 62 88 62 115" stroke={p.hairSheen} strokeWidth="2.2" strokeLinecap="round" opacity="0.32" />
-                <path d="M82 32 C89 55 90 86 86 112" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.38" />
+                <path d="M42 29 C35 55 34 86 38 112" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.38" />
+                <path d="M62 24 C62 56 62 88 62 115" stroke={p.hairSheen} strokeWidth="2.2" strokeLinecap="round" opacity="0.32" />
+                <path d="M82 29 C89 55 90 86 86 112" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.38" />
                 {renderNaHat(true)}
               </g>
             )
           ) : (
             <>
               {niHairStyle === "movie-curly" && (
-                /* Ni's Classy Actor-Style Neck-Length Tapered Curly Hair Back Shell */
+                /* Ni's Full-Crown Classy Actor-Style Neck-Length Tapered Curly Hair Back Shell */
                 <g>
                   <path
-                    d="M23 46 C18 39 20 27 29 22 C35 14 48 11 62 13 C76 11 89 14 95 22 C104 27 106 39 101 46 C103 55 99 65 92 71 C88 77 80 81 71 79 C66 83 58 83 53 79 C44 81 36 77 32 71 C25 65 21 55 23 46 Z"
+                    d={
+                      hatStyle === "none"
+                        ? "M22 47 C16 37 17 20 28 13 C36 5 49 3 62 5 C75 3 88 5 96 13 C107 20 108 37 102 47 C105 56 101 66 93 73 C88 79 80 83 71 81 C66 85 58 85 53 81 C44 83 36 79 31 73 C23 66 19 56 22 47 Z"
+                        : "M23 46 C18 39 20 27 29 22 C35 14 48 11 62 13 C76 11 89 14 95 22 C104 27 106 39 101 46 C103 55 99 65 92 71 C88 77 80 81 71 79 C66 83 58 83 53 79 C44 81 36 77 32 71 C25 65 21 55 23 46 Z"
+                    }
                     fill={`url(#niHair-${uid})`}
                     stroke={p.niHairDeep}
                     strokeWidth="1.3"
                   />
-                  {/* Sculpted layered curls & tapered collar waves */}
-                  <path d="M35 25 C43 18 54 22 62 18 C70 22 81 18 89 25" fill="none" stroke={p.niHairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.52" />
-                  <path d="M33 42 C41 37 49 46 58 40 C66 36 73 45 81 40 C86 38 90 42 92 46" fill="none" stroke={p.niHairSheen} strokeWidth="1.8" strokeLinecap="round" opacity="0.4" />
-                  <path d="M37 61 C44 57 52 65 62 60 C72 65 80 57 87 61" fill="none" stroke={p.niHairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.36" />
+                  {/* Multi-tier sculpted curls across crown & tapered collar waves */}
+                  {hatStyle === "none" && (
+                    <path d="M32 16 C40 9 52 12 62 8 C72 12 84 9 92 16" fill="none" stroke={p.niHairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.56" />
+                  )}
+                  <path d="M31 28 C40 22 52 27 62 21 C72 27 84 22 93 28" fill="none" stroke={p.niHairSheen} strokeWidth="2.0" strokeLinecap="round" opacity="0.48" />
+                  <path d="M33 44 C41 39 49 47 58 42 C66 38 73 47 81 42 C86 40 90 44 92 47" fill="none" stroke={p.niHairSheen} strokeWidth="1.8" strokeLinecap="round" opacity="0.4" />
+                  <path d="M37 63 C44 59 52 67 62 62 C72 67 80 59 87 63" fill="none" stroke={p.niHairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.36" />
                 </g>
               )}
               {renderNiHat(true)}
@@ -1253,7 +1268,11 @@ export const NiRobot = React.memo(function NiRobot({
               naHairStyle === "long-curly" ? (
                 <g className={`nr-hair-back-${uid}`}>
                   <path
-                    d="M27 36 C16 42 12 56 17 67 C10 77 12 91 19 100 C15 111 21 121 32 121 C40 124 51 123 62 121 C73 123 84 124 92 121 C103 121 109 111 105 100 C112 91 114 77 107 67 C112 56 108 42 97 36 C91 21 78 15 62 15 C46 15 33 21 27 36 Z"
+                    d={
+                      naHatStyle === "none"
+                        ? "M25 36 C16 42 12 56 17 67 C10 77 12 91 19 100 C15 111 21 121 32 121 C40 124 51 123 62 121 C73 123 84 124 92 121 C103 121 109 111 105 100 C112 91 114 77 107 67 C112 56 108 42 99 36 C95 16 80 7 62 7 C44 7 29 16 25 36 Z"
+                        : "M27 36 C16 42 12 56 17 67 C10 77 12 91 19 100 C15 111 21 121 32 121 C40 124 51 123 62 121 C73 123 84 124 92 121 C103 121 109 111 105 100 C112 91 114 77 107 67 C112 56 108 42 97 36 C91 21 78 15 62 15 C46 15 33 21 27 36 Z"
+                    }
                     fill={`url(#hair-${uid})`}
                     stroke="#0D1E3B"
                     strokeWidth="1.3"
@@ -1265,7 +1284,11 @@ export const NiRobot = React.memo(function NiRobot({
               ) : (
                 <g className={`nr-hair-back-${uid}`}>
                   <path
-                    d="M32 45 C20 62 18 96 24 114 C28 122 44 123 62 121 C80 123 96 122 100 114 C106 96 104 62 92 45 C86 27 76 19 62 19 C48 19 38 27 32 45 Z"
+                    d={
+                      naHatStyle === "none"
+                        ? "M30 45 C20 62 18 96 24 114 C28 122 44 123 62 121 C80 123 96 122 100 114 C106 96 104 62 94 45 C88 22 77 14 62 14 C47 14 36 22 30 45 Z"
+                        : "M32 45 C20 62 18 96 24 114 C28 122 44 123 62 121 C80 123 96 122 100 114 C106 96 104 62 92 45 C86 27 76 19 62 19 C48 19 38 27 32 45 Z"
+                    }
                     fill={`url(#hair-${uid})`}
                     stroke="#0D1E3B"
                     strokeWidth="1.25"
@@ -1287,10 +1310,14 @@ export const NiRobot = React.memo(function NiRobot({
                 </g>
               )
             ) : niHairStyle === "movie-curly" ? (
-              /* Soft natural neck-length back-of-neck actor curls tucked smoothly behind ears/collar (ZERO cheek strips!) */
+              /* Full-head natural actor curls + neck-length taper tucked behind ears/collar (ZERO cheek strips!) */
               <g>
                 <path
-                  d="M27 36 C19 42 19 54 24 62 C21 69 25 78 33 81 C42 84 82 84 91 81 C99 78 103 69 100 62 C105 54 105 42 97 36 C91 21 78 14 62 14 C46 14 33 21 27 36 Z"
+                  d={
+                    hatStyle === "none"
+                      ? "M25 34 C17 41 18 54 23 63 C20 71 25 79 33 82 C42 85 82 85 91 82 C99 79 104 71 101 63 C106 54 107 41 99 34 C94 14 80 5 62 5 C44 5 30 14 25 34 Z"
+                      : "M27 36 C19 42 19 54 24 62 C21 69 25 78 33 81 C42 84 82 84 91 81 C99 78 103 69 100 62 C105 54 105 42 97 36 C91 21 78 14 62 14 C46 14 33 21 27 36 Z"
+                  }
                   fill={`url(#niHair-${uid})`}
                   stroke={p.niHairDeep}
                   strokeWidth="1.2"
@@ -1616,7 +1643,7 @@ export const NiRobot = React.memo(function NiRobot({
                 )}
               </g>
 
-              {/* === SIGNATURE CROWN: NA'S BANGS/CURLS + CLIP vs NI'S ACTOR CURLS & HAT === */}
+              {/* === SIGNATURE CROWN: NA'S BANGS/CURLS + CLIP vs NI'S FULL ACTOR CURLS & HAT === */}
               {isNa ? (
                 naHairStyle === "long-curly" ? (
                   <g>
@@ -1628,14 +1655,21 @@ export const NiRobot = React.memo(function NiRobot({
                       strokeLinecap="round"
                       opacity="0.24"
                     />
-                    {/* Voluminous natural curly crown hugging upper temples seamlessly into back curls */}
+                    {/* Voluminous natural curly crown covering top head cleanly when hat is off */}
                     <path
-                      d="M25 53 C20 40 22 25 32 20 C39 13 51 12 62 15 C73 12 85 13 92 20 C102 25 104 40 99 53 C95 45 89 37 82 37 C76 31 69 36 62 39 C55 36 48 31 42 37 C35 37 29 45 25 53 Z"
+                      d={
+                        naHatStyle === "none"
+                          ? "M24 52 C17 40 19 20 30 12 C39 5 51 4 62 7 C73 4 85 5 94 12 C105 20 107 40 100 52 C95 43 89 37 82 37 C76 31 69 36 62 39 C55 36 48 31 42 37 C35 37 29 43 24 52 Z"
+                          : "M25 53 C20 40 22 25 32 20 C39 13 51 12 62 15 C73 12 85 13 92 20 C102 25 104 40 99 53 C95 45 89 37 82 37 C76 31 69 36 62 39 C55 36 48 31 42 37 C35 37 29 45 25 53 Z"
+                      }
                       fill={`url(#hair-${uid})`}
                       stroke="#0D1E3B"
                       strokeWidth="1.25"
                     />
                     {/* Soft layered curly ringlets along crown & bangs */}
+                    {naHatStyle === "none" && (
+                      <path d="M35 15 C42 9 52 11 58 15 C64 9 75 9 83 14 C88 13 92 16 94 20" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.6" />
+                    )}
                     <path d="M36 24 C43 19 52 21 57 26 C62 21 71 19 79 25 C84 22 90 25 93 30" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.62" />
                     <path d="M31 33 C37 28 45 31 50 35" fill="none" stroke={p.hairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.5" />
                     <path d="M74 35 C79 31 87 28 93 33" fill="none" stroke={p.hairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.5" />
@@ -1653,13 +1687,17 @@ export const NiRobot = React.memo(function NiRobot({
                       opacity="0.22"
                     />
                     <path
-                      d="M27 52 C27 32 41 20 62 20 C83 20 97 32 97 52 C94 40 85 33 74 31 C68 37 56 41 44 37 C36 39 30 44 27 52 Z"
+                      d={
+                        naHatStyle === "none"
+                          ? "M26 52 C24 29 39 14 62 14 C85 14 100 29 98 52 C94 40 85 33 74 31 C68 37 56 41 44 37 C36 39 30 44 26 52 Z"
+                          : "M27 52 C27 32 41 20 62 20 C83 20 97 32 97 52 C94 40 85 33 74 31 C68 37 56 41 44 37 C36 39 30 44 27 52 Z"
+                      }
                       fill={`url(#hair-${uid})`}
                       stroke="#0D1E3B"
                       strokeWidth="1.2"
                     />
                     <path
-                      d="M44 26.5 C54 23 68 23 79 27"
+                      d={naHatStyle === "none" ? "M42 21.5 C54 17.5 70 17.5 82 22" : "M44 26.5 C54 23 68 23 79 27"}
                       stroke={p.hairSheen}
                       strokeWidth="2.4"
                       strokeLinecap="round"
@@ -1678,24 +1716,69 @@ export const NiRobot = React.memo(function NiRobot({
                     <g>
                       {/* Subtle shadow under actor curly fringe on top visor rim */}
                       <path
-                        d="M33 38 Q62 43 91 38"
+                        d="M32 39 Q62 44 92 39"
                         stroke="#050811"
-                        strokeWidth="2.4"
+                        strokeWidth="2.5"
                         strokeLinecap="round"
                         opacity="0.28"
                       />
-                      {/* Natural Sculpted Movie-Actor Tousled Curly Top + Clean Tapered Temples (Zero dangling cheek sidelocks!) */}
-                      <path
-                        d="M25 46 C20 35 23 21 34 17 C41 11 54 9 63 13 C73 9 85 12 91 18 C101 23 104 36 99 46 C96 39 91 33 84 33 C77 38 69 30 62 35 C55 40 46 31 39 35 C32 34 28 39 25 46 Z"
-                        fill={`url(#niHair-${uid})`}
-                        stroke={p.niHairDeep}
-                        strokeWidth="1.2"
-                      />
-                      {/* Organic curl wave texture & light-catching sheen arcs */}
-                      <path d="M33 23 C40 17 48 21 53 26 C59 20 68 18 75 24 C81 19 88 22 92 27" fill="none" stroke={p.niHairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.62" />
-                      <path d="M40 31 C46 27 52 33 58 28 C64 25 71 31 78 27" fill="none" stroke={p.niHairSheen} strokeWidth="1.6" strokeLinecap="round" opacity="0.46" />
-                      <path d="M29 31 C33 28 37 31 39 34" fill="none" stroke={p.niHairSheen} strokeWidth="1.5" strokeLinecap="round" opacity="0.42" />
-                      <path d="M85 34 C87 31 91 28 95 31" fill="none" stroke={p.niHairSheen} strokeWidth="1.5" strokeLinecap="round" opacity="0.42" />
+                      {hatStyle === "none" ? (
+                        /* FULL SCULPTED HEAD-OF-HAIR CROWN (Fills the entire top of Ni's head where the hat sits!) */
+                        <>
+                          <path
+                            d="M24 46 C17 37 18 21 28 13 C35 5 48 3 60 6 C71 2 85 5 94 13 C104 21 107 37 100 46 C96 38 90 33 83 36 C77 41 69 36 63 39 C56 43 49 36 42 38 C35 34 28 38 24 46 Z"
+                            fill={`url(#niHair-${uid})`}
+                            stroke={p.niHairDeep}
+                            strokeWidth="1.25"
+                          />
+                          {/* Sculpted top-of-crown curly volume puffs & 3D curl shadows */}
+                          <path
+                            d="M31 15 C37 9 46 10 51 15 C57 8 67 8 73 14 C79 9 88 10 92 16"
+                            fill="none"
+                            stroke={p.niHairDeep}
+                            strokeWidth="1.9"
+                            strokeLinecap="round"
+                            opacity="0.52"
+                          />
+                          <path
+                            d="M34 12 C40 6 49 8 54 12 C60 5 70 6 76 11 C82 7 89 9 92 14"
+                            fill="none"
+                            stroke={p.niHairSheen}
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            opacity="0.68"
+                          />
+                          {/* Mid-crown rich tousled curls */}
+                          <path
+                            d="M28 24 C36 17 45 21 51 27 C58 19 67 18 75 25 C82 19 91 21 96 27"
+                            fill="none"
+                            stroke={p.niHairSheen}
+                            strokeWidth="2.1"
+                            strokeLinecap="round"
+                            opacity="0.6"
+                          />
+                          {/* Front actor curl waves & highlights along brow */}
+                          <path
+                            d="M36 33 C43 28 50 35 58 29 C65 25 73 33 81 29 C86 27 91 30 94 34"
+                            fill="none"
+                            stroke={p.niHairSheen}
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            opacity="0.5"
+                          />
+                        </>
+                      ) : (
+                        /* Hat-ON mode: tucked curly bangs peeking naturally out from beneath the hat brim */
+                        <>
+                          <path
+                            d="M25 46 C21 37 24 25 34 21 C44 17 53 16 62 17 C71 16 80 17 90 21 C100 25 103 37 99 46 C96 39 91 33 84 33 C77 38 69 30 62 35 C55 40 46 31 39 35 C32 34 28 39 25 46 Z"
+                            fill={`url(#niHair-${uid})`}
+                            stroke={p.niHairDeep}
+                            strokeWidth="1.2"
+                          />
+                          <path d="M35 31 C42 26 49 32 56 27 C63 24 71 31 79 27 C84 26 88 29 91 32" fill="none" stroke={p.niHairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.5" />
+                        </>
+                      )}
                     </g>
                   )}
                   {renderNiHat(false)}

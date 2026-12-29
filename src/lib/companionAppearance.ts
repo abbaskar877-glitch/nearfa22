@@ -493,12 +493,12 @@ export const NI_HAT_STYLES: Array<{
   requiredBadgeId?: string;
 }> = [
   { id: "straw", rewardId: "ni-hat-straw", labelAr: "قبعة القش (الافتراضية)" },
+  { id: "none", rewardId: "ni-hat-none", labelAr: "بدون قبعة (إظهار الرأس والشعر)" },
   { id: "explorer", rewardId: "ni-hat-explorer", labelAr: "قبعة المستكشف", requiredBadgeId: "streak-3" },
   { id: "cap", rewardId: "ni-hat-cap", labelAr: "كاب رياضي", requiredBadgeId: "xp-500" },
   { id: "beanie", rewardId: "ni-hat-beanie", labelAr: "قبعة صوفية", requiredBadgeId: "streak-7" },
   { id: "wizard", rewardId: "ni-hat-wizard", labelAr: "قبعة الساحر الفلكي", requiredBadgeId: "streak-14" },
   { id: "crown", rewardId: "ni-hat-crown", labelAr: "تاج البطولة الذهبي", requiredBadgeId: "streak-30" },
-  { id: "none", rewardId: "ni-hat-none", labelAr: "خوذة ني النقية (بلا قبعة)", requiredBadgeId: "streak-60" },
 ];
 
 export const NI_HAT_COLORS: HatColorPreset[] = [

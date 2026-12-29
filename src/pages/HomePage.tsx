@@ -51,8 +51,7 @@ import { toast } from "sonner";
 import { Suspense } from "react";
 import { assetUrl } from "../lib/assetUrl";
 import { REWARD_ASSETS } from "../lib/rewardAssets";
-import nirPassBannerImg from "../assets/images/nir_pass_season1_banner_1798574658770.jpg";
-import homeLearnGirlImg from "../assets/images/home_learn_girl_mascot_1798574658851.jpg";
+import { CuteStudyMiceDuo } from "../components/CuteStudyMiceDuo";
 import { lazyWithRetry } from "../lib/lazyRetry";
 import { FeaturedSpotlightCard } from "../components/FeaturedSpotlightCard";
 import { LearnPracticeHub } from "../components/LearnPracticeHub";
@@ -1653,7 +1652,7 @@ export function HomePage() {
           <ChannelAdsCarousel placement="home" />
         </div>
 
-        {/* 4.5. Restored Nir Pass Season 1 Banner above «هل تعلم» */}
+        {/* 4.5. Attached Nir Pass Season 1 Banner above «هل تعلم» */}
         <section aria-label="نير باس" className="mb-4">
           {showNirPass ? (
             <Link
@@ -1661,74 +1660,48 @@ export function HomePage() {
               onMouseEnter={() => prefetchRoute("/nir-pass")}
               onTouchStart={() => prefetchRoute("/nir-pass")}
               aria-label="الموسم الأول - نير باس المجاني"
-              className="group relative block aspect-[16/9] max-h-[210px] w-full overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 hover:border-[#E5CB8A] active:scale-[0.985]"
+              className="group relative block aspect-[720/296] w-full overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 hover:border-[#E5CB8A] active:scale-[0.985]"
             >
               <img
-                src={nirPassBannerImg}
+                src="/assets/aistudio/Screenshot_2026-12-29-23-43-26-77_99c04817c0de5652397fc8b56c3b3817_3aee8ed1.jpg"
                 alt="الموسم الأول - نير باس المجاني"
                 decoding="async"
                 fetchPriority="high"
                 referrerPolicy="no-referrer"
-                className="block size-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.02]"
+                className="block size-full scale-[1.015] object-cover object-center transition-transform duration-300 group-hover:scale-[1.035]"
               />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#24130A]/88 via-[#24130A]/18 to-transparent"
-              />
-              <div className="pointer-events-none absolute inset-x-3.5 bottom-3 flex items-end justify-between gap-2 sm:inset-x-5 sm:bottom-4">
-                <div>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#F1CFA0]/65 bg-[#2A180E]/88 px-2.5 py-0.5 text-[10px] font-extrabold text-[#F4D3A3]">
-                    <Crown className="size-3 text-[#F3C37A]" />
-                    <span>الموسم الأول · مجاني</span>
-                  </span>
-                  <h3 className="mt-1 font-display text-[17px] font-black leading-tight text-[#FFF7E6] drop-shadow sm:text-[21px]">
-                    نير باس — تذكرة المكافآت
-                  </h3>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#E5CB8A] px-3 py-1 text-[10.5px] font-black text-[#3B2518] shadow-xs">
-                  {nirPass.claimableCount > 0 ? (
-                    <span>{nirPass.claimableCount} جائزة جاهزة</span>
-                  ) : (
-                    <span>
-                      المستوى <span dir="ltr" className="font-mono tabular-nums">{nirPass.currentTier}/30</span>
-                    </span>
-                  )}
+              {nirPass.claimableCount > 0 ? (
+                <span className="pointer-events-none absolute left-3 top-2.5 inline-flex items-center gap-1 rounded-full border border-[#FDE68A]/70 bg-[#2A180E]/90 px-2.5 py-1 text-[10px] font-black text-[#FDE68A] shadow-sm sm:left-4 sm:top-3">
+                  <Crown className="size-3 text-[#FACC15]" />
+                  <span>{nirPass.claimableCount} جائزة جاهزة</span>
                 </span>
-              </div>
+              ) : nirPass.currentTier > 0 ? (
+                <span
+                  dir="ltr"
+                  className="pointer-events-none absolute left-3 top-2.5 inline-flex items-center gap-1 rounded-full border border-[#F1CFA0]/65 bg-[#2A180E]/88 px-2.5 py-0.5 text-[10px] font-black text-[#F4D3A3] tabular-nums sm:left-4 sm:top-3"
+                >
+                  {nirPass.currentTier}/30
+                </span>
+              ) : null}
             </Link>
           ) : (
             <button
               type="button"
               onClick={() => setNirComingSoonOpen(true)}
               aria-label="الموسم الأول - نير باس المجاني (قريباً)"
-              className="group relative block aspect-[16/9] max-h-[210px] w-full overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] text-start shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 active:scale-[0.985]"
+              className="group relative block aspect-[720/296] w-full overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#3B2518] text-start shadow-[0_18px_36px_-18px_rgba(59,37,24,0.48)] transition duration-150 active:scale-[0.985]"
             >
               <img
-                src={nirPassBannerImg}
+                src="/assets/aistudio/Screenshot_2026-12-29-23-43-26-77_99c04817c0de5652397fc8b56c3b3817_3aee8ed1.jpg"
                 alt="الموسم الأول - نير باس المجاني"
                 decoding="async"
                 fetchPriority="high"
                 referrerPolicy="no-referrer"
-                className="block size-full object-cover object-center"
+                className="block size-full scale-[1.015] object-cover object-center"
               />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#24130A]/88 via-[#24130A]/22 to-transparent"
-              />
-              <div className="pointer-events-none absolute inset-x-3.5 bottom-3 flex items-end justify-between gap-2 sm:inset-x-5 sm:bottom-4">
-                <div>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#F1CFA0]/65 bg-[#2A180E]/88 px-2.5 py-0.5 text-[10px] font-extrabold text-[#F4D3A3]">
-                    <Crown className="size-3 text-[#F3C37A]" />
-                    <span>الموسم الأول</span>
-                  </span>
-                  <h3 className="mt-1 font-display text-[17px] font-black leading-tight text-[#FFF7E6] drop-shadow sm:text-[21px]">
-                    نير باس — تذكرة المكافآت
-                  </h3>
-                </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#F1CFA0]/75 bg-[#2A180E]/90 px-2.5 py-1 text-[10.5px] font-extrabold text-[#F4D3A3]">
-                  قريباً
-                </span>
-              </div>
+              <span className="pointer-events-none absolute left-3 top-2.5 inline-flex items-center gap-1 rounded-full border border-[#F1CFA0]/75 bg-[#2A180E]/90 px-2.5 py-1 text-[10px] font-extrabold text-[#F4D3A3] sm:left-4 sm:top-3">
+                قريباً
+              </span>
             </button>
           )}
         </section>
@@ -1850,14 +1823,12 @@ export function HomePage() {
               </div>
             </div>
 
-            {/* Pointing Girl Mascot Illustration blended seamlessly on Warm Cream */}
-            <div className="relative z-10 -ms-4 h-[116px] w-[112px] shrink-0 overflow-hidden rounded-2xl transition-transform duration-200 group-hover:-translate-y-0.5 sm:-ms-6 sm:h-[142px] sm:w-[138px]">
-              <img
-                src={homeLearnGirlImg}
-                alt="فتاة تشير إلى سحابة المعلومة"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="size-full object-contain mix-blend-multiply"
+            {/* Animated Cute White & Black Mice holding a Notebook beside the Cloud */}
+            <div className="relative z-10 -ms-3 h-[126px] w-[138px] shrink-0 transition-transform duration-200 group-hover:-translate-y-0.5 sm:-ms-4 sm:h-[154px] sm:w-[168px]">
+              <CuteStudyMiceDuo
+                pulseKey={factIdx}
+                reduceMotion={reduceMotion}
+                className="size-full"
               />
             </div>
           </button>

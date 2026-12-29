@@ -761,7 +761,19 @@ export function CompanionWardrobeSheet({
                         key={hat.id}
                         type="button"
                         onClick={() =>
-                          tryEquip(unlocked, { niHatStyle: hat.id }, hat.labelAr, reason)
+                          tryEquip(
+                            unlocked,
+                            {
+                              niHatStyle: hat.id,
+                              ...(hat.id === "none" &&
+                              effectiveAdmin &&
+                              (appearance.niHairStyle ?? "none") === "none"
+                                ? { niHairStyle: "movie-curly" }
+                                : {}),
+                            },
+                            hat.labelAr,
+                            reason,
+                          )
                         }
                         className={cn(
                           "flex items-center gap-2.5 rounded-2xl border p-2.5 text-right transition active:scale-[0.98]",
