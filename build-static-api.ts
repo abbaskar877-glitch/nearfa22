@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
-import { readJsonCompressed, readJsonCompressedStrict } from './server/compressedFs.ts';
+import { existsCompressed, readJsonCompressed, readJsonCompressedStrict } from './server/compressedFs.ts';
 import { createEnglishDictHelper } from './server/storyWordLookup.ts';
 import { renderStoryCoverSvg } from './server/storyArt.ts';
 import { ORIGINAL_STORIES_EXPANSION } from './server/originalStoriesExpansion.ts';
@@ -206,10 +206,9 @@ async function main() {
   const wordsPath = path.join(DATA_DIR, 'en-words.json');
   const corePackPath = path.join(DATA_DIR, 'core-data.pack');
   const hasCoreData =
+    existsCompressed(wordsPath) ||
     fs.existsSync(corePackPath) ||
-    fs.existsSync(wordsPath) ||
-    fs.existsSync(`${wordsPath}.br`) ||
-    fs.existsSync(`${wordsPath}.gz`);
+    fs.existsSync(path.join(__dirname, 'curriculum-data', 'core-data.pack'));
   if (!hasCoreData) {
     const msg =
       'Missing data/core-data.pack (en-words.json). Continuing static export with TypeScript-bundled stories, illustrated stories, and standalone catalogs.';

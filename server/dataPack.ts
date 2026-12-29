@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, "..", "data");
+const CURRICULUM_DIR = path.resolve(__dirname, "..", "curriculum-data");
 const PACK_MAGIC = "NFPK";
 
 interface PackEntryRef {
@@ -11,6 +12,7 @@ interface PackEntryRef {
   offset: number;
   length: number;
   mtimeMs: number;
+  isRawFile?: boolean;
 }
 
 interface PackIndexState {
@@ -86,20 +88,52 @@ function loadPackFile(packPath: string): void {
   }
 }
 
-function ensureInitialized(): void {
-  if (state.initialized) return;
-  state.initialized = true;
-  if (!fs.existsSync(DATA_DIR)) return;
+function registerLooseDir(baseDir: string, currentDir = baseDir): void {
+  if (!fs.existsSync(currentDir)) return;
   try {
-    const names = fs.readdirSync(DATA_DIR).sort();
-    for (const name of names) {
-      if (/\.pack(\.\d+)?$/i.test(name)) {
-        loadPackFile(path.join(DATA_DIR, name));
+    for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+      const fullPath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        registerLooseDir(baseDir, fullPath);
+      } else if (entry.isFile()) {
+        if (/\.pack(\.\d+)?$/i.test(entry.name)) continue;
+        const rel = path.relative(baseDir, fullPath).replace(/\\/g, "/").replace(/^\/+/, "");
+        const stat = fs.statSync(fullPath);
+        state.entries.set(rel, {
+          packPath: fullPath,
+          offset: 0,
+          length: stat.size,
+          mtimeMs: stat.mtimeMs,
+          isRawFile: true,
+        });
+        registerPrefixes(rel);
       }
     }
   } catch {
     // ignore read dir errors
   }
+}
+
+function scanPacksInDir(dirPath: string): void {
+  if (!fs.existsSync(dirPath)) return;
+  try {
+    const names = fs.readdirSync(dirPath).sort();
+    for (const name of names) {
+      if (/\.pack(\.\d+)?$/i.test(name)) {
+        loadPackFile(path.join(dirPath, name));
+      }
+    }
+  } catch {
+    // ignore read dir errors
+  }
+}
+
+function ensureInitialized(): void {
+  if (state.initialized) return;
+  state.initialized = true;
+  scanPacksInDir(CURRICULUM_DIR);
+  registerLooseDir(CURRICULUM_DIR);
+  scanPacksInDir(DATA_DIR);
 }
 
 export function hasPackedFile(filePath: string): boolean {
@@ -123,6 +157,13 @@ export function readPackedBuffer(filePath: string): Buffer | null {
   ensureInitialized();
   const ref = state.entries.get(normalizeRel(filePath));
   if (!ref) return null;
+  if (ref.isRawFile) {
+    try {
+      return fs.readFileSync(ref.packPath);
+    } catch {
+      return null;
+    }
+  }
   if (ref.length === 0) return Buffer.alloc(0);
   let fd: number | null = null;
   try {
