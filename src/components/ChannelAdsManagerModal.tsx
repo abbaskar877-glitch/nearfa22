@@ -62,6 +62,11 @@ export function ChannelAdsManagerModal({
   const [status, setStatus] = useState<ChannelAdStatus>("published");
   const [placement, setPlacement] = useState<ChannelAdPlacement>(defaultPlacement);
   const [sortOrder, setSortOrder] = useState("1");
+  const [previewBroken, setPreviewBroken] = useState(false);
+
+  useEffect(() => {
+    setPreviewBroken(false);
+  }, [coverImage]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -144,6 +149,10 @@ export function ChannelAdsManagerModal({
     const cleanCover = coverImage.trim() ? sanitizeChannelCoverImage(coverImage) : "";
     if (coverImage.trim() && !cleanCover) {
       toast.error("رابط صورة الغلاف غير صالح — استخدم https:// أو ارفع صورة من الجهاز.");
+      return;
+    }
+    if (cleanCover && previewBroken && !cleanCover.startsWith("data:")) {
+      toast.error("رابط الصورة لا يفتح صورة مباشرة — ارفع الصورة من جهازك عبر زر (رفع صورة غلاف).");
       return;
     }
 
@@ -264,11 +273,12 @@ export function ChannelAdsManagerModal({
 
             <div className="flex items-start gap-3">
               <div className="relative size-20 shrink-0 overflow-hidden rounded-[18px] border border-[#D4A657]/55 bg-[#F4E9D6]">
-                {coverImage ? (
+                {coverImage && !previewBroken ? (
                   <img
                     src={coverImage}
                     alt="غلاف القناة"
                     referrerPolicy="no-referrer"
+                    onError={() => setPreviewBroken(true)}
                     className="size-full object-cover"
                   />
                 ) : (
@@ -316,9 +326,14 @@ export function ChannelAdsManagerModal({
                   dir="ltr"
                   value={coverImage.startsWith("data:") ? "" : coverImage}
                   onChange={(e) => setCoverImage(e.target.value)}
-                  placeholder="أو الصق رابط الصورة https://..."
+                  placeholder="أو الصق رابط صورة مباشر https://..."
                   className="h-8 w-full rounded-lg border border-[#DFCEB1] bg-[#FAF6EE] px-2.5 text-[11px] text-[#3B2518] placeholder:text-[#9C846B] focus:border-[#C98A2E] focus:outline-none"
                 />
+                {previewBroken && coverImage && !coverImage.startsWith("data:") && (
+                  <p className="rounded-lg bg-[#FDF1EF] px-2 py-1 text-[10.5px] font-bold text-[#9E3223]">
+                    هذا الرابط لا يفتح صورة مباشرة — اضغط «رفع صورة غلاف» لاختيار الصورة من جهازك.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -474,6 +489,9 @@ export function ChannelAdsManagerModal({
                           src={ad.coverImage}
                           alt={ad.title}
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
                           className="size-full object-cover"
                         />
                       ) : (

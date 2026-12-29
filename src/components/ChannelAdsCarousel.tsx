@@ -20,17 +20,22 @@ interface ChannelAdsCarouselProps {
 function ChannelCover({
   ad,
   featured,
+  isDev,
+  onFixCover,
 }: {
   ad: ChannelAd;
   featured: boolean;
+  isDev?: boolean;
+  onFixCover?: () => void;
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  // 0 = try no-referrer, 1 = try default referrer, 2 = failed fallback
+  const [attempt, setAttempt] = useState<0 | 1 | 2>(0);
   useEffect(() => {
-    setImgFailed(false);
+    setAttempt(0);
   }, [ad.coverImage]);
 
   const initial = (ad.title || "ق").trim().charAt(0);
-  if (ad.coverImage && !imgFailed) {
+  if (ad.coverImage && attempt < 2) {
     return (
       <div
         className={cn(
@@ -45,8 +50,8 @@ function ChannelCover({
           alt={ad.title}
           loading="lazy"
           decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setImgFailed(true)}
+          referrerPolicy={attempt === 0 ? "no-referrer" : undefined}
+          onError={() => setAttempt((prev) => (prev === 0 ? 1 : 2))}
           className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         />
       </div>
@@ -55,13 +60,13 @@ function ChannelCover({
   return (
     <div
       className={cn(
-        "grid w-full place-items-center bg-gradient-to-br from-[#F7EBD5] via-[#EFE0C3] to-[#E6CFA6] text-[#5B3A21]",
+        "relative grid w-full place-items-center bg-gradient-to-br from-[#F7EBD5] via-[#EFE0C3] to-[#E6CFA6] text-[#5B3A21]",
         featured
           ? "aspect-[16/10] rounded-[16px] sm:aspect-[16/9]"
           : "aspect-[4/3] rounded-[14px]",
       )}
     >
-      <div className="flex flex-col items-center gap-1">
+      <div className="flex flex-col items-center gap-1.5">
         <span
           className={cn(
             "grid place-items-center rounded-2xl bg-[#FFFCF6]/85 font-display font-black text-[#4A3222] shadow-xs",
@@ -70,6 +75,19 @@ function ChannelCover({
         >
           {initial}
         </span>
+        {featured && isDev && onFixCover && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onFixCover();
+            }}
+            className="rounded-full bg-[#3B2518]/85 px-2.5 py-0.5 text-[10px] font-bold text-white transition hover:bg-[#3B2518]"
+          >
+            {ad.coverImage ? "الرابط لا يفتح · ارفع صورة" : "أضف صورة غلاف"}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -211,7 +229,12 @@ export function ChannelAdsCarousel({ placement, className }: ChannelAdsCarouselP
                       : "w-[48%] sm:w-[44%]",
                 )}
               >
-                <ChannelCover ad={centerAd} featured />
+                <ChannelCover
+                  ad={centerAd}
+                  featured
+                  isDev={isDev}
+                  onFixCover={() => setManagerOpen(true)}
+                />
 
                 <h3 className="mt-2 line-clamp-1 w-full font-display text-[13.5px] font-black leading-snug text-[#3B2518] sm:text-[14.5px]">
                   {centerAd.title}

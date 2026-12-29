@@ -199,24 +199,26 @@ async function main() {
   };
 
   // 1. Core Words, Path Words, Sentences, Stories
+  // Note: If immutable data/*.pack bundles are absent in a workspace/CI checkout,
+  // gracefully fall back to empty arrays for base words/sentences while STILL
+  // exporting all 528 TypeScript-bundled stories, 180 illustrated stories, SVG covers,
+  // oxford stories, and all other standalone API catalogs so GitHub Pages never loses stories.
   const wordsPath = path.join(DATA_DIR, 'en-words.json');
   const corePackPath = path.join(DATA_DIR, 'core-data.pack');
-  if (
-    !fs.existsSync(corePackPath) &&
-    !fs.existsSync(wordsPath) &&
-    !fs.existsSync(`${wordsPath}.br`) &&
-    !fs.existsSync(`${wordsPath}.gz`)
-  ) {
+  const hasCoreData =
+    fs.existsSync(corePackPath) ||
+    fs.existsSync(wordsPath) ||
+    fs.existsSync(`${wordsPath}.br`) ||
+    fs.existsSync(`${wordsPath}.gz`);
+  if (!hasCoreData) {
     const msg =
-      'Missing data/core-data.pack (en-words.json). Ensure immutable curriculum bundles data/*.pack and data/*.pack.* are committed in Git while keeping runtime secrets/JSON/keys ignored in .gitignore.';
+      'Missing data/core-data.pack (en-words.json). Continuing static export with TypeScript-bundled stories, illustrated stories, and standalone catalogs.';
     if (process.env.REQUIRE_STATIC_API === '1') {
       throw new Error(msg);
     }
     console.warn(`[static-api] WARNING: ${msg}`);
-    console.warn('[static-api] Skipping dist/static-api/ generation for this build.');
-    return;
   }
-  const rawWords = readJsonCompressedStrict<WordTuple[]>(wordsPath);
+  const rawWords = readJsonCompressed<WordTuple[]>(wordsPath) ?? [];
   const britishWords = rawWords.map((w) => convertWordTupleToBritish(w));
   const englishDictHelper = createEnglishDictHelper(rawWords, britishWords);
 
@@ -224,9 +226,8 @@ async function main() {
     readJsonCompressed<WordTuple[]>(path.join(DATA_DIR, 'regular-path-words.json')) ??
     rawWords.filter((w) => w[0].length >= 2).sort((a, b) => a[3] - b[3]);
 
-  const rawSentences = readJsonCompressedStrict<SentenceRecord[]>(
-    path.join(DATA_DIR, 'sentences-full.json'),
-  );
+  const rawSentences =
+    readJsonCompressed<SentenceRecord[]>(path.join(DATA_DIR, 'sentences-full.json')) ?? [];
   const compactSentences = rawSentences.map((s) => ({
     id: s.id,
     text: s.text,
@@ -239,9 +240,10 @@ async function main() {
     if (s.level >= 0 && s.level <= 5) sentenceLevelCounts[s.level]++;
   }
 
-  const rawStoriesBase = readJsonCompressedStrict<{ list: StorySummary[]; stories: StoryFull[] }>(
-    path.join(DATA_DIR, 'stories-full.json'),
-  );
+  const rawStoriesBase =
+    readJsonCompressed<{ list: StorySummary[]; stories: StoryFull[] }>(
+      path.join(DATA_DIR, 'stories-full.json'),
+    ) ?? { list: [], stories: [] };
   const seenStoryIds = new Set(rawStoriesBase.stories.map((s) => s.id));
   const rawStories = {
     list: [
@@ -1190,7 +1192,11 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error('[static-api] FATAL:', err);
-  process.exit(1);
-});
+main()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch((err) => {
+    console.error('[static-api] FATAL:', err);
+    process.exit(1);
+  });

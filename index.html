@@ -68,6 +68,13 @@
         } else if (localStorage.getItem("nearfa-palette-flipped-v1") === "1") {
           document.documentElement.dataset.colorMode = "dark";
           document.documentElement.dataset.theme = "custom";
+          document.documentElement.dataset.paletteMode = "colored-bg";
+        } else {
+          var savedPal = localStorage.getItem("nearfa-palette-id-v1");
+          if (savedPal && savedPal !== "brown-cream") {
+            document.documentElement.dataset.paletteMode = "filled-on-cream";
+            document.documentElement.dataset.paletteAccent = "true";
+          }
         }
       } catch (e) {}
     </script>

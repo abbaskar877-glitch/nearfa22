@@ -18,15 +18,15 @@ export function ThemeAppearanceCard() {
       {/* Header row + Quick Flip button */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-white/15 text-current">
             <Palette className="size-4" />
           </span>
           <div className="min-w-0">
-            <span className="block truncate text-[13px] font-extrabold text-foreground">
+            <span className="block truncate text-[13px] font-extrabold">
               ألوان التطبيق والمظهر
             </span>
-            <span className="block truncate text-[10.5px] font-medium text-muted-foreground">
-              {activePalette.name} · {flipped ? "خلفية ملوّنة (مقلوب)" : "خلفية كريمية"}
+            <span className="block truncate text-[10.5px] font-medium opacity-80">
+              {activePalette.name} · {flipped ? "خلفية ملوّنة + كتابة بيضاء" : "خلفية كريمية + بطاقات ملوّنة"}
             </span>
           </div>
         </div>
@@ -34,12 +34,7 @@ export function ThemeAppearanceCard() {
         <button
           type="button"
           onClick={toggleFlipped}
-          className={cn(
-            "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-extrabold transition active:scale-95 whitespace-nowrap",
-            flipped
-              ? "border-primary/60 bg-primary text-primary-foreground shadow-xs"
-              : "border-border bg-secondary text-foreground hover:border-primary/60",
-          )}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-current/25 bg-white/15 px-3 text-[11px] font-extrabold transition hover:bg-white/25 active:scale-95 whitespace-nowrap"
         >
           <ArrowLeftRight className="size-3.5" />
           <span>قلب الألوان</span>
@@ -50,7 +45,7 @@ export function ThemeAppearanceCard() {
       <div
         role="group"
         aria-label="نمط الخلفية والألوان"
-        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-muted/70 p-1"
+        className="grid grid-cols-2 gap-1.5 rounded-2xl border border-current/15 bg-black/15 p-1"
       >
         <button
           type="button"
@@ -59,8 +54,8 @@ export function ThemeAppearanceCard() {
           className={cn(
             "flex h-9 items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-extrabold transition",
             !flipped
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground",
+              ? "bg-[#FAF6EE] text-[#1E1813] shadow-xs"
+              : "opacity-80 hover:opacity-100",
           )}
         >
           <Sun className="size-3.5 shrink-0" />
@@ -73,8 +68,8 @@ export function ThemeAppearanceCard() {
           className={cn(
             "flex h-9 items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-extrabold transition",
             flipped
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-muted-foreground hover:text-foreground",
+              ? "bg-[#FAF6EE] text-[#1E1813] shadow-xs"
+              : "opacity-80 hover:opacity-100",
           )}
         >
           <Moon className="size-3.5 shrink-0" />
@@ -86,10 +81,8 @@ export function ThemeAppearanceCard() {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {APP_COLOR_PALETTES.map((pal) => {
           const isSelected = pal.id === paletteId;
-          const previewBg = flipped ? pal.flippedBg : pal.creamBg;
-          const previewAccent = flipped ? pal.flippedAccent : pal.creamAccent;
-          const previewText = flipped ? "#F7F3EA" : "#221C16";
-          const previewBtnText = flipped ? "#181410" : "#FAF6EE";
+          const previewOuter = flipped ? pal.flippedBg : pal.creamBg;
+          const previewCard = flipped ? pal.swatchColor : pal.creamAccent;
 
           return (
             <button
@@ -98,24 +91,24 @@ export function ThemeAppearanceCard() {
               onClick={() => selectPalette(pal.id, pal.isOled && !flipped ? true : flipped)}
               aria-pressed={isSelected}
               className={cn(
-                "group relative flex flex-col gap-2 overflow-hidden rounded-2xl border p-2 text-right transition active:scale-[0.98]",
+                "keep-cream-ink group relative flex flex-col gap-1.5 overflow-hidden rounded-2xl border p-2 text-right transition active:scale-[0.98]",
                 isSelected
-                  ? "border-2 border-primary bg-card shadow-sm ring-2 ring-primary/20"
-                  : "border-border bg-card/70 hover:border-primary/45",
+                  ? "border-2 border-[#FAF6EE] bg-[#FAF6EE] shadow-md ring-2 ring-[#FAF6EE]/40"
+                  : "border-[#D9CEBC]/70 bg-[#FAF6EE] hover:border-[#FAF6EE]",
               )}
             >
               {/* Miniature guaranteed-contrast live preview strip */}
               <div
-                className="flex h-9 w-full items-center justify-between gap-1.5 rounded-xl border border-black/10 px-2"
-                style={{ backgroundColor: previewBg, color: previewText }}
+                className="flex h-10 w-full items-center justify-center rounded-xl border border-black/10 p-1.5"
+                style={{ backgroundColor: previewOuter }}
               >
-                <span className="truncate text-[10.5px] font-black">نيرفا</span>
-                <span
-                  className="inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[9px] font-extrabold"
-                  style={{ backgroundColor: previewAccent, color: previewBtnText }}
+                <div
+                  className="flex h-full w-full items-center justify-between rounded-lg px-2 text-white"
+                  style={{ backgroundColor: previewCard }}
                 >
-                  {flipped ? "مقلوب" : "كريمي"}
-                </span>
+                  <span className="truncate text-[10px] font-black text-white">نيرفا</span>
+                  <span className="h-2 w-5 rounded-full bg-white/80" />
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-1 px-0.5">
@@ -124,10 +117,15 @@ export function ThemeAppearanceCard() {
                     className="size-3 shrink-0 rounded-full border border-black/15"
                     style={{ backgroundColor: pal.swatchColor }}
                   />
-                  <span className="truncate text-[11px] font-bold text-foreground">{pal.name}</span>
+                  <span className="truncate text-[11px] font-extrabold text-[#221A14]">
+                    {pal.name}
+                  </span>
                 </span>
                 {isSelected && (
-                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+                  <span
+                    className="grid size-4 shrink-0 place-items-center rounded-full text-white"
+                    style={{ backgroundColor: pal.swatchColor }}
+                  >
                     <Check className="size-2.5" strokeWidth={3} />
                   </span>
                 )}
@@ -137,8 +135,8 @@ export function ThemeAppearanceCard() {
         })}
       </div>
 
-      <p className="text-[10.5px] font-medium leading-relaxed text-muted-foreground">
-        كل لون تم ضبطه تلقائياً بتباين عالٍ حتى تبقى جميع الكتابات والأزرار واضحة تماماً سواء على الخلفية الكريمية أو بعد قلب الألوان.
+      <p className="text-[10.5px] font-medium leading-relaxed opacity-85">
+        في وضع الخلفية الكريمية تتلوّن جميع البطاقات والأزرار والشريط السفلي بالكامل باللون المختار مع كتابة بيضاء واضحة، وعند قلب الألوان تصبح الخلفية باللون المختار مع نص أبيض نقي في كل الصفحات.
       </p>
     </div>
   );

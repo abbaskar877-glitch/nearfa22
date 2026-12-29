@@ -3688,7 +3688,10 @@ html, body {
   color: var(--foreground);
 }
 
-/* Extended universal guardrails for newer cream cards, arbitrary linear gradients, and BottomNav */
+/* ============================================================================
+   EXHAUSTIVE PURE-WHITE LEGIBILITY GUARDRAIL FOR ALL DARK & FLIPPED PALETTES
+   (Covers every dark/brown/slate/amber/emerald/rose/blue text class in repo)
+   ============================================================================ */
 :root[data-color-mode="dark"] [class*="bg-[#FFFCF6]"],
 :root[data-color-mode="dark"] [class*="bg-[#FFFDF7]"],
 :root[data-color-mode="dark"] [class*="bg-[#FFFBF3]"],
@@ -3696,29 +3699,51 @@ html, body {
 :root[data-color-mode="dark"] [class*="bg-[#FFF8E8]"],
 :root[data-color-mode="dark"] [class*="bg-[#FAF5E9]"],
 :root[data-color-mode="dark"] [class*="bg-[#FAF5EB]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF4EC]"],
 :root[data-color-mode="dark"] [class*="bg-[#FAF3E6]"],
 :root[data-color-mode="dark"] [class*="bg-[#FAF4E8]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF6F0]"],
+:root[data-color-mode="dark"] [class*="bg-[#FCF8F3]"],
 :root[data-color-mode="dark"] [class*="bg-[#F6EEE0]"],
 :root[data-color-mode="dark"] [class*="bg-[#F7EFE1]"],
 :root[data-color-mode="dark"] [class*="bg-[#F5E9D4]"],
 :root[data-color-mode="dark"] [class*="bg-[#F5EBDC]"],
 :root[data-color-mode="dark"] [class*="bg-[#F4ECE0]"],
+:root[data-color-mode="dark"] [class*="bg-[#F4ECDF]"],
+:root[data-color-mode="dark"] [class*="bg-[#F3EADF]"],
 :root[data-color-mode="dark"] [class*="bg-[#F3E7D4]"],
 :root[data-color-mode="dark"] [class*="bg-[#F3E6CE]"],
 :root[data-color-mode="dark"] [class*="bg-[#F2E4C9]"],
 :root[data-color-mode="dark"] [class*="bg-[#EFE4D0]"],
 :root[data-color-mode="dark"] [class*="bg-[#EFE3CC]"],
 :root[data-color-mode="dark"] [class*="bg-[#EFE2CA]"],
-:root[data-color-mode="dark"] [class*="bg-[#ECE0C9]"] {
+:root[data-color-mode="dark"] [class*="bg-[#EFE6D5]"],
+:root[data-color-mode="dark"] [class*="bg-[#ECE0C9]"],
+:root[data-color-mode="dark"] [class*="bg-[#FDF9F0]"],
+:root[data-color-mode="dark"] [class*="bg-[#FBF2DC]"],
+:root[data-color-mode="dark"] [class*="bg-[#FDF1D4]"],
+:root[data-color-mode="dark"] [class*="bg-[#E5D7C0]"] {
   background-color: var(--card) !important;
-  color: var(--foreground);
+  color: #ffffff;
+}
+
+/* Force page wrappers inside colored-bg mode to match the chosen canvas background */
+:root[data-theme="custom"][data-color-mode="dark"] main[class*="bg-[#FAF"],
+:root[data-theme="custom"][data-color-mode="dark"] div[class*="min-h-"][class*="bg-[#FAF"] {
+  background-color: var(--background) !important;
+  color: #ffffff !important;
 }
 
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFCF6"],
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFDF7"],
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFDF8"],
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFBF0"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFBF3"],
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFF8E8"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#F5ECDB"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#F5ECE0"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#ECDFC7"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#EDE1CC"],
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F5E9D4"],
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F2E5CF"],
 :root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F1E5D0"],
@@ -3729,54 +3754,198 @@ html, body {
   background-image: linear-gradient(180deg, var(--card) 0%, var(--muted) 100%) !important;
   border-color: var(--border) !important;
   box-shadow: none !important;
-  color: var(--foreground);
+  color: #ffffff !important;
 }
 
-/* Extended dark-brown ink remaps for all flipped & dark palettes */
-:root[data-color-mode="dark"] [class*="text-[#3A2213]"],
+/* Additional warm cream pills / badges / tracks used in VocabSentencesHub & ReadingListening */
+:root[data-color-mode="dark"] [class*="bg-[#F2E7D3]"],
+:root[data-color-mode="dark"] [class*="bg-[#F4E6CC]"],
+:root[data-color-mode="dark"] [class*="bg-[#F4EBD7]"],
+:root[data-color-mode="dark"] [class*="bg-[#F5ECD9]"],
+:root[data-color-mode="dark"] [class*="bg-[#F7F0E2]"],
+:root[data-color-mode="dark"] [class*="bg-[#F7F1E3]"],
+:root[data-color-mode="dark"] [class*="bg-[#E8DDCB]"] {
+  background-color: var(--muted) !important;
+  border-color: var(--border) !important;
+  color: #ffffff !important;
+}
+:root[data-color-mode="dark"] [class*="bg-[#E8D7B8]"],
+:root[data-color-mode="dark"] [class*="bg-[#DFCEB2]"] {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+}
+:root[data-color-mode="dark"] [class*="bg-[#C88E32]"] {
+  background-color: var(--primary) !important;
+}
+:root[data-color-mode="dark"] [class*="bg-[#8E673D]/20"] {
+  background-color: rgba(255, 255, 255, 0.18) !important;
+  color: #ffffff !important;
+}
+
+/* Harmonize dark brown card fills into the chosen dark palette instead of muddy brown */
+:root[data-theme="custom"][data-color-mode="dark"] [class*="bg-[#231914]"],
+:root[data-theme="custom"][data-color-mode="dark"] [class*="bg-[#1E1510]"],
+:root[data-theme="custom"][data-color-mode="dark"] [class*="bg-[#261B15]"],
+:root[data-theme="custom"][data-color-mode="dark"] [class*="bg-[#211813]"],
+:root[data-theme="custom"][data-color-mode="dark"] [class*="bg-[#3A2212]"],
+:root[data-theme="custom"][data-color-mode="dark"] [class*="bg-[#4A2E1B]"],
+:root[data-theme="custom"][data-color-mode="dark"] [class*="bg-[#5B3A24]"] {
+  background-color: var(--card) !important;
+  border-color: var(--border) !important;
+  color: #ffffff !important;
+}
+
+/* ALL dark/brown/slate/gray/neutral text → crisp PURE WHITE (#FFFFFF) */
+:root[data-color-mode="dark"] [class*="text-[#231914]"],
+:root[data-color-mode="dark"] [class*="text-[#2A1A10]"],
+:root[data-color-mode="dark"] [class*="text-[#2E1C12]"],
+:root[data-color-mode="dark"] [class*="text-[#2E2721]"],
 :root[data-color-mode="dark"] [class*="text-[#2F1B0E]"],
-:root[data-color-mode="dark"] [class*="text-[#5B3A21]"],
+:root[data-color-mode="dark"] [class*="text-[#332C26]"],
+:root[data-color-mode="dark"] [class*="text-[#3A2213]"],
+:root[data-color-mode="dark"] [class*="text-[#3A291D]"],
+:root[data-color-mode="dark"] [class*="text-[#3B2518]"],
+:root[data-color-mode="dark"] [class*="text-[#3D2314]"],
+:root[data-color-mode="dark"] [class*="text-[#3E2723]"],
+:root[data-color-mode="dark"] [class*="text-[#434E33]"],
+:root[data-color-mode="dark"] [class*="text-[#4A3222]"],
+:root[data-color-mode="dark"] [class*="text-[#4C382B]"],
 :root[data-color-mode="dark"] [class*="text-[#5A391E]"],
+:root[data-color-mode="dark"] [class*="text-[#5B3A21]"],
+:root[data-color-mode="dark"] [class*="text-[#5E3B22]"],
+:root[data-color-mode="dark"] [class*="text-[#5E4637]"],
 :root[data-color-mode="dark"] [class*="text-[#6B462B]"],
-:root[data-color-mode="dark"] [class*="text-[#3D2314]"] {
-  color: var(--foreground) !important;
+:root[data-color-mode="dark"] [class*="text-[#23281A]"],
+:root[data-color-mode="dark"] [class*="text-[#181A2F]"],
+:root[data-color-mode="dark"] [class*="text-[#1D1C2B]"],
+:root[data-color-mode="dark"] [class*="text-[#0f172a]"],
+:root[data-color-mode="dark"] [class*="text-[#334155]"],
+:root[data-color-mode="dark"] .text-black,
+:root[data-color-mode="dark"] .text-slate-950,
+:root[data-color-mode="dark"] .text-slate-900,
+:root[data-color-mode="dark"] .text-slate-800,
+:root[data-color-mode="dark"] .text-zinc-950,
+:root[data-color-mode="dark"] .text-zinc-900,
+:root[data-color-mode="dark"] .text-zinc-800,
+:root[data-color-mode="dark"] .text-gray-950,
+:root[data-color-mode="dark"] .text-gray-900,
+:root[data-color-mode="dark"] .text-gray-800,
+:root[data-color-mode="dark"] .text-neutral-950,
+:root[data-color-mode="dark"] .text-neutral-900,
+:root[data-color-mode="dark"] .text-neutral-800,
+:root[data-color-mode="dark"] .text-stone-950,
+:root[data-color-mode="dark"] .text-stone-900,
+:root[data-color-mode="dark"] .text-stone-800,
+:root[data-color-mode="dark"] .text-amber-950,
+:root[data-color-mode="dark"] .text-amber-900,
+:root[data-color-mode="dark"] .text-amber-800 {
+  color: #ffffff !important;
 }
 
+/* ALL muted brown/gray/colored text → bright crisp readable off-white */
 :root[data-color-mode="dark"] [class*="text-[#5E4332]"],
+:root[data-color-mode="dark"] [class*="text-[#6D594B]"],
 :root[data-color-mode="dark"] [class*="text-[#6E523E]"],
+:root[data-color-mode="dark"] [class*="text-[#6E523F]"],
 :root[data-color-mode="dark"] [class*="text-[#6E533E]"],
+:root[data-color-mode="dark"] [class*="text-[#6E5442]"],
 :root[data-color-mode="dark"] [class*="text-[#6E4412]"],
-:root[data-color-mode="dark"] [class*="text-[#7A614F]"],
+:root[data-color-mode="dark"] [class*="text-[#6E4926]"],
+:root[data-color-mode="dark"] [class*="text-[#72665A]"],
+:root[data-color-mode="dark"] [class*="text-[#755B4A]"],
 :root[data-color-mode="dark"] [class*="text-[#7A5124]"],
+:root[data-color-mode="dark"] [class*="text-[#7A5F4D]"],
+:root[data-color-mode="dark"] [class*="text-[#7A614F]"],
+:root[data-color-mode="dark"] [class*="text-[#7A6353]"],
+:root[data-color-mode="dark"] [class*="text-[#7D6655]"],
 :root[data-color-mode="dark"] [class*="text-[#8A6D53]"],
+:root[data-color-mode="dark"] [class*="text-[#8A6D57]"],
+:root[data-color-mode="dark"] [class*="text-[#8C5E3A]"],
 :root[data-color-mode="dark"] [class*="text-[#8D4325]"],
-:root[data-color-mode="dark"] [class*="text-[#9C846B]"] {
-  color: var(--muted-foreground) !important;
+:root[data-color-mode="dark"] [class*="text-[#8D5B34]"],
+:root[data-color-mode="dark"] [class*="text-[#8E7461]"],
+:root[data-color-mode="dark"] [class*="text-[#9C846B]"],
+:root[data-color-mode="dark"] [class*="text-[#9E522B]"],
+:root[data-color-mode="dark"] [class*="text-[#9E6E46]"],
+:root[data-color-mode="dark"] [class*="text-[#B86A3D]"],
+:root[data-color-mode="dark"] [class*="text-[#4E443B]"],
+:root[data-color-mode="dark"] [class*="text-[#475569]"],
+:root[data-color-mode="dark"] [class*="text-[#64748B]"],
+:root[data-color-mode="dark"] .text-slate-700,
+:root[data-color-mode="dark"] .text-slate-600,
+:root[data-color-mode="dark"] .text-gray-700,
+:root[data-color-mode="dark"] .text-gray-600,
+:root[data-color-mode="dark"] .text-neutral-700,
+:root[data-color-mode="dark"] .text-stone-700,
+:root[data-color-mode="dark"] .text-stone-600 {
+  color: rgba(255, 255, 255, 0.84) !important;
 }
 
-:root[data-color-mode="dark"] [class*="text-[#205435]"] {
+/* ALL dark semantic colors (emerald/green/amber/rose/red/teal/violet/blue) → bright luminous tints */
+:root[data-color-mode="dark"] .text-emerald-900,
+:root[data-color-mode="dark"] .text-emerald-800,
+:root[data-color-mode="dark"] .text-emerald-700,
+:root[data-color-mode="dark"] .text-green-900,
+:root[data-color-mode="dark"] .text-green-800,
+:root[data-color-mode="dark"] .text-green-700,
+:root[data-color-mode="dark"] [class*="text-[#205435]"],
+:root[data-color-mode="dark"] [class*="text-[#2F6445]"] {
   color: #86efac !important;
 }
 
-/* Protect crisp dark ink inside bright gold / amber / silver pills & badges */
+:root[data-color-mode="dark"] [class*="text-[#3E766F]"] {
+  color: #7ee8dc !important;
+}
+
+:root[data-color-mode="dark"] .text-amber-700 {
+  color: #fcd34d !important;
+}
+
+:root[data-color-mode="dark"] .text-rose-900,
+:root[data-color-mode="dark"] .text-rose-800,
+:root[data-color-mode="dark"] .text-rose-700,
+:root[data-color-mode="dark"] .text-red-800,
+:root[data-color-mode="dark"] .text-red-700 {
+  color: #fda4af !important;
+}
+
+:root[data-color-mode="dark"] .text-violet-700,
+:root[data-color-mode="dark"] .text-blue-700,
+:root[data-color-mode="dark"] .text-indigo-700 {
+  color: #ddd6fe !important;
+}
+
+/* Protect crisp dark ink strictly inside bright gold / amber / silver pills & badges */
 :root[data-color-mode="dark"] [class*="bg-[#F3C37A]"],
 :root[data-color-mode="dark"] [class*="bg-[#E6B44C]"],
 :root[data-color-mode="dark"] [class*="bg-[#D8D6D0]"],
 :root[data-color-mode="dark"] [class*="from-[#FFE27A]"] {
-  color: #24160b !important;
+  color: #1f140a !important;
 }
 
-/* Keep flipped custom dark backgrounds faithfully colored (never stuck on cream) */
+/* Ensure <main class="keep-cream-ink"> keeps a real cream background with espresso text in dark mode */
+:root[data-color-mode="dark"] main.keep-cream-ink {
+  background-color: #faf6ee !important;
+  color: #3b2518 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="bg-[#FFFCF6]"] {
+  background-color: #fffcf6 !important;
+}
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#5E4332]"],
+:root[data-color-mode="dark"] .keep-cream-ink [class*="text-[#3A2213]"] {
+  color: #4a3222 !important;
+}
+
+/* Keep flipped custom dark backgrounds faithfully colored (never stuck on cream or black) */
 :root[data-theme="custom"][data-color-mode="dark"] body {
   background-color: var(--background) !important;
   background-image: none !important;
-  color: var(--foreground) !important;
+  color: #ffffff !important;
 }
 
 :root[data-theme="custom"][data-color-mode="dark"] .navbar {
   background: var(--n-bg) !important;
   border-top-color: var(--n-border) !important;
-  color: var(--n-fg) !important;
+  color: #ffffff !important;
 }
 
 :root[data-color-mode="dark"] .navbar [class*="bg-[#3D2314]"] {
@@ -3788,38 +3957,167 @@ html, body {
   background-color: var(--primary);
 }
 
-/* Cream-canvas mode with chosen accent color (gray, purple, blue, sage, rose, teal, garnet, black, caramel) */
-:root[data-palette-accent="true"][data-color-mode="light"] body {
+/* ============================================================================
+   FULL FILLED-ON-CREAM MODE (data-palette-mode="filled-on-cream")
+   The page background stays warm cream (#FAF6EE), while ALL cards, boxes,
+   buttons, pills, headers, and the bottom dock turn the FULL chosen color
+   with crisp PURE WHITE text & icons — NOT just borders!
+   ============================================================================ */
+:root[data-palette-mode="filled-on-cream"] body {
   background-color: var(--background) !important;
   background-image: none !important;
-  color: var(--foreground);
+  color: var(--palette-cream-ink, #1f1914);
 }
 
-:root[data-palette-accent="true"][data-color-mode="light"] .navbar [class*="bg-[#3D2314]"] {
-  background-color: var(--primary) !important;
-  color: var(--primary-foreground) !important;
+/* Keep outer full-screen page containers cream so ONLY features/cards fill with color */
+:root[data-palette-mode="filled-on-cream"] main:not(.keep-cream-ink),
+:root[data-palette-mode="filled-on-cream"] div[class*="min-h-screen"],
+:root[data-palette-mode="filled-on-cream"] div[class*="min-h-[100dvh]"] {
+  background-color: var(--background) !important;
 }
 
-:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#4A3222]"]:not(.keep-cream-ink *):not([class*="bg-[#4A3222]/"]),
-:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#3B2518]"]:not(.keep-cream-ink *):not([class*="bg-[#3B2518]/"]),
-:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#3D2314]"]:not(.keep-cream-ink *):not([class*="bg-[#3D2314]/"]) {
-  background-color: var(--primary) !important;
-  color: var(--primary-foreground) !important;
+/* Fill ALL rounded cards, surfaces, panels, tiles, and headers with the chosen rich color */
+:root[data-palette-mode="filled-on-cream"] .surface,
+:root[data-palette-mode="filled-on-cream"] article[class*="rounded-"],
+:root[data-palette-mode="filled-on-cream"] section[class*="rounded-"],
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-2xl"]:not(.keep-cream-ink):not(.keep-cream-ink *):not(main):not([class*="min-h-screen"]),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-3xl"]:not(.keep-cream-ink):not(.keep-cream-ink *):not(main):not([class*="min-h-screen"]),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[18px]"]:not(.keep-cream-ink):not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[20px]"]:not(.keep-cream-ink):not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[22px]"]:not(.keep-cream-ink):not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[24px]"]:not(.keep-cream-ink):not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[26px]"]:not(.keep-cream-ink):not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[28px]"]:not(.keep-cream-ink):not(.keep-cream-ink *) {
+  background-color: var(--palette-fill) !important;
+  background-image: none !important;
+  border-color: var(--palette-fill-border) !important;
+  color: var(--palette-on-fill) !important;
+  box-shadow: 0 12px 26px -18px rgba(0, 0, 0, 0.35) !important;
 }
 
-:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#C98A2E]"] {
-  background-color: var(--primary) !important;
+/* Layer nested rounded boxes inside colored cards slightly lighter for depth */
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-2xl"]:not(.keep-cream-ink) [class*="rounded-xl"]:not(.keep-cream-ink *):not([class*="bg-[#F3C37A]"]):not([class*="bg-[#E6B44C]"]):not([class*="bg-[#FAF6EE]"]),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[22px]"]:not(.keep-cream-ink) [class*="rounded-[13px]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[22px]"]:not(.keep-cream-ink) [class*="rounded-[14px]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[22px]"]:not(.keep-cream-ink) [class*="rounded-[15px]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[22px]"]:not(.keep-cream-ink) [class*="rounded-[16px]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[24px]"]:not(.keep-cream-ink) [class*="rounded-xl"]:not(.keep-cream-ink *):not([class*="bg-[#F3C37A]"]):not([class*="bg-[#E6B44C]"]),
+:root[data-palette-mode="filled-on-cream"] [class*="rounded-[24px]"]:not(.keep-cream-ink) [class*="rounded-2xl"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] .surface [class*="rounded-xl"]:not(.keep-cream-ink *):not([class*="bg-[#F3C37A]"]),
+:root[data-palette-mode="filled-on-cream"] .surface [class*="rounded-2xl"]:not(.keep-cream-ink *) {
+  background-color: var(--palette-fill-elevated) !important;
+  background-image: none !important;
+  border-color: var(--palette-fill-border) !important;
+  color: var(--palette-on-fill) !important;
 }
 
-:root[data-palette-accent="true"][data-color-mode="light"] [class*="border-[#D4A657]"] {
-  border-color: color-mix(in srgb, var(--primary) 42%, transparent) !important;
+/* Force crisp pure white text inside every filled card & button */
+:root[data-palette-mode="filled-on-cream"] :is(.surface, article[class*="rounded-"], section[class*="rounded-"], [class*="rounded-2xl"], [class*="rounded-3xl"], [class*="rounded-[20px]"], [class*="rounded-[22px]"], [class*="rounded-[24px]"], [class*="rounded-[26px]"], [class*="rounded-[28px]"]):not(.keep-cream-ink):not(.keep-cream-ink *) :is(h1, h2, h3, h4, p, span, a, label, button, div, svg):not(.keep-cream-ink):not(.keep-cream-ink *):not([class*="bg-[#FAF6EE]"]):not([class*="bg-[#F3C37A]"]):not([class*="bg-[#E6B44C]"]):not([class*="bg-[#D8D6D0]"]):not([class*="bg-[#FAF6EE]"] *):not([class*="bg-[#F3C37A]"] *):not([class*="bg-[#E6B44C]"] *) {
+  color: var(--palette-on-fill) !important;
 }
 
-/* Also ensure OLED dark mode shares the new cream-card & dark-ink guardrails */
+/* Solid espresso/brown buttons & pills anywhere on the page turn chosen rich color + white ink */
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#4A3222]"]:not(.keep-cream-ink *):not([class*="bg-[#4A3222]/"]),
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#3B2518]"]:not(.keep-cream-ink *):not([class*="bg-[#3B2518]/"]),
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#3D2314]"]:not(.keep-cream-ink *):not([class*="bg-[#3D2314]/"]),
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#231914]"]:not(.keep-cream-ink *):not([class*="bg-[#231914]/"]),
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#B86A3D]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="from-[#64422C]"][class*="to-[#3E2617]"],
+:root[data-palette-mode="filled-on-cream"] [class*="from-[#61402B]"][class*="to-[#3D2516]"],
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#F2E7D3]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#F4E6CC]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#F7F1E3]"]:not(.keep-cream-ink *),
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#C88E32]"]:not(.keep-cream-ink *) {
+  background-color: var(--palette-fill-deep) !important;
+  background-image: none !important;
+  border-color: var(--palette-fill-border) !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+/* Crisp translucent tracks & white fills for progress bars inside filled cards */
+:root[data-palette-mode="filled-on-cream"] :is([class*="rounded-2xl"], [class*="rounded-[22px]"], [class*="rounded-[24px]"]) :is([class*="bg-[#E8D7B8]"], [class*="bg-[#DFCEB2]"]) {
+  background-color: rgba(255, 255, 255, 0.28) !important;
+}
+:root[data-palette-mode="filled-on-cream"] :is([class*="rounded-2xl"], [class*="rounded-[22px]"], [class*="rounded-[24px]"]) [class*="bg-[#C88E32]"] {
+  background-color: #faf6ee !important;
+}
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#8E673D]/20"]:not(.keep-cream-ink *) {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+}
+:root[data-palette-mode="filled-on-cream"] [class*="border-[#B99E76]"]:not(.keep-cream-ink *) {
+  border-color: var(--palette-fill) !important;
+}
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#F2E7D3]"]:not(.keep-cream-ink *) svg {
+  color: #ffffff !important;
+  fill: rgba(255, 255, 255, 0.9) !important;
+}
+
+/* Inputs inside filled cards stay crisp & readable */
+:root[data-palette-mode="filled-on-cream"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), textarea, select):not(.keep-cream-ink *) {
+  background-color: rgba(255, 255, 255, 0.14) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+}
+:root[data-palette-mode="filled-on-cream"] :is(input, textarea)::placeholder {
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+
+/* BottomNav dock fills completely with the chosen color, white icons/labels, cream active pill */
+:root[data-palette-mode="filled-on-cream"] .navbar {
+  background: var(--palette-fill) !important;
+  border-top-color: var(--palette-fill-border) !important;
+  color: #ffffff !important;
+  box-shadow: 0 -10px 28px -14px rgba(0, 0, 0, 0.35) !important;
+}
+:root[data-palette-mode="filled-on-cream"] .navbar a,
+:root[data-palette-mode="filled-on-cream"] .navbar span,
+:root[data-palette-mode="filled-on-cream"] .navbar svg {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+:root[data-palette-mode="filled-on-cream"] .navbar a[aria-current="page"] span:last-child {
+  color: #ffffff !important;
+}
+:root[data-palette-mode="filled-on-cream"] .navbar [class*="bg-[#3D2314]"] {
+  background-color: #faf6ee !important;
+  color: var(--palette-fill) !important;
+}
+:root[data-palette-mode="filled-on-cream"] .navbar [class*="bg-[#3D2314]"] svg {
+  color: var(--palette-fill) !important;
+}
+
+/* Gold / silver badges & white preview cards keep crisp dark ink inside filled-on-cream */
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#F3C37A]"],
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#E6B44C]"],
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#D8D6D0]"],
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#FAF6EE]"]:is(button, a, span):not(.surface) {
+  background-color: #faf6ee !important;
+  color: #1f1914 !important;
+}
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#FAF6EE]"]:is(button, a, span):not(.surface) * {
+  color: #1f1914 !important;
+}
+:root[data-palette-mode="filled-on-cream"] [class*="bg-[#C98A2E]"] {
+  background-color: #faf6ee !important;
+}
+:root[data-palette-mode="filled-on-cream"] .keep-cream-ink {
+  color: #3b2518 !important;
+}
+
+/* Protect images from losing clarity behind bg-color */
+:root[data-palette-mode="filled-on-cream"] img {
+  background-color: transparent !important;
+}
+
+/* Ensure OLED dark mode shares the exhaustive dark-mode cream & button rules */
 :root[data-oled-dark="true"] [class*="bg-[#FFFCF6]"],
 :root[data-oled-dark="true"] [class*="bg-[#FFFDF7]"],
 :root[data-oled-dark="true"] [class*="bg-[#FAF5E9]"],
+:root[data-oled-dark="true"] [class*="bg-[#FAF4EC]"],
 :root[data-oled-dark="true"] [class*="bg-[#FAF3E6]"],
+:root[data-oled-dark="true"] [class*="bg-[#FAF6F0]"],
+:root[data-oled-dark="true"] [class*="bg-[#FCF8F3]"],
 :root[data-oled-dark="true"] [class*="bg-[#F3E7D4]"],
 :root[data-oled-dark="true"] [class*="bg-[#F6EEE0]"],
 :root[data-oled-dark="true"] [class*="bg-[#F7EFE1]"],
@@ -3833,7 +4131,12 @@ html, body {
 :root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFDF7"],
 :root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFDF8"],
 :root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFBF0"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFBF3"],
 :root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFF8E8"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#F5ECDB"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#F5ECE0"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#ECDFC7"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#EDE1CC"],
 :root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F5E9D4"],
 :root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F2E5CF"],
 :root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F1E5D0"],
@@ -3846,11 +4149,10 @@ html, body {
 }
 
 :root[data-oled-dark="true"] .navbar [class*="bg-[#3D2314]"] {
-  background-color: #d4a574 !important;
+  background-color: #dfb582 !important;
   color: #0a0705 !important;
 }
 
-/* Also ensure dark-mode buttons that used linear-gradient espresso stay crisp */
 :root[data-color-mode="dark"] [class*="from-[#64422C]"][class*="to-[#3E2617]"],
 :root[data-color-mode="dark"] [class*="from-[#61402B]"][class*="to-[#3D2516]"] {
   background-image: none !important;
@@ -3858,16 +4160,6 @@ html, body {
   color: var(--primary-foreground) !important;
   border-color: transparent !important;
   box-shadow: none !important;
-}
-
-/* And tint those buttons in cream-mode accent palettes */
-:root[data-palette-accent="true"][data-color-mode="light"] [class*="from-[#64422C]"][class*="to-[#3E2617]"],
-:root[data-palette-accent="true"][data-color-mode="light"] [class*="from-[#61402B]"][class*="to-[#3D2516]"] {
-  background-image: none !important;
-  background-color: var(--primary) !important;
-  color: var(--primary-foreground) !important;
-  border-color: transparent !important;
-  box-shadow: 0 3px 0 color-mix(in srgb, var(--primary) 65%, #000000) !important;
 }
 
 /* Keep white-image cards, printed covers, speech bubbles, and reading sheets strictly crisp black-on-white */

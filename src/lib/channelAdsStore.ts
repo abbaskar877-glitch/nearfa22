@@ -233,7 +233,49 @@ export async function listChannelAds(
 }
 
 export async function compressChannelAdCover(file: File): Promise<string> {
-  return compressEventBannerImage(file, 720, 220_000);
+  const isImageMime = file.type && /^image\//i.test(file.type);
+  const isImageExt = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || "");
+  if (!isImageMime && !isImageExt) {
+    throw new Error("اختر ملف صورة صالح من الهاتف.");
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error("حجم الصورة كبير جداً (الحد الأقصى 20MB).");
+  }
+  try {
+    return await compressEventBannerImage(file, 680, 230_000);
+  } catch {
+    // Fallback JPEG pass for browsers where MIME check or WebP encoding fails
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("تعذّر قراءة الصورة — جرّب صورة بصيغة JPG أو PNG."));
+        el.src = objectUrl;
+      });
+      const maxSide = 600;
+      const ratio = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+      let w = Math.max(1, Math.round((img.width || 1) * ratio));
+      let h = Math.max(1, Math.round((img.height || 1) * ratio));
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("تعذّر ضغط الصورة في هذا المتصفح.");
+      for (let i = 0; i < 6; i++) {
+        canvas.width = w;
+        canvas.height = h;
+        ctx.fillStyle = "#FAF6EE";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const jpeg = canvas.toDataURL("image/jpeg", Math.max(0.42, 0.8 - i * 0.08));
+        if (jpeg.length <= 240_000) return jpeg;
+        w = Math.max(220, Math.round(w * 0.8));
+        h = Math.max(160, Math.round(h * 0.8));
+      }
+      throw new Error("حجم الصورة لا يزال كبيراً — اختر صورة أصغر.");
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
 }
 
 export async function saveChannelAd(

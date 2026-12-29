@@ -403,90 +403,90 @@ export const APP_COLOR_PALETTES: AppColorPalette[] = [
     swatchColor: "#5C3A24",
     creamBg: "#FAF6EE",
     creamAccent: "#4A3222",
-    flippedBg: "#22160F",
-    flippedAccent: "#E2C397",
+    flippedBg: "#24160E",
+    flippedAccent: "#E8C99B",
   },
   {
     id: "oled-black",
     name: "أسود ليلي",
     swatchColor: "#141417",
     creamBg: "#FAF6EE",
-    creamAccent: "#1A1A1E",
+    creamAccent: "#18181C",
     flippedBg: "#000000",
-    flippedAccent: "#D4A574",
+    flippedAccent: "#DFB582",
     isOled: true,
   },
   {
     id: "slate-gray",
     name: "رمادي",
-    swatchColor: "#4B5563",
+    swatchColor: "#46515E",
     creamBg: "#FAF7F2",
-    creamAccent: "#434E5C",
-    flippedBg: "#22272E",
-    flippedAccent: "#CBD5E1",
+    creamAccent: "#3E4854",
+    flippedBg: "#232830",
+    flippedAccent: "#D8E0E8",
   },
   {
     id: "lavender-purple",
     name: "بنفسجي",
-    swatchColor: "#6B4E9B",
-    creamBg: "#FAF6F8",
-    creamAccent: "#5B3E87",
-    flippedBg: "#221734",
-    flippedAccent: "#CBB8F0",
+    swatchColor: "#634294",
+    creamBg: "#FAF6FA",
+    creamAccent: "#52357E",
+    flippedBg: "#231538",
+    flippedAccent: "#D5C4F7",
   },
   {
     id: "sky-blue",
     name: "أزرق سماوي",
-    swatchColor: "#256D96",
-    creamBg: "#F9F7F1",
-    creamAccent: "#1F5D82",
-    flippedBg: "#112230",
-    flippedAccent: "#8CC8E8",
+    swatchColor: "#216188",
+    creamBg: "#F8F7F2",
+    creamAccent: "#1C5375",
+    flippedBg: "#102334",
+    flippedAccent: "#9CD2F2",
   },
   {
     id: "sage-green",
     name: "أخضر مريمي",
-    swatchColor: "#3D664D",
-    creamBg: "#FAF6EE",
-    creamAccent: "#365C45",
-    flippedBg: "#15251C",
-    flippedAccent: "#9CD0AC",
+    swatchColor: "#2F6144",
+    creamBg: "#FAF7F0",
+    creamAccent: "#2A573D",
+    flippedBg: "#13291C",
+    flippedAccent: "#A6DFB8",
   },
   {
     id: "dusty-rose",
     name: "وردي هادئ",
-    swatchColor: "#8C4252",
-    creamBg: "#FCF6F2",
-    creamAccent: "#803A4A",
-    flippedBg: "#2B141A",
-    flippedAccent: "#E8AEBA",
+    swatchColor: "#86384B",
+    creamBg: "#FCF6F3",
+    creamAccent: "#773041",
+    flippedBg: "#2E131B",
+    flippedAccent: "#F0B4C2",
   },
   {
     id: "calm-teal",
     name: "تركواز",
-    swatchColor: "#1F6E6C",
-    creamBg: "#F8F6EF",
-    creamAccent: "#1B605E",
-    flippedBg: "#0F2424",
-    flippedAccent: "#80CECB",
+    swatchColor: "#1B6361",
+    creamBg: "#F7F6F0",
+    creamAccent: "#175755",
+    flippedBg: "#0E2727",
+    flippedAccent: "#8EDAD7",
   },
   {
     id: "garnet-red",
     name: "عنابي",
-    swatchColor: "#7E2032",
-    creamBg: "#F9F5EE",
-    creamAccent: "#751B2D",
-    flippedBg: "#2B1016",
-    flippedAccent: "#EAA6B2",
+    swatchColor: "#781C2E",
+    creamBg: "#FAF5EE",
+    creamAccent: "#6E182A",
+    flippedBg: "#2D0F16",
+    flippedAccent: "#F2ADB9",
   },
   {
     id: "warm-caramel",
     name: "كراميل",
-    swatchColor: "#9A6228",
-    creamBg: "#FAF4E8",
-    creamAccent: "#7C4D1E",
-    flippedBg: "#27180B",
-    flippedAccent: "#E7BC82",
+    swatchColor: "#8B5420",
+    creamBg: "#FAF5E9",
+    creamAccent: "#784619",
+    flippedBg: "#29180A",
+    flippedAccent: "#F0C58A",
   },
 ];
 
@@ -518,120 +518,141 @@ function contrastRatio(hexA: string, hexB: string): number {
 
 function ensureReadableAccent(bgHex: string, rawAccent: string): string {
   const bgLum = relativeLuminance(bgHex);
-  if (contrastRatio(bgHex, rawAccent) >= 3.6) return rawAccent;
-  return bgLum < 0.35 ? mixHex(rawAccent, "#FFFFFF", 0.52) : mixHex(rawAccent, "#141210", 0.48);
+  if (contrastRatio(bgHex, rawAccent) >= 4.0) return rawAccent;
+  return bgLum < 0.35 ? mixHex(rawAccent, "#FFFFFF", 0.58) : mixHex(rawAccent, "#141210", 0.45);
 }
 
 function applyCustomVars(cfg: CustomThemeConfig) {
   const el = document.documentElement;
   const bgLum = relativeLuminance(cfg.bg);
   const isBgDark = bgLum < 0.25;
-  const fg = isBgDark ? "#F7F3EA" : "#221C16";
+  const isAccentDark = relativeLuminance(cfg.accent) < 0.35;
+
+  // In flipped/colored-bg mode: PURE WHITE ink so nothing EVER disappears on purple/green/gray/dark!
+  // In cream-bg mode: dark ink on the cream canvas, PURE WHITE ink inside every colored card/button!
+  const fg = isBgDark ? "#FFFFFF" : "#1F1914";
+  const mutedFg = isBgDark ? "rgba(255, 255, 255, 0.82)" : "#5C4E42";
   const safeAccent = ensureReadableAccent(cfg.bg, cfg.accent);
-  const card = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.075) : mixHex(cfg.bg, "#FFFFFF", 0.62);
-  const popover = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.1) : mixHex(cfg.bg, "#FFFFFF", 0.78);
-  const secondary = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.115) : mixHex(cfg.bg, cfg.accent, 0.12);
-  const muted = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.095) : mixHex(cfg.bg, cfg.accent, 0.09);
-  const rawMutedFg = mixHex(fg, cfg.bg, 0.3);
-  const mutedFg = contrastRatio(cfg.bg, rawMutedFg) >= 4.5 ? rawMutedFg : mixHex(fg, cfg.bg, 0.18);
-  const border = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.17) : mixHex(cfg.bg, cfg.accent, 0.24);
+  const safeAccentFg = isBgDark
+    ? bestInkOn(safeAccent)
+    : isAccentDark
+      ? "#FFFFFF"
+      : "#1A1410";
 
-  const safeAccentFg = bestInkOn(safeAccent);
-  const surfaceBg = card;
-  const surfaceFg = fg;
-  const surfaceMuted = muted;
-  const surfaceSecondary = secondary;
-  const surfaceBorder = border;
-  const surfacePrimary = safeAccent;
-  const surfacePrimaryFg = safeAccentFg;
+  const fillBg = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.095) : cfg.accent;
+  const fillElevated = isBgDark
+    ? mixHex(cfg.bg, "#FFFFFF", 0.155)
+    : mixHex(cfg.accent, "#FFFFFF", 0.14);
+  const fillDeep = isBgDark
+    ? mixHex(cfg.bg, "#000000", 0.18)
+    : mixHex(cfg.accent, "#000000", 0.18);
+  const onFill = bestInkOn(fillBg) === "#1E1B18" ? "#1A1410" : "#FFFFFF";
+  const onFillMuted =
+    onFill === "#FFFFFF" ? "rgba(255, 255, 255, 0.84)" : "rgba(26, 20, 16, 0.78)";
+  const fillBorder =
+    onFill === "#FFFFFF" ? "rgba(255, 255, 255, 0.22)" : "rgba(26, 20, 16, 0.18)";
 
-  const navBg = isBgDark ? mixHex(cfg.bg, "#000000", 0.18) : mixHex(card, cfg.bg, 0.4);
-  const navFg = bestInkOn(navBg);
-  const navMutedFg = isBgDark ? mixHex(navFg, navBg, 0.32) : mixHex(navFg, navBg, 0.36);
+  const card = isBgDark ? fillBg : fillBg;
+  const popover = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.13) : fillBg;
+  const secondary = isBgDark ? fillElevated : fillElevated;
+  const muted = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.12) : mixHex(cfg.accent, "#FFFFFF", 0.12);
+  const border = isBgDark ? "rgba(255, 255, 255, 0.18)" : fillBorder;
+
+  const navBg = isBgDark ? mixHex(cfg.bg, "#000000", 0.22) : fillBg;
+  const navFg = isBgDark ? "#FFFFFF" : onFill;
+  const navMutedFg =
+    navFg === "#FFFFFF" ? "rgba(255, 255, 255, 0.78)" : "rgba(26, 20, 16, 0.75)";
 
   const vars: Record<string, string> = {
     "--background": cfg.bg,
     "--foreground": fg,
     "--card": card,
-    "--card-foreground": fg,
+    "--card-foreground": onFill,
     "--popover": popover,
-    "--popover-foreground": fg,
-    "--primary": safeAccent,
-    "--primary-foreground": safeAccentFg,
+    "--popover-foreground": onFill,
+    "--primary": isBgDark ? safeAccent : fillBg,
+    "--primary-foreground": isBgDark ? safeAccentFg : onFill,
     "--secondary": secondary,
-    "--secondary-foreground": fg,
+    "--secondary-foreground": onFill,
     "--muted": muted,
-    "--muted-foreground": mutedFg,
+    "--muted-foreground": isBgDark ? mutedFg : onFillMuted,
     "--accent": secondary,
-    "--accent-foreground": fg,
+    "--accent-foreground": onFill,
     "--border": border,
     "--input": border,
     "--ring": safeAccent,
     "--bar": safeAccent,
 
-    "--s-bg": surfaceBg,
-    "--s-card": surfaceBg,
-    "--s-fg": surfaceFg,
-    "--s-muted-fg": mutedFg,
-    "--s-muted": surfaceMuted,
-    "--s-secondary": surfaceSecondary,
-    "--s-border": surfaceBorder,
-    "--s-primary": surfacePrimary,
-    "--s-primary-fg": surfacePrimaryFg,
-    "--s-success": isBgDark ? "#4ADE80" : "#2F6F4A",
+    "--palette-fill": fillBg,
+    "--palette-fill-elevated": fillElevated,
+    "--palette-fill-deep": fillDeep,
+    "--palette-fill-border": fillBorder,
+    "--palette-on-fill": onFill,
+    "--palette-on-fill-muted": onFillMuted,
+    "--palette-cream-ink": "#1F1914",
 
-    "--h-bg": `linear-gradient(160deg, ${mixHex(card, "#FFFFFF", isBgDark ? 0.04 : 0.2)} 0%, ${cfg.bg} 100%)`,
-    "--h-fg": surfaceFg,
-    "--h-muted-fg": mutedFg,
-    "--h-muted": surfaceMuted,
-    "--h-border": surfaceBorder,
-    "--h-primary": surfacePrimary,
-    "--h-primary-fg": surfacePrimaryFg,
-    "--h-bar": surfacePrimary,
-    "--h-shadow": isBgDark
-      ? "0 20px 38px -22px rgba(0, 0, 0, 0.65)"
-      : "0 18px 34px -22px rgba(34, 28, 22, 0.2)",
+    "--s-bg": card,
+    "--s-card": card,
+    "--s-fg": onFill,
+    "--s-muted-fg": onFillMuted,
+    "--s-muted": fillElevated,
+    "--s-secondary": fillElevated,
+    "--s-border": fillBorder,
+    "--s-primary": isBgDark ? safeAccent : "#FAF6EE",
+    "--s-primary-fg": isBgDark ? safeAccentFg : fillBg,
+    "--s-success": "#4ADE80",
+
+    "--h-bg": `linear-gradient(155deg, ${mixHex(fillBg, "#FFFFFF", 0.08)} 0%, ${fillDeep} 100%)`,
+    "--h-fg": onFill,
+    "--h-muted-fg": onFillMuted,
+    "--h-muted": fillElevated,
+    "--h-border": fillBorder,
+    "--h-primary": isBgDark ? safeAccent : "#FAF6EE",
+    "--h-primary-fg": isBgDark ? safeAccentFg : fillBg,
+    "--h-bar": isBgDark ? safeAccent : "#FAF6EE",
+    "--h-shadow": "0 18px 34px -20px rgba(0, 0, 0, 0.36)",
 
     "--n-bg": navBg,
     "--n-fg": navFg,
     "--n-muted-fg": navMutedFg,
-    "--n-primary": surfacePrimary,
-    "--n-primary-fg": surfacePrimaryFg,
-    "--n-border": border,
+    "--n-primary": isBgDark ? safeAccent : "#FAF6EE",
+    "--n-primary-fg": isBgDark ? safeAccentFg : fillBg,
+    "--n-border": fillBorder,
 
-    "--reading-bg": isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.03) : "#FFFFFF",
-    "--reading-fg": isBgDark ? "#F5F2EC" : "#1B1917",
+    "--reading-bg": isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.05) : "#FFFFFF",
+    "--reading-fg": isBgDark ? "#FFFFFF" : "#1B1917",
     "--reading-ring": safeAccent,
 
-    "--seg-track": muted,
-    "--seg-active-bg": safeAccent,
-    "--seg-active-fg": safeAccentFg,
-    "--seg-muted-fg": mutedFg,
-    "--list-divider": border,
+    "--seg-track": fillElevated,
+    "--seg-active-bg": isBgDark ? safeAccent : "#FAF6EE",
+    "--seg-active-fg": isBgDark ? safeAccentFg : fillBg,
+    "--seg-muted-fg": onFillMuted,
+    "--list-divider": fillBorder,
 
     "--color-background": cfg.bg,
     "--color-foreground": fg,
     "--color-card": card,
-    "--color-card-foreground": fg,
+    "--color-card-foreground": onFill,
     "--color-popover": popover,
-    "--color-popover-foreground": fg,
-    "--color-primary": safeAccent,
-    "--color-primary-foreground": safeAccentFg,
+    "--color-popover-foreground": onFill,
+    "--color-primary": isBgDark ? safeAccent : fillBg,
+    "--color-primary-foreground": isBgDark ? safeAccentFg : onFill,
     "--color-secondary": secondary,
-    "--color-secondary-foreground": fg,
+    "--color-secondary-foreground": onFill,
     "--color-muted": muted,
-    "--color-muted-foreground": mutedFg,
+    "--color-muted-foreground": isBgDark ? mutedFg : onFillMuted,
     "--color-border": border,
     "--color-input": border,
   };
 
   el.style.colorScheme = isBgDark ? "dark" : "light";
   el.dataset.paletteAccent = "true";
+  el.dataset.paletteMode = isBgDark ? "colored-bg" : "filled-on-cream";
   for (const [k, v] of Object.entries(vars)) {
     el.style.setProperty(k, v);
   }
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", cfg.bg);
+  if (meta) meta.setAttribute("content", isBgDark ? cfg.bg : fillBg);
 }
 
 export function getFlippedThemePair(
@@ -657,6 +678,7 @@ function clearCustomVars() {
   const el = document.documentElement;
   el.style.removeProperty("color-scheme");
   delete el.dataset.paletteAccent;
+  delete el.dataset.paletteMode;
   for (const k of [
     ...CUSTOM_CSS_VAR_KEYS,
     "--s-card",
@@ -666,6 +688,13 @@ function clearCustomVars() {
     "--seg-active-fg",
     "--seg-muted-fg",
     "--list-divider",
+    "--palette-fill",
+    "--palette-fill-elevated",
+    "--palette-fill-deep",
+    "--palette-fill-border",
+    "--palette-on-fill",
+    "--palette-on-fill-muted",
+    "--palette-cream-ink",
   ]) {
     el.style.removeProperty(k);
   }
