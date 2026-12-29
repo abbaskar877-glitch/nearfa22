@@ -6,6 +6,8 @@ import {
   Share2,
   Sparkles,
   Wand2,
+  Type,
+  Maximize2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { MascotBallSvg, type MascotExpression } from "./MascotBall";
@@ -19,6 +21,7 @@ type StudioActorId = "ni" | "na" | "cat-white" | "cat-navy";
 type StudioPoseId = "point" | "wave" | "cheer" | "present" | "think" | "happy";
 type StudioBgId = "transparent" | "cream" | "white" | "dark";
 type ActorSide = "right" | "left";
+type AspectRatioId = "16:9" | "9:16" | "1:1";
 
 interface DidYouKnowPreset {
   lang: string;
@@ -183,6 +186,12 @@ const BG_OPTIONS: Array<{ id: StudioBgId; label: string }> = [
   { id: "dark", label: "أسود فحمي" },
 ];
 
+const ASPECT_RATIO_OPTIONS: Array<{ id: AspectRatioId; label: string; width: number; height: number }> = [
+  { id: "16:9", label: "أفقي 16:9 (2400×1350)", width: 2400, height: 1350 },
+  { id: "9:16", label: "طولي 9:16 ستوري (1350×2400)", width: 1350, height: 2400 },
+  { id: "1:1", label: "مربع 1:1 (1800×1800)", width: 1800, height: 1800 },
+];
+
 const CLOUD_PATH_D =
   "M 46,128 C 16,128 4,106 12,78 C 4,50 24,22 58,26 C 78,6 116,6 138,22 C 164,4 204,4 230,20 C 258,4 298,4 322,22 C 344,6 380,10 396,30 C 424,28 438,56 426,84 C 434,112 414,132 384,130 C 360,148 320,148 294,134 C 266,150 224,150 196,134 C 168,150 128,150 102,134 C 78,146 58,142 46,128 Z";
 
@@ -212,9 +221,6 @@ function mapStudioPoseToNi(
   lookX: number;
   lookY: number;
 } {
-  // Character looks & points inward toward the cloud:
-  // If actorSide === "left", cloud is to the RIGHT (+X)
-  // If actorSide === "right", cloud is to the LEFT (-X)
   const towardCloudRight = actorSide === "left";
   const facing: 1 | -1 = towardCloudRight ? 1 : -1;
   const lookX = towardCloudRight ? 0.55 : -0.55;
@@ -367,10 +373,6 @@ function wrapTextLines(
   return lines;
 }
 
-/**
- * Draws a centered line of text and highlights any matching `focusWord` with a golden pill & crisp underline.
- * Handles both pure RTL/LTR and mixed RTL-Arabic + embedded Latin focus words without overlap.
- */
 function drawHighlightedLine(
   ctx: CanvasRenderingContext2D,
   line: string,
@@ -396,7 +398,6 @@ function drawHighlightedLine(
   }
 
   const rawTokens = line.split(/\s+/).filter(Boolean);
-  // Group into visual runs so RTL draws tokens right-to-left while adjacent Latin chunks remain LTR inside an RTL sentence
   const runs: Array<{ tokens: string[]; rtl: boolean }> = [];
   for (const tok of rawTokens) {
     const tokRtl = hasArabicOrRtl(tok);
@@ -412,12 +413,10 @@ function drawHighlightedLine(
     }
   }
 
-  // Ordered sequence from left-to-right on canvas
   const visualTokens: string[] = [];
   if (!isRtl) {
     for (const r of runs) visualTokens.push(...r.tokens);
   } else {
-    // RTL flows right-to-left: so visual left-to-right order is reversed runs, keeping LTR sub-runs internally left-to-right
     for (let i = runs.length - 1; i >= 0; i--) {
       const r = runs[i];
       if (r.rtl) {
@@ -506,6 +505,8 @@ async function buildPosterPngBlob(opts: {
   meaningText: string;
   focusWord: string;
   showMeaning: boolean;
+  aspectRatio: AspectRatioId;
+  fontScale: number;
 }): Promise<Blob> {
   if (typeof document !== "undefined" && "fonts" in document) {
     try {
@@ -515,16 +516,17 @@ async function buildPosterPngBlob(opts: {
     }
   }
 
-  // Ultra-crisp 2400x1260 studio poster canvas (no outer frames or chrome)
-  const W = 2400;
-  const H = 1260;
+  const spec = ASPECT_RATIO_OPTIONS.find((a) => a.id === opts.aspectRatio) || ASPECT_RATIO_OPTIONS[0];
+  const W = spec.width;
+  const H = spec.height;
+
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas unavailable");
 
-  // 1. Optional clean solid canvas background (or pure transparent alpha)
+  // Background
   if (opts.bg === "cream") {
     ctx.fillStyle = "#FAF6EE";
     ctx.fillRect(0, 0, W, H);
@@ -538,20 +540,56 @@ async function buildPosterPngBlob(opts: {
     ctx.clearRect(0, 0, W, H);
   }
 
-  // Layout geometry: Cloud + Character cleanly balanced side by side
-  const actorOnRight = opts.actorSide === "right";
-  const cloudX = actorOnRight ? 90 : 750;
-  const cloudY = 120;
-  const cloudW = 1560;
-  const cloudH = 1020;
+  const isPortrait = opts.aspectRatio === "9:16";
 
-  // 2. Crisp 2-layer Scalloped Cloud Vector
+  // Layout geometry based on aspect ratio
+  let cloudX: number, cloudY: number, cloudW: number, cloudH: number;
+  let charW: number, charH: number, charX: number, charY: number;
+
+  const isCat = opts.actor === "cat-white" || opts.actor === "cat-navy";
+  const actorOnRight = opts.actorSide === "right";
+
+  if (isPortrait) {
+    // 9:16 Vertical Story Layout
+    cloudW = 1180;
+    cloudH = 1200;
+    cloudX = (W - cloudW) / 2;
+    cloudY = 320;
+
+    charW = isCat ? 560 : 520;
+    charH = isCat ? 560 : Math.round(520 * (150 / 124));
+    charX = actorOnRight ? W - charW - 60 : 60;
+    charY = 80;
+  } else if (opts.aspectRatio === "1:1") {
+    // Square 1:1 Layout
+    cloudW = 1520;
+    cloudH = 960;
+    cloudX = (W - cloudW) / 2;
+    cloudY = 240;
+
+    charW = isCat ? 560 : 520;
+    charH = isCat ? 560 : Math.round(520 * (150 / 124));
+    charX = actorOnRight ? cloudX + cloudW - 60 : cloudX - charW + 60;
+    charY = H / 2 - charH / 2 + 40;
+  } else {
+    // 16:9 Landscape Layout (default)
+    cloudW = 1560;
+    cloudH = 1020;
+    cloudX = actorOnRight ? 90 : 750;
+    cloudY = 120;
+
+    charW = isCat ? 700 : 660;
+    charH = isCat ? 700 : Math.round(660 * (150 / 124));
+    charX = actorOnRight ? cloudX + cloudW - 70 : cloudX - charW + 70;
+    charY = H / 2 - charH / 2 + 30;
+  }
+
+  // 2. Scalloped Cloud Vector
   ctx.save();
   ctx.translate(cloudX, cloudY);
   ctx.scale(cloudW / 440, cloudH / 164);
   const outerCloud = new Path2D(CLOUD_PATH_D);
 
-  // Soft elevation drop shadow under cloud
   ctx.save();
   ctx.shadowColor = opts.bg === "dark" ? "rgba(0,0,0,0.48)" : "rgba(59,37,24,0.16)";
   ctx.shadowBlur = 24;
@@ -565,7 +603,6 @@ async function buildPosterPngBlob(opts: {
   ctx.lineJoin = "round";
   ctx.stroke(outerCloud);
 
-  // Inner subtle rim stroke
   ctx.save();
   ctx.translate(220, 80);
   ctx.scale(0.955, 0.9);
@@ -576,34 +613,37 @@ async function buildPosterPngBlob(opts: {
   ctx.restore();
   ctx.restore();
 
-  // 3. Draw Crisp Typography inside the Cloud
+  // 3. Typography inside Cloud with Font Scale Freedom
   const cloudCenterX = cloudX + cloudW / 2;
   const cloudCenterY = cloudY + cloudH / 2 - 8;
-  const maxTextW = cloudW - 310;
+  const maxTextW = cloudW - 280;
 
   const fontStack = 'Cairo, Tajawal, "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif';
   const mainLen = opts.mainText.trim().length;
-  const mainFontSize = mainLen > 120 ? 44 : mainLen > 75 ? 52 : mainLen > 38 ? 60 : 72;
+  const baseMainSize = mainLen > 120 ? 42 : mainLen > 75 ? 50 : mainLen > 38 ? 58 : 68;
+  const mainFontSize = Math.round(baseMainSize * opts.fontScale);
   const mainFont = `800 ${mainFontSize}px ${fontStack}`;
-  const mainLineHeight = Math.round(mainFontSize * 1.48);
+  const mainLineHeight = Math.round(mainFontSize * 1.45);
 
   const headerClean = opts.headerText.trim();
-  const headerFont = `900 44px ${fontStack}`;
+  const headerFontSize = Math.round(42 * opts.fontScale);
+  const headerFont = `900 ${headerFontSize}px ${fontStack}`;
 
   const meaningClean = opts.showMeaning ? opts.meaningText.trim() : "";
-  const meaningFont = `700 38px ${fontStack}`;
-  const meaningLineHeight = 56;
+  const meaningFontSize = Math.round(36 * opts.fontScale);
+  const meaningFont = `700 ${meaningFontSize}px ${fontStack}`;
+  const meaningLineHeight = Math.round(meaningFontSize * 1.5);
 
   const mainLines = wrapTextLines(ctx, opts.mainText, maxTextW, mainFont);
   const meaningLines = meaningClean ? wrapTextLines(ctx, meaningClean, maxTextW - 40, meaningFont) : [];
 
-  const headerHeight = headerClean ? 68 : 0;
+  const headerHeight = headerClean ? headerFontSize + 26 : 0;
   const mainBlockHeight = mainLines.length * mainLineHeight;
-  const meaningGap = meaningLines.length > 0 ? 34 : 0;
+  const meaningGap = meaningLines.length > 0 ? 28 : 0;
   const meaningBlockHeight = meaningLines.length * meaningLineHeight;
   const totalBlockH = headerHeight + mainBlockHeight + meaningGap + meaningBlockHeight;
 
-  let curY = cloudCenterY - totalBlockH / 2 + 44;
+  let curY = cloudCenterY - totalBlockH / 2 + 36;
 
   if (headerClean) {
     ctx.font = headerFont;
@@ -641,14 +681,8 @@ async function buildPosterPngBlob(opts: {
     }
   }
 
-  // 4. Composite High-DPI Vector Character Beside Cloud
-  const isCat = opts.actor === "cat-white" || opts.actor === "cat-navy";
-  const charW = isCat ? 700 : 660;
-  const charH = isCat ? 700 : Math.round(660 * (150 / 124));
+  // 4. Composite Character
   const charImg = await svgElementToHighResImage(opts.svgEl, charW * 2, charH * 2);
-
-  const charX = actorOnRight ? cloudX + cloudW - 70 : cloudX - charW + 70;
-  const charY = H / 2 - charH / 2 + 30;
   ctx.drawImage(charImg, charX, charY, charW, charH);
 
   return await new Promise<Blob>((resolve, reject) => {
@@ -668,6 +702,8 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
   const [pose, setPose] = useState<StudioPoseId>("point");
   const [actorSide, setActorSide] = useState<ActorSide>("right");
   const [bg, setBg] = useState<StudioBgId>("transparent");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioId>("16:9");
+  const [fontScale, setFontScale] = useState<number>(1.0);
 
   const [genLang, setGenLang] = useState<string>(defaultLang || "en");
   const [headerText, setHeaderText] = useState<string>("هل تعلم؟");
@@ -844,8 +880,11 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
           meaningText,
           focusWord,
           showMeaning,
+          aspectRatio,
+          fontScale,
         });
-        const filename = `nearfa-${actor}-${pose}-${Date.now()}.png`;
+        const spec = ASPECT_RATIO_OPTIONS.find((a) => a.id === aspectRatio) || ASPECT_RATIO_OPTIONS[0];
+        const filename = `nearfa-${actor}-${aspectRatio.replace(":", "-")}-${Date.now()}.png`;
         const file = new File([blob], filename, { type: "image/png" });
 
         if (
@@ -871,7 +910,7 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-        toast.success("تم تنزيل الصورة عالية الجودة (2400×1260)");
+        toast.success(`تم تنزيل الصورة بدقة (${spec.width}×${spec.height})`);
       } catch (err) {
         if ((err as { name?: string })?.name !== "AbortError") {
           toast.error("تعذّر حفظ الصورة، جرّب مجدداً");
@@ -880,7 +919,7 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
         setExporting(false);
       }
     },
-    [actor, actorSide, bg, focusWord, headerText, mainText, meaningText, pose, showMeaning],
+    [actor, actorSide, bg, aspectRatio, fontScale, focusWord, headerText, mainText, meaningText, showMeaning],
   );
 
   const previewBgStyle = useMemo<React.CSSProperties>(() => {
@@ -896,6 +935,7 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
   }, [bg]);
 
   const cleanFocusLower = stripTokenPunctuation(focusWord).toLowerCase();
+  const currentSpec = ASPECT_RATIO_OPTIONS.find((a) => a.id === aspectRatio) || ASPECT_RATIO_OPTIONS[0];
 
   return (
     <section
@@ -913,38 +953,41 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
               استوديو صور الغيمة والشخصيات
             </h2>
             <p className="text-[11px] font-semibold text-[#755B4A]">
-              صمّم وسجّل صوراً عالية الدقة بدون إطارات للهاتف (خاص بالمطوّر)
+              تحكم كامل بحجم الخط ومقاسات التصدير (9:16 ستوري، 16:9 أفقي، 1:1 مربع)
             </p>
           </div>
         </div>
         <span className="rounded-full border border-[#9E6E46]/40 bg-[#9E6E46]/12 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#4A3222] whitespace-nowrap shrink-0">
-          2400×1260 HD
+          {currentSpec.width}×{currentSpec.height} HD
         </span>
       </div>
 
-      {/* Live Frameless Stage Preview (Exactly mirrors PNG export without clutter) */}
+      {/* Live Frameless Stage Preview */}
       <div
         dir="ltr"
         style={previewBgStyle}
-        className="relative flex min-h-[210px] w-full items-center justify-center overflow-hidden rounded-2xl px-2 py-4 sm:min-h-[250px] sm:px-5"
+        className={cn(
+          "relative flex w-full items-center justify-center overflow-hidden rounded-2xl px-2 py-4",
+          aspectRatio === "9:16" ? "min-h-[380px]" : "min-h-[210px] sm:min-h-[250px]",
+        )}
       >
         <div
           className={cn(
             "flex w-full max-w-[620px] items-center justify-center",
-            actorSide === "left" ? "flex-row" : "flex-row-reverse",
+            aspectRatio === "9:16" ? "flex-col gap-3" : actorSide === "left" ? "flex-row" : "flex-row-reverse",
           )}
         >
           {/* Character SVG */}
           <div
             className={cn(
               "relative z-10 flex shrink-0 items-center justify-center",
-              actorSide === "left" ? "-mr-3 sm:-mr-5" : "-ml-3 sm:-ml-5",
+              aspectRatio !== "9:16" && (actorSide === "left" ? "-mr-3 sm:-mr-5" : "-ml-3 sm:-ml-5"),
             )}
           >
             {actor === "ni" || actor === "na" ? (
               <NiRobot
                 character={actor}
-                size={112}
+                size={aspectRatio === "9:16" ? 96 : 112}
                 mood={niPoseCfg.mood}
                 facing={niPoseCfg.facing}
                 lookX={niPoseCfg.lookX}
@@ -955,7 +998,11 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
               />
             ) : (
               <div
-                className="h-[108px] w-[108px] sm:h-[126px] sm:w-[126px]"
+                className={
+                  aspectRatio === "9:16"
+                    ? "h-[96px] w-[96px]"
+                    : "h-[108px] w-[108px] sm:h-[126px] sm:w-[126px]"
+                }
                 style={{ transform: `rotate(${catPoseCfg.tiltDeg}deg)` }}
               >
                 <MascotBallSvg
@@ -1002,13 +1049,17 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
 
             <div className="relative z-10 max-w-full space-y-1.5">
               {headerText.trim() && (
-                <p className="font-display text-[12px] font-black text-[#9E6E46] sm:text-[13.5px]">
+                <p
+                  style={{ fontSize: `${Math.max(10, Math.round(13 * fontScale))}px` }}
+                  className="font-display font-black text-[#9E6E46]"
+                >
                   {headerText}
                 </p>
               )}
               <p
                 dir={hasArabicOrRtl(mainText) ? "rtl" : "ltr"}
-                className="font-display text-[14.5px] font-extrabold leading-relaxed text-[#2D1B10] sm:text-[18px]"
+                style={{ fontSize: `${Math.max(12, Math.round(16 * fontScale))}px` }}
+                className="font-display font-extrabold leading-relaxed text-[#2D1B10]"
               >
                 {tokens.map((tok, i) => {
                   const isFocus =
@@ -1032,7 +1083,8 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
               {showMeaning && meaningText.trim() && (
                 <p
                   dir={hasArabicOrRtl(meaningText) ? "rtl" : "ltr"}
-                  className="pt-0.5 text-[11.5px] font-bold leading-snug text-[#6E523F] sm:text-[13px]"
+                  style={{ fontSize: `${Math.max(10, Math.round(12 * fontScale))}px` }}
+                  className="pt-0.5 font-bold leading-snug text-[#6E523F]"
                 >
                   {meaningText}
                 </p>
@@ -1044,8 +1096,70 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
 
       {/* Controls Panel */}
       <div className="space-y-3.5 rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3]/90 p-3.5 text-[#3B2518]">
+        {/* Row 0: Aspect Ratio & Font Scaling */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Aspect Ratio Selector */}
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-[#4A3222]">
+              <Maximize2 className="size-3.5" />
+              <span>مقاس وأبعاد التصدير</span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {ASPECT_RATIO_OPTIONS.map((item) => {
+                const active = aspectRatio === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setAspectRatio(item.id)}
+                    className={cn(
+                      "h-8 rounded-xl border px-1 text-[10px] font-extrabold transition whitespace-nowrap",
+                      active
+                        ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                        : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
+                    )}
+                  >
+                    {item.id}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Font Scaling Freedom Slider */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11.5px] font-extrabold text-[#4A3222]">
+              <div className="flex items-center gap-1.5">
+                <Type className="size-3.5" />
+                <span>حجم الخط داخل الغيمة</span>
+              </div>
+              <span className="rounded-full bg-[#FAF6EE] px-2 py-0.5 text-[10px] font-black text-[#4A3222]">
+                {Math.round(fontScale * 100)}%
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min="0.7"
+                max="2.2"
+                step="0.1"
+                value={fontScale}
+                onChange={(e) => setFontScale(parseFloat(e.target.value))}
+                className="h-2 flex-1 cursor-pointer accent-[#4A3222]"
+              />
+              <button
+                type="button"
+                onClick={() => setFontScale(1.0)}
+                className="rounded-lg border border-[#9E6E46]/40 bg-[#FAF6EE] px-2 py-1 text-[10px] font-bold text-[#4A3222] hover:bg-[#EFE5D2]"
+              >
+                إعادة ضبط
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* Row 1: Character Selection */}
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 border-t border-[#9E6E46]/20 pt-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11.5px] font-extrabold text-[#4A3222]">الشخصية</span>
             <button
