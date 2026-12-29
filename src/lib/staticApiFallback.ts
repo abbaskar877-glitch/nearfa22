@@ -3117,50 +3117,226 @@ export async function resolveStaticApiFallback(
 
     // ── Roleplay ──────────────────────────────────────────────────────────────
     if (path.startsWith('/api/roleplay/')) {
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
+      type StaticChoice = { id: string; text: string; ar: string; pron?: string; quality: string; feedbackAr: string };
+      type StaticStep = {
+        partnerRoleAr: string;
+        partnerLine: string;
+        partnerAr: string;
+        partnerPron?: string;
+        userPromptAr: string;
+        hintAr: string;
+        choices: StaticChoice[];
+      };
+      type StaticScenario = {
+        id: string;
+        category: string;
+        titleAr: string;
+        settingAr: string;
+        levelAr: string;
+        isInterview?: boolean;
+        stepsCount?: number;
+        steps: StaticStep[];
+      };
+      type StaticBankItem = {
+        id: string;
+        theme: string;
+        roleTagAr: string;
+        question: string;
+        questionAr: string;
+        questionPron?: string;
+        weakAnswer: string;
+        weakReasonAr: string;
+        strongAnswer: string;
+        strongWhyAr: string;
+        strongPron?: string;
+        tipAr: string;
+      };
       const data = await loadJson<{
         categories: unknown[];
         categoryCounts: Record<string, number>;
-        scenarios: Array<{ id: string; [k: string]: unknown }>;
+        scenarios: StaticScenario[];
         interviewThemes: unknown[];
         interviewThemeCounts: Record<string, number>;
-        interviewBank: Array<{ theme?: string; [k: string]: unknown }>;
+        interviewBank: StaticBankItem[];
       }>(nativeFetch, 'roleplay.json');
+
       if (path === '/api/roleplay/catalog') {
         return jsonResponse({
-          lang: q.get('lang') ?? 'en',
+          lang,
           categories: data.categories,
           categoryCounts: data.categoryCounts,
-          scenarios: data.scenarios,
+          scenarios: data.scenarios.map((s) => ({
+            id: s.id,
+            category: s.category,
+            titleAr: s.titleAr,
+            settingAr: s.settingAr,
+            levelAr: s.levelAr,
+            isInterview: Boolean(s.isInterview),
+            stepsCount: Array.isArray(s.steps) ? s.steps.length : Number(s.stepsCount || 6),
+          })),
           interviewThemes: data.interviewThemes,
           interviewThemeCounts: data.interviewThemeCounts,
           interviewBankTotal: data.interviewBank.length,
         });
       }
+
       const scMatch = path.match(/^\/api\/roleplay\/scenario\/([^/]+)$/);
       if (scMatch) {
         const id = decodeURIComponent(scMatch[1]);
         const found = data.scenarios.find((s) => s.id === id);
-        return found ? jsonResponse(found) : jsonResponse({ error: 'الموقف غير موجود' }, 404);
+        if (!found) return jsonResponse({ error: 'الموقف غير موجود' }, 404);
+        if (lang === 'ar') {
+          return jsonResponse({
+            lang: 'ar',
+            scenario: {
+              ...found,
+              steps: found.steps.map((st) => ({
+                ...st,
+                partnerLine: st.partnerAr,
+                partnerAr: st.partnerLine,
+                choices: st.choices.map((c) => ({
+                  ...c,
+                  text: c.ar,
+                  ar: c.text,
+                })),
+              })),
+            },
+          });
+        }
+        if (lang !== 'en' && lang !== 'en-gb') {
+          const strs: string[] = [];
+          for (const st of found.steps) {
+            strs.push(st.partnerLine);
+            for (const c of st.choices) strs.push(c.text);
+          }
+          const trMap = await translateMapClientSide(nativeFetch, strs, lang, Math.max(80, strs.length));
+          const localized: StaticScenario = {
+            ...found,
+            steps: found.steps.map((st) => {
+              const pText = trMap.get(st.partnerLine.trim())?.trim() || st.partnerLine;
+              return {
+                ...st,
+                partnerLine: pText,
+                partnerPron: localizeClientPhonetic('', pText, lang, { uiLang: uiBase }),
+                choices: st.choices.map((c) => {
+                  const cText = trMap.get(c.text.trim())?.trim() || c.text;
+                  return {
+                    ...c,
+                    text: cText,
+                    pron: localizeClientPhonetic('', cText, lang, { uiLang: uiBase }),
+                  };
+                }),
+              };
+            }),
+          };
+          return jsonResponse({ lang, scenario: localized });
+        }
+        return jsonResponse({ lang, scenario: found });
       }
+
       if (path === '/api/roleplay/interview-bank') {
-        const theme = (q.get('theme') ?? 'all').trim();
-        const items =
-          theme && theme !== 'all'
-            ? data.interviewBank.filter((x) => x.theme === theme)
-            : data.interviewBank;
+        const theme = (q.get('theme') ?? 'all').trim().toLowerCase() || 'all';
+        const search = (q.get('search') ?? '').trim().toLowerCase();
+        const page = Math.max(0, Number.parseInt(q.get('page') ?? '0', 10) || 0);
+        const pageSize = Math.min(36, Math.max(8, Number.parseInt(q.get('pageSize') ?? '18', 10) || 18));
+
+        const filtered = data.interviewBank.filter((item) => {
+          if (theme !== 'all' && item.theme !== theme) return false;
+          if (!search) return true;
+          return (
+            item.question.toLowerCase().includes(search) ||
+            item.questionAr.toLowerCase().includes(search) ||
+            item.strongAnswer.toLowerCase().includes(search) ||
+            item.roleTagAr.toLowerCase().includes(search) ||
+            item.tipAr.toLowerCase().includes(search)
+          );
+        });
+        const total = filtered.length;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        const safePage = Math.min(page, totalPages - 1);
+        const slice = filtered.slice(safePage * pageSize, (safePage + 1) * pageSize);
+
+        let items = slice;
+        if (lang === 'ar') {
+          items = slice.map((item) => ({
+            ...item,
+            question: item.questionAr,
+            questionAr: item.question,
+            questionPron: '',
+            strongAnswer: item.strongWhyAr ? `${item.strongWhyAr} — (${item.tipAr})` : item.strongAnswer,
+            strongPron: '',
+            weakAnswer: item.weakReasonAr,
+          }));
+        } else if (lang !== 'en' && lang !== 'en-gb') {
+          const strs: string[] = [];
+          for (const item of slice) strs.push(item.question, item.weakAnswer, item.strongAnswer);
+          const trMap = await translateMapClientSide(nativeFetch, strs, lang, Math.max(90, strs.length));
+          items = slice.map((item) => {
+            const qText = trMap.get(item.question.trim())?.trim() || item.question;
+            const wText = trMap.get(item.weakAnswer.trim())?.trim() || item.weakAnswer;
+            const sText = trMap.get(item.strongAnswer.trim())?.trim() || item.strongAnswer;
+            return {
+              ...item,
+              question: qText,
+              questionPron: localizeClientPhonetic('', qText, lang, { uiLang: uiBase }),
+              weakAnswer: wText,
+              strongAnswer: sText,
+              strongPron: localizeClientPhonetic('', sText, lang, { uiLang: uiBase }),
+            };
+          });
+        }
+
         return jsonResponse({
-          lang: q.get('lang') ?? 'en',
+          lang,
+          theme,
+          page: safePage,
+          pageSize,
+          total,
+          totalPages,
           themes: data.interviewThemes,
-          themeCounts: data.interviewThemeCounts,
-          total: items.length,
           items,
         });
       }
+
       if (path === '/api/roleplay/mock-interview') {
-        return jsonResponse({
-          lang: q.get('lang') ?? 'en',
-          questions: data.interviewBank.slice(0, 6),
-        });
+        const theme = (q.get('theme') ?? 'all').trim().toLowerCase() || 'all';
+        const count = Math.min(12, Math.max(5, Number.parseInt(q.get('count') ?? '8', 10) || 8));
+        const pool = theme === 'all' ? data.interviewBank : data.interviewBank.filter((x) => x.theme === theme);
+        const source = pool.length >= 4 ? pool : data.interviewBank;
+        const chosen = [...source].sort(() => Math.random() - 0.5).slice(0, Math.min(count, source.length));
+
+        let questions = chosen;
+        if (lang === 'ar') {
+          questions = chosen.map((item) => ({
+            ...item,
+            question: item.questionAr,
+            questionAr: item.question,
+            questionPron: '',
+            strongAnswer: item.strongWhyAr ? `${item.strongWhyAr} — (${item.tipAr})` : item.strongAnswer,
+            strongPron: '',
+            weakAnswer: item.weakReasonAr,
+          }));
+        } else if (lang !== 'en' && lang !== 'en-gb') {
+          const strs: string[] = [];
+          for (const item of chosen) strs.push(item.question, item.strongAnswer, item.weakAnswer);
+          const trMap = await translateMapClientSide(nativeFetch, strs, lang, Math.max(60, strs.length));
+          questions = chosen.map((item) => {
+            const qText = trMap.get(item.question.trim())?.trim() || item.question;
+            const wText = trMap.get(item.weakAnswer.trim())?.trim() || item.weakAnswer;
+            const sText = trMap.get(item.strongAnswer.trim())?.trim() || item.strongAnswer;
+            return {
+              ...item,
+              question: qText,
+              questionPron: localizeClientPhonetic('', qText, lang, { uiLang: uiBase }),
+              weakAnswer: wText,
+              strongAnswer: sText,
+              strongPron: localizeClientPhonetic('', sText, lang, { uiLang: uiBase }),
+            };
+          });
+        }
+        return jsonResponse({ lang, questions });
       }
     }
 

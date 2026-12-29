@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Film } from "lucide-react";
 import { Link } from "react-router-dom";
-import cartoonsHeroBannerImg from "../assets/images/cartoons_hero_banner_1798570729473.jpg";
+import cartoonsHeroBannerImg from "../assets/images/cartoons_masha_tom_banner_1798574660284.jpg";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 
@@ -10,8 +10,8 @@ export interface CartoonsHeroArtworkProps {
 }
 
 /**
- * Cartoon Clips hero banner card with bundled illustration asset, crisp localized
- * copy, and reliable aspect ratio across mobile, tablet, and static builds.
+ * Cartoon Clips hero banner card with bundled Masha-style woodland cartoon illustration,
+ * crisp localized copy, and reliable aspect ratio across mobile, tablet, and static builds.
  */
 export function CartoonsHeroArtwork({
   isAr = true,
@@ -26,7 +26,7 @@ export function CartoonsHeroArtwork({
       onFocus={() => prefetchRoute("/cartoons")}
       aria-label={isAr ? "المقاطع الكرتونية - شاهد الآن" : "Cartoon Clips - Watch now"}
       className={cn(
-        "group relative block aspect-[16/9] w-full overflow-hidden rounded-[22px] border border-[#4A3222]/55 bg-[#F7F1E3] shadow-[0_14px_30px_-18px_rgba(59,37,24,0.34)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9E6E46] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]",
+        "group relative block aspect-[16/9] w-full overflow-hidden rounded-[22px] border border-[#4A3222]/55 bg-[#FBF7EE] shadow-[0_14px_30px_-18px_rgba(59,37,24,0.34)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9E6E46] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]",
         className,
       )}
     >
@@ -45,7 +45,7 @@ export function CartoonsHeroArtwork({
       {/* Soft parchment scrim on the left where the text sits so copy stays crisp */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 w-[62%] bg-gradient-to-r from-[#F7F1E3]/95 via-[#F7F1E3]/82 to-transparent"
+        className="pointer-events-none absolute inset-y-0 left-0 w-[60%] bg-gradient-to-r from-[#FBF7EE]/96 via-[#FBF7EE]/82 to-transparent"
       />
 
       {/* Localized Overlay Column (anchored physically on the left open parchment area) */}

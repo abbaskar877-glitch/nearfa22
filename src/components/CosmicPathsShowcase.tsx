@@ -25,19 +25,35 @@ interface CosmicPathCardSpec {
   unitLabel: string;
 }
 
-function StaticSaturnBackdrop({ index }: { index: number }) {
+function AnimatedSaturnBackdrop({ index }: { index: number }) {
+  const delaySec = -(index * 2.3);
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden bg-[#1D0F07]"
-      style={{ contain: "layout paint style" }}
+      style={{ contain: "strict" }}
     >
       <img
         src={SATURN_CARD_BG}
         alt=""
         loading={index < 2 ? "eager" : "lazy"}
         decoding="async"
-        className="size-full object-cover object-right transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+        className="saturn-drift-img size-full object-cover object-right"
+        style={{ animationDelay: `${delaySec}s` }}
+      />
+      {/* Diagonal golden ring glint sweeping effortlessly across Saturn */}
+      <div
+        className="saturn-ring-glint pointer-events-none absolute -top-1/2 right-[4%] h-[200%] w-28"
+        style={{ animationDelay: `${delaySec - 1.5}s` }}
+      />
+      {/* Two weightless GPU-composited orbital light motes */}
+      <span
+        className="saturn-mote pointer-events-none absolute right-[16%] top-[24%] size-1.5 rounded-full bg-[#FDE8B0]"
+        style={{ animationDelay: `${delaySec}s` }}
+      />
+      <span
+        className="saturn-mote pointer-events-none absolute right-[34%] bottom-[26%] size-1 rounded-full bg-[#F5C978]"
+        style={{ animationDelay: `${delaySec - 3.1}s` }}
       />
       {/* Subtle espresso vignette behind the left text column for crisp Arabic legibility */}
       <div className="pointer-events-none absolute inset-y-0 left-0 w-[68%] bg-[linear-gradient(90deg,rgba(20,10,4,0.88)_0%,rgba(20,10,4,0.62)_58%,rgba(20,10,4,0)_100%)]" />
@@ -176,8 +192,8 @@ export function CosmicPathsShowcase({
               onFocus={() => prefetchRoute(card.to)}
               className="group relative flex aspect-[16/9] w-full items-center overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#23140A] px-5 py-4 shadow-[0_14px_28px_-14px_rgba(24,12,4,0.68),inset_0_0_0_1px_rgba(255,235,198,0.18)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E5C185]/85 active:scale-[0.99]"
             >
-              {/* Crisp cosmic Saturn artwork backdrop */}
-              <StaticSaturnBackdrop index={index} />
+              {/* Smooth GPU-composited living Saturn backdrop */}
+              <AnimatedSaturnBackdrop index={index} />
 
               {/* Left column: ivory title, stage counter, glossy golden progress bar, warm champagne CTA */}
               <div

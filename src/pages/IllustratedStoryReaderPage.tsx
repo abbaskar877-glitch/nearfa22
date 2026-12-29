@@ -153,16 +153,36 @@ function useSceneAudio(
         setActiveWordIdx(0);
         onSceneFocus?.(idx);
 
+        const weights = tokens.map((tok) => {
+          const letters = tok.text.replace(/[^\p{L}\p{N}]/gu, "").length;
+          const pause = /[.!?…؟。！？]["'”’)]*$/.test(tok.text) ? 0.42 : /[,;:،؛、]["'”’)]*$/.test(tok.text) ? 0.2 : 0;
+          return (0.16 + letters * 0.062 + pause) / Math.max(0.5, speedRef.current);
+        });
+        const totalWeight = Math.max(0.6, weights.reduce((a, b) => a + b, 0));
+        let startMs: number | null = null;
+        let ended = false;
+
         const tick = () => {
+          if (ended || runIdRef.current !== myRun) return;
           const audio = audioRef.current;
-          if (!audio || runIdRef.current !== myRun) return;
-          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 3;
-          const frac = Math.min(0.999, Math.max(0, audio.currentTime / dur));
-          const wordIdx = Math.min(tokens.length - 1, Math.floor(frac * tokens.length));
-          setActiveWordIdx(wordIdx);
-          if (!audio.paused && !audio.ended) {
-            rafRef.current = requestAnimationFrame(tick);
+          let frac = 0;
+          if (audio && !audio.ended && audio.currentTime > 0.01) {
+            const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : totalWeight;
+            frac = Math.min(0.999, Math.max(0, audio.currentTime / dur));
+          } else if (startMs !== null) {
+            const elapsedSec = (performance.now() - startMs) / 1000;
+            frac = Math.min(0.999, Math.max(0, elapsedSec / totalWeight));
           }
+          const targetW = frac * totalWeight;
+          let acc = 0;
+          let wordIdx = 0;
+          for (let k = 0; k < weights.length; k++) {
+            acc += weights[k];
+            wordIdx = k;
+            if (targetW <= acc) break;
+          }
+          setActiveWordIdx(wordIdx);
+          rafRef.current = requestAnimationFrame(tick);
         };
 
         playAudio(text, {
@@ -171,12 +191,23 @@ function useSceneAudio(
           exactRate: true,
           voice: ttsVoice,
           key: `ill-scene-${idx}`,
+          onStart: () => {
+            if (runIdRef.current !== myRun) return;
+            if (startMs === null) startMs = performance.now();
+            if (rafRef.current === null) {
+              rafRef.current = requestAnimationFrame(tick);
+            }
+          },
           onElement: (audio) => {
             if (runIdRef.current !== myRun) return;
             audioRef.current = audio;
-            rafRef.current = requestAnimationFrame(tick);
+            if (startMs === null) startMs = performance.now();
+            if (rafRef.current === null) {
+              rafRef.current = requestAnimationFrame(tick);
+            }
           },
           onEnd: () => {
+            ended = true;
             if (rafRef.current !== null) {
               cancelAnimationFrame(rafRef.current);
               rafRef.current = null;
@@ -185,6 +216,7 @@ function useSceneAudio(
             resolve(runIdRef.current === myRun);
           },
           onError: () => {
+            ended = true;
             if (rafRef.current !== null) {
               cancelAnimationFrame(rafRef.current);
               rafRef.current = null;
@@ -415,6 +447,7 @@ export function IllustratedStoryReaderPage() {
   const [visitedScenes, setVisitedScenes] = useState<Set<number>>(() => new Set([0]));
 
   const sceneRefs = useRef<Array<HTMLElement | null>>([]);
+  const activeWordBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const handleSceneFocus = useCallback(
     (idx: number) => {
@@ -455,6 +488,16 @@ export function IllustratedStoryReaderPage() {
     setActiveReadSec(0);
     setVisitedScenes(new Set([0]));
   }, [id, stop]);
+
+  useEffect(() => {
+    if (playingIdx === null || activeWordIdx < 0) return;
+    const el = activeWordBtnRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.top < 96 || rect.bottom > window.innerHeight - 120) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [playingIdx, activeWordIdx]);
 
   useEffect(() => {
     if (!story) return;
@@ -618,6 +661,7 @@ export function IllustratedStoryReaderPage() {
               {lead}
               <button
                 type="button"
+                ref={isCurrent ? activeWordBtnRef : undefined}
                 onClick={() => handleWordClick(core, sceneIdx, curIdx, text)}
                 className={cn(
                   "inline cursor-pointer rounded px-0.5 text-inherit transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary",

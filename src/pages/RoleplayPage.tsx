@@ -515,6 +515,32 @@ export function RoleplayPage() {
   // RENDER: ACTIVE SCENARIO THEATER
   // ============================================================================
   if (activeScenarioId) {
+    if (scenarioQ.isError) {
+      return (
+        <div className="min-h-screen bg-background flex items-center justify-center p-6">
+          <div className="max-w-sm rounded-2xl border border-border bg-card p-6 text-center space-y-3">
+            <p className="text-sm font-bold text-foreground">تعذّر تحميل هذا الحوار الآن</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => scenarioQ.refetch()}
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground"
+              >
+                إعادة المحاولة
+              </button>
+              <button
+                type="button"
+                onClick={exitScenario}
+                className="rounded-xl border border-border px-4 py-2 text-xs font-medium text-muted-foreground"
+              >
+                رجوع
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (scenarioQ.isLoading || !activeScenario) {
       return (
         <div className="min-h-screen bg-background flex items-center justify-center p-6">
@@ -1001,7 +1027,7 @@ export function RoleplayPage() {
 
                       <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
                         <span>
-                          {scenario.stepsCount} خطوات · {scenario.levelAr}
+                          {scenario.stepsCount || 6} خطوات · {scenario.levelAr}
                         </span>
                         <span className="font-semibold text-primary">ابدأ الحوار ←</span>
                       </div>

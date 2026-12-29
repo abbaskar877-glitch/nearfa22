@@ -18,8 +18,11 @@ import {
   NA_BODY_ACCESSORIES,
   NA_CLIP_PRESETS,
   NA_HAIR_PRESETS,
+  NA_HAIR_STYLES,
   NA_HAT_STYLES,
   NI_BODY_ACCESSORIES,
+  NI_HAIR_PRESETS,
+  NI_HAIR_STYLES,
   NI_HAT_COLORS,
   NI_HAT_STYLES,
   NI_NECKLACE_STYLES,
@@ -123,8 +126,8 @@ export function CompanionWardrobeSheet({
 
   if (!open) return null;
 
-  const visibleNaHair = NA_HAIR_PRESETS.filter((hair) =>
-    isItemVisibleToUser(hair.requiredBadgeId, hair.id),
+  const visibleNaHair = NA_HAIR_PRESETS.filter(
+    (hair) => (!hair.devOnly || effectiveAdmin) && isItemVisibleToUser(hair.requiredBadgeId, hair.id),
   );
   const visibleNaClips = NA_CLIP_PRESETS.filter((clip) =>
     isItemVisibleToUser(clip.requiredBadgeId, clip.rewardId),
@@ -184,7 +187,7 @@ export function CompanionWardrobeSheet({
 
   const tabs: Array<{ id: WardrobeTab; label: string }> = [
     { id: "na", label: effectiveAdmin ? "شعر ومشبك نا" : "مظهر نا" },
-    { id: "ni", label: effectiveAdmin ? "قبعات ني" : "مظهر ني" },
+    { id: "ni", label: effectiveAdmin ? "شعر وقبعات ني" : "مظهر ني" },
     ...(showStyleTab ? [{ id: "style" as WardrobeTab, label: "الأزياء والهالة" }] : []),
     ...(showCustomTab
       ? [
@@ -371,6 +374,45 @@ export function CompanionWardrobeSheet({
         <div className="flex-1 overflow-y-auto px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3">
           {activeTab === "na" && (
             <div className="space-y-4">
+              {effectiveAdmin && (
+                <section>
+                  <h3 className="mb-2 text-xs font-bold text-foreground">تسريحة شعر نا (مطوّر)</h3>
+                  <div className="grid grid-cols-2 gap-2">
+                    {NA_HAIR_STYLES.map((st) => {
+                      const active = (appearance.naHairStyle ?? "classic") === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() =>
+                            tryEquip(true, { naHairStyle: st.id }, st.labelAr, "")
+                          }
+                          className={cn(
+                            "flex items-center gap-2.5 rounded-2xl border p-2.5 text-right transition active:scale-[0.98]",
+                            active
+                              ? "border-primary bg-primary/10"
+                              : "border-border bg-background/60 hover:bg-muted/40",
+                          )}
+                        >
+                          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+                            <Sparkles className="size-4" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-bold text-foreground">
+                              {st.labelAr}
+                            </span>
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                              {active ? "مستخدم حالياً" : st.descAr}
+                            </span>
+                          </span>
+                          {active && <Check className="size-4 shrink-0 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">ألوان شعر نا</h3>
                 <div className="grid grid-cols-2 gap-2">
@@ -595,6 +637,112 @@ export function CompanionWardrobeSheet({
 
           {activeTab === "ni" && (
             <div className="space-y-4">
+              {effectiveAdmin && (
+                <>
+                  <section>
+                    <h3 className="mb-2 text-xs font-bold text-foreground">تسريحة شعر ني (مطوّر)</h3>
+                    <div className="grid grid-cols-2 gap-2">
+                      {NI_HAIR_STYLES.map((st) => {
+                        const active = (appearance.niHairStyle ?? "none") === st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() =>
+                              tryEquip(
+                                true,
+                                {
+                                  niHairStyle: st.id,
+                                  ...(st.id === "movie-curly" && appearance.niHatStyle === "straw"
+                                    ? { niHatStyle: "none" }
+                                    : {}),
+                                },
+                                st.labelAr,
+                                "",
+                              )
+                            }
+                            className={cn(
+                              "flex items-center gap-2.5 rounded-2xl border p-2.5 text-right transition active:scale-[0.98]",
+                              active
+                                ? "border-primary bg-primary/10"
+                                : "border-border bg-background/60 hover:bg-muted/40",
+                            )}
+                          >
+                            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/12 text-primary">
+                              <Sparkles className="size-4" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-bold text-foreground">
+                                {st.labelAr}
+                              </span>
+                              <span className="block truncate text-[10px] text-muted-foreground">
+                                {active ? "مستخدم حالياً" : st.descAr}
+                              </span>
+                            </span>
+                            {active && <Check className="size-4 shrink-0 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section>
+                    <h3 className="mb-2 text-xs font-bold text-foreground">ألوان شعر ني (مطوّر)</h3>
+                    <div className="grid grid-cols-2 gap-2">
+                      {NI_HAIR_PRESETS.map((hair) => {
+                        const active = (appearance.niHairPresetId ?? "ni-hair-black") === hair.id;
+                        return (
+                          <button
+                            key={hair.id}
+                            type="button"
+                            onClick={() =>
+                              tryEquip(
+                                true,
+                                {
+                                  niHairPresetId: hair.id,
+                                  ...(appearance.niHairStyle !== "movie-curly"
+                                    ? {
+                                        niHairStyle: "movie-curly",
+                                        ...(appearance.niHatStyle === "straw"
+                                          ? { niHatStyle: "none" }
+                                          : {}),
+                                      }
+                                    : {}),
+                                },
+                                hair.labelAr,
+                                "",
+                              )
+                            }
+                            className={cn(
+                              "flex items-center gap-2.5 rounded-2xl border p-2.5 text-right transition active:scale-[0.98]",
+                              active
+                                ? "border-primary bg-primary/10"
+                                : "border-border bg-background/60 hover:bg-muted/40",
+                            )}
+                          >
+                            <span
+                              className="size-8 shrink-0 rounded-xl border border-black/15 shadow-inner"
+                              style={{
+                                background: `linear-gradient(135deg, ${hair.top}, ${hair.mid} 55%, ${hair.deep})`,
+                              }}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-bold text-foreground">
+                                {hair.labelAr}
+                              </span>
+                              <span className="block truncate text-[10px] text-muted-foreground">
+                                {active ? "مستخدم حالياً" : "متاح للمطوّر"}
+                              </span>
+                            </span>
+                            {active && <Check className="size-4 shrink-0 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </>
+              )}
+
               <section>
                 <h3 className="mb-2 text-xs font-bold text-foreground">شكل قبعة ني</h3>
                 <div className="grid grid-cols-2 gap-2">

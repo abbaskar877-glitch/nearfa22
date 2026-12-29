@@ -418,6 +418,7 @@ function InterlinearDialogueStack({
   const uiLang = (getCurrentUiLang() || "ar").split("-")[0] || "ar";
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const activeWordRef = useRef<HTMLButtonElement | null>(null);
   const [autoTranslations, setAutoTranslations] = useState<Record<string, string>>({});
   const inFlightKeysRef = useRef<Set<string>>(new Set());
 
@@ -486,12 +487,27 @@ function InterlinearDialogueStack({
     }
     const containerRect = container.getBoundingClientRect();
     const rowRect = row.getBoundingClientRect();
-    const targetTop = Math.max(0, container.scrollTop + (rowRect.top - containerRect.top) - 6);
-    container.scrollTo({
-      top: targetTop,
-      behavior: "smooth",
-    });
-  }, [activeLineIndex]);
+    const targetTop = Math.max(0, container.scrollTop + (rowRect.top - containerRect.top) - 8);
+    if (rowRect.top < containerRect.top + 4 || rowRect.bottom > containerRect.bottom - 12) {
+      container.scrollTo({
+        top: targetTop,
+        behavior: "smooth",
+      });
+    }
+  }, [activeLineIndex, isPlaying]);
+
+  useEffect(() => {
+    if (!isPlaying || activeWordIndex < 0) return;
+    const container = scrollContainerRef.current;
+    const wordEl = activeWordRef.current;
+    if (!container || !wordEl) return;
+    const cRect = container.getBoundingClientRect();
+    const wRect = wordEl.getBoundingClientRect();
+    if (wRect.top < cRect.top + 10 || wRect.bottom > cRect.bottom - 24) {
+      const targetTop = Math.max(0, container.scrollTop + (wRect.top - cRect.top) - cRect.height * 0.35);
+      container.scrollTo({ top: targetTop, behavior: "smooth" });
+    }
+  }, [activeLineIndex, activeWordIndex, isPlaying]);
 
   if (lines.length === 0) {
     if (emptyDialogueNode) {
@@ -565,6 +581,7 @@ function InterlinearDialogueStack({
                 return (
                   <button
                     key={`${lineIdx}-tok-${tIdx}`}
+                    ref={isLiveSpokenWord ? activeWordRef : undefined}
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
@@ -572,11 +589,13 @@ function InterlinearDialogueStack({
                     }}
                     className={cn(
                       "inline-flex min-h-[44px] flex-col items-center justify-start rounded-lg px-1.5 py-0.5 text-center transition-colors duration-150 active:scale-95",
-                      isHighlighted
-                        ? "border-[1.5px] border-primary bg-primary/12"
-                        : token.isPhrase
-                          ? "border border-border bg-muted/70 px-2 hover:bg-muted"
-                          : "border-[1.5px] border-transparent hover:bg-muted/70",
+                      isLiveSpokenWord
+                        ? "border-[1.5px] border-primary bg-primary/20 shadow-xs ring-2 ring-primary/35"
+                        : isHighlighted
+                          ? "border-[1.5px] border-primary bg-primary/12"
+                          : token.isPhrase
+                            ? "border border-border bg-muted/70 px-2 hover:bg-muted"
+                            : "border-[1.5px] border-transparent hover:bg-muted/70",
                     )}
                   >
                     <span
@@ -1074,21 +1093,39 @@ function AnimatedCartoonVideoPlayer({
   }, [absTime, lines]);
 
   const activeLine = lines[activeLineIndex] ?? lines[0];
-  const activeWordCount = useMemo(() => {
-    if (!activeLine) return 0;
-    return getLineTokens(activeLine, lang).reduce(
-      (acc, t) => (t.wordOrder !== null ? acc + 1 : acc),
-      0,
-    );
+  const activeWordWeights = useMemo(() => {
+    if (!activeLine) return { list: [] as number[], total: 0 };
+    const tokens = getLineTokens(activeLine, lang);
+    const list: number[] = [];
+    let total = 0;
+    for (const t of tokens) {
+      if (t.wordOrder === null) continue;
+      const letters = (t.clean || t.text).replace(/[^\p{L}\p{N}]/gu, "").length;
+      const pause = /[.!?…؟。！？]["'”’)]*$/.test(t.text)
+        ? 2.2
+        : /[,;:،؛、]["'”’)]*$/.test(t.text)
+          ? 1.1
+          : 0;
+      const w = Math.max(1.2, 1.0 + letters * 0.48 + pause);
+      list.push(w);
+      total += w;
+    }
+    return { list, total };
   }, [activeLine, lang]);
 
   const activeWordIndex = useMemo(() => {
-    if (!activeLine || !isPlaying || activeWordCount === 0) return -1;
+    if (!activeLine || !isPlaying || activeWordWeights.list.length === 0) return -1;
     if (absTime < activeLine.startSec || absTime > activeLine.endSec) return -1;
     const span = Math.max(0.35, activeLine.endSec - activeLine.startSec);
     const ratio = Math.max(0, Math.min(0.999, (absTime - activeLine.startSec) / span));
-    return Math.floor(ratio * activeWordCount);
-  }, [activeLine, activeWordCount, absTime, isPlaying]);
+    const target = ratio * activeWordWeights.total;
+    let acc = 0;
+    for (let k = 0; k < activeWordWeights.list.length; k++) {
+      acc += activeWordWeights.list[k];
+      if (target <= acc) return k;
+    }
+    return activeWordWeights.list.length - 1;
+  }, [activeLine, activeWordWeights, absTime, isPlaying]);
 
   useEffect(() => {
     const prev = lastEmittedRef.current;
@@ -1163,6 +1200,7 @@ function AnimatedCartoonVideoPlayer({
           await new Promise<void>((resolve) => {
             let settled = false;
             let rafId = 0;
+            let fallbackStartMs: number | null = null;
             const finish = () => {
               if (settled) return;
               settled = true;
@@ -1172,20 +1210,29 @@ function AnimatedCartoonVideoPlayer({
             };
 
             const updateProgress = () => {
-              const audio = audioRef.current;
-              if (!audio || runTokenRef.current !== myToken || !wantPlayRef.current) {
+              if (settled || runTokenRef.current !== myToken || !wantPlayRef.current) {
                 finish();
                 return;
               }
-              const dur =
-                Number.isFinite(audio.duration) && audio.duration > 0.2
-                  ? audio.duration
-                  : cueSpan;
-              const ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
-              setAbsTime(cue.startSec + ratio * cueSpan);
-              if (!audio.paused && !audio.ended) {
-                rafId = requestAnimationFrame(updateProgress);
+              const audio = audioRef.current;
+              let ratio = 0;
+              if (audio && !audio.ended) {
+                const dur =
+                  Number.isFinite(audio.duration) && audio.duration > 0.2
+                    ? audio.duration
+                    : cueSpan;
+                if (audio.currentTime > 0.01) {
+                  ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
+                } else if (fallbackStartMs !== null) {
+                  const elapsed = (performance.now() - fallbackStartMs) / 1000;
+                  ratio = Math.max(0, Math.min(0.995, elapsed / Math.max(0.45, cueSpan / speedRef.current)));
+                }
+              } else if (fallbackStartMs !== null) {
+                const elapsed = (performance.now() - fallbackStartMs) / 1000;
+                ratio = Math.max(0, Math.min(0.995, elapsed / Math.max(0.45, cueSpan / speedRef.current)));
               }
+              setAbsTime(cue.startSec + ratio * cueSpan);
+              rafId = requestAnimationFrame(updateProgress);
             };
 
             playAudio(cue.en, {
@@ -1200,6 +1247,12 @@ function AnimatedCartoonVideoPlayer({
                   return;
                 }
                 setIsBuffering(false);
+                if (fallbackStartMs === null) {
+                  fallbackStartMs = performance.now();
+                }
+                if (!rafId) {
+                  rafId = requestAnimationFrame(updateProgress);
+                }
               },
               onElement: (audio) => {
                 if (runTokenRef.current !== myToken || !wantPlayRef.current) {
@@ -1208,7 +1261,12 @@ function AnimatedCartoonVideoPlayer({
                 }
                 audio.muted = !audioEnabledRef.current;
                 audioRef.current = audio;
-                rafId = requestAnimationFrame(updateProgress);
+                if (fallbackStartMs === null) {
+                  fallbackStartMs = performance.now();
+                }
+                if (!rafId) {
+                  rafId = requestAnimationFrame(updateProgress);
+                }
               },
               onEnd: () => {
                 if (runTokenRef.current === myToken) {
@@ -1596,24 +1654,42 @@ function VideoCartoonPlayerImpl({
 
   const activeLine = lines[activeLineIndex] ?? lines[0];
 
-  const activeWordCount = useMemo(() => {
-    if (!activeLine) return 0;
-    return getLineTokens(activeLine, lang).reduce(
-      (acc, t) => (t.wordOrder !== null ? acc + 1 : acc),
-      0,
-    );
+  const activeWordWeights = useMemo(() => {
+    if (!activeLine) return { list: [] as number[], total: 0 };
+    const tokens = getLineTokens(activeLine, lang);
+    const list: number[] = [];
+    let total = 0;
+    for (const t of tokens) {
+      if (t.wordOrder === null) continue;
+      const letters = (t.clean || t.text).replace(/[^\p{L}\p{N}]/gu, "").length;
+      const pause = /[.!?…؟。！？]["'”’)]*$/.test(t.text)
+        ? 2.2
+        : /[,;:،؛、]["'”’)]*$/.test(t.text)
+          ? 1.1
+          : 0;
+      const w = Math.max(1.2, 1.0 + letters * 0.48 + pause);
+      list.push(w);
+      total += w;
+    }
+    return { list, total };
   }, [activeLine, lang]);
 
   const activeWordIndex = useMemo(() => {
-    if (!activeLine || !isPlaying || activeWordCount === 0) return -1;
+    if (!activeLine || !isPlaying || activeWordWeights.list.length === 0) return -1;
     if (absTime < activeLine.startSec || absTime > activeLine.endSec) return -1;
     const span = Math.max(0.35, activeLine.endSec - activeLine.startSec);
     const ratio = Math.max(
       0,
       Math.min(0.999, (absTime - activeLine.startSec) / span),
     );
-    return Math.floor(ratio * activeWordCount);
-  }, [activeLine, activeWordCount, absTime, isPlaying]);
+    const target = ratio * activeWordWeights.total;
+    let acc = 0;
+    for (let k = 0; k < activeWordWeights.list.length; k++) {
+      acc += activeWordWeights.list[k];
+      if (target <= acc) return k;
+    }
+    return activeWordWeights.list.length - 1;
+  }, [activeLine, activeWordWeights, absTime, isPlaying]);
 
   const currentSecInt = Math.max(0, Math.floor(absTime));
 
@@ -1710,6 +1786,7 @@ function VideoCartoonPlayerImpl({
           await new Promise<void>((resolve) => {
             let settled = false;
             let rafId = 0;
+            let fallbackStartMs: number | null = null;
             const finish = () => {
               if (settled) return;
               settled = true;
@@ -1719,20 +1796,29 @@ function VideoCartoonPlayerImpl({
             };
 
             const updateProgress = () => {
-              const audio = ttsAudioRef.current;
-              if (!audio || ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) {
+              if (settled || ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) {
                 finish();
                 return;
               }
-              const dur =
-                Number.isFinite(audio.duration) && audio.duration > 0.2
-                  ? audio.duration
-                  : cueSpan;
-              const ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
-              setAbsTime(cue.startSec + ratio * cueSpan);
-              if (!audio.paused && !audio.ended) {
-                rafId = requestAnimationFrame(updateProgress);
+              const audio = ttsAudioRef.current;
+              let ratio = 0;
+              if (audio && !audio.ended) {
+                const dur =
+                  Number.isFinite(audio.duration) && audio.duration > 0.2
+                    ? audio.duration
+                    : cueSpan;
+                if (audio.currentTime > 0.01) {
+                  ratio = Math.max(0, Math.min(0.995, audio.currentTime / dur));
+                } else if (fallbackStartMs !== null) {
+                  const elapsed = (performance.now() - fallbackStartMs) / 1000;
+                  ratio = Math.max(0, Math.min(0.995, elapsed / Math.max(0.45, cueSpan / speedRef.current)));
+                }
+              } else if (fallbackStartMs !== null) {
+                const elapsed = (performance.now() - fallbackStartMs) / 1000;
+                ratio = Math.max(0, Math.min(0.995, elapsed / Math.max(0.45, cueSpan / speedRef.current)));
               }
+              setAbsTime(cue.startSec + ratio * cueSpan);
+              rafId = requestAnimationFrame(updateProgress);
             };
 
             playAudio(cue.en, {
@@ -1747,6 +1833,12 @@ function VideoCartoonPlayerImpl({
                   return;
                 }
                 setIsBuffering(false);
+                if (fallbackStartMs === null) {
+                  fallbackStartMs = performance.now();
+                }
+                if (!rafId) {
+                  rafId = requestAnimationFrame(updateProgress);
+                }
               },
               onElement: (audio) => {
                 if (ttsRunTokenRef.current !== myToken || !ttsWantPlayRef.current) {
@@ -1755,7 +1847,12 @@ function VideoCartoonPlayerImpl({
                 }
                 audio.muted = !audioEnabledRef.current;
                 ttsAudioRef.current = audio;
-                rafId = requestAnimationFrame(updateProgress);
+                if (fallbackStartMs === null) {
+                  fallbackStartMs = performance.now();
+                }
+                if (!rafId) {
+                  rafId = requestAnimationFrame(updateProgress);
+                }
               },
               onEnd: () => {
                 if (ttsRunTokenRef.current === myToken) {
@@ -2143,7 +2240,7 @@ function VideoCartoonPlayerImpl({
           seg.virtualStart +
           Math.max(0, Math.min(seg.duration, curRaw - seg.origStartSec));
         setAbsTime((prev) =>
-          Math.abs(liveVirtual - prev) >= 0.05
+          Math.abs(liveVirtual - prev) >= 0.025
             ? Math.max(0, Math.min(durationSec, liveVirtual))
             : prev,
         );

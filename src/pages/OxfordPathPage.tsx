@@ -38,9 +38,9 @@ const STAGES_PER_SECTION = 10;
 const UNITS_ROW_SIZE = 4;
 
 const PATH_WIDTH = 280;
-const STEP_HEIGHT = 96;
-const NODE_SIZE = 58;
-const WAVE_X = [0, 48, 76, 48, 0, -48, -76, -48];
+const STEP_HEIGHT = 86;
+const NODE_SIZE = 56;
+const WAVE_X = [0, 46, 74, 46, 0, -46, -74, -46];
 
 export function OxfordPathPage() {
   const [prefs, updatePrefs] = usePrefs();
@@ -142,12 +142,12 @@ export function OxfordPathPage() {
     return groups;
   }, [allLevelUnits]);
 
-  const [visibleGroupsCount, setVisibleGroupsCount] = useState(14);
+  const [visibleGroupsCount, setVisibleGroupsCount] = useState(7);
   const loadMoreGroupsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const minNeeded = Math.ceil((nextPlayIdx + 1) / UNITS_ROW_SIZE) + 4;
-    setVisibleGroupsCount(Math.max(14, minNeeded));
+    const minNeeded = Math.ceil((nextPlayIdx + 1) / UNITS_ROW_SIZE) + 3;
+    setVisibleGroupsCount(Math.max(7, minNeeded));
   }, [selectedLevelId, pathLayout, nextPlayIdx]);
 
   useEffect(() => {
@@ -156,10 +156,10 @@ export function OxfordPathPage() {
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setVisibleGroupsCount((n) => Math.min(rowUnitGroups.length, n + 12));
+          setVisibleGroupsCount((n) => Math.min(rowUnitGroups.length, n + 8));
         }
       },
-      { rootMargin: "360px 0px" },
+      { rootMargin: "260px 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -346,8 +346,8 @@ export function OxfordPathPage() {
               ) : (
                 <div
                   className={cn(
-                    "mt-3.5 space-y-3",
-                    isTablet && "grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2",
+                    "mt-2.5 space-y-2",
+                    isTablet && "grid grid-cols-1 gap-2 space-y-0 sm:grid-cols-2",
                   )}
                 >
                   {visibleRowGroups.map((groupUnits, gIdx) => (
@@ -371,9 +371,9 @@ export function OxfordPathPage() {
                         type="button"
                         variant="secondary"
                         size="sm"
-                        className="h-9 rounded-xl px-4 text-xs font-bold"
+                        className="h-8 rounded-xl px-4 text-xs font-bold"
                         onClick={() =>
-                          setVisibleGroupsCount((n) => Math.min(rowUnitGroups.length, n + 14))
+                          setVisibleGroupsCount((n) => Math.min(rowUnitGroups.length, n + 8))
                         }
                       >
                         عرض المزيد من الوحدات ({rowUnitGroups.length - visibleGroupsCount} متبقية)
@@ -703,11 +703,11 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
   return (
     <section
       aria-label={`الوحدة ${groupNumber}`}
-      className="surface rounded-2xl px-3.5 py-3.5 [content-visibility:auto] [contain-intrinsic-size:126px]"
+      className="surface rounded-xl px-2.5 py-2.5 sm:px-3 [content-visibility:auto] [contain-intrinsic-size:94px]"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-foreground">الوحدة {groupNumber}</h3>
-        <span className="text-xs text-muted-foreground tabular-nums">
+        <h3 className="text-[13px] font-bold text-foreground">الوحدة {groupNumber}</h3>
+        <span className="text-[11px] text-muted-foreground tabular-nums">
           <span dir="ltr" className="font-display">
             {startNum}–{endNum}
           </span>{" "}
@@ -715,11 +715,11 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
         </span>
       </div>
 
-      <div className="relative mt-3.5 flex items-center justify-between gap-1">
+      <div className="relative mt-2.5 mb-1 flex items-center justify-between gap-1">
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-x-5 top-1/2 h-1.5 -translate-y-1/2 rounded-full",
+            "pointer-events-none absolute inset-x-5 top-1/2 h-1 -translate-y-1/2 rounded-full",
             groupUnlocked ? "bg-success/65" : "bg-muted",
           )}
         />
@@ -739,20 +739,20 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
               onClick={() => onSelectUnit(unit)}
               aria-label={`المرحلة ${unit.unitNumber}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
               className={cn(
-                "relative z-10 grid size-[46px] shrink-0 place-items-center rounded-full font-display text-sm font-bold tabular-nums transition active:scale-95 sm:size-[50px] sm:text-base",
+                "relative z-10 grid size-[42px] shrink-0 place-items-center rounded-full font-display text-sm font-bold tabular-nums transition-transform duration-100 sm:size-[46px] sm:text-base",
                 isCurrent
-                  ? "bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-sm"
+                  ? "node-current"
                   : isDone
-                    ? "border-[3px] border-success/80 bg-card text-success shadow-xs"
+                    ? "node-done"
                     : isLocked
-                      ? "border-[3px] border-border/70 bg-muted text-muted-foreground/70"
-                      : "border-[4px] border-muted bg-card text-foreground shadow-xs hover:border-primary/40",
+                      ? "node-locked"
+                      : "node-idle",
               )}
             >
               <span>{unit.unitNumber}</span>
               {isDone && (
                 <Check
-                  className="absolute -left-0.5 -top-0.5 size-4 rounded-full bg-success p-0.5 text-success-foreground"
+                  className="absolute -left-0.5 -top-0.5 size-4 rounded-full bg-background p-0.5 text-success shadow-xs"
                   strokeWidth={3}
                 />
               )}
@@ -768,12 +768,12 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
           onClick={() => onOpenReview(groupNumber, groupUnits)}
           aria-label={`مراجعة الوحدة ${groupNumber}`}
           className={cn(
-            "relative z-10 flex size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95 sm:size-[50px]",
+            "relative z-10 flex size-[42px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100 sm:size-[46px]",
             reviewDone
-              ? "border-success bg-card text-success shadow-xs"
+              ? "node-done"
               : groupUnlocked
-                ? "border-reward/65 bg-card text-reward shadow-xs hover:border-reward"
-                : "border-border/70 bg-muted text-muted-foreground/70",
+                ? "stage-3d-review"
+                : "node-locked",
           )}
         >
           {reviewDone ? (
@@ -781,7 +781,7 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
           ) : (
             <History className="size-3.5" />
           )}
-          <span className="text-[9px] font-bold leading-none">مراجعة</span>
+          <span className="text-[8.5px] font-bold leading-none">مراجعة</span>
         </button>
 
         <button
@@ -789,14 +789,14 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
           onClick={() => onOpenStory(groupNumber, groupUnits)}
           aria-label={`اقرأ قصة الوحدة ${groupNumber}`}
           className={cn(
-            "relative z-10 flex size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95 sm:size-[50px]",
+            "relative z-10 flex size-[42px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100 sm:size-[46px]",
             storyDone
-              ? "border-success bg-card text-success shadow-xs"
+              ? "node-done"
               : reviewDone
-                ? "border-primary bg-primary/10 text-primary ring-4 ring-primary/15 shadow-xs"
+                ? "node-current"
                 : groupUnlocked
-                  ? "border-border/80 bg-card text-foreground shadow-xs hover:border-primary/50"
-                  : "border-border/70 bg-muted text-muted-foreground/70",
+                  ? "stage-3d-story"
+                  : "node-locked",
           )}
         >
           {storyDone ? (
@@ -804,7 +804,7 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
           ) : (
             <BookOpen className="size-3.5" />
           )}
-          <span className="text-[9px] font-bold leading-none">قصة</span>
+          <span className="text-[8.5px] font-bold leading-none">قصة</span>
         </button>
       </div>
     </section>
@@ -910,11 +910,11 @@ function OxfordPathTrack({
                   onClick={() => onSelectReview(node.groupIdx, node.units)}
                   aria-label={`مراجعة الوحدة ${node.groupIdx}`}
                   className={cn(
-                    "relative flex size-full flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:translate-y-0.5",
+                    "relative flex size-full flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100",
                     reviewDone
                       ? "node-done"
                       : unlocked
-                        ? "border-reward bg-card text-reward shadow-sm"
+                        ? "stage-3d-review"
                         : "node-locked",
                   )}
                 >
@@ -940,13 +940,13 @@ function OxfordPathTrack({
                   onClick={() => onSelectStory(node.groupIdx, node.units)}
                   aria-label={`قصة الوحدة ${node.groupIdx}`}
                   className={cn(
-                    "relative flex size-full flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:translate-y-0.5",
+                    "relative flex size-full flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100",
                     storyDone
                       ? "node-done"
                       : reviewDone
-                        ? "border-primary bg-primary/15 text-primary ring-4 ring-primary/20 shadow-sm"
+                        ? "node-current"
                         : unlocked
-                          ? "border-border bg-card text-foreground shadow-xs"
+                          ? "stage-3d-story"
                           : "node-locked",
                   )}
                 >

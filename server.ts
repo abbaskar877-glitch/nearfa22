@@ -3219,7 +3219,9 @@ async function startServer() {
             question: item.questionAr,
             questionAr: item.question,
             questionPron: "",
+            strongAnswer: item.strongWhyAr ? `${item.strongWhyAr} — (${item.tipAr})` : item.strongAnswer,
             strongPron: "",
+            weakAnswer: item.weakReasonAr,
           };
         }
         if (translatedMap) {
@@ -8261,20 +8263,44 @@ async function startServer() {
     sendPackBuf(req, res, br, MIME_BY_EXT[".txt"], true);
   });
 
+  const tryServeDiskCurriculumJson = (res: express.Response, kind: "grammar" | "pronunciation", rawName: string): boolean => {
+    const candidates = [
+      path.join(distDir, kind, rawName),
+      path.join(__dirname, "public", kind, rawName),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(filePath)) {
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.sendFile(filePath);
+        return true;
+      }
+    }
+    return false;
+  };
+
   app.get(["/grammar/:filename", "/nearfa22/grammar/:filename"], (req, res, next) => {
     const rawName = path.basename(req.params.filename || "");
     if (!rawName || !/^[a-z0-9-]+\.json$/i.test(rawName)) return next();
     const br = readFromNamedPack("curriculum-packs.pack", `grammar/${rawName}.br`);
-    if (!br) return next();
-    sendPackBuf(req, res, br, MIME_BY_EXT[".json"], true);
+    if (br) {
+      sendPackBuf(req, res, br, MIME_BY_EXT[".json"], true);
+      return;
+    }
+    if (tryServeDiskCurriculumJson(res, "grammar", rawName)) return;
+    return next();
   });
 
   app.get(["/pronunciation/:filename", "/nearfa22/pronunciation/:filename"], (req, res, next) => {
     const rawName = path.basename(req.params.filename || "");
     if (!rawName || !/^[a-z0-9-]+\.json$/i.test(rawName)) return next();
     const br = readFromNamedPack("curriculum-packs.pack", `pronunciation/${rawName}.br`);
-    if (!br) return next();
-    sendPackBuf(req, res, br, MIME_BY_EXT[".json"], true);
+    if (br) {
+      sendPackBuf(req, res, br, MIME_BY_EXT[".json"], true);
+      return;
+    }
+    if (tryServeDiskCurriculumJson(res, "pronunciation", rawName)) return;
+    return next();
   });
 
   if (!isProd) {

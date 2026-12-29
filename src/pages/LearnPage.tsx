@@ -152,12 +152,12 @@ export function LearnPage() {
   const currentUnitIdxInView =
     viewLevel === activeLevelFromProgress ? Math.floor((currentNode % 156) / 6) : 0;
   const [visibleUnitsCount, setVisibleUnitsCount] = useState(() =>
-    Math.min(26, Math.max(10, currentUnitIdxInView + 5)),
+    Math.min(26, Math.max(7, currentUnitIdxInView + 3)),
   );
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setVisibleUnitsCount(Math.min(26, Math.max(10, currentUnitIdxInView + 5)));
+    setVisibleUnitsCount(Math.min(26, Math.max(7, currentUnitIdxInView + 3)));
   }, [viewLevel, pathLayout, currentUnitIdxInView]);
 
   useEffect(() => {
@@ -166,10 +166,10 @@ export function LearnPage() {
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          setVisibleUnitsCount((n) => Math.min(units.length, n + 8));
+          setVisibleUnitsCount((n) => Math.min(units.length, n + 6));
         }
       },
-      { rootMargin: "320px 0px" },
+      { rootMargin: "260px 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
@@ -464,7 +464,7 @@ export function LearnPage() {
           {pathLayout === "rows" ? (
             <div
               className={cn(
-                "mt-3.5 grid grid-cols-1 gap-2.5",
+                "mt-2.5 grid grid-cols-1 gap-2",
                 isTablet ? "md:grid-cols-2" : "md:grid-cols-2",
               )}
             >
@@ -487,7 +487,7 @@ export function LearnPage() {
               })}
             </div>
           ) : (
-            <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2 [&>section]:mt-0">
+            <div className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2 [&>section]:mt-0">
               {visibleUnits.map((unit, uIdx) => {
                 const unitId = getUnitId(viewLevel, uIdx);
                 return (
@@ -509,13 +509,13 @@ export function LearnPage() {
           )}
 
           {visibleUnitsCount < units.length && (
-            <div ref={loadMoreRef} className="mt-4 flex justify-center">
+            <div ref={loadMoreRef} className="mt-3 flex justify-center">
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                className="h-9 rounded-xl px-4 text-xs font-bold"
-                onClick={() => setVisibleUnitsCount((n) => Math.min(units.length, n + 8))}
+                className="h-8 rounded-xl px-4 text-xs font-bold"
+                onClick={() => setVisibleUnitsCount((n) => Math.min(units.length, n + 6))}
               >
                 عرض المزيد من الوحدات ({units.length - visibleUnitsCount} متبقية)
               </Button>
@@ -620,11 +620,11 @@ const UnitRowCard = React.memo(function UnitRowCard({
   return (
     <section
       aria-label={`الوحدة ${uIdx + 1}`}
-      className="surface rounded-2xl px-3 py-3.5 sm:px-3.5 [content-visibility:auto] [contain-intrinsic-size:126px]"
+      className="surface rounded-xl px-2.5 py-2.5 sm:px-3 [content-visibility:auto] [contain-intrinsic-size:94px]"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-foreground">الوحدة {uIdx + 1}</h3>
-        <span className="text-[11px] text-muted-foreground tabular-nums sm:text-xs">
+        <h3 className="text-[13px] font-bold text-foreground">الوحدة {uIdx + 1}</h3>
+        <span className="text-[10.5px] text-muted-foreground tabular-nums sm:text-[11px]">
           <span dir="ltr" className="font-display">
             {firstStageNum}–{firstStageNum + 4}
           </span>{" "}
@@ -632,12 +632,12 @@ const UnitRowCard = React.memo(function UnitRowCard({
         </span>
       </div>
 
-      {/* Horizontal RTL Track: 5 stages + 1 amber review + 1 unit story */}
-      <div className="relative mt-3.5 flex items-center justify-between gap-0.5 sm:gap-1">
+      {/* Compact Horizontal RTL Track: 3D Extruded Circles */}
+      <div className="relative mt-2.5 mb-1 flex items-center justify-between gap-0.5 sm:gap-1">
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-x-4 top-1/2 h-1.5 -translate-y-1/2 rounded-full sm:inset-x-5",
+            "pointer-events-none absolute inset-x-4 top-1/2 h-1 -translate-y-1/2 rounded-full sm:inset-x-5",
             firstUnlocked ? "bg-success/65" : "bg-muted",
           )}
         />
@@ -657,14 +657,14 @@ const UnitRowCard = React.memo(function UnitRowCard({
                 onClick={() => onOpen(n)}
                 aria-label={`${getNodeTitle(n)}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
                 className={cn(
-                  "relative z-10 flex size-[38px] sm:size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95",
+                  "relative z-10 flex size-[37px] sm:size-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100",
                   isCurrent
-                    ? "border-primary bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-sm"
+                    ? "node-current"
                     : isDone
-                      ? "border-success bg-card text-success shadow-xs"
+                      ? "node-done"
                       : !isLocked
-                        ? "border-reward/65 bg-card text-reward shadow-xs hover:border-reward"
-                        : "border-border/70 bg-muted text-muted-foreground/70",
+                        ? "stage-3d-review"
+                        : "node-locked",
                 )}
               >
                 {isDone ? (
@@ -672,7 +672,7 @@ const UnitRowCard = React.memo(function UnitRowCard({
                 ) : (
                   <History className="size-3 sm:size-3.5" />
                 )}
-                <span className="text-[7.5px] font-bold leading-none sm:text-[8.5px]">مراجعة</span>
+                <span className="text-[7px] font-bold leading-none sm:text-[8px]">مراجعة</span>
               </button>
             );
           }
@@ -685,20 +685,20 @@ const UnitRowCard = React.memo(function UnitRowCard({
               onClick={() => onOpen(n)}
               aria-label={`${getNodeTitle(n)}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
               className={cn(
-                "relative z-10 grid size-[38px] sm:size-[46px] shrink-0 place-items-center rounded-full font-display text-xs sm:text-base font-bold tabular-nums transition active:scale-95",
+                "relative z-10 grid size-[37px] sm:size-[44px] shrink-0 place-items-center rounded-full font-display text-xs sm:text-[15px] font-bold tabular-nums transition-transform duration-100",
                 isCurrent
-                  ? "bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-sm"
+                  ? "node-current"
                   : isDone
-                    ? "border-[3px] border-success/80 bg-card text-success shadow-xs"
+                    ? "node-done"
                     : isLocked
-                      ? "border-[3px] border-border/70 bg-muted text-muted-foreground/70"
-                      : "border-[4px] border-muted bg-card text-foreground shadow-xs hover:border-primary/40",
+                      ? "node-locked"
+                      : "node-idle",
               )}
             >
               <span>{n.number}</span>
               {isDone && (
                 <Check
-                  className="absolute -left-0.5 -top-0.5 size-3.5 rounded-full bg-success p-0.5 text-success-foreground"
+                  className="absolute -left-0.5 -top-0.5 size-3.5 rounded-full bg-background p-0.5 text-success shadow-xs"
                   strokeWidth={3}
                 />
               )}
@@ -709,19 +709,19 @@ const UnitRowCard = React.memo(function UnitRowCard({
           );
         })}
 
-        {/* 7th Step: Read Story using unit vocabulary */}
+        {/* 7th Step: 3D Story Circle */}
         <button
           type="button"
           onClick={() => onOpenStory(unitId)}
           aria-label={`اقرأ قصة الوحدة ${uIdx + 1}${storyDone ? " (مكتملة)" : storyReady ? " (جاهزة الآن)" : ""}`}
           title={storySummary?.arabicTitle ?? `قصة الوحدة ${uIdx + 1}`}
           className={cn(
-            "relative z-10 flex size-[38px] sm:size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95",
+            "relative z-10 flex size-[37px] sm:size-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100",
             storyDone
-              ? "border-success bg-card text-success shadow-xs"
+              ? "node-done"
               : storyReady
-                ? "border-primary bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-sm"
-                : "border-primary/35 bg-card text-primary/80 hover:border-primary/70",
+                ? "node-current"
+                : "stage-3d-story",
           )}
         >
           {storyDone ? (
@@ -729,7 +729,7 @@ const UnitRowCard = React.memo(function UnitRowCard({
           ) : (
             <BookOpen className="size-3 sm:size-3.5" />
           )}
-          <span className="text-[7.5px] font-bold leading-none sm:text-[8.5px]">قصة</span>
+          <span className="text-[7px] font-bold leading-none sm:text-[8px]">قصة</span>
         </button>
       </div>
     </section>
@@ -872,12 +872,12 @@ const UnitSection = React.memo(function UnitSection({
               onClick={() => onOpenStory(unitId)}
               aria-label={`اقرأ قصة الوحدة ${uIdx + 1}${storySummary ? `: ${storySummary.arabicTitle}` : ""}`}
               className={cn(
-                "relative grid size-full place-items-center rounded-2xl transition active:translate-y-1",
+                "relative grid size-full place-items-center rounded-2xl transition-transform duration-100",
                 storyDone
                   ? "node-done"
                   : storyReady
                     ? "node-current"
-                    : "border-2 border-primary/40 bg-card text-primary shadow-sm hover:border-primary",
+                    : "stage-3d-story",
               )}
             >
               <span className="flex flex-col items-center leading-none">

@@ -287,14 +287,23 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
           totalWeight += w;
         }
 
+        let chunkStartMs: number | null = null;
+        let chunkEnded = false;
+
         const tickCursor = () => {
+          if (chunkEnded || runIdRef.current !== myRun) return;
           const audio = audioRef.current;
-          if (!audio || runIdRef.current !== myRun) return;
-          const dur =
-            Number.isFinite(audio.duration) && audio.duration > 0
-              ? audio.duration
-              : totalWeight;
-          const frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
+          let frac = 0;
+          if (audio && !audio.ended && audio.currentTime > 0.01) {
+            const dur =
+              Number.isFinite(audio.duration) && audio.duration > 0
+                ? audio.duration
+                : totalWeight;
+            frac = dur > 0 ? Math.min(0.999, Math.max(0, audio.currentTime / dur)) : 0;
+          } else if (chunkStartMs !== null) {
+            const elapsedSec = (performance.now() - chunkStartMs) / 1000;
+            frac = totalWeight > 0 ? Math.min(0.999, Math.max(0, elapsedSec / totalWeight)) : 0;
+          }
           const targetWeight = frac * totalWeight;
           let acc = 0;
           let activeWord = fromIdx;
@@ -311,9 +320,7 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
               ? prev
               : { line: lineIdx, word: activeWord },
           );
-          if (!audio.paused && !audio.ended) {
-            rafRef.current = requestAnimationFrame(tickCursor);
-          }
+          rafRef.current = requestAnimationFrame(tickCursor);
         };
 
         playAudio(chunkText, {
@@ -322,12 +329,23 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
           exactRate: true,
           voice: ttsVoice,
           key: `story-line-${lineIdx}-${chunkIdx}`,
+          onStart: () => {
+            if (runIdRef.current !== myRun) return;
+            if (chunkStartMs === null) chunkStartMs = performance.now();
+            if (rafRef.current === null) {
+              rafRef.current = requestAnimationFrame(tickCursor);
+            }
+          },
           onElement: (audio) => {
             if (runIdRef.current !== myRun) return;
             audioRef.current = audio;
-            rafRef.current = requestAnimationFrame(tickCursor);
+            if (chunkStartMs === null) chunkStartMs = performance.now();
+            if (rafRef.current === null) {
+              rafRef.current = requestAnimationFrame(tickCursor);
+            }
           },
           onEnd: () => {
+            chunkEnded = true;
             if (rafRef.current !== null) {
               cancelAnimationFrame(rafRef.current);
               rafRef.current = null;
@@ -337,6 +355,7 @@ function useStoryAudio(speechLang: string, rate: StorySpeed, ttsVoice: TtsVoiceI
             playNeuralChunk(chunkIdx + 1);
           },
           onError: () => {
+            chunkEnded = true;
             if (rafRef.current !== null) {
               cancelAnimationFrame(rafRef.current);
               rafRef.current = null;
@@ -557,6 +576,16 @@ export function StoryReaderPage() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedWord]);
+
+  useEffect(() => {
+    if (playing === null) return;
+    const row = document.getElementById(`part-${playing}`);
+    if (!row) return;
+    const rect = row.getBoundingClientRect();
+    if (rect.top < 88 || rect.bottom > window.innerHeight - 125) {
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [playing, viewMode]);
 
   const changeSpeed = (nextSpeed: StorySpeed) => {
     setSpeed(nextSpeed);
@@ -857,8 +886,7 @@ export function StoryReaderPage() {
                 return (
                   <section
                     key={`${prefs.active}-group-${group.groupIdx}`}
-                    id={`part-${firstIdx}`}
-                    className="scroll-mt-24 py-5"
+                    className="py-5"
                   >
                     <div className="mb-3 flex items-center justify-between gap-2">
                       <span
@@ -907,8 +935,9 @@ export function StoryReaderPage() {
                         return (
                           <div
                             key={`${prefs.active}-full-${item.index}`}
+                            id={`part-${item.index}`}
                             className={cn(
-                              "transition-colors",
+                              "scroll-mt-24 transition-colors",
                               isLineActive && "rounded-lg bg-secondary/45 px-2 py-1",
                             )}
                           >
@@ -1362,12 +1391,12 @@ const StoryInteractiveLine = React.memo(function StoryInteractiveLine({
 
   useEffect(() => {
     const el = activeRef.current;
-    if (!el) return;
+    if (!el || activeWord < 0) return;
     const rect = el.getBoundingClientRect();
-    if (rect.top < 110 || rect.bottom > window.innerHeight - 60) {
+    if (rect.top < 96 || rect.bottom > window.innerHeight - 120) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }, [activeWord]);
+  }, [activeWord, lineIdx]);
 
   const norm = lang.trim().toLowerCase().split("-")[0];
 

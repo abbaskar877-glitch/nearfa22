@@ -10,6 +10,10 @@ export type NiHatStyle =
   | "crown"
   | "none";
 
+export type NaHairStyle = "classic" | "long-curly";
+
+export type NiHairStyle = "none" | "movie-curly";
+
 export type NaClipStyle = "star" | "heart" | "moon" | "bow" | "crown" | "black-bow";
 
 export type NaHatStyle = "none" | "season1" | "obsidian";
@@ -105,10 +109,13 @@ export interface CustomCompanionItem {
 }
 
 export interface CompanionAppearanceConfig {
+  naHairStyle?: NaHairStyle;
   naHairPresetId: string;
   naClipStyle: NaClipStyle;
   naHatStyle: NaHatStyle;
   naOutfitId?: string;
+  niHairStyle?: NiHairStyle;
+  niHairPresetId?: string;
   niHatStyle: NiHatStyle;
   niHatColorId: string;
   niNecklaceStyle: NiNecklaceStyle;
@@ -128,6 +135,7 @@ export interface HairPreset {
   deep: string;
   sheen: string;
   requiredBadgeId?: string;
+  devOnly?: boolean;
 }
 
 export interface HatColorPreset {
@@ -223,6 +231,129 @@ export const NA_HAIR_PRESETS: HairPreset[] = [
     deep: "#030712",
     sheen: "#9CA3AF",
     requiredBadgeId: "store-black-only",
+  },
+  {
+    id: "na-hair-chestnut",
+    labelAr: "كستنائي غني دافئ",
+    top: "#9A5B32",
+    mid: "#643318",
+    deep: "#381808",
+    sheen: "#E6A87C",
+    devOnly: true,
+  },
+  {
+    id: "na-hair-burgundy",
+    labelAr: "عنابي مخملي",
+    top: "#BE185D",
+    mid: "#831843",
+    deep: "#4A0724",
+    sheen: "#FBCFE8",
+    devOnly: true,
+  },
+  {
+    id: "na-hair-emerald",
+    labelAr: "زمردي تركوازي",
+    top: "#2DD4BF",
+    mid: "#0F766E",
+    deep: "#064E3B",
+    sheen: "#CCFBF1",
+    devOnly: true,
+  },
+];
+
+export const NA_HAIR_STYLES: Array<{
+  id: NaHairStyle;
+  labelAr: string;
+  descAr: string;
+  devOnly?: boolean;
+}> = [
+  { id: "classic", labelAr: "ناعم كلاسيكي", descAr: "التسريحة الملساء الافتراضية" },
+  {
+    id: "long-curly",
+    labelAr: "كيرلي طويل مموّج",
+    descAr: "خصلات طويلة بكيرلي كثيف",
+    devOnly: true,
+  },
+];
+
+export const NI_HAIR_STYLES: Array<{
+  id: NiHairStyle;
+  labelAr: string;
+  descAr: string;
+  devOnly?: boolean;
+}> = [
+  { id: "none", labelAr: "بدون شعر", descAr: "خوذة ني الكلاسيكية" },
+  {
+    id: "movie-curly",
+    labelAr: "كيرلي سينمائي للرقبة",
+    descAr: "تسريحة كيرلي راقية تصل للرقبة",
+    devOnly: true,
+  },
+];
+
+export const NI_HAIR_PRESETS: HairPreset[] = [
+  {
+    id: "ni-hair-black",
+    labelAr: "أسود سينمائي فاخر",
+    top: "#28303F",
+    mid: "#111622",
+    deep: "#04060B",
+    sheen: "#64748B",
+    devOnly: true,
+  },
+  {
+    id: "ni-hair-espresso",
+    labelAr: "بني إسبريسو داكن",
+    top: "#5C3A24",
+    mid: "#382012",
+    deep: "#1B0D06",
+    sheen: "#A47252",
+    devOnly: true,
+  },
+  {
+    id: "ni-hair-chestnut",
+    labelAr: "كستنائي دافئ",
+    top: "#9A5B32",
+    mid: "#683619",
+    deep: "#3B1A08",
+    sheen: "#DFA177",
+    devOnly: true,
+  },
+  {
+    id: "ni-hair-honey",
+    labelAr: "أشقر عسلي",
+    top: "#EAB308",
+    mid: "#B45309",
+    deep: "#713F12",
+    sheen: "#FEF08A",
+    devOnly: true,
+  },
+  {
+    id: "ni-hair-midnight",
+    labelAr: "أزرق ليلي سينمائي",
+    top: "#3B82F6",
+    mid: "#1E3A8A",
+    deep: "#0F172A",
+    sheen: "#93C5FD",
+    devOnly: true,
+  },
+  {
+    id: "ni-hair-burgundy",
+    labelAr: "عنابي فاخر",
+    top: "#BE123C",
+    mid: "#7F1D1D",
+    deep: "#450A0A",
+    sheen: "#FDA4AF",
+    devOnly: true,
+  },
+  {
+    id: "ni-hair-silver",
+    labelAr: "فضي رمادي أنيق",
+    top: "#CBD5E1",
+    mid: "#64748B",
+    deep: "#1E293B",
+    sheen: "#F8FAFC",
+    devOnly: true,
   },
 ];
 
@@ -533,9 +664,12 @@ const APPEARANCE_EVENT = "nearfa-companion-appearance-change";
 const CUSTOM_CATALOG_KEY = "nearfa-custom-cosmetics-cache-v1";
 
 export const DEFAULT_COMPANION_APPEARANCE: CompanionAppearanceConfig = {
+  naHairStyle: "classic",
   naHairPresetId: "na-hair-default",
   naClipStyle: "star",
   naHatStyle: "none",
+  niHairStyle: "none",
+  niHairPresetId: "ni-hair-black",
   niHatStyle: "straw",
   niHatColorId: "gold-straw",
   niNecklaceStyle: "none",
@@ -553,11 +687,24 @@ export function readCompanionAppearance(): CompanionAppearanceConfig {
     if (!raw) return { ...DEFAULT_COMPANION_APPEARANCE };
     const parsed = JSON.parse(raw) as Partial<CompanionAppearanceConfig>;
     return {
+      naHairStyle:
+        parsed.naHairStyle === "long-curly" || parsed.naHairStyle === "classic"
+          ? parsed.naHairStyle
+          : "classic",
       naHairPresetId:
         typeof parsed.naHairPresetId === "string" &&
         NA_HAIR_PRESETS.some((p) => p.id === parsed.naHairPresetId)
           ? parsed.naHairPresetId
           : "na-hair-default",
+      niHairStyle:
+        parsed.niHairStyle === "movie-curly" || parsed.niHairStyle === "none"
+          ? parsed.niHairStyle
+          : "none",
+      niHairPresetId:
+        typeof parsed.niHairPresetId === "string" &&
+        NI_HAIR_PRESETS.some((p) => p.id === parsed.niHairPresetId)
+          ? parsed.niHairPresetId
+          : "ni-hair-black",
       naClipStyle:
         typeof parsed.naClipStyle === "string" &&
         NA_CLIP_PRESETS.some((p) => p.id === parsed.naClipStyle)

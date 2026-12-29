@@ -659,7 +659,11 @@ async function main() {
       writeJson('roleplay.json', {
         categories: ROLEPLAY_CATEGORIES,
         categoryCounts,
-        scenarios: ROLEPLAY_SCENARIOS,
+        scenarios: ROLEPLAY_SCENARIOS.map((sc) => ({
+          ...sc,
+          isInterview: Boolean(sc.isInterview),
+          stepsCount: sc.steps.length,
+        })),
         interviewThemes: INTERVIEW_THEMES,
         interviewThemeCounts,
         interviewBank: INTERVIEW_QA_BANK,
