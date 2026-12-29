@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   Brain,
@@ -98,10 +98,53 @@ export function WordsPage() {
     return Number.isInteger(n) && n >= 0 && n <= 5 ? n : -1;
   });
 
-  // General Dictionary state
+  // General Dictionary state (progressively refreshes while server expands dictionary to 50,000+ words)
   const wordsRes = useQuery(wordsQuery(lang, uiLang));
   const allWords = wordsRes.data ?? null;
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [wordsExpanding, setWordsExpanding] = useState(false);
+  const wordPollStateRef = useRef<{ lang: string; lastCount: number; stagnant: number }>({
+    lang: "",
+    lastCount: 0,
+    stagnant: 0,
+  });
+
+  useEffect(() => {
+    const isForeign = lang !== "en" && lang !== "en-gb";
+    if (!isForeign) {
+      setWordsExpanding(false);
+      return;
+    }
+    const count = allWords?.length ?? 0;
+    if (count >= 48_000) {
+      setWordsExpanding(false);
+      return;
+    }
+
+    const st = wordPollStateRef.current;
+    if (st.lang !== lang) {
+      st.lang = lang;
+      st.lastCount = count;
+      st.stagnant = 0;
+    } else if (count > st.lastCount) {
+      st.lastCount = count;
+      st.stagnant = 0;
+    }
+
+    if (st.stagnant >= 6 && count >= 1500) {
+      setWordsExpanding(false);
+      return;
+    }
+
+    setWordsExpanding(true);
+    const timer = window.setTimeout(() => {
+      if ((wordsRes.data?.length ?? 0) === wordPollStateRef.current.lastCount) {
+        wordPollStateRef.current.stagnant += 1;
+      }
+      void wordsRes.refetch();
+    }, 2400);
+    return () => window.clearTimeout(timer);
+  }, [lang, allWords, wordsRes]);
 
   // Oxford 5,000 Vocabulary state
   const [oxPage, setOxPage] = useState(0);
@@ -365,7 +408,7 @@ export function WordsPage() {
     }
     return `${langInfo.flag} ${activeLangName} · ${
       allWords
-        ? `${(allWords.length + customWords.length).toLocaleString("en")} كلمة`
+        ? `${(allWords.length + customWords.length).toLocaleString("en")} كلمة${wordsExpanding ? " · جارِ التوسيع…" : ""}`
         : "جارِ التحميل…"
     }`;
   }, [
@@ -377,6 +420,7 @@ export function WordsPage() {
     difficultTotalCount,
     allWords,
     customWords.length,
+    wordsExpanding,
   ]);
 
   const [practiceOpen, setPracticeOpen] = useState(false);
@@ -517,10 +561,10 @@ export function WordsPage() {
             onLevelChange={setLevel}
             countText={
               allWords
-                ? `${(filteredGeneral.length + filteredCustomWords.length).toLocaleString("en")} كلمة`
+                ? `${(filteredGeneral.length + filteredCustomWords.length).toLocaleString("en")} كلمة${wordsExpanding ? " · …50k+" : ""}`
                 : "جارِ التحميل…"
             }
-            busy={!allWords}
+            busy={!allWords || wordsExpanding}
             actionSlot={renderAddWordAction()}
           />
 

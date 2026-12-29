@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { AlertTriangle, Clock, Lock } from "lucide-react";
 import { REWARD_ASSETS } from "../lib/rewardAssets";
 import {
@@ -6,9 +6,42 @@ import {
   MAX_KEYS,
   MAX_UNPLAYED_UNLOCKED_STAGES,
   STAGE_UNLOCK_COST,
+  formatCountdownMmSs,
+  getMsUntilNextFreeKey,
+  readAndSyncStageKeys,
 } from "../lib/stageKeys";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
+
+function LiveFreeKeyCountdown({
+  active,
+  initialText,
+  freeKeysCap,
+}: {
+  active: boolean;
+  initialText: string;
+  freeKeysCap: number;
+}) {
+  const [text, setText] = useState(initialText);
+
+  useEffect(() => {
+    setText(initialText);
+    if (!active) return;
+    const update = () => {
+      const state = readAndSyncStageKeys(Date.now());
+      if (state.keys >= freeKeysCap) {
+        setText(`حد ${freeKeysCap}`);
+        return;
+      }
+      setText(formatCountdownMmSs(getMsUntilNextFreeKey(state, Date.now())));
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [active, initialText, freeKeysCap]);
+
+  return <>{active ? text : `حد ${freeKeysCap}`}</>;
+}
 
 interface KeysHeaderStripProps {
   keys: number;
@@ -22,7 +55,7 @@ interface KeysHeaderStripProps {
   className?: string;
 }
 
-export function KeysHeaderStrip({
+export const KeysHeaderStrip = React.memo(function KeysHeaderStrip({
   keys,
   goldenKeys,
   isFreeCapReached,
@@ -61,7 +94,11 @@ export function KeysHeaderStrip({
           >
             <Clock className="size-3 shrink-0" />
             <span className="font-display tabular-nums">
-              {freeStopped ? `حد ${freeKeysCap}` : countdownText}
+              <LiveFreeKeyCountdown
+                active={!freeStopped}
+                initialText={countdownText}
+                freeKeysCap={freeKeysCap}
+              />
             </span>
           </div>
 
@@ -97,7 +134,7 @@ export function KeysHeaderStrip({
       </div>
     </div>
   );
-}
+});
 
 interface UnlockStagePanelProps {
   keys: number;
@@ -169,7 +206,11 @@ export function UnlockStagePanel({
             <b className="font-display">{keys}</b> فقط. انتظر المفتاح المجاني كل 15 دقيقة (القادم
             خلال{" "}
             <b className="font-display tabular-nums" dir="ltr">
-              {countdownText}
+              <LiveFreeKeyCountdown
+                active={!freeStopped}
+                initialText={countdownText}
+                freeKeysCap={freeKeysCap}
+              />
             </b>
             ) أو افتح بمفتاح ذهبي.
           </p>
@@ -211,7 +252,11 @@ export function UnlockStagePanel({
           <Clock className="size-3.5" />
           <span>مفتاح مجاني كل 15 دقيقة (الحد {freeKeysCap}) · القادم خلال</span>
           <span className="font-display font-bold tabular-nums text-foreground" dir="ltr">
-            {countdownText}
+            <LiveFreeKeyCountdown
+              active={!freeStopped}
+              initialText={countdownText}
+              freeKeysCap={freeKeysCap}
+            />
           </span>
         </p>
       ) : (

@@ -679,7 +679,7 @@ export function localizeWordsListForUiLang(
 
   const cacheKey = `${learningLang}::${cleanUi}`;
   const cached = localizedWordsTupleCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached && cached.length === words.length) return cached;
 
   if (cleanUi === "ar") {
     const outAr: WordTuple[] = words.map((row) => {

@@ -125,24 +125,62 @@ export function LearnPage() {
     });
   }, [prefsReady, pathReady, currentNode, lang, queryClient, jumpCount]);
 
-  const getLevelDone = (lvl: number) =>
-    Array.from({ length: 156 }, (_, idx) => lvl * 156 + idx).filter((n) =>
-      isNodeDone(n, progress),
-    ).length;
-  const doneInView = getLevelDone(viewLevel);
+  const getLevelDone = React.useCallback(
+    (lvl: number) =>
+      Array.from({ length: 156 }, (_, idx) => lvl * 156 + idx).filter((n) =>
+        isNodeDone(n, progress),
+      ).length,
+    [progress],
+  );
+  const doneInView = React.useMemo(() => getLevelDone(viewLevel), [getLevelDone, viewLevel]);
   const pctInView = Math.round((doneInView / 156) * 100);
 
-  const nodesInView = Array.from({ length: 156 }, (_, idx) =>
-    parseNode(viewLevel * 156 + idx),
+  const nodesInView = React.useMemo(
+    () => Array.from({ length: 156 }, (_, idx) => parseNode(viewLevel * 156 + idx)),
+    [viewLevel],
   );
-  const units = Array.from({ length: 156 / 6 }, (_, u) =>
-    nodesInView.slice(u * 6, (u + 1) * 6),
+  const units = React.useMemo(
+    () => Array.from({ length: 156 / 6 }, (_, u) => nodesInView.slice(u * 6, (u + 1) * 6)),
+    [nodesInView],
   );
-  const starsInView = nodesInView.reduce(
-    (sum, n) => sum + getDisplayNodeStars(progress, n.node),
-    0,
+  const starsInView = React.useMemo(
+    () => nodesInView.reduce((sum, n) => sum + getDisplayNodeStars(progress, n.node), 0),
+    [nodesInView, progress],
   );
   const currentInfo = parseNode(currentNode);
+
+  const currentUnitIdxInView =
+    viewLevel === activeLevelFromProgress ? Math.floor((currentNode % 156) / 6) : 0;
+  const [visibleUnitsCount, setVisibleUnitsCount] = useState(() =>
+    Math.min(26, Math.max(10, currentUnitIdxInView + 5)),
+  );
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleUnitsCount(Math.min(26, Math.max(10, currentUnitIdxInView + 5)));
+  }, [viewLevel, pathLayout, currentUnitIdxInView]);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || visibleUnitsCount >= units.length) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleUnitsCount((n) => Math.min(units.length, n + 8));
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visibleUnitsCount, units.length]);
+
+  const visibleUnits = React.useMemo(
+    () => units.slice(0, visibleUnitsCount),
+    [units, visibleUnitsCount],
+  );
+  const handleOpenNode = React.useCallback((n: PathNode) => setSelectedNode(n), []);
+  const handleOpenStory = React.useCallback((uId: number) => setSelectedStoryUnitId(uId), []);
 
   return (
     <main className="mx-auto min-h-screen max-w-md overflow-x-clip pb-28 md:max-w-3xl">
@@ -430,7 +468,7 @@ export function LearnPage() {
                 isTablet ? "md:grid-cols-2" : "md:grid-cols-2",
               )}
             >
-              {units.map((unit, uIdx) => {
+              {visibleUnits.map((unit, uIdx) => {
                 const unitId = getUnitId(viewLevel, uIdx);
                 return (
                   <UnitRowCard
@@ -442,15 +480,15 @@ export function LearnPage() {
                     unlockedNodes={stageKeys.unlockedNodes}
                     currentRef={currentRef}
                     storySummary={storySummaryByUnitId.get(unitId)}
-                    onOpen={setSelectedNode}
-                    onOpenStory={setSelectedStoryUnitId}
+                    onOpen={handleOpenNode}
+                    onOpenStory={handleOpenStory}
                   />
                 );
               })}
             </div>
           ) : (
             <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2 [&>section]:mt-0">
-              {units.map((unit, uIdx) => {
+              {visibleUnits.map((unit, uIdx) => {
                 const unitId = getUnitId(viewLevel, uIdx);
                 return (
                   <UnitSection
@@ -462,11 +500,25 @@ export function LearnPage() {
                     unlockedNodes={stageKeys.unlockedNodes}
                     currentRef={currentRef}
                     storySummary={storySummaryByUnitId.get(unitId)}
-                    onOpen={setSelectedNode}
-                    onOpenStory={setSelectedStoryUnitId}
+                    onOpen={handleOpenNode}
+                    onOpenStory={handleOpenStory}
                   />
                 );
               })}
+            </div>
+          )}
+
+          {visibleUnitsCount < units.length && (
+            <div ref={loadMoreRef} className="mt-4 flex justify-center">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-9 rounded-xl px-4 text-xs font-bold"
+                onClick={() => setVisibleUnitsCount((n) => Math.min(units.length, n + 8))}
+              >
+                عرض المزيد من الوحدات ({units.length - visibleUnitsCount} متبقية)
+              </Button>
             </div>
           )}
         </div>
@@ -537,7 +589,7 @@ export function LearnPage() {
 
 
 
-function UnitRowCard({
+const UnitRowCard = React.memo(function UnitRowCard({
   unit,
   unitId,
   uIdx,
@@ -682,9 +734,9 @@ function UnitRowCard({
       </div>
     </section>
   );
-}
+});
 
-function UnitSection({
+const UnitSection = React.memo(function UnitSection({
   unit,
   unitId,
   uIdx,
@@ -844,9 +896,9 @@ function UnitSection({
       </div>
     </section>
   );
-}
+});
 
-function PathNodeButton({
+const PathNodeButton = React.memo(function PathNodeButton({
   nodeInfo,
   x,
   y,
@@ -952,7 +1004,7 @@ function PathNodeButton({
       )}
     </li>
   );
-}
+});
 
 function NodePreviewSheet({
   nodeInfo,

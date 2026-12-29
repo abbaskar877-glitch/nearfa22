@@ -108,6 +108,7 @@ import {
   getCachedLocalizedStoryTitle,
   getLocalizedWords,
   isTargetForeignLang,
+  isWordsBuildInProgress,
   localizeSchoolPayload,
   localizeSentencesResponse,
   localizeSpecialtiesMeta,
@@ -1050,13 +1051,16 @@ async function startServer() {
   app.get("/api/words", async (req, res) => {
     const lang = String(req.query.lang ?? "en");
     const uiLang = getRequestUiLang(req);
-    res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("Vary", "X-UI-Lang");
-    const baseWords = isTargetForeignLang(lang)
+    const isForeign = isTargetForeignLang(lang);
+    const baseWords = isForeign
       ? await getLocalizedWords(rawWords, lang)
       : isBritishLang(lang)
         ? britishWordsCache
         : rawWords;
+    const building = isForeign && isWordsBuildInProgress(lang);
+    res.setHeader("Cache-Control", building ? "no-store" : "public, max-age=3600");
+    res.setHeader("X-Words-Building", building ? "1" : "0");
     res.json(localizeWordsListForUiLang(baseWords, rawWords, lang, uiLang));
   });
 

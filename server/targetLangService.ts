@@ -2371,7 +2371,7 @@ export async function translateUniqueStrings(
   return out;
 }
 
-const TARGET_DICT_WORD_COUNT = 44_000;
+const TARGET_DICT_WORD_COUNT = 52_000;
 
 const EN_STOPWORD_ECHO_BLOCK = new Set([
   "the", "of", "and", "to", "in", "is", "that", "it", "he", "was", "for", "on", "are", "as", "with",
@@ -2641,224 +2641,284 @@ export async function translateWordListBatchGtx(
 
 const wordsMemCache = new Map<SupportedForeignLang, WordTuple[]>();
 const wordsInFlight = new Map<SupportedForeignLang, Promise<WordTuple[]>>();
+const wordsFirstWaveMap = new Map<SupportedForeignLang, Promise<WordTuple[]>>();
+const wordsBuildDone = new Set<SupportedForeignLang>();
+
+export function isWordsBuildInProgress(lang: SupportedForeignLang): boolean {
+  if (wordsBuildDone.has(lang)) return false;
+  if (wordsInFlight.has(lang)) return true;
+  const mem = wordsMemCache.get(lang);
+  return Boolean(mem && mem.length > 0 && mem.length < TARGET_DICT_WORD_COUNT);
+}
 
 export async function getLocalizedWords(
   rawWords: WordTuple[],
   lang: SupportedForeignLang,
 ): Promise<WordTuple[]> {
   const mem = wordsMemCache.get(lang);
-  if (mem && mem.length >= TARGET_DICT_WORD_COUNT) return mem;
-
-  const file = cachePath(lang, "words.json");
-  const disk = readJsonFile<WordTuple[]>(file);
-  if (Array.isArray(disk) && disk.length >= TARGET_DICT_WORD_COUNT) {
-    wordsMemCache.set(lang, disk);
-    return disk;
-  }
-
-  const startBackgroundFullBuild = () => {
-    if (wordsInFlight.has(lang)) return wordsInFlight.get(lang)!;
-    const job = (async () => {
-      const seenSrcKeys = new Set<string>();
-    const cleanPool: WordTuple[] = [];
-    for (const w of rawWords) {
-      if (!isCleanEnglishSourceWord(w)) continue;
-      const sk = String(w[0]).trim().toLowerCase();
-      if (seenSrcKeys.has(sk)) continue;
-      seenSrcKeys.add(sk);
-      cleanPool.push(w);
-    }
-    const seenTargets = new Set<string>();
-    const out: WordTuple[] = [];
-
-    const chunkSize = lang === "pcm" ? 900 : 200;
-    const concurrency = lang === "pcm" ? 1 : 4;
-
-    // Process clean English pool in order (A1 -> A2 -> B1 -> B2 -> C1 -> C2) until >= 44,000 unique valid target words
-    const targetPoolSize = Math.min(cleanPool.length, 66_000);
-    const initialSlice = cleanPool.slice(0, targetPoolSize);
-
-    const processSlice = async (slice: WordTuple[]) => {
-      const toTranslateIndices: number[] = [];
-      const overrideMap = new Map<number, { target: string; gloss: string }>();
-
-      for (let i = 0; i < slice.length; i++) {
-        const src = String(slice[i][0]);
-        const ov = getMultilingualWordOverride(src, lang);
-        if (ov) {
-          overrideMap.set(i, ov);
-        } else {
-          toTranslateIndices.push(i);
-        }
-      }
-
-      const chunks: number[][] = [];
-      for (let i = 0; i < toTranslateIndices.length; i += chunkSize) {
-        chunks.push(toTranslateIndices.slice(i, i + chunkSize));
-      }
-
-      const translatedResults = new Array<string>(slice.length).fill("");
-      let cursor = 0;
-      const worker = async () => {
-        while (cursor < chunks.length) {
-          const myIdx = cursor++;
-          const idxList = chunks[myIdx];
-          const batchWords = idxList.map((i) => String(slice[i][0]));
-          const translated = await translateWordListBatchGtx(batchWords, lang);
-          for (let j = 0; j < idxList.length; j++) {
-            translatedResults[idxList[j]] = translated[j] ?? "";
-          }
-        }
-      };
-
-      await Promise.all(
-        Array.from({ length: Math.min(concurrency, Math.max(1, chunks.length)) }, () => worker()),
-      );
-
-      for (let i = 0; i < slice.length; i++) {
-        const w = slice[i];
-        const src = String(w[0]);
-        const lvl = Number(w[3]);
-        const ov = overrideMap.get(i);
-        if (ov) {
-          const target = ov.target.trim();
-          const key = normalizeDictDedupKey(lang, target);
-          if (target && key && !seenTargets.has(key) && (SINGLE_CHAR_OK_LANGS.has(lang) || target.length >= 2)) {
-            seenTargets.add(key);
-            const pron =
-              lang === "ja"
-                ? await computePhoneticForText(lang, target)
-                : formatPhonetic(lang, target, "");
-            out.push([target, pron || target, ov.gloss, lvl] as WordTuple);
-          }
-          continue;
-        }
-
-        const target = (translatedResults[i] || "").trim();
-        if (!isValidTranslatedDictWord(lang, src, target)) continue;
-        const key = normalizeDictDedupKey(lang, target);
-        if (!key || seenTargets.has(key)) continue;
-        seenTargets.add(key);
-        const pron = formatPhonetic(lang, target, "");
-        out.push([target, pron || target, String(w[2]), lvl] as WordTuple);
-      }
-    };
-
-    await processSlice(initialSlice);
-
-    if (out.length < TARGET_DICT_WORD_COUNT && targetPoolSize < cleanPool.length) {
-      await processSlice(cleanPool.slice(targetPoolSize));
-    }
-
-    if (out.length < TARGET_DICT_WORD_COUNT) {
-      const extFile = path.join(process.cwd(), "data", "extended-en-words.json");
-      const extPool = readJsonFile<WordTuple[]>(extFile);
-      if (Array.isArray(extPool) && extPool.length > 0) {
-        const cleanExt = extPool.filter(isCleanEnglishSourceWord);
-        for (let i = 0; i < cleanExt.length && out.length < TARGET_DICT_WORD_COUNT + 1500; i += 4000) {
-          await processSlice(cleanExt.slice(i, i + 4000));
-        }
-      }
-    }
-
-    if (lang === "ja") {
-      // Refine Kanji words with Kuroshiro Hepburn romaji in parallel batches
-      await getKuroshiro().catch(() => null);
-      const kanjiIndices: number[] = [];
-      for (let i = 0; i < out.length; i++) {
-        const target = String(out[i][0]);
-        if (/[\u4e00-\u9faf]/.test(target) && /[\u3040-\u30ff\u4e00-\u9faf]/.test(String(out[i][1]))) {
-          kanjiIndices.push(i);
-        }
-      }
-      for (let start = 0; start < kanjiIndices.length; start += 250) {
-        const batch = kanjiIndices.slice(start, start + 250);
-        await Promise.all(
-          batch.map(async (idx) => {
-            const target = String(out[idx][0]);
-            out[idx][1] = (await computePhoneticForText("ja", target)) || String(out[idx][1]);
-          }),
-        );
-      }
-    }
-
-    writeJsonFile(file, out);
-    wordsMemCache.set(lang, out);
-    return out;
-    })();
-    wordsInFlight.set(lang, job);
-    void job.finally(() => {
-      wordsInFlight.delete(lang);
-    });
-    return job;
-  };
-
-  if (mem && mem.length > 0) {
-    void startBackgroundFullBuild();
+  if (mem && (mem.length >= TARGET_DICT_WORD_COUNT || wordsBuildDone.has(lang))) {
     return mem;
   }
 
-  // Kick off full 44,000-word background build, while racing a fast starter slice so UI never stalls
-  const fullJob = startBackgroundFullBuild();
+  const file = cachePath(lang, "words.json");
+  if (!mem) {
+    const disk = readJsonFile<WordTuple[]>(file);
+    if (Array.isArray(disk) && disk.length > 0) {
+      wordsMemCache.set(lang, disk);
+      if (disk.length >= 48_000) {
+        wordsBuildDone.add(lang);
+        return disk;
+      }
+    }
+  }
 
-  const starterBuild = (async (): Promise<WordTuple[]> => {
-    const transCache = readJsonFile<Record<string, { text?: string; pron?: string }>>(
-      cachePath(lang, "translations.json"),
-    );
-    const seen = new Set<string>();
-    const starter: WordTuple[] = [];
-    const missingForQuick: WordTuple[] = [];
-    for (const w of rawWords) {
-      if (!isCleanEnglishSourceWord(w)) continue;
-      const src = String(w[0]).trim();
-      const hit = transCache?.[src] ?? transCache?.[src.toLowerCase()];
-      if (hit?.text && isValidTranslatedDictWord(lang, src, hit.text)) {
-        const key = normalizeDictDedupKey(lang, hit.text);
-        if (key && !seen.has(key)) {
-          seen.add(key);
-          starter.push([
-            hit.text.trim(),
-            hit.pron || formatPhonetic(lang, hit.text.trim(), ""),
-            String(w[2]),
-            Number(w[3]),
-          ]);
+  const startBackgroundFullBuild = (): {
+    fullJob: Promise<WordTuple[]>;
+    firstWaveReady: Promise<WordTuple[]>;
+  } => {
+    const existingJob = wordsInFlight.get(lang);
+    const existingFirst = wordsFirstWaveMap.get(lang);
+    if (existingJob && existingFirst) {
+      return { fullJob: existingJob, firstWaveReady: existingFirst };
+    }
+
+    let resolveFirstWave!: (w: WordTuple[]) => void;
+    const firstWaveReady = new Promise<WordTuple[]>((resolve) => {
+      resolveFirstWave = resolve;
+    });
+    let firstWaveSettled = false;
+    const settleFirst = (snapshot: WordTuple[]) => {
+      if (!firstWaveSettled) {
+        firstWaveSettled = true;
+        resolveFirstWave(snapshot);
+      }
+    };
+
+    const job = (async () => {
+      try {
+        const existingMem = wordsMemCache.get(lang) ?? [];
+        const seenSrcKeys = new Set<string>();
+        const cleanPool: WordTuple[] = [];
+        for (const w of rawWords) {
+          if (!isCleanEnglishSourceWord(w)) continue;
+          const sk = String(w[0]).trim().toLowerCase();
+          if (seenSrcKeys.has(sk)) continue;
+          seenSrcKeys.add(sk);
+          cleanPool.push(w);
         }
-      } else if (missingForQuick.length < 400) {
-        missingForQuick.push(w);
-      }
-      if (starter.length >= 1200 && missingForQuick.length >= 200) break;
-    }
-    if (starter.length < 250 && missingForQuick.length > 0) {
-      const quickSlice = missingForQuick.slice(0, 300);
-      const tr = await translateWordListBatchGtx(quickSlice.map((w) => String(w[0])), lang);
-      for (let i = 0; i < quickSlice.length; i++) {
-        const w = quickSlice[i];
-        const src = String(w[0]);
-        const target = (tr[i] || "").trim();
-        if (!isValidTranslatedDictWord(lang, src, target)) continue;
-        const key = normalizeDictDedupKey(lang, target);
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        const pron =
-          lang === "ja"
-            ? await computePhoneticForText("ja", target)
-            : formatPhonetic(lang, target, "");
-        starter.push([target, pron || "", String(w[2]), Number(w[3])]);
-      }
-    }
-    if (starter.length > 0 && !wordsMemCache.has(lang)) {
-      wordsMemCache.set(lang, starter);
-    }
-    return starter;
-  })();
 
-  const result = await Promise.race([
+        const transCache = readJsonFile<Record<string, { text?: string; pron?: string }>>(
+          cachePath(lang, "translations.json"),
+        );
+
+        const seenTargets = new Set<string>();
+        const out: WordTuple[] = [];
+
+        // Seed with any already-cached partial dictionary entries so progress is preserved
+        for (const prev of existingMem) {
+          const target = String(prev[0] ?? "").trim();
+          const key = normalizeDictDedupKey(lang, target);
+          if (!target || !key || seenTargets.has(key)) continue;
+          seenTargets.add(key);
+          out.push(prev);
+        }
+
+        const chunkSize = lang === "pcm" ? 900 : 250;
+        const concurrency = lang === "pcm" ? 1 : 10;
+
+        if (lang === "ja") {
+          void getKuroshiro().catch(() => null);
+        }
+
+        const processSlice = async (slice: WordTuple[]) => {
+          const toTranslateIndices: number[] = [];
+          const overrideMap = new Map<number, { target: string; gloss: string }>();
+          const cachedMap = new Map<number, { target: string; pron: string }>();
+
+          for (let i = 0; i < slice.length; i++) {
+            const src = String(slice[i][0]);
+            const ov = getMultilingualWordOverride(src, lang);
+            if (ov) {
+              overrideMap.set(i, ov);
+              continue;
+            }
+            const tHit = transCache?.[src] ?? transCache?.[src.toLowerCase()];
+            if (tHit?.text && isValidTranslatedDictWord(lang, src, tHit.text)) {
+              cachedMap.set(i, { target: tHit.text.trim(), pron: tHit.pron || "" });
+              continue;
+            }
+            toTranslateIndices.push(i);
+          }
+
+          const chunks: number[][] = [];
+          for (let i = 0; i < toTranslateIndices.length; i += chunkSize) {
+            chunks.push(toTranslateIndices.slice(i, i + chunkSize));
+          }
+
+          const translatedResults = new Array<string>(slice.length).fill("");
+          let cursor = 0;
+          const worker = async () => {
+            while (cursor < chunks.length) {
+              const myIdx = cursor++;
+              const idxList = chunks[myIdx];
+              const batchWords = idxList.map((i) => String(slice[i][0]));
+              const translated = await translateWordListBatchGtx(batchWords, lang);
+              for (let j = 0; j < idxList.length; j++) {
+                translatedResults[idxList[j]] = translated[j] ?? "";
+              }
+            }
+          };
+
+          await Promise.all(
+            Array.from(
+              { length: Math.min(concurrency, Math.max(1, chunks.length)) },
+              () => worker(),
+            ),
+          );
+
+          const startOutIdx = out.length;
+          for (let i = 0; i < slice.length; i++) {
+            const w = slice[i];
+            const src = String(w[0]);
+            const lvl = Number(w[3]);
+            const ov = overrideMap.get(i);
+            if (ov) {
+              const target = ov.target.trim();
+              const key = normalizeDictDedupKey(lang, target);
+              if (
+                target &&
+                key &&
+                !seenTargets.has(key) &&
+                (SINGLE_CHAR_OK_LANGS.has(lang) || target.length >= 2)
+              ) {
+                seenTargets.add(key);
+                const pron =
+                  lang === "ja"
+                    ? await computePhoneticForText(lang, target)
+                    : formatPhonetic(lang, target, "");
+                out.push([target, pron || target, ov.gloss, lvl] as WordTuple);
+              }
+              continue;
+            }
+
+            const cachedHit = cachedMap.get(i);
+            const target = cachedHit ? cachedHit.target : (translatedResults[i] || "").trim();
+            if (!isValidTranslatedDictWord(lang, src, target)) continue;
+            const key = normalizeDictDedupKey(lang, target);
+            if (!key || seenTargets.has(key)) continue;
+            seenTargets.add(key);
+            const pron =
+              cachedHit?.pron || formatPhonetic(lang, target, "");
+            out.push([target, pron || target, String(w[2]), lvl] as WordTuple);
+          }
+
+          if (lang === "ja" && out.length > startOutIdx) {
+            await getKuroshiro().catch(() => null);
+            const kanjiIndices: number[] = [];
+            for (let i = startOutIdx; i < out.length; i++) {
+              const target = String(out[i][0]);
+              if (
+                /[\u4e00-\u9faf]/.test(target) &&
+                /[\u3040-\u30ff\u4e00-\u9faf]/.test(String(out[i][1]))
+              ) {
+                kanjiIndices.push(i);
+              }
+            }
+            for (let start = 0; start < kanjiIndices.length; start += 250) {
+              const batch = kanjiIndices.slice(start, start + 250);
+              await Promise.all(
+                batch.map(async (idx) => {
+                  const target = String(out[idx][0]);
+                  out[idx][1] =
+                    (await computePhoneticForText("ja", target)) || String(out[idx][1]);
+                }),
+              );
+            }
+          }
+        };
+
+        // Process in progressive waves: Wave 1 (~2,500 source words -> ~2,000+ clean words in ~1.8s),
+        // then Waves of 4,500 source words until >= 52,000 clean unique words or full pool exhausted.
+        let poolOffset = 0;
+        let lastSavedLen = out.length;
+        const firstWaveEnd = Math.min(cleanPool.length, 2500);
+        if (firstWaveEnd > 0) {
+          await processSlice(cleanPool.slice(0, firstWaveEnd));
+          poolOffset = firstWaveEnd;
+          if (out.length > 0) {
+            const snap = [...out];
+            wordsMemCache.set(lang, snap);
+            settleFirst(snap);
+          }
+        }
+
+        const WAVE_SIZE = 4500;
+        while (poolOffset < cleanPool.length && out.length < TARGET_DICT_WORD_COUNT) {
+          const nextEnd = Math.min(cleanPool.length, poolOffset + WAVE_SIZE);
+          await processSlice(cleanPool.slice(poolOffset, nextEnd));
+          poolOffset = nextEnd;
+          if (out.length > 0) {
+            const snap = [...out];
+            wordsMemCache.set(lang, snap);
+            settleFirst(snap);
+            if (out.length - lastSavedLen >= 12_000) {
+              lastSavedLen = out.length;
+              writeJsonFile(file, snap);
+            }
+          }
+        }
+
+        if (out.length < TARGET_DICT_WORD_COUNT) {
+          const extFile = path.join(process.cwd(), "data", "extended-en-words.json");
+          const extPool = readJsonFile<WordTuple[]>(extFile);
+          if (Array.isArray(extPool) && extPool.length > 0) {
+            const cleanExt = extPool.filter(isCleanEnglishSourceWord);
+            for (
+              let i = 0;
+              i < cleanExt.length && out.length < TARGET_DICT_WORD_COUNT + 1500;
+              i += 4000
+            ) {
+              await processSlice(cleanExt.slice(i, i + 4000));
+              if (out.length > 0) {
+                wordsMemCache.set(lang, [...out]);
+              }
+            }
+          }
+        }
+
+        writeJsonFile(file, out);
+        wordsMemCache.set(lang, out);
+        wordsBuildDone.add(lang);
+        settleFirst(out);
+        return out;
+      } catch {
+        const fallback = wordsMemCache.get(lang) ?? [];
+        settleFirst(fallback);
+        return fallback;
+      }
+    })();
+
+    wordsInFlight.set(lang, job);
+    wordsFirstWaveMap.set(lang, firstWaveReady);
+    void job.finally(() => {
+      wordsInFlight.delete(lang);
+      wordsFirstWaveMap.delete(lang);
+    });
+    return { fullJob: job, firstWaveReady };
+  };
+
+  const latestMem = wordsMemCache.get(lang);
+  if (latestMem && latestMem.length >= 1000) {
+    void startBackgroundFullBuild();
+    return latestMem;
+  }
+
+  const { fullJob, firstWaveReady } = startBackgroundFullBuild();
+  const initial = await Promise.race([
     fullJob,
-    new Promise<WordTuple[]>((resolve) => {
-      starterBuild.then((s) => resolve(s)).catch(() => resolve([]));
-    }),
+    firstWaveReady,
   ]);
-  if (result.length > 0) return result;
+  if (initial.length > 0) return initial;
   return await fullJob;
 }
 

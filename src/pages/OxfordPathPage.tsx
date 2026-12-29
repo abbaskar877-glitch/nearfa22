@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -115,13 +115,13 @@ export function OxfordPathPage() {
 
   const unlockedUpTo = Math.max(totalStages, 1000);
 
-  const nextPlayIdx = (() => {
+  const nextPlayIdx = useMemo(() => {
     for (let i = 0; i < totalStages; i++) {
       const uid = allLevelUnits[i]?.unitId ?? `${activeLevel.levelId}-u${i + 1}`;
       if (!(progress.completedUnits[uid]?.stars > 0)) return i;
     }
     return 0;
-  })();
+  }, [totalStages, allLevelUnits, activeLevel.levelId, progress.completedUnits]);
 
   const nextPlayUnitId =
     allLevelUnits[nextPlayIdx]?.unitId ?? `${activeLevel.levelId}-u${nextPlayIdx + 1}`;
@@ -134,10 +134,52 @@ export function OxfordPathPage() {
   );
 
   // Build 4-stage horizontal groups (matches screenshot: 1-4 + مراجعة)
-  const rowUnitGroups: OxfordUnitSummary[][] = [];
-  for (let i = 0; i < allLevelUnits.length; i += UNITS_ROW_SIZE) {
-    rowUnitGroups.push(allLevelUnits.slice(i, i + UNITS_ROW_SIZE));
-  }
+  const rowUnitGroups = useMemo(() => {
+    const groups: OxfordUnitSummary[][] = [];
+    for (let i = 0; i < allLevelUnits.length; i += UNITS_ROW_SIZE) {
+      groups.push(allLevelUnits.slice(i, i + UNITS_ROW_SIZE));
+    }
+    return groups;
+  }, [allLevelUnits]);
+
+  const [visibleGroupsCount, setVisibleGroupsCount] = useState(14);
+  const loadMoreGroupsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const minNeeded = Math.ceil((nextPlayIdx + 1) / UNITS_ROW_SIZE) + 4;
+    setVisibleGroupsCount(Math.max(14, minNeeded));
+  }, [selectedLevelId, pathLayout, nextPlayIdx]);
+
+  useEffect(() => {
+    const el = loadMoreGroupsRef.current;
+    if (!el || visibleGroupsCount >= rowUnitGroups.length) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleGroupsCount((n) => Math.min(rowUnitGroups.length, n + 12));
+        }
+      },
+      { rootMargin: "360px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visibleGroupsCount, rowUnitGroups.length]);
+
+  const visibleRowGroups = useMemo(
+    () => rowUnitGroups.slice(0, visibleGroupsCount),
+    [rowUnitGroups, visibleGroupsCount],
+  );
+  const handleSelectUnit = useCallback((u: OxfordUnitSummary) => setPreviewUnit(u), []);
+  const handleOpenReview = useCallback(
+    (groupIdx: number, units: OxfordUnitSummary[]) =>
+      setPreviewReviewGroup({ groupIdx, units }),
+    [],
+  );
+  const handleOpenStory = useCallback(
+    (groupIdx: number, units: OxfordUnitSummary[]) =>
+      setPreviewStoryGroup({ groupIdx, units }),
+    [],
+  );
 
   const levelCompletedUnits = getLevelCompletedUnits(activeLevel.levelId);
   const levelStarsEarned = Object.values(progress.completedUnits)
@@ -308,142 +350,36 @@ export function OxfordPathPage() {
                     isTablet && "grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2",
                   )}
                 >
-                  {rowUnitGroups.map((groupUnits, gIdx) => {
-                    const groupNumber = gIdx + 1;
-                    const startNum = groupUnits[0]?.unitNumber ?? gIdx * UNITS_ROW_SIZE + 1;
-                    const endNum =
-                      groupUnits[groupUnits.length - 1]?.unitNumber ??
-                      startNum + groupUnits.length - 1;
-                    const reviewId = `${activeLevel.levelId}-r${groupNumber}`;
-                    const reviewStars = progress.completedReviews?.[reviewId]?.stars ?? 0;
-                    const reviewDone = reviewStars > 0;
-                    const storyDone = isOxfordStoryDone(activeLevel.levelId, groupNumber, progress);
-                    const groupUnlocked = startNum - 1 <= unlockedUpTo;
-
-                    return (
-                      <section
-                        key={`${activeLevel.levelId}-g-${groupNumber}`}
-                        aria-label={`الوحدة ${groupNumber}`}
-                        className="surface rounded-2xl px-3.5 py-3.5 [content-visibility:auto] [contain-intrinsic-size:126px]"
+                  {visibleRowGroups.map((groupUnits, gIdx) => (
+                    <OxfordUnitGroupRow
+                      key={`${activeLevel.levelId}-g-${gIdx + 1}`}
+                      levelId={activeLevel.levelId}
+                      groupUnits={groupUnits}
+                      gIdx={gIdx}
+                      progress={progress}
+                      unlockedUpTo={unlockedUpTo}
+                      nextPlayIdx={nextPlayIdx}
+                      currentRef={currentRef}
+                      onSelectUnit={handleSelectUnit}
+                      onOpenReview={handleOpenReview}
+                      onOpenStory={handleOpenStory}
+                    />
+                  ))}
+                  {visibleGroupsCount < rowUnitGroups.length && (
+                    <div ref={loadMoreGroupsRef} className="pt-1 text-center sm:col-span-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-9 rounded-xl px-4 text-xs font-bold"
+                        onClick={() =>
+                          setVisibleGroupsCount((n) => Math.min(rowUnitGroups.length, n + 14))
+                        }
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-sm font-bold text-foreground">
-                            الوحدة {groupNumber}
-                          </h3>
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            <span dir="ltr" className="font-display">
-                              {startNum}–{endNum}
-                            </span>{" "}
-                            + مراجعة + قصة
-                          </span>
-                        </div>
-
-                        {/* Horizontal RTL Track: Nodes 1..4 + Review + Read Story */}
-                        <div className="relative mt-3.5 flex items-center justify-between gap-1">
-                          <div
-                            aria-hidden="true"
-                            className={cn(
-                              "pointer-events-none absolute inset-x-5 top-1/2 h-1.5 -translate-y-1/2 rounded-full",
-                              groupUnlocked ? "bg-success/65" : "bg-muted",
-                            )}
-                          />
-
-                          {groupUnits.map((unit) => {
-                            const stageIdx = unit.unitNumber - 1;
-                            const stars = progress.completedUnits[unit.unitId]?.stars ?? 0;
-                            const isDone = stars > 0;
-                            const isLocked = stageIdx > unlockedUpTo;
-                            const isCurrent = stageIdx === nextPlayIdx && !isDone;
-
-                            return (
-                              <button
-                                key={unit.unitId}
-                                ref={isCurrent ? currentRef : undefined}
-                                type="button"
-                                onClick={() => setPreviewUnit(unit)}
-                                aria-label={`المرحلة ${unit.unitNumber}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
-                                className={cn(
-                                  "relative z-10 grid size-[46px] shrink-0 place-items-center rounded-full font-display text-sm font-bold tabular-nums transition active:scale-95 sm:size-[50px] sm:text-base",
-                                  isCurrent
-                                    ? "bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-sm"
-                                    : isDone
-                                      ? "border-[3px] border-success/80 bg-card text-success shadow-xs"
-                                      : isLocked
-                                        ? "border-[3px] border-border/70 bg-muted text-muted-foreground/70"
-                                        : "border-[4px] border-muted bg-card text-foreground shadow-xs hover:border-primary/40",
-                                )}
-                              >
-                                <span>{unit.unitNumber}</span>
-                                {isDone && (
-                                  <Check
-                                    className="absolute -left-0.5 -top-0.5 size-4 rounded-full bg-success p-0.5 text-success-foreground"
-                                    strokeWidth={3}
-                                  />
-                                )}
-                                {isLocked && (
-                                  <Lock className="absolute -bottom-1 left-1/2 size-3.5 -translate-x-1/2 rounded-full bg-background p-0.5 text-muted-foreground" />
-                                )}
-                              </button>
-                            );
-                          })}
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewReviewGroup({
-                                groupIdx: groupNumber,
-                                units: groupUnits,
-                              })
-                            }
-                            aria-label={`مراجعة الوحدة ${groupNumber}`}
-                            className={cn(
-                              "relative z-10 flex size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95 sm:size-[50px]",
-                              reviewDone
-                                ? "border-success bg-card text-success shadow-xs"
-                                : groupUnlocked
-                                  ? "border-reward/65 bg-card text-reward shadow-xs hover:border-reward"
-                                  : "border-border/70 bg-muted text-muted-foreground/70",
-                            )}
-                          >
-                            {reviewDone ? (
-                              <Check className="size-3.5" strokeWidth={2.8} />
-                            ) : (
-                              <History className="size-3.5" />
-                            )}
-                            <span className="text-[9px] font-bold leading-none">مراجعة</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setPreviewStoryGroup({
-                                groupIdx: groupNumber,
-                                units: groupUnits,
-                              })
-                            }
-                            aria-label={`اقرأ قصة الوحدة ${groupNumber}`}
-                            className={cn(
-                              "relative z-10 flex size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95 sm:size-[50px]",
-                              storyDone
-                                ? "border-success bg-card text-success shadow-xs"
-                                : reviewDone
-                                  ? "border-primary bg-primary/10 text-primary ring-4 ring-primary/15 shadow-xs"
-                                  : groupUnlocked
-                                    ? "border-border/80 bg-card text-foreground shadow-xs hover:border-primary/50"
-                                    : "border-border/70 bg-muted text-muted-foreground/70",
-                            )}
-                          >
-                            {storyDone ? (
-                              <Check className="size-3.5" strokeWidth={2.8} />
-                            ) : (
-                              <BookOpen className="size-3.5" />
-                            )}
-                            <span className="text-[9px] font-bold leading-none">قصة</span>
-                          </button>
-                        </div>
-                      </section>
-                    );
-                  })}
+                        عرض المزيد من الوحدات ({rowUnitGroups.length - visibleGroupsCount} متبقية)
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -729,6 +665,151 @@ export function OxfordPathPage() {
     </main>
   );
 }
+
+const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
+  levelId,
+  groupUnits,
+  gIdx,
+  progress,
+  unlockedUpTo,
+  nextPlayIdx,
+  currentRef,
+  onSelectUnit,
+  onOpenReview,
+  onOpenStory,
+}: {
+  levelId: string;
+  groupUnits: OxfordUnitSummary[];
+  gIdx: number;
+  progress: OxfordProgressState;
+  unlockedUpTo: number;
+  nextPlayIdx: number;
+  currentRef: React.RefObject<HTMLButtonElement | null>;
+  onSelectUnit: (u: OxfordUnitSummary) => void;
+  onOpenReview: (groupIdx: number, units: OxfordUnitSummary[]) => void;
+  onOpenStory: (groupIdx: number, units: OxfordUnitSummary[]) => void;
+}) {
+  const groupNumber = gIdx + 1;
+  const startNum = groupUnits[0]?.unitNumber ?? gIdx * UNITS_ROW_SIZE + 1;
+  const endNum =
+    groupUnits[groupUnits.length - 1]?.unitNumber ??
+    startNum + groupUnits.length - 1;
+  const reviewId = `${levelId}-r${groupNumber}`;
+  const reviewStars = progress.completedReviews?.[reviewId]?.stars ?? 0;
+  const reviewDone = reviewStars > 0;
+  const storyDone = isOxfordStoryDone(levelId, groupNumber, progress);
+  const groupUnlocked = startNum - 1 <= unlockedUpTo;
+
+  return (
+    <section
+      aria-label={`الوحدة ${groupNumber}`}
+      className="surface rounded-2xl px-3.5 py-3.5 [content-visibility:auto] [contain-intrinsic-size:126px]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-foreground">الوحدة {groupNumber}</h3>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          <span dir="ltr" className="font-display">
+            {startNum}–{endNum}
+          </span>{" "}
+          + مراجعة + قصة
+        </span>
+      </div>
+
+      <div className="relative mt-3.5 flex items-center justify-between gap-1">
+        <div
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute inset-x-5 top-1/2 h-1.5 -translate-y-1/2 rounded-full",
+            groupUnlocked ? "bg-success/65" : "bg-muted",
+          )}
+        />
+
+        {groupUnits.map((unit) => {
+          const stageIdx = unit.unitNumber - 1;
+          const stars = progress.completedUnits[unit.unitId]?.stars ?? 0;
+          const isDone = stars > 0;
+          const isLocked = stageIdx > unlockedUpTo;
+          const isCurrent = stageIdx === nextPlayIdx && !isDone;
+
+          return (
+            <button
+              key={unit.unitId}
+              ref={isCurrent ? currentRef : undefined}
+              type="button"
+              onClick={() => onSelectUnit(unit)}
+              aria-label={`المرحلة ${unit.unitNumber}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
+              className={cn(
+                "relative z-10 grid size-[46px] shrink-0 place-items-center rounded-full font-display text-sm font-bold tabular-nums transition active:scale-95 sm:size-[50px] sm:text-base",
+                isCurrent
+                  ? "bg-primary text-primary-foreground ring-4 ring-primary/20 shadow-sm"
+                  : isDone
+                    ? "border-[3px] border-success/80 bg-card text-success shadow-xs"
+                    : isLocked
+                      ? "border-[3px] border-border/70 bg-muted text-muted-foreground/70"
+                      : "border-[4px] border-muted bg-card text-foreground shadow-xs hover:border-primary/40",
+              )}
+            >
+              <span>{unit.unitNumber}</span>
+              {isDone && (
+                <Check
+                  className="absolute -left-0.5 -top-0.5 size-4 rounded-full bg-success p-0.5 text-success-foreground"
+                  strokeWidth={3}
+                />
+              )}
+              {isLocked && (
+                <Lock className="absolute -bottom-1 left-1/2 size-3.5 -translate-x-1/2 rounded-full bg-background p-0.5 text-muted-foreground" />
+              )}
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => onOpenReview(groupNumber, groupUnits)}
+          aria-label={`مراجعة الوحدة ${groupNumber}`}
+          className={cn(
+            "relative z-10 flex size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95 sm:size-[50px]",
+            reviewDone
+              ? "border-success bg-card text-success shadow-xs"
+              : groupUnlocked
+                ? "border-reward/65 bg-card text-reward shadow-xs hover:border-reward"
+                : "border-border/70 bg-muted text-muted-foreground/70",
+          )}
+        >
+          {reviewDone ? (
+            <Check className="size-3.5" strokeWidth={2.8} />
+          ) : (
+            <History className="size-3.5" />
+          )}
+          <span className="text-[9px] font-bold leading-none">مراجعة</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenStory(groupNumber, groupUnits)}
+          aria-label={`اقرأ قصة الوحدة ${groupNumber}`}
+          className={cn(
+            "relative z-10 flex size-[46px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full border-2 transition active:scale-95 sm:size-[50px]",
+            storyDone
+              ? "border-success bg-card text-success shadow-xs"
+              : reviewDone
+                ? "border-primary bg-primary/10 text-primary ring-4 ring-primary/15 shadow-xs"
+                : groupUnlocked
+                  ? "border-border/80 bg-card text-foreground shadow-xs hover:border-primary/50"
+                  : "border-border/70 bg-muted text-muted-foreground/70",
+          )}
+        >
+          {storyDone ? (
+            <Check className="size-3.5" strokeWidth={2.8} />
+          ) : (
+            <BookOpen className="size-3.5" />
+          )}
+          <span className="text-[9px] font-bold leading-none">قصة</span>
+        </button>
+      </div>
+    </section>
+  );
+});
 
 type WindingOxfordNode =
   | { kind: "stage"; unit: OxfordUnitSummary; stageIdx: number }

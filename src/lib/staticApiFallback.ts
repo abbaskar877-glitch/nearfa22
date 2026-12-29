@@ -367,9 +367,16 @@ function isValidStaticSingleWord(src: string, translated: string, lang: string):
   return true;
 }
 
-async function loadLangWords(nativeFetch: typeof window.fetch, lang: string): Promise<WordTuple[]> {
+const STATIC_WORDS_WORKERS = new Map<string, Promise<void>>();
+const STATIC_WORDS_DONE = new Set<string>();
+const STATIC_WORDS_TARGET = 52_000;
+
+async function loadLangWords(
+  nativeFetch: typeof window.fetch,
+  lang: string,
+): Promise<{ words: WordTuple[]; building: boolean }> {
   if (lang === 'en' || lang === 'en-gb') {
-    return loadJson<WordTuple[]>(nativeFetch, 'words.json');
+    return { words: await loadJson<WordTuple[]>(nativeFetch, 'words.json'), building: false };
   }
   const manifest = await loadLangManifest(nativeFetch);
   if (manifest[lang]?.words) {
@@ -386,7 +393,7 @@ async function loadLangWords(nativeFetch: typeof window.fetch, lang: string): Pr
           seen.add(k);
           cleaned.push([t, String(w[1] ?? ''), String(w[2] ?? ''), Number(w[3] ?? 0)]);
         }
-        if (cleaned.length > 0) return cleaned;
+        if (cleaned.length > 0) return { words: cleaned, building: false };
       }
     } catch {
       // fall through to synthesized foreign dictionary below
@@ -394,7 +401,7 @@ async function loadLangWords(nativeFetch: typeof window.fetch, lang: string): Pr
   }
 
   // Never serve raw English `words.json` (the, of, and, to) for a foreign language!
-  // Build target-language vocabulary from pre-cached translations.gzbin + live starter batch.
+  // Build target-language vocabulary from pre-cached translations.gzbin + progressive batches up to 52,000 words.
   const [rawEnWords, targetTrans] = await Promise.all([
     loadJson<WordTuple[]>(nativeFetch, 'words.json'),
     loadLangTranslations(nativeFetch, lang),
@@ -411,30 +418,72 @@ async function loadLangWords(nativeFetch: typeof window.fetch, lang: string): Pr
     cleanEnPool.push(w);
   }
 
-  const missingToTranslate: string[] = [];
-  for (let i = 0; i < cleanEnPool.length && missingToTranslate.length < 220; i++) {
-    const en = String(cleanEnPool[i][0]).trim();
-    const hit = lookupDictPair(en, targetTrans)?.[0] || cachedMap.get(en);
-    if (!hit) missingToTranslate.push(en);
-  }
-  const liveMap =
-    missingToTranslate.length > 0
-      ? await translateMapClientSide(nativeFetch, missingToTranslate, lang, 220)
-      : new Map<string, string>();
+  const collectWords = (): WordTuple[] => {
+    const out: WordTuple[] = [];
+    const seenTargets = new Set<string>();
+    for (const w of cleanEnPool) {
+      const en = String(w[0]).trim();
+      const dictHit = lookupDictPair(en, targetTrans);
+      const tr = dictHit?.[0] || cachedMap.get(en) || '';
+      if (!tr || tr.toLowerCase() === en.toLowerCase() || !isValidStaticSingleWord(en, tr, lang)) continue;
+      const dedupKey = tr.trim().toLowerCase();
+      if (seenTargets.has(dedupKey)) continue;
+      seenTargets.add(dedupKey);
+      out.push([tr.trim(), dictHit?.[1] ?? '', String(w[2] ?? ''), Number(w[3] ?? 0)]);
+    }
+    return out;
+  };
 
-  const out: WordTuple[] = [];
-  const seenTargets = new Set<string>();
-  for (const w of cleanEnPool) {
-    const en = String(w[0]).trim();
-    const dictHit = lookupDictPair(en, targetTrans);
-    const tr = dictHit?.[0] || liveMap.get(en) || cachedMap.get(en) || '';
-    if (!tr || tr.toLowerCase() === en.toLowerCase() || !isValidStaticSingleWord(en, tr, lang)) continue;
-    const dedupKey = tr.trim().toLowerCase();
-    if (seenTargets.has(dedupKey)) continue;
-    seenTargets.add(dedupKey);
-    out.push([tr.trim(), dictHit?.[1] ?? '', String(w[2] ?? ''), Number(w[3] ?? 0)]);
+  let current = collectWords();
+
+  // If fewer than 900 words exist right now, translate an immediate starter wave (~1,000 words)
+  if (current.length < 900 && !STATIC_WORDS_WORKERS.has(lang)) {
+    const missingInitial: string[] = [];
+    for (let i = 0; i < cleanEnPool.length && missingInitial.length < 1100; i++) {
+      const en = String(cleanEnPool[i][0]).trim();
+      const hit = lookupDictPair(en, targetTrans)?.[0] || cachedMap.get(en);
+      if (!hit) missingInitial.push(en);
+    }
+    if (missingInitial.length > 0) {
+      await translateMapClientSide(nativeFetch, missingInitial, lang, 1100);
+      current = collectWords();
+    }
   }
-  return out;
+
+  // Launch background progressive waves up to 52,000+ clean words
+  if (
+    current.length < STATIC_WORDS_TARGET &&
+    !STATIC_WORDS_DONE.has(lang) &&
+    !STATIC_WORDS_WORKERS.has(lang)
+  ) {
+    const worker = (async () => {
+      try {
+        let validCount = current.length;
+        const BATCH = 1500;
+        let cursor = 0;
+        while (cursor < cleanEnPool.length && validCount < STATIC_WORDS_TARGET) {
+          const wave: string[] = [];
+          while (cursor < cleanEnPool.length && wave.length < BATCH) {
+            const en = String(cleanEnPool[cursor++][0]).trim();
+            const hit = lookupDictPair(en, targetTrans)?.[0] || cachedMap.get(en);
+            if (!hit) wave.push(en);
+          }
+          if (wave.length === 0) break;
+          await translateMapClientSide(nativeFetch, wave, lang, wave.length);
+          validCount = collectWords().length;
+        }
+        STATIC_WORDS_DONE.add(lang);
+      } finally {
+        STATIC_WORDS_WORKERS.delete(lang);
+      }
+    })();
+    STATIC_WORDS_WORKERS.set(lang, worker);
+  }
+
+  return {
+    words: current,
+    building: current.length < STATIC_WORDS_TARGET && STATIC_WORDS_WORKERS.has(lang),
+  };
 }
 
 async function loadLangTranslations(
@@ -532,7 +581,7 @@ async function loadLangOxfordStoriesMap(
 
 const STATIC_TR_MEM = new Map<string, Map<string, string>>();
 const STATIC_TR_STORAGE_PREFIX = 'nearfa-static-tr-v1:';
-const STATIC_TR_MAX_CACHE = 1200;
+const STATIC_TR_STORAGE_PERSIST_MAX = 3200;
 
 function getClientTranslateTargetCode(lang: string): string {
   const clean = lang.trim().toLowerCase().replace(/_/g, '-');
@@ -567,13 +616,14 @@ function saveStaticTrMap(lang: string, map: Map<string, string>): void {
   if (typeof window === 'undefined') return;
   const key = getClientTranslateTargetCode(lang);
   try {
-    while (map.size > STATIC_TR_MAX_CACHE) {
-      const oldest = map.keys().next().value;
-      if (oldest === undefined) break;
-      map.delete(oldest);
-    }
+    // Keep full dictionary in RAM, persist up to STATIC_TR_STORAGE_PERSIST_MAX entries cleanly in localStorage
     const obj: Record<string, string> = {};
-    for (const [k, v] of map.entries()) obj[k] = v;
+    let count = 0;
+    for (const [k, v] of map.entries()) {
+      if (count >= STATIC_TR_STORAGE_PERSIST_MAX) break;
+      obj[k] = v;
+      count++;
+    }
     window.localStorage.setItem(`${STATIC_TR_STORAGE_PREFIX}${key}`, JSON.stringify(obj));
   } catch {
     // ignore quota errors
@@ -864,14 +914,24 @@ export async function resolveStaticApiFallback(
     if (path === '/api/words') {
       const lang = normalizeStaticLang(q.get('lang'));
       const uiBase = getActiveUiLangParam(q);
-      const words = await loadLangWords(nativeFetch, lang);
-      return jsonResponse(
-        words.map((w) => [
-          w[0],
-          localizeClientPhonetic(String(w[1] ?? ''), String(w[0] ?? ''), lang, { uiLang: uiBase }),
-          w[2],
-          w[3],
-        ]),
+      const { words, building } = await loadLangWords(nativeFetch, lang);
+      return new Response(
+        JSON.stringify(
+          words.map((w) => [
+            w[0],
+            localizeClientPhonetic(String(w[1] ?? ''), String(w[0] ?? ''), lang, { uiLang: uiBase }),
+            w[2],
+            w[3],
+          ]),
+        ),
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': building ? 'no-store' : 'public, max-age=3600',
+            'X-Words-Building': building ? '1' : '0',
+          },
+        },
       );
     }
 
@@ -1024,7 +1084,7 @@ export async function resolveStaticApiFallback(
       if (!word) return jsonResponse({ error: 'الكلمة مطلوبة' }, 400);
       const lang = normalizeStaticLang(q.get('lang'));
       const uiBase = getActiveUiLangParam(q);
-      const words = await loadLangWords(nativeFetch, lang);
+      const { words } = await loadLangWords(nativeFetch, lang);
       const clean = word.replace(/[^a-zÀ-ÿ'-]/gi, '');
       const candidates = [clean, word];
       if (lang === 'en' || lang === 'en-gb') {

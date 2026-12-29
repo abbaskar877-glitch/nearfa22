@@ -698,12 +698,9 @@ export function grantCompensationGiftIfEligible(now = Date.now()): CompensationG
 
 export function useStageKeys(lang = "en") {
   const [state, setState] = useState<StageKeysStoreState>(() => readAndSyncStageKeys());
-  const [now, setNow] = useState<number>(() => Date.now());
 
   const refresh = useCallback(() => {
-    const ts = Date.now();
-    setNow(ts);
-    setState(readAndSyncStageKeys(ts));
+    setState(readAndSyncStageKeys(Date.now()));
   }, []);
 
   useEffect(() => {
@@ -717,34 +714,28 @@ export function useStageKeys(lang = "en") {
     };
   }, [refresh]);
 
-  // 1-second live tick ONLY while countdown to next free key is active; otherwise check every 30s
-  const needsCountdown = state.keys < FREE_KEYS_CAP;
+  // Check every 30s for free key accrual without triggering per-second parent page re-renders.
+  // Live mm:ss countdown rendering is isolated inside <LiveFreeKeyCountdown />.
   useEffect(() => {
-    const intervalMs = needsCountdown ? 1000 : 30_000;
     const id = window.setInterval(() => {
-      const ts = Date.now();
-      const next = readAndSyncStageKeys(ts);
-      if (needsCountdown) {
-        setNow(ts);
-        setState(next);
-      } else {
-        setState((prev) =>
-          prev.keys === next.keys &&
-          prev.goldenKeys === next.goldenKeys &&
-          prev.gems === next.gems &&
-          (prev.vouchers ?? 0) === (next.vouchers ?? 0) &&
-          (prev.vouchersGreen ?? 0) === (next.vouchersGreen ?? 0) &&
-          (prev.vouchersRed ?? 0) === (next.vouchersRed ?? 0) &&
-          (prev.vouchersYellow ?? 0) === (next.vouchersYellow ?? 0)
-            ? prev
-            : next,
-        );
-      }
-    }, intervalMs);
+      const next = readAndSyncStageKeys(Date.now());
+      setState((prev) =>
+        prev.keys === next.keys &&
+        prev.goldenKeys === next.goldenKeys &&
+        prev.gems === next.gems &&
+        (prev.vouchers ?? 0) === (next.vouchers ?? 0) &&
+        (prev.vouchersGreen ?? 0) === (next.vouchersGreen ?? 0) &&
+        (prev.vouchersRed ?? 0) === (next.vouchersRed ?? 0) &&
+        (prev.vouchersYellow ?? 0) === (next.vouchersYellow ?? 0) &&
+        (prev.unlockedByLang[lang]?.length ?? 0) === (next.unlockedByLang[lang]?.length ?? 0)
+          ? prev
+          : next,
+      );
+    }, 30_000);
     return () => window.clearInterval(id);
-  }, [needsCountdown]);
+  }, [lang]);
 
-  const msUntilNextFreeKey = getMsUntilNextFreeKey(state, now);
+  const msUntilNextFreeKey = getMsUntilNextFreeKey(state, Date.now());
   const countdownText = formatCountdownMmSs(msUntilNextFreeKey);
   const unlockedNodes = state.unlockedByLang[lang] ?? [];
   const unplayedUnlockedNodes = getUnplayedUnlockedNodes(state, lang);

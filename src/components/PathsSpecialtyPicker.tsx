@@ -76,6 +76,7 @@ export function PathsSpecialtyPicker({ className }: { className?: string }) {
   const [pickerOpen, setPickerOpen] = useState(() => !activeId);
   const [domainFilter, setDomainFilter] = useState<DomainFilter>("all");
   const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(24);
 
   const activeSpec = useMemo(
     () => (activeId ? specialties.find((s) => s.id === activeId) ?? null : null),
@@ -104,6 +105,12 @@ export function PathsSpecialtyPicker({ className }: { className?: string }) {
     });
   }, [domainFilter, search, specialties, uiLang]);
 
+  const visibleSpecialties = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount],
+  );
+  const remainingCount = Math.max(0, filtered.length - visibleSpecialties.length);
+
   const handleChoose = (
     spec: Pick<MedicalSpecialtyMeta, "id" | "domain" | "nameAr" | "nameEn" | "totalCount">,
   ) => {
@@ -117,12 +124,6 @@ export function PathsSpecialtyPicker({ className }: { className?: string }) {
     <section aria-label="اختيار التخصص" className={cn("space-y-3.5", className)}>
       {/* Main 3D Tactile Specialty Card */}
       <div className="relative overflow-hidden rounded-[26px] border border-[#D4B07A]/65 bg-[linear-gradient(180deg,#FFFDF8_0%,#F6EEDC_100%)] p-4 shadow-[0_6px_0_#E0CBA5,0_18px_32px_-16px_rgba(59,37,24,0.34),inset_0_1px_0_rgba(255,255,255,0.95)]">
-        {/* Soft glossy highlight across the top rim */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-4 top-0 h-8 rounded-b-full bg-white/50 blur-xl"
-        />
-
         {/* Header */}
         <div className="relative z-10 flex items-center justify-between gap-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -212,7 +213,10 @@ export function PathsSpecialtyPicker({ className }: { className?: string }) {
               <input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setVisibleCount(24);
+                }}
                 placeholder="ابحث عن تخصصك (طب، هندسة، برمجة...)"
                 className="h-10 w-full rounded-[14px] border border-[#D7BE96] bg-[#FFFDF8] pe-3 ps-10 text-[12px] font-semibold text-[#3B2518] shadow-[inset_0_2px_5px_rgba(92,62,34,0.12)] placeholder:text-[#9C846B] focus:border-[#C98A2E] focus:outline-none"
               />
@@ -227,7 +231,10 @@ export function PathsSpecialtyPicker({ className }: { className?: string }) {
                     <button
                       key={dom}
                       type="button"
-                      onClick={() => setDomainFilter(dom)}
+                      onClick={() => {
+                        setDomainFilter(dom);
+                        setVisibleCount(24);
+                      }}
                       className={cn(
                         "h-8 shrink-0 rounded-full border px-3.5 text-[11px] font-extrabold transition active:translate-y-[2px] whitespace-nowrap",
                         selected
@@ -242,50 +249,60 @@ export function PathsSpecialtyPicker({ className }: { className?: string }) {
               </div>
             )}
 
-            {/* 3D Clay Specialty Tiles */}
+            {/* 3D Clay Specialty Tiles (paginated to keep mobile scroll crisp) */}
             {filtered.length === 0 ? (
               <p className="rounded-[18px] border border-dashed border-[#D4A657]/60 bg-[#FFFCF6] py-5 text-center text-[12px] font-semibold text-[#755B4A]">
                 لا توجد تخصصات مطابقة للبحث.
               </p>
             ) : (
-              <div className="grid max-h-[360px] grid-cols-2 gap-2.5 overflow-y-auto px-0.5 pb-2 pt-0.5 sm:grid-cols-3">
-                {filtered.map((spec) => {
-                  const isSelected = spec.id === activeId;
-                  return (
-                    <button
-                      key={spec.id}
-                      type="button"
-                      onClick={() => handleChoose(spec)}
-                      className={cn(
-                        "group relative flex flex-col items-center gap-2 rounded-[20px] border p-3 text-center transition-all duration-150 hover:-translate-y-0.5 active:translate-y-[3px]",
-                        isSelected
-                          ? "border-2 border-[#C98A2E] bg-[linear-gradient(180deg,#FFFBF0_0%,#F4E2BE_100%)] shadow-[0_5px_0_#C9964B,0_12px_20px_-10px_rgba(148,96,24,0.42),inset_0_1px_0_rgba(255,255,255,0.96)] active:shadow-[0_2px_0_#C9964B]"
-                          : "border-[#DDC8A4] bg-[linear-gradient(180deg,#FFFFFF_0%,#F5E9D4_100%)] shadow-[0_4px_0_#DBC39C,0_10px_18px_-12px_rgba(59,37,24,0.3),inset_0_1px_0_rgba(255,255,255,0.95)] hover:border-[#CFA25E] active:shadow-[0_1px_0_#DBC39C]",
-                      )}
-                    >
-                      {isSelected && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute start-2 top-2 grid size-5 place-items-center rounded-full border border-white bg-[linear-gradient(180deg,#4D946B_0%,#2E6B48_100%)] text-white shadow-xs"
-                        >
-                          <Check className="size-3" strokeWidth={3} />
+              <div className="space-y-2.5">
+                <div className="grid max-h-[360px] grid-cols-2 gap-2.5 overflow-y-auto px-0.5 pb-2 pt-0.5 sm:grid-cols-3">
+                  {visibleSpecialties.map((spec) => {
+                    const isSelected = spec.id === activeId;
+                    return (
+                      <button
+                        key={spec.id}
+                        type="button"
+                        onClick={() => handleChoose(spec)}
+                        className={cn(
+                          "group relative flex flex-col items-center gap-2 rounded-[20px] border p-3 text-center transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-[3px] [content-visibility:auto] [contain-intrinsic-size:120px]",
+                          isSelected
+                            ? "border-2 border-[#C98A2E] bg-[linear-gradient(180deg,#FFFBF0_0%,#F4E2BE_100%)] shadow-[0_5px_0_#C9964B,0_12px_20px_-10px_rgba(148,96,24,0.42),inset_0_1px_0_rgba(255,255,255,0.96)] active:shadow-[0_2px_0_#C9964B]"
+                            : "border-[#DDC8A4] bg-[linear-gradient(180deg,#FFFFFF_0%,#F5E9D4_100%)] shadow-[0_4px_0_#DBC39C,0_10px_18px_-12px_rgba(59,37,24,0.3),inset_0_1px_0_rgba(255,255,255,0.95)] hover:border-[#CFA25E] active:shadow-[0_1px_0_#DBC39C]",
+                        )}
+                      >
+                        {isSelected && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute start-2 top-2 grid size-5 place-items-center rounded-full border border-white bg-[linear-gradient(180deg,#4D946B_0%,#2E6B48_100%)] text-white shadow-xs"
+                          >
+                            <Check className="size-3" strokeWidth={3} />
+                          </span>
+                        )}
+
+                        <span className="grid size-12 place-items-center rounded-[15px] border border-white/95 bg-[linear-gradient(145deg,#FFFFFF_0%,#EFE2CB_100%)] shadow-[0_4px_0_#DCC6A3,0_8px_14px_-8px_rgba(59,37,24,0.28),inset_0_1px_2px_#FFFFFF]">
+                          <SpecialtyIcon3D specialtyId={spec.id} domain={spec.domain} size="sm" />
                         </span>
-                      )}
 
-                      {/* Glossy 3D Pedestal behind the specialty icon */}
-                      <span className="grid size-12 place-items-center rounded-[15px] border border-white/95 bg-[linear-gradient(145deg,#FFFFFF_0%,#EFE2CB_100%)] shadow-[0_4px_0_#DCC6A3,0_8px_14px_-8px_rgba(59,37,24,0.28),inset_0_1px_2px_#FFFFFF] transition-transform duration-150 group-hover:scale-105">
-                        <SpecialtyIcon3D specialtyId={spec.id} domain={spec.domain} size="sm" />
-                      </span>
-
-                      <span className="line-clamp-2 text-[11.5px] font-extrabold leading-snug text-[#3B2518]">
-                        {getLocalizedSpecialtyName(spec, uiLang)}
-                      </span>
-                      <span className="rounded-full bg-[#3B2518]/6 px-2 py-0.5 text-[9.5px] font-bold text-[#7A5D44]">
-                        {getLocalizedDomainLabel(spec.domain ?? "medical", uiLang)}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span className="line-clamp-2 text-[11.5px] font-extrabold leading-snug text-[#3B2518]">
+                          {getLocalizedSpecialtyName(spec, uiLang)}
+                        </span>
+                        <span className="rounded-full bg-[#3B2518]/6 px-2 py-0.5 text-[9.5px] font-bold text-[#7A5D44]">
+                          {getLocalizedDomainLabel(spec.domain ?? "medical", uiLang)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {remainingCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((n) => n + 36)}
+                    className="flex h-9 w-full items-center justify-center rounded-[14px] border border-[#D4B07A]/65 bg-[#FFFBF2] text-[11.5px] font-extrabold text-[#4A3222] shadow-[0_2px_0_#DEC7A1] transition hover:bg-[#F7ECDA] active:translate-y-[1px]"
+                  >
+                    عرض المزيد من التخصصات ({remainingCount} متبقية)
+                  </button>
+                )}
               </div>
             )}
           </div>

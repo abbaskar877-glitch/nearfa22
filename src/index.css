@@ -4500,119 +4500,7 @@ a:active {
   transition-duration: 60ms !important;
 }
 
-/* ============================================================================
-   COSMIC PATHS — ROTATING 3D SATURN & SILKY GOLDEN RIBBONS
-   Smooth, calming GPU-composited motion (respects prefers-reduced-motion)
-   ============================================================================ */
-@keyframes saturn-spin-bands {
-  0% {
-    transform: translate3d(0, 0, 0);
-  }
-  100% {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-@keyframes saturn-float {
-  0%, 100% {
-    transform: translate3d(0, 0, 0);
-  }
-  50% {
-    transform: translate3d(0, -3.5px, 0);
-  }
-}
-
-@keyframes saturn-ring-sheen {
-  0% {
-    transform: translate3d(-26%, 0, 0) rotate(0deg);
-    opacity: 0.4;
-  }
-  50% {
-    transform: translate3d(26%, 0, 0) rotate(0deg);
-    opacity: 0.85;
-  }
-  100% {
-    transform: translate3d(-26%, 0, 0) rotate(0deg);
-    opacity: 0.4;
-  }
-}
-
-@keyframes silk-ribbon-drift-a {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scaleY(1);
-  }
-  50% {
-    transform: translate3d(-10px, 6px, 0) scaleY(1.04);
-  }
-}
-
-@keyframes silk-ribbon-drift-b {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scaleY(1);
-  }
-  50% {
-    transform: translate3d(12px, -5px, 0) scaleY(0.96);
-  }
-}
-
-@keyframes silk-shimmer-flow {
-  0% {
-    stroke-dashoffset: 640;
-  }
-  100% {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes saturn-star-twinkle {
-  0%, 100% {
-    opacity: 0.3;
-    transform: scale(0.85);
-  }
-  50% {
-    opacity: 0.95;
-    transform: scale(1.18);
-  }
-}
-
-.saturn-bands-track {
-  animation: saturn-spin-bands 22s linear infinite;
-  will-change: transform;
-}
-
-.saturn-float-wrap {
-  animation: saturn-float 9s ease-in-out infinite;
-}
-
-.saturn-ring-sheen-el {
-  animation: saturn-ring-sheen 7.5s ease-in-out infinite;
-}
-
-.silk-ribbon-a {
-  animation: silk-ribbon-drift-a 12s ease-in-out infinite;
-  transform-origin: center;
-}
-
-.silk-ribbon-b {
-  animation: silk-ribbon-drift-b 15s ease-in-out infinite;
-  transform-origin: center;
-}
-
-.saturn-star {
-  animation: saturn-star-twinkle 4.2s ease-in-out infinite;
-  transform-origin: center;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .saturn-bands-track,
-  .saturn-float-wrap,
-  .saturn-ring-sheen-el,
-  .silk-ribbon-a,
-  .silk-ribbon-b,
-  .saturn-star {
-    animation: none !important;
-  }
-}
+/* Cosmic path banners now render static artwork with zero infinite keyframe loops */
 
 /* ============================================================================
    OPTIONAL FROSTED GLASS MODE ("وضع الخلفيات الزجاجية" · [data-glass="true"])
@@ -4720,16 +4608,12 @@ a:active {
 /* Translucent frosted cards & controls using bg-card */
 :root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(.bg-card, .bg-card\/70, .bg-card\/95, .bg-card\/98):not(.surface) {
   background-color: var(--glass-card-solid) !important;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   border-color: var(--glass-border) !important;
 }
 
-/* Learning Paths: winding canvas, unit containers & path nodes let underlying layers glow through */
+/* Learning Paths: translucent frosted tint on canvas & nodes without 150+ nested GPU blur layers */
 :root[data-glass="true"] .grid-dots {
   background-color: var(--glass-track-bg) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(145%);
-  backdrop-filter: blur(10px) saturate(145%);
   border: 1px solid var(--glass-border) !important;
   box-shadow: inset 0 1px 0 var(--glass-specular), 0 10px 26px -18px rgba(0, 0, 0, 0.16);
 }
@@ -4737,8 +4621,6 @@ a:active {
 :root[data-glass="true"] .node-idle,
 :root[data-glass="true"] .node-locked {
   background-color: var(--glass-node-bg) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  backdrop-filter: blur(10px) saturate(150%);
   box-shadow: inset 0 1px 0 var(--glass-specular);
 }
 
@@ -4780,8 +4662,6 @@ a:active {
 
 :root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea) {
   background-color: rgba(255, 255, 255, 0.45) !important;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
   border-color: var(--glass-border-subtle) !important;
 }
 
