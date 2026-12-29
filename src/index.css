@@ -3650,13 +3650,13 @@ html, body {
   opacity: 0.78;
 }
 
-/* Protect contrast for solid primary/espresso buttons when dark mode runs */
+/* Protect contrast & harmonize solid primary/espresso buttons in ALL dark/flipped modes */
 :root[data-color-mode="dark"] [class*="bg-[#4A3222]"]:not([class*="bg-[#4A3222]/"]),
 :root[data-color-mode="dark"] [class*="bg-[#3B2518]"]:not([class*="bg-[#3B2518]/"]),
 :root[data-color-mode="dark"] [class*="bg-[#3F372F]"]:not([class*="bg-[#3F372F]/"]) {
-  background-color: #5C3D28 !important;
-  border-color: rgba(246, 242, 234, 0.25) !important;
-  color: #FAF6EE !important;
+  background-color: var(--primary) !important;
+  border-color: transparent !important;
+  color: var(--primary-foreground) !important;
 }
 
 /* Keep light gradients softly darkened in ALL dark modes */
@@ -3686,6 +3686,188 @@ html, body {
 
 :root[data-color-mode="dark"] .surface {
   color: var(--foreground);
+}
+
+/* Extended universal guardrails for newer cream cards, arbitrary linear gradients, and BottomNav */
+:root[data-color-mode="dark"] [class*="bg-[#FFFCF6]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFFDF7]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFFBF3]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFFBF0]"],
+:root[data-color-mode="dark"] [class*="bg-[#FFF8E8]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF5E9]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF5EB]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF3E6]"],
+:root[data-color-mode="dark"] [class*="bg-[#FAF4E8]"],
+:root[data-color-mode="dark"] [class*="bg-[#F6EEE0]"],
+:root[data-color-mode="dark"] [class*="bg-[#F7EFE1]"],
+:root[data-color-mode="dark"] [class*="bg-[#F5E9D4]"],
+:root[data-color-mode="dark"] [class*="bg-[#F5EBDC]"],
+:root[data-color-mode="dark"] [class*="bg-[#F4ECE0]"],
+:root[data-color-mode="dark"] [class*="bg-[#F3E7D4]"],
+:root[data-color-mode="dark"] [class*="bg-[#F3E6CE]"],
+:root[data-color-mode="dark"] [class*="bg-[#F2E4C9]"],
+:root[data-color-mode="dark"] [class*="bg-[#EFE4D0]"],
+:root[data-color-mode="dark"] [class*="bg-[#EFE3CC]"],
+:root[data-color-mode="dark"] [class*="bg-[#EFE2CA]"],
+:root[data-color-mode="dark"] [class*="bg-[#ECE0C9]"] {
+  background-color: var(--card) !important;
+  color: var(--foreground);
+}
+
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFCF6"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFDF7"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFDF8"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFBF0"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFF8E8"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F5E9D4"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F2E5CF"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F1E5D0"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F0E4CE"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#EFE2CB"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F5E9D3"],
+:root[data-color-mode="dark"] [class*="linear-gradient"][class*="#EDF9F1"] {
+  background-image: linear-gradient(180deg, var(--card) 0%, var(--muted) 100%) !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
+  color: var(--foreground);
+}
+
+/* Extended dark-brown ink remaps for all flipped & dark palettes */
+:root[data-color-mode="dark"] [class*="text-[#3A2213]"],
+:root[data-color-mode="dark"] [class*="text-[#2F1B0E]"],
+:root[data-color-mode="dark"] [class*="text-[#5B3A21]"],
+:root[data-color-mode="dark"] [class*="text-[#5A391E]"],
+:root[data-color-mode="dark"] [class*="text-[#6B462B]"],
+:root[data-color-mode="dark"] [class*="text-[#3D2314]"] {
+  color: var(--foreground) !important;
+}
+
+:root[data-color-mode="dark"] [class*="text-[#5E4332]"],
+:root[data-color-mode="dark"] [class*="text-[#6E523E]"],
+:root[data-color-mode="dark"] [class*="text-[#6E533E]"],
+:root[data-color-mode="dark"] [class*="text-[#6E4412]"],
+:root[data-color-mode="dark"] [class*="text-[#7A614F]"],
+:root[data-color-mode="dark"] [class*="text-[#7A5124]"],
+:root[data-color-mode="dark"] [class*="text-[#8A6D53]"],
+:root[data-color-mode="dark"] [class*="text-[#8D4325]"],
+:root[data-color-mode="dark"] [class*="text-[#9C846B]"] {
+  color: var(--muted-foreground) !important;
+}
+
+:root[data-color-mode="dark"] [class*="text-[#205435]"] {
+  color: #86efac !important;
+}
+
+/* Protect crisp dark ink inside bright gold / amber / silver pills & badges */
+:root[data-color-mode="dark"] [class*="bg-[#F3C37A]"],
+:root[data-color-mode="dark"] [class*="bg-[#E6B44C]"],
+:root[data-color-mode="dark"] [class*="bg-[#D8D6D0]"],
+:root[data-color-mode="dark"] [class*="from-[#FFE27A]"] {
+  color: #24160b !important;
+}
+
+/* Keep flipped custom dark backgrounds faithfully colored (never stuck on cream) */
+:root[data-theme="custom"][data-color-mode="dark"] body {
+  background-color: var(--background) !important;
+  background-image: none !important;
+  color: var(--foreground) !important;
+}
+
+:root[data-theme="custom"][data-color-mode="dark"] .navbar {
+  background: var(--n-bg) !important;
+  border-top-color: var(--n-border) !important;
+  color: var(--n-fg) !important;
+}
+
+:root[data-color-mode="dark"] .navbar [class*="bg-[#3D2314]"] {
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+}
+
+:root[data-color-mode="dark"] [class*="bg-[#C98A2E]"] {
+  background-color: var(--primary);
+}
+
+/* Cream-canvas mode with chosen accent color (gray, purple, blue, sage, rose, teal, garnet, black, caramel) */
+:root[data-palette-accent="true"][data-color-mode="light"] body {
+  background-color: var(--background) !important;
+  background-image: none !important;
+  color: var(--foreground);
+}
+
+:root[data-palette-accent="true"][data-color-mode="light"] .navbar [class*="bg-[#3D2314]"] {
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+}
+
+:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#4A3222]"]:not(.keep-cream-ink *):not([class*="bg-[#4A3222]/"]),
+:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#3B2518]"]:not(.keep-cream-ink *):not([class*="bg-[#3B2518]/"]),
+:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#3D2314]"]:not(.keep-cream-ink *):not([class*="bg-[#3D2314]/"]) {
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+}
+
+:root[data-palette-accent="true"][data-color-mode="light"] [class*="bg-[#C98A2E]"] {
+  background-color: var(--primary) !important;
+}
+
+:root[data-palette-accent="true"][data-color-mode="light"] [class*="border-[#D4A657]"] {
+  border-color: color-mix(in srgb, var(--primary) 42%, transparent) !important;
+}
+
+/* Also ensure OLED dark mode shares the new cream-card & dark-ink guardrails */
+:root[data-oled-dark="true"] [class*="bg-[#FFFCF6]"],
+:root[data-oled-dark="true"] [class*="bg-[#FFFDF7]"],
+:root[data-oled-dark="true"] [class*="bg-[#FAF5E9]"],
+:root[data-oled-dark="true"] [class*="bg-[#FAF3E6]"],
+:root[data-oled-dark="true"] [class*="bg-[#F3E7D4]"],
+:root[data-oled-dark="true"] [class*="bg-[#F6EEE0]"],
+:root[data-oled-dark="true"] [class*="bg-[#F7EFE1]"],
+:root[data-oled-dark="true"] [class*="bg-[#F5E9D4]"],
+:root[data-oled-dark="true"] [class*="bg-[#F2E4C9]"],
+:root[data-oled-dark="true"] [class*="bg-[#EFE3CC]"] {
+  background-color: #0e0e12 !important;
+}
+
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFCF6"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFDF7"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFDF8"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFBF0"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFF8E8"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F5E9D4"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F2E5CF"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F1E5D0"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F0E4CE"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#EFE2CB"],
+:root[data-oled-dark="true"] [class*="linear-gradient"][class*="#FFFFFF_0%,#F5E9D3"] {
+  background-image: linear-gradient(180deg, #131318 0%, #0b0b0e 100%) !important;
+  border-color: rgba(212, 165, 116, 0.24) !important;
+  box-shadow: none !important;
+}
+
+:root[data-oled-dark="true"] .navbar [class*="bg-[#3D2314]"] {
+  background-color: #d4a574 !important;
+  color: #0a0705 !important;
+}
+
+/* Also ensure dark-mode buttons that used linear-gradient espresso stay crisp */
+:root[data-color-mode="dark"] [class*="from-[#64422C]"][class*="to-[#3E2617]"],
+:root[data-color-mode="dark"] [class*="from-[#61402B]"][class*="to-[#3D2516]"] {
+  background-image: none !important;
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* And tint those buttons in cream-mode accent palettes */
+:root[data-palette-accent="true"][data-color-mode="light"] [class*="from-[#64422C]"][class*="to-[#3E2617]"],
+:root[data-palette-accent="true"][data-color-mode="light"] [class*="from-[#61402B]"][class*="to-[#3D2516]"] {
+  background-image: none !important;
+  background-color: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+  border-color: transparent !important;
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--primary) 65%, #000000) !important;
 }
 
 /* Keep white-image cards, printed covers, speech bubbles, and reading sheets strictly crisp black-on-white */
@@ -4026,3 +4208,126 @@ a:active {
   transition-duration: 60ms !important;
 }
 
+/* ============================================================================
+   COSMIC PATHS — ROTATING 3D SATURN & SILKY GOLDEN RIBBONS
+   Smooth, calming GPU-composited motion (respects prefers-reduced-motion)
+   ============================================================================ */
+@keyframes saturn-spin-bands {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes saturn-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3.5px, 0);
+  }
+}
+
+@keyframes saturn-ring-sheen {
+  0% {
+    transform: translate3d(-26%, 0, 0) rotate(0deg);
+    opacity: 0.4;
+  }
+  50% {
+    transform: translate3d(26%, 0, 0) rotate(0deg);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-26%, 0, 0) rotate(0deg);
+    opacity: 0.4;
+  }
+}
+
+@keyframes silk-ribbon-drift-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+  50% {
+    transform: translate3d(-10px, 6px, 0) scaleY(1.04);
+  }
+}
+
+@keyframes silk-ribbon-drift-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+  50% {
+    transform: translate3d(12px, -5px, 0) scaleY(0.96);
+  }
+}
+
+@keyframes silk-shimmer-flow {
+  0% {
+    stroke-dashoffset: 640;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes saturn-star-twinkle {
+  0%, 100% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.18);
+  }
+}
+
+.saturn-bands-track {
+  animation: saturn-spin-bands 22s linear infinite;
+  will-change: transform;
+}
+
+.saturn-float-wrap {
+  animation: saturn-float 9s ease-in-out infinite;
+  will-change: transform;
+}
+
+.saturn-ring-sheen-el {
+  animation: saturn-ring-sheen 7.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.silk-ribbon-a {
+  animation: silk-ribbon-drift-a 12s ease-in-out infinite;
+  will-change: transform;
+  transform-origin: center;
+}
+
+.silk-ribbon-b {
+  animation: silk-ribbon-drift-b 15s ease-in-out infinite;
+  will-change: transform;
+  transform-origin: center;
+}
+
+.silk-shimmer-line {
+  animation: silk-shimmer-flow 10s linear infinite;
+  will-change: stroke-dashoffset;
+}
+
+.saturn-star {
+  animation: saturn-star-twinkle 4.2s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saturn-bands-track,
+  .saturn-float-wrap,
+  .saturn-ring-sheen-el,
+  .silk-ribbon-a,
+  .silk-ribbon-b,
+  .silk-shimmer-line,
+  .saturn-star {
+    animation: none !important;
+  }
+}

@@ -60,6 +60,7 @@ import { recordTodayStudiedBatch } from "../lib/reviewStore";
 import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { useStageKeys } from "../lib/stageKeys";
 import { STORY_PATH_KEY_COST, useStoryPathState } from "../lib/storyPath";
+import { useSpecialFullLearningAccess } from "../lib/userHandle";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -366,6 +367,7 @@ export function IllustratedStoryReaderPage() {
   const [prefs] = usePrefs();
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
+  const hasFullLearningAccess = useSpecialFullLearningAccess(user);
   const stageKeys = useStageKeys();
   const {
     unlockedSet: storyUnlockedSet,
@@ -377,7 +379,7 @@ export function IllustratedStoryReaderPage() {
   const doneSet = useIllustratedStoryProgress(prefs.active);
   const isDone = doneSet.has(id);
   const isStoryUnlocked =
-    isDev || isDone || storyUnlockedSet.has(id) || Boolean(storyProgressById[id]);
+    isDev || hasFullLearningAccess || isDone || storyUnlockedSet.has(id) || Boolean(storyProgressById[id]);
 
   const query = useQuery({
     ...illustratedStoryQuery(prefs.active, uiLang, id),

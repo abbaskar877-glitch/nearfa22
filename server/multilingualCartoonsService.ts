@@ -841,10 +841,7 @@ const LISTENING_SEEDS: ListeningEpisodeSeed[] = [
   },
 ];
 
-const ALL_LISTENING_SEEDS: ListeningEpisodeSeed[] = [
-  ...LISTENING_SEEDS,
-  ...FIVE_MIN_LISTENING_SEEDS,
-];
+const ALL_LISTENING_SEEDS: ListeningEpisodeSeed[] = [];
 
 const listeningCatalogCache = new Map<string, RealCartoonEpisodeFull[]>();
 const listeningInFlight = new Map<string, Promise<RealCartoonEpisodeFull[]>>();

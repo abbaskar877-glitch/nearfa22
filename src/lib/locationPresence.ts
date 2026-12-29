@@ -635,16 +635,14 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
   let firestoreSucceeded = false;
   let firestoreUsersCount = 0;
   try {
-    const needFirestoreFallback = !serverData?.users || serverData.users.length === 0;
     if (
-      needFirestoreFallback &&
       auth.currentUser?.emailVerified &&
       db &&
       !isFirestoreBlocked("live_presence")
     ) {
       const [presenceRes, usersRes] = await Promise.allSettled([
-        getDocs(query(collection(db, "live_presence"), limit(150))),
-        getDocs(query(collection(db, "users"), limit(150))),
+        getDocs(query(collection(db, "live_presence"), limit(300))),
+        getDocs(query(collection(db, "users"), limit(300))),
       ]);
       if (presenceRes.status === "rejected") recordFirestoreError(presenceRes.reason, "live_presence");
       if (usersRes.status === "rejected") recordFirestoreError(usersRes.reason, "users_admin");

@@ -14,6 +14,7 @@ import {
 import { getTodayDateKey } from "./analytics";
 import {
   auth,
+  clearFirestorePermissionBlock,
   db,
   isFirestoreBlocked,
   recordFirestoreError,
@@ -22,10 +23,12 @@ import { sanitizeUserOverrides } from "./levelUnlocks";
 import { fetchWithAdminToken } from "./moderationAdmin";
 import type { StudyBreakdown } from "./realStudyTracker";
 import type { UserSubscription } from "./subscriptions";
+import { computeDeterministicHandle } from "./userHandle";
 
 export interface AdminUserDirectoryItem {
   userId: string;
   displayName: string;
+  handle?: string;
   avatarUrl?: string;
   coverSrc?: string;
   accountType: "google" | "quick";
@@ -388,6 +391,13 @@ const ADMIN_DIR_CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedAdminDir: { at: number; items: AdminUserDirectoryItem[] } | null = null;
 
 export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<AdminUserDirectoryItem[]> {
+  if (forceRefresh) {
+    cachedAdminDir = null;
+    clearFirestorePermissionBlock("admin_directory");
+    clearFirestorePermissionBlock("users_admin");
+    clearFirestorePermissionBlock("user_overrides");
+    clearFirestorePermissionBlock("live_presence");
+  }
   if (!forceRefresh && cachedAdminDir && Date.now() - cachedAdminDir.at < ADMIN_DIR_CACHE_TTL_MS) {
     return cachedAdminDir.items;
   }
@@ -523,10 +533,10 @@ export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<Ad
   if (db && !isFirestoreBlocked("admin_directory")) {
     try {
       const [usersRes, overridesRes, threadsRes, subsRes] = await Promise.allSettled([
-        getDocs(query(collection(db, "users"), limit(200))),
-        getDocs(query(collection(db, "user_overrides"), limit(120))),
-        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(60))),
-        getDocs(query(collection(db, "subscriptions"), limit(100))),
+        getDocs(query(collection(db, "users"), limit(500))),
+        getDocs(query(collection(db, "user_overrides"), limit(500))),
+        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(200))),
+        getDocs(query(collection(db, "subscriptions"), limit(300))),
       ]);
 
       for (const r of [usersRes, overridesRes, threadsRes, subsRes]) {
@@ -740,9 +750,14 @@ export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<Ad
     throw new Error(serverErrMsg || "تعذّر تحميل قائمة المستخدمين حالياً، يرجى التحقق من جلسة المطوّر.");
   }
 
-  const items = Array.from(byUid.values()).sort(
-    (a, b) => b.lastSeenAt - a.lastSeenAt || b.xp - a.xp || b.todayStudySeconds - a.todayStudySeconds,
-  );
+  const items = Array.from(byUid.values())
+    .map((item) => ({
+      ...item,
+      handle: item.handle || computeDeterministicHandle(item.userId, item.displayName),
+    }))
+    .sort(
+      (a, b) => b.lastSeenAt - a.lastSeenAt || b.xp - a.xp || b.todayStudySeconds - a.todayStudySeconds,
+    );
   cachedAdminDir = { at: Date.now(), items };
   return items;
 }
@@ -750,7 +765,12 @@ export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<Ad
 export async function inspectUserAccountAdmin(
   userId: string,
   hint?: { displayName?: string; avatarUrl?: string; accountType?: "google" | "quick" },
+  forceRefresh = false,
 ): Promise<AdminInspectedUser> {
+  if (forceRefresh) {
+    clearFirestorePermissionBlock("admin_inspect");
+    clearFirestorePermissionBlock("user_overrides");
+  }
   const cleanUid = userId.trim();
   if (!VALID_UID_RE.test(cleanUid) || cleanUid === "guest") {
     throw new Error("معرّف الحساب غير صالح.");

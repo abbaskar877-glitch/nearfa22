@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowDownLeft, ArrowUpRight, EyeOff } from "lucide-react";
-import { FasAvatarBadge, NovaCatMascot, type NovaCatMood } from "./NovaCatMascot";
+import { NovaCatMascot, type NovaCatMood } from "./NovaCatMascot";
 import { cn } from "../lib/utils";
 
 const STORAGE_KEY = "nearfa-path-buddy-v1";
@@ -208,48 +208,52 @@ export function PathBuddyCompanion({
       p.playStep += 1;
 
       if (stateRef.current.mode === "docked") {
-        // Gentle playful micro-moves strictly inside its calm Path Box space
+        // Lively horizontal running & hopping strictly at the top perch (never drops down!)
         if (step === 0) {
-          p.targetPlayX = 12;
-          p.targetPlayY = -2;
-          p.targetTurnY += 28;
-          p.hopVz = 145;
-          p.sx = 0.92;
-          p.sy = 1.1;
-          setMood("wave");
-          p.nextPlayAt = now + 4800;
-        } else if (step === 1) {
-          p.targetPlayX = -4;
+          p.targetPlayX = 28;
           p.targetPlayY = 0;
-          p.targetTurnY -= 36;
-          setMood("idle");
-          p.nextPlayAt = now + 4600;
-        } else if (step === 2) {
-          p.hopVz = 185;
-          p.targetTurnY += 360; // Smooth 3D round sphere spin!
-          p.sx = 0.88;
-          p.sy = 1.14;
-          setMood("happy");
-          p.nextPlayAt = now + 4500;
-        } else if (step === 3) {
-          p.targetPlayX = 8;
-          p.targetPlayY = -3;
-          p.targetTurnY = Math.round(p.targetTurnY / 360) * 360 - 16;
+          p.targetTurnY += 20;
+          p.hopVz = 175;
+          p.sx = 0.9;
+          p.sy = 1.12;
           setMood("notebook");
-          p.nextPlayAt = now + 5200;
-        } else if (step === 4) {
-          p.targetPlayX = 0;
+          p.nextPlayAt = now + 2600;
+        } else if (step === 1) {
+          p.targetPlayX = -14;
           p.targetPlayY = 0;
-          p.hopVz = 160;
-          p.targetTurnY = Math.round(p.targetTurnY / 360) * 360 + 18;
+          p.targetTurnY -= 24;
+          p.hopVz = 155;
+          setMood("wave");
+          p.nextPlayAt = now + 2400;
+        } else if (step === 2) {
+          p.targetPlayX = 18;
+          p.targetPlayY = 0;
+          p.hopVz = 205;
+          p.targetTurnY += 360; // Smooth 3D spin!
+          p.sx = 0.88;
+          p.sy = 1.15;
+          setMood("happy");
+          p.nextPlayAt = now + 2500;
+        } else if (step === 3) {
+          p.targetPlayX = -18;
+          p.targetPlayY = 0;
+          p.targetTurnY = Math.round(p.targetTurnY / 360) * 360 - 16;
+          p.hopVz = 165;
           setMood("megaphone");
-          p.nextPlayAt = now + 4800;
+          p.nextPlayAt = now + 2700;
+        } else if (step === 4) {
+          p.targetPlayX = 8;
+          p.targetPlayY = 0;
+          p.hopVz = 170;
+          p.targetTurnY = Math.round(p.targetTurnY / 360) * 360 + 18;
+          setMood("notebook");
+          p.nextPlayAt = now + 2400;
         } else {
           p.targetPlayX = 0;
           p.targetPlayY = 0;
           p.targetTurnY = Math.round(p.targetTurnY / 360) * 360;
-          setMood("idle");
-          p.nextPlayAt = now + 5600;
+          setMood("wave");
+          p.nextPlayAt = now + 2600;
         }
       } else {
         // Calm gentle idle play wherever parked on screen
@@ -370,7 +374,8 @@ export function PathBuddyCompanion({
           outer.style.transform = `translate3d(${p.freeX.toFixed(1)}px, ${(p.freeY - p.hopZ + floatY).toFixed(1)}px, 0)`;
         } else {
           const ox = stateRef.current.dockOffset.x + p.playX;
-          const oy = stateRef.current.dockOffset.y + p.playY - p.hopZ + floatY;
+          // Strictly upward/neutral offset so mascot never drops down into the page!
+          const oy = Math.min(0, stateRef.current.dockOffset.y + p.playY - p.hopZ - Math.abs(floatY));
           outer.style.transform = `translate3d(${ox.toFixed(1)}px, ${oy.toFixed(1)}px, 0)`;
         }
       }
@@ -794,7 +799,7 @@ export function PathBuddyCompanion({
 
         {/* 3D GPU-composited container (separate from 2D translation so preserve-3d never clips) */}
         <div ref={visual3dRef} style={{ transformStyle: "preserve-3d" }}>
-          <FasAvatarBadge
+          <NovaCatMascot
             mood={mood}
             size={size}
             blink={blink}

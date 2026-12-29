@@ -1,13 +1,17 @@
 import {
   collection,
+  count,
   deleteDoc,
   doc,
+  getAggregateFromServer,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
   query,
   serverTimestamp,
   setDoc,
+  sum,
   where,
 } from "firebase/firestore";
 import type { LearningSummary } from "./achievements";
@@ -46,12 +50,12 @@ export const APP_EVENTS_CHANGE_EVENT = "nearfa-app-events-change";
 
 const EVENTS_CACHE_KEY = "nearfa-app-events-cache-v1";
 const EVENTS_SYNC_AT_KEY = "nearfa-app-events-sync-at-v1";
-const EVENTS_SYNC_TTL_MS = 30 * 60_000;
+const EVENTS_SYNC_TTL_MS = 5 * 60_000;
 const EVENTS_PROGRESS_CACHE_KEY = "nearfa-app-events-progress-v1";
 const EVENTS_PROGRESS_SYNC_AT_KEY = "nearfa-app-events-progress-sync-at-v1";
-const EVENTS_PROGRESS_SYNC_TTL_MS = 15 * 60_000;
+const EVENTS_PROGRESS_SYNC_TTL_MS = 2 * 60_000;
 const COLLECTIVE_STATS_CACHE_PREFIX = "nearfa-collective-stats-v1:";
-const COLLECTIVE_STATS_TTL_MS = 30 * 60_000;
+const COLLECTIVE_STATS_TTL_MS = 45_000;
 const GEM_ASSET = "/assets/aistudio/1798115625759_cd0aa159.webp";
 
 export type EventCategory =
@@ -1507,7 +1511,8 @@ export async function loadUserEventProgress(
   const cached = getCachedEventProgress(eventId, user);
   const fb = auth?.currentUser;
   const uid = fb?.uid;
-  if (!canUseFirestore("app_events_progress") || !uid || !hasFirebaseCloudAccess(fb)) return cached;
+  // Firestore rules allow any signed-in user (`isSignedIn()`) to read/write their own event progress.
+  if (!canUseFirestore("app_events_progress") || !uid) return cached;
   if (
     eventId === LAUNCH_SEASON1_EVENT_ID &&
     !readCachedEvents().some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)
@@ -1526,6 +1531,10 @@ export async function loadUserEventProgress(
     writeProgressSyncAt(syncKey, Date.now());
     if (!snap.exists()) return cached;
     const data = snap.data() as Partial<UserEventProgress>;
+    const mergedContribution = Math.max(
+      typeof cached.contribution === "number" ? cached.contribution : 0,
+      typeof data.contribution === "number" ? Math.max(0, Math.floor(data.contribution)) : 0,
+    );
     const merged: UserEventProgress = {
       eventId,
       userId: uid,
@@ -1547,6 +1556,12 @@ export async function loadUserEventProgress(
         cached.earnedEventPoints,
         Number(data.earnedEventPoints) || 0,
       ),
+      ...(mergedContribution > 0 || typeof data.contribution === "number" || typeof cached.contribution === "number"
+        ? { contribution: mergedContribution }
+        : {}),
+      ...(typeof data.qualified === "boolean" || typeof cached.qualified === "boolean"
+        ? { qualified: Boolean(cached.qualified || data.qualified) }
+        : {}),
       updatedAtMs: Date.now(),
     };
     saveCachedEventProgress(merged);
@@ -1561,7 +1576,8 @@ async function persistUserEventProgress(progress: UserEventProgress): Promise<vo
   saveCachedEventProgress(progress);
   const fb = auth?.currentUser;
   const uid = fb?.uid;
-  if (!canUseFirestore("app_events_progress") || !uid || !hasFirebaseCloudAccess(fb)) return;
+  // Firestore rules allow any signed-in user (`isSignedIn()`) to write their own event progress.
+  if (!canUseFirestore("app_events_progress") || !uid) return;
   if (
     progress.eventId === LAUNCH_SEASON1_EVENT_ID &&
     !readCachedEvents().some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)
@@ -1642,35 +1658,69 @@ export async function compressEventBannerImage(
   }
 }
 
-export async function syncAndLoadCollectiveStats(
-  user: AuthUser | null,
+/**
+ * Lightweight helper that pushes the current signed-in user's contribution to Firestore
+ * without running a collective aggregation query. Ideal for Home / background sync.
+ */
+export async function pushCollectiveContributionIfNeeded(
   ev: AppEventConfig,
   summary: LearningSummary,
   currentProgress: UserEventProgress,
-): Promise<CollectiveStats> {
+): Promise<boolean> {
   const col = ev.collective;
-  if (!col || !col.enabled) {
-    return { total: 0, participantsCount: 0, qualifiedCount: 0, myContribution: 0, myQualified: false };
-  }
+  if (!col || !col.enabled) return false;
+  const uid = auth?.currentUser?.uid;
+  if (!uid || !canUseFirestore("app_events_progress")) return false;
+  const eventExistsInCloud = !(
+    ev.id === LAUNCH_SEASON1_EVENT_ID &&
+    !readCachedEvents().some((e) => e.id === LAUNCH_SEASON1_EVENT_ID)
+  );
+  if (!eventExistsInCloud) return false;
+
   const myValue = Math.max(
     0,
     Math.floor(computeEventMetricValue(col.metric, summary, currentProgress.checkins)),
   );
   const myQualified = myValue >= Math.max(0, col.minUserContribution);
   const prevValue = currentProgress.contribution ?? -1;
+  if (myValue <= prevValue && currentProgress.qualified === myQualified) {
+    return false;
+  }
+
+  const nextContribution = Math.max(myValue, currentProgress.contribution ?? 0);
+  const updated: UserEventProgress = {
+    ...currentProgress,
+    userId: uid,
+    joinedAt: currentProgress.joinedAt || (nextContribution > 0 ? Date.now() : 0),
+    contribution: nextContribution,
+    qualified: myQualified,
+    updatedAtMs: Date.now(),
+  };
+  await persistUserEventProgress(updated);
+  return true;
+}
+
+export async function syncAndLoadCollectiveStats(
+  _user: AuthUser | null,
+  ev: AppEventConfig,
+  summary: LearningSummary,
+  currentProgress: UserEventProgress,
+  forceRefresh = false,
+): Promise<CollectiveStats> {
+  const col = ev.collective;
+  if (!col || !col.enabled) {
+    return { total: 0, participantsCount: 0, qualifiedCount: 0, myContribution: 0, myQualified: false };
+  }
+  const minRequired = Math.max(0, col.minUserContribution);
+  const myValue = Math.max(
+    0,
+    Math.floor(computeEventMetricValue(col.metric, summary, currentProgress.checkins)),
+  );
+  const myQualified = myValue >= minRequired;
   const uid = auth?.currentUser?.uid;
 
-  if (canUseFirestore() && uid && (myValue > prevValue || currentProgress.qualified !== myQualified)) {
-    const updated: UserEventProgress = {
-      ...currentProgress,
-      userId: uid,
-      joinedAt: currentProgress.joinedAt || (myValue > 0 ? Date.now() : 0),
-      contribution: Math.max(myValue, currentProgress.contribution ?? 0),
-      qualified: myQualified,
-      updatedAtMs: Date.now(),
-    };
-    void persistUserEventProgress(updated);
-  }
+  // Always await writing our own updated contribution BEFORE aggregating so our doc is counted immediately.
+  const wroteSelf = await pushCollectiveContributionIfNeeded(ev, summary, currentProgress);
 
   let cachedStats: {
     at: number;
@@ -1678,26 +1728,28 @@ export async function syncAndLoadCollectiveStats(
     participantsCount: number;
     qualifiedCount: number;
   } | null = null;
-  try {
-    const raw = localStorage.getItem(`${COLLECTIVE_STATS_CACHE_PREFIX}${ev.id}`);
-    if (raw) {
-      const parsed = JSON.parse(raw) as {
-        at?: unknown;
-        total?: unknown;
-        participantsCount?: unknown;
-        qualifiedCount?: unknown;
-      };
-      if (typeof parsed.at === "number" && Date.now() - parsed.at < COLLECTIVE_STATS_TTL_MS) {
-        cachedStats = {
-          at: parsed.at,
-          total: Math.max(0, Number(parsed.total) || 0),
-          participantsCount: Math.max(0, Number(parsed.participantsCount) || 0),
-          qualifiedCount: Math.max(0, Number(parsed.qualifiedCount) || 0),
+  if (!forceRefresh && !wroteSelf) {
+    try {
+      const raw = localStorage.getItem(`${COLLECTIVE_STATS_CACHE_PREFIX}${ev.id}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          at?: unknown;
+          total?: unknown;
+          participantsCount?: unknown;
+          qualifiedCount?: unknown;
         };
+        if (typeof parsed.at === "number" && Date.now() - parsed.at < COLLECTIVE_STATS_TTL_MS) {
+          cachedStats = {
+            at: parsed.at,
+            total: Math.max(0, Number(parsed.total) || 0),
+            participantsCount: Math.max(0, Number(parsed.participantsCount) || 0),
+            qualifiedCount: Math.max(0, Number(parsed.qualifiedCount) || 0),
+          };
+        }
       }
+    } catch {
+      // ignore storage errors
     }
-  } catch {
-    // ignore storage errors
   }
 
   let total = Math.max(myValue, cachedStats?.total ?? 0);
@@ -1711,51 +1763,81 @@ export async function syncAndLoadCollectiveStats(
   if (
     eventExistsInCloud &&
     canUseFirestore("app_events_progress") &&
-    hasFirebaseCloudAccess(auth?.currentUser) &&
+    Boolean(uid) &&
     !cachedStats
   ) {
-    try {
-      const snap = await getDocs(
-        query(collection(db, APP_EVENTS_COLLECTION, ev.id, "progress"), limit(50)),
-      );
-      let aggTotal = 0;
-      let aggParticipants = 0;
-      let aggQualified = 0;
-      let sawSelf = false;
-      snap.forEach((d) => {
-        const data = d.data() as Partial<UserEventProgress>;
-        const c = Math.max(0, Number(data.contribution) || 0);
-        const q = Boolean(data.qualified) || c >= Math.max(0, col.minUserContribution);
-        if (d.id === uid) {
-          sawSelf = true;
-          const selfC = Math.max(c, myValue);
-          aggTotal += selfC;
-          if (selfC > 0) aggParticipants += 1;
-          if (selfC >= Math.max(0, col.minUserContribution)) aggQualified += 1;
-        } else {
-          aggTotal += c;
-          if (c > 0) aggParticipants += 1;
-          if (q && c > 0) aggQualified += 1;
-        }
-      });
-      if (!sawSelf && myValue > 0) {
-        aggTotal += myValue;
-        aggParticipants += 1;
-        if (myQualified) aggQualified += 1;
-      }
-      total = aggTotal;
-      participantsCount = aggParticipants;
-      qualifiedCount = aggQualified;
+    const colRef = collection(db, APP_EVENTS_COLLECTION, ev.id, "progress");
+    const saveStatsCache = (t: number, p: number, q: number) => {
       try {
         localStorage.setItem(
           `${COLLECTIVE_STATS_CACHE_PREFIX}${ev.id}`,
-          JSON.stringify({ at: Date.now(), total, participantsCount, qualifiedCount }),
+          JSON.stringify({ at: Date.now(), total: t, participantsCount: p, qualifiedCount: q }),
         );
       } catch {
         // ignore storage errors
       }
-    } catch (err) {
-      recordFirestoreError(err, "app_events_progress");
+    };
+
+    try {
+      // Use Firestore server-side aggregation so hundreds/thousands of participants are ALL summed accurately.
+      const contribQuery = query(colRef, where("contribution", ">", 0));
+      const qualifiedQuery = query(colRef, where("qualified", "==", true));
+      const [aggSnap, qualSnap] = await Promise.all([
+        getAggregateFromServer(contribQuery, {
+          totalContribution: sum("contribution"),
+          participants: count(),
+        }),
+        getCountFromServer(qualifiedQuery),
+      ]);
+      const aggData = aggSnap.data();
+      total = Math.max(myValue, Math.floor(Number(aggData.totalContribution) || 0));
+      participantsCount = Math.max(
+        myValue > 0 ? 1 : 0,
+        Math.floor(Number(aggData.participants) || 0),
+      );
+      qualifiedCount = Math.max(
+        myQualified ? 1 : 0,
+        Math.floor(Number(qualSnap.data().count) || 0),
+      );
+      saveStatsCache(total, participantsCount, qualifiedCount);
+    } catch (aggErr) {
+      // Safe fallback: bounded query up to 500 active contributors (10x higher than old limit(50)).
+      try {
+        const snap = await getDocs(
+          query(colRef, where("contribution", ">", 0), limit(500)),
+        );
+        let aggTotal = 0;
+        let aggParticipants = 0;
+        let aggQualified = 0;
+        let sawSelf = false;
+        snap.forEach((d) => {
+          const data = d.data() as Partial<UserEventProgress>;
+          const c = Math.max(0, Number(data.contribution) || 0);
+          const q = Boolean(data.qualified) || c >= minRequired;
+          if (d.id === uid) {
+            sawSelf = true;
+            const selfC = Math.max(c, myValue);
+            aggTotal += selfC;
+            if (selfC > 0) aggParticipants += 1;
+            if (selfC >= minRequired) aggQualified += 1;
+          } else {
+            aggTotal += c;
+            if (c > 0) aggParticipants += 1;
+            if (q && c > 0) aggQualified += 1;
+          }
+        });
+        if (!sawSelf && myValue > 0) {
+          aggTotal += myValue;
+          aggParticipants += 1;
+          if (myQualified) aggQualified += 1;
+        }
+        total = aggTotal;
+        participantsCount = aggParticipants;
+        qualifiedCount = aggQualified;
+        saveStatsCache(total, participantsCount, qualifiedCount);
+      } catch (err) {
+        recordFirestoreError(err ?? aggErr, "app_events_progress");
+      }
     }
   }
 

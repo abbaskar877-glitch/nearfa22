@@ -65,6 +65,9 @@
           document.documentElement.dataset.colorMode = "dark";
           var tcMeta = document.querySelector('meta[name="theme-color"]');
           if (tcMeta) tcMeta.setAttribute("content", "#000000");
+        } else if (localStorage.getItem("nearfa-palette-flipped-v1") === "1") {
+          document.documentElement.dataset.colorMode = "dark";
+          document.documentElement.dataset.theme = "custom";
         }
       } catch (e) {}
     </script>
@@ -73,15 +76,18 @@
         margin: 0;
         padding: 0;
         min-height: 100%;
-        background-color: #FAF6EE;
-        color: #3B2518;
+        background-color: var(--background, #FAF6EE);
+        color: var(--foreground, #3B2518);
       }
       html[data-oled-dark="true"],
-      html[data-oled-dark="true"] body,
-      html[data-color-mode="dark"],
-      html[data-color-mode="dark"] body {
+      html[data-oled-dark="true"] body {
         background-color: #000000;
         color: #F5F5F7;
+      }
+      html[data-color-mode="dark"]:not([data-oled-dark="true"]),
+      html[data-color-mode="dark"]:not([data-oled-dark="true"]) body {
+        background-color: var(--background, #1E1E22);
+        color: var(--foreground, #F5F5F7);
       }
     </style>
   </head>

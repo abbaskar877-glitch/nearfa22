@@ -1,19 +1,17 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import {
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Headphones,
-  LoaderCircle,
-  Search,
-} from "lucide-react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight, Headphones, Lock } from "lucide-react";
 import { Link } from "react-router-dom";
-import { RealCartoonThumbnail } from "../components/RealCartoonVideoPlayer";
+import { StoryCapsulePlayer } from "../components/StoryCapsulePlayer";
+import { StoryCover } from "../components/StoryCover";
 import { Button } from "../components/ui/button";
-import { CARTOON_LEVEL_CODES, CARTOONS_STAGE_SIZE } from "../lib/cartoons";
-import { getLangInfo, getLocalizedLangName, scopedStorageKey, usePrefs } from "../lib/prefs";
-import { listeningListQuery } from "../lib/queries";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
+import { parseNode, usePathProgress } from "../lib/path";
+import { getLangInfo, getLocalizedLangName, usePrefs } from "../lib/prefs";
+import { storiesQuery } from "../lib/queries";
+import { prefetchRoute } from "../lib/routePrefetch";
+import { STORY_PATH_KEY_COST, useStoryPathState } from "../lib/storyPath";
 import { cn } from "../lib/utils";
 
 const LEVEL_TABS = [
@@ -22,135 +20,65 @@ const LEVEL_TABS = [
   { id: 1, label: "A2" },
   { id: 2, label: "B1" },
   { id: 3, label: "B2" },
+  { id: 4, label: "C1" },
+  { id: 5, label: "C2" },
 ] as const;
 
-function isListeningEpisodeCompleted(episodeId: string, lang = "en"): boolean {
-  try {
-    const raw = localStorage.getItem(
-      scopedStorageKey(`lugha-listening-v1-${episodeId}`, lang),
-    );
-    if (!raw) return false;
-    const parsed = JSON.parse(raw) as { completed?: boolean | number[] };
-    if (typeof parsed.completed === "boolean") return parsed.completed;
-    return Array.isArray(parsed.completed) && parsed.completed.length > 0;
-  } catch {
-    return false;
-  }
-}
-
+/**
+ * Story Listening Hub — replaces the removed 5-minute and short-second clips
+ * with the real interactive StoryCapsulePlayer and graded story library.
+ */
 export function ListeningPage() {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const [prefs] = usePrefs();
   const lang = prefs.active;
-  return (
-    <ListeningPageInner
-      key={`${lang}-${prefs.uiLang || "ar"}`}
-      lang={lang}
-      uiLang={prefs.uiLang || "ar"}
-      isTablet={prefs.deviceMode === "tablet"}
-    />
-  );
-}
-
-function ListeningPageInner({
-  lang,
-  uiLang,
-  isTablet,
-}: {
-  lang: string;
-  uiLang: string;
-  isTablet: boolean;
-}) {
+  const uiLang = prefs.uiLang || "ar";
   const langInfo = getLangInfo(lang);
   const localizedLangName = getLocalizedLangName(lang, uiLang);
+
+  const { progress } = usePathProgress(lang);
+  const userPathLevel = parseNode(Math.min(progress.next, 935)).level;
+  const { unlockedSet, progressByStory } = useStoryPathState(lang);
+
   const [level, setLevel] = useState<number>(-1);
-  const [durationFilter, setDurationFilter] = useState<"all" | "long">("all");
-  const [pageIdx, setPageIdx] = useState<number>(0);
-  const [search, setSearch] = useState("");
-  const deferredSearch = useDeferredValue(search.trim());
-  const isSearching = deferredSearch.length > 0;
-  const effectivePage = isSearching ? 0 : pageIdx;
 
   const query = useQuery({
-    ...listeningListQuery(
-      level,
-      deferredSearch,
-      effectivePage,
-      CARTOONS_STAGE_SIZE,
-      lang,
-      uiLang,
-      durationFilter,
-    ),
-    placeholderData: keepPreviousData,
+    ...storiesQuery(lang, level, ""),
+    staleTime: 5 * 60_000,
   });
 
-  const data = query.data;
-  const items = data?.items ?? [];
-  const total = data?.total ?? 0;
-  const pageSize = data?.pageSize ?? CARTOONS_STAGE_SIZE;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const busy = query.isFetching || deferredSearch !== search.trim();
-
-  useEffect(() => {
-    if (!isSearching && data && pageIdx >= totalPages) {
-      setPageIdx(Math.max(0, totalPages - 1));
-    }
-  }, [data, isSearching, pageIdx, totalPages]);
-
-  const handleSelectLevel = (nextLevel: number) => {
-    setLevel(nextLevel);
-    setPageIdx(0);
-  };
-
-  const handleToggleFiveMin = () => {
-    setDurationFilter((prev) => (prev === "long" ? "all" : "long"));
-    setPageIdx(0);
-  };
-
-  const pageWindow = useMemo(() => {
-    const count = Math.min(6, totalPages);
-    let start = Math.max(0, pageIdx - Math.floor(count / 2));
-    if (start + count > totalPages) {
-      start = Math.max(0, totalPages - count);
-    }
-    return Array.from({ length: count }, (_, i) => start + i);
-  }, [pageIdx, totalPages]);
+  const stories = useMemo(() => query.data ?? [], [query.data]);
 
   return (
-    <main className="mx-auto min-h-screen max-w-4xl px-4 pb-12 pt-4 sm:px-6">
-      <header className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Button asChild variant="secondary" size="icon" className="size-10 shrink-0 rounded-xl">
-            <Link to="/" aria-label="رجوع">
-              <ChevronRight className="size-4" />
-            </Link>
-          </Button>
-          <h1 className="truncate text-sm font-bold sm:text-base">
-            إستماع · {langInfo.flag} {localizedLangName}
+    <main
+      dir="rtl"
+      className="mx-auto min-h-screen max-w-2xl px-4 pb-24 pt-4 sm:px-6"
+    >
+      <header className="mb-4 flex items-center gap-3">
+        <Button
+          asChild
+          variant="secondary"
+          size="icon"
+          className="size-10 shrink-0 rounded-full"
+        >
+          <Link to="/reading-listening" aria-label="رجوع">
+            <ChevronRight className="size-4" />
+          </Link>
+        </Button>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-extrabold text-[#3B2518] sm:text-xl">
+            استماع القصص · {langInfo.flag} {localizedLangName}
           </h1>
+          <p className="text-xs text-[#755B4A]">
+            استمع للقصص المتدرجة مباشرة مع الترجمة التفاعلية
+          </p>
         </div>
-
-        <label className="flex w-36 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 sm:w-60">
-          <Search className="size-3.5 shrink-0 text-muted-foreground" />
-          <input
-            aria-label="بحث في مقاطع الاستماع"
-            placeholder="بحث…"
-            value={search}
-            maxLength={120}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
-          />
-          {busy && (
-            <LoaderCircle
-              aria-label="جارِ التحميل"
-              className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-            />
-          )}
-        </label>
       </header>
 
       <nav
-        aria-label="مستويات الاستماع"
-        className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+        aria-label="مستويات القصص"
+        className="no-scrollbar mb-4 flex items-center gap-1.5 overflow-x-auto pb-0.5"
       >
         {LEVEL_TABS.map((tab) => {
           const active = level === tab.id;
@@ -159,133 +87,90 @@ function ListeningPageInner({
               key={tab.id}
               type="button"
               aria-pressed={active}
-              onClick={() => handleSelectLevel(tab.id)}
+              onClick={() => setLevel(tab.id)}
               className={cn(
-                "inline-flex h-9 shrink-0 items-center rounded-xl px-3.5 text-xs font-medium transition whitespace-nowrap",
+                "inline-flex h-9 shrink-0 items-center rounded-xl px-3.5 text-xs font-bold transition whitespace-nowrap",
                 active
-                  ? "bg-primary text-primary-foreground font-semibold"
-                  : "bg-secondary/60 text-muted-foreground hover:text-foreground",
+                  ? "bg-[#3D2314] text-[#FAF5EB] shadow-xs"
+                  : "border border-[#9E6E46]/30 bg-[#F7F1E3] text-[#5C402C] hover:bg-[#EFE6D3]",
               )}
             >
               {tab.label}
             </button>
           );
         })}
-        <button
-          type="button"
-          aria-pressed={durationFilter === "long"}
-          onClick={handleToggleFiveMin}
-          className={cn(
-            "inline-flex h-9 shrink-0 items-center rounded-xl px-3.5 text-xs font-medium transition whitespace-nowrap tabular-nums",
-            durationFilter === "long"
-              ? "bg-primary text-primary-foreground font-semibold"
-              : "bg-secondary/60 text-muted-foreground hover:text-foreground",
-          )}
-        >
-          مقاطع 5 دقائق (10)
-        </button>
       </nav>
 
-      {query.isError ? (
-        <div role="alert" className="py-12 text-center text-xs">
-          تعذر تحميل مقاطع الاستماع.{" "}
-          <Button variant="link" size="sm" onClick={() => query.refetch()}>
-            إعادة المحاولة
-          </Button>
-        </div>
-      ) : query.isPending && !data ? (
-        <p className="py-12 text-center text-xs text-muted-foreground">جارِ التحميل…</p>
-      ) : items.length > 0 ? (
-        <ul
-          className={cn(
-            "mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2",
-            isTablet && "md:grid-cols-3",
-          )}
-        >
-          {items.map((ep) => {
-            const completed = isListeningEpisodeCompleted(ep.id, lang);
-            return (
-              <li key={ep.id}>
-                <Link
-                  to={`/listening/${ep.id}`}
-                  className="group surface flex items-center gap-3 rounded-2xl p-2.5 transition hover:border-foreground/25 active:scale-[0.99]"
-                >
-                  <RealCartoonThumbnail episode={ep} className="w-28 sm:w-32" />
-
-                  <div className="min-w-0 flex-1">
-                    <h2
-                      dir="auto"
-                      className="line-clamp-2 text-xs font-semibold leading-snug text-foreground sm:text-[13px]"
-                    >
-                      {ep.arabicTitle}
-                    </h2>
-                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                      <span className="truncate">{ep.seriesAr}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="shrink-0 font-display">{CARTOON_LEVEL_CODES[ep.level]}</span>
-                      {ep.totalClipDurationSec >= 240 && (
-                        <span className="shrink-0 rounded-md bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary tabular-nums">
-                          5 دقائق
-                        </span>
-                      )}
-                      {completed && <CheckCircle2 className="size-3.5 shrink-0 text-success" />}
-                    </div>
-                  </div>
-
-                  <ChevronLeft className="size-4 shrink-0 text-muted-foreground/70" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <div className="py-12 text-center">
-          <Headphones className="mx-auto size-6 text-muted-foreground" />
-          <p className="mt-2 text-xs font-semibold">لا توجد مقاطع مطابقة</p>
+      {stories.length > 0 && (
+        <div className="mb-5">
+          <StoryCapsulePlayer
+            stories={stories.slice(0, 14)}
+            userLevel={level >= 0 ? level : userPathLevel}
+            lang={lang}
+            uiLang={uiLang}
+          />
         </div>
       )}
 
-      {!isSearching && totalPages > 1 && (
-        <nav
-          aria-label="صفحات الاستماع"
-          className="mt-6 flex items-center justify-center gap-1.5 overflow-x-auto py-1"
-        >
-          <button
-            type="button"
-            disabled={pageIdx === 0}
-            onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
-            aria-label="الصفحة السابقة"
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition hover:text-foreground disabled:opacity-40"
-          >
-            <ChevronRight className="size-4" />
-          </button>
-
-          {pageWindow.map((idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => setPageIdx(idx)}
-              className={cn(
-                "font-display inline-flex h-10 min-w-10 shrink-0 items-center justify-center rounded-xl px-2.5 text-xs tabular-nums transition",
-                idx === pageIdx
-                  ? "bg-primary text-primary-foreground font-semibold"
-                  : "border border-border bg-card text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {(idx + 1).toLocaleString("en")}
-            </button>
+      {query.isPending ? (
+        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div
+              key={i}
+              className="aspect-[3/4] w-full animate-pulse rounded-xl bg-[#E8DDCB]"
+            />
           ))}
-
-          <button
-            type="button"
-            disabled={pageIdx >= totalPages - 1}
-            onClick={() => setPageIdx((p) => Math.min(totalPages - 1, p + 1))}
-            aria-label="الصفحة التالية"
-            className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition hover:text-foreground disabled:opacity-40"
-          >
-            <ChevronLeft className="size-4" />
-          </button>
-        </nav>
+        </div>
+      ) : stories.length > 0 ? (
+        <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
+          {stories.slice(0, 32).map((story) => {
+            const isUnlocked =
+              isDev ||
+              unlockedSet.has(story.id) ||
+              Boolean(progressByStory[story.id]);
+            return (
+              <Link
+                key={story.id}
+                to={`/story/${story.id}`}
+                onMouseEnter={() => prefetchRoute(`/story/${story.id}`)}
+                className="group relative block rounded-xl transition hover:-translate-y-0.5 active:scale-[0.98]"
+              >
+                <StoryCover
+                  id={story.id}
+                  title={story.title}
+                  level={story.level}
+                  alt={story.arabicTitle || story.title}
+                  lang={lang}
+                  uiLang={uiLang}
+                  wordCount={story.wordCount}
+                  parts={story.parts}
+                  variant="card"
+                  size="sm"
+                  className={cn(
+                    "w-full shadow-[0_10px_22px_-12px_rgba(59,37,24,0.45)]",
+                    !isUnlocked && "brightness-[0.72] saturate-[0.55]",
+                  )}
+                />
+                {!isUnlocked && (
+                  <span
+                    aria-label={`مقفولة (${STORY_PATH_KEY_COST} مفاتيح)`}
+                    className="pointer-events-none absolute right-2 top-2 z-20 inline-flex items-center gap-0.5 rounded-full bg-[#3A2212]/90 px-1.5 py-0.5 text-[9.5px] font-bold text-[#FAF6EE] shadow-sm"
+                  >
+                    <Lock className="size-2.5" />
+                    <span>{STORY_PATH_KEY_COST}</span>
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="py-16 text-center">
+          <Headphones className="mx-auto size-7 text-[#9E6E46]" />
+          <p className="mt-2 text-sm font-bold text-[#3B2518]">
+            لا توجد قصص في هذا المستوى حالياً
+          </p>
+        </div>
       )}
     </main>
   );

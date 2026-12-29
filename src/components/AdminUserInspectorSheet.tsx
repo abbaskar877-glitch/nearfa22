@@ -45,6 +45,7 @@ import {
 import { FEATURE_UNLOCK_RULES } from "../lib/levelUnlocks";
 import { banAuthorAndCleanupAdmin, unbanAuthorAdmin } from "../lib/moderationAdmin";
 import { getLangInfo } from "../lib/prefs";
+import { computeDeterministicHandle } from "../lib/userHandle";
 import {
   formatLeaderboardHours,
   STUDY_CATEGORY_LABELS,
@@ -117,17 +118,22 @@ export function AdminUserInspectorSheet({
 
   const [syncingNow, setSyncingNow] = useState(false);
 
-  const loadDirectory = useCallback(async () => {
+  const loadDirectory = useCallback(async (forceRefresh = false) => {
     setLoadingDir(true);
     try {
-      const [items, totalCount] = await Promise.all([
-        fetchAdminUsersDirectory(),
-        fetchAdminTotalUsersCount().catch(() => null),
+      const [items, totalCount] = await Promise.allSettled([
+        fetchAdminUsersDirectory(forceRefresh),
+        fetchAdminTotalUsersCount(),
       ]);
-      setDirectory(items);
-      setTotalRegisteredCount(Math.max(totalCount ?? 0, items.length));
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذّر تحميل قائمة الحسابات");
+      if (items.status === "fulfilled") {
+        setDirectory(items.value);
+        const total = totalCount.status === "fulfilled" ? totalCount.value : null;
+        setTotalRegisteredCount(Math.max(total ?? 0, items.value.length));
+      } else {
+        toast.error(
+          items.reason instanceof Error ? items.reason.message : "تعذّر تحميل قائمة الحسابات",
+        );
+      }
     } finally {
       setLoadingDir(false);
     }
@@ -139,9 +145,9 @@ export function AdminUserInspectorSheet({
     try {
       await syncCloudProgressNow("manual");
       if (selectedUserId) {
-        await loadInspectedUser(selectedUserId, selectedHint);
+        await loadInspectedUser(selectedUserId, selectedHint, true);
       } else {
-        await loadDirectory();
+        await loadDirectory(true);
       }
       toast.success("تمت مزامنة أرقام المهام والحسابات بنجاح.");
     } catch (err) {
@@ -155,11 +161,12 @@ export function AdminUserInspectorSheet({
     async (
       uid: string,
       hint?: { displayName?: string; avatarUrl?: string; accountType?: "google" | "quick" },
+      forceRefresh = false,
     ) => {
       setLoadingInspect(true);
       setInspectError(null);
       try {
-        const data = await inspectUserAccountAdmin(uid, hint);
+        const data = await inspectUserAccountAdmin(uid, hint, forceRefresh);
         setInspected(data);
         setOverrideLevelInput(data.overrideLevel ? String(data.overrideLevel) : "");
         setUnlockAllInput(Boolean(data.unlockAllFeatures));
@@ -198,14 +205,18 @@ export function AdminUserInspectorSheet({
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const qNoAt = q.startsWith("@") ? q.slice(1) : q;
     return directory.filter((u) => {
       if (filterMode === "pro" && !u.isPro) return false;
       if (filterMode === "active" && u.todayStudySeconds <= 0) return false;
       if (!q) return true;
+      const handle = (u.handle || "").toLowerCase();
       return (
         u.displayName.toLowerCase().includes(q) ||
         u.userId.toLowerCase().includes(q) ||
-        u.activeLang.toLowerCase().includes(q)
+        u.activeLang.toLowerCase().includes(q) ||
+        handle.includes(q) ||
+        (qNoAt.length >= 2 && handle.includes(qNoAt))
       );
     });
   }, [directory, searchQuery, filterMode]);
@@ -466,7 +477,7 @@ export function AdminUserInspectorSheet({
                 <input
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ابحث بالاسم أو الصق معرّف الحساب (UID)..."
+                  placeholder="ابحث بالاسم أو المعرّف (@handle) أو UID..."
                   className="h-10 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
                 />
                 {searchQuery && (
@@ -574,6 +585,11 @@ export function AdminUserInspectorSheet({
                               </div>
                               <span className="shrink-0 text-xs">{langInfo.flag}</span>
                             </div>
+                            {u.handle && (
+                              <p dir="ltr" className="truncate text-left font-mono text-[10.5px] text-primary/85">
+                                {u.handle}
+                              </p>
+                            )}
                             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
                               <span className="font-semibold text-foreground">
                                 Lv {u.overrideLevel ? Math.max(u.level, u.overrideLevel) : u.level}
@@ -663,6 +679,12 @@ export function AdminUserInspectorSheet({
                       </span>
                     )}
                   </div>
+                  <p dir="ltr" className="truncate text-left font-mono text-[10px] text-primary/85">
+                    {computeDeterministicHandle(
+                      selectedUserId,
+                      inspected?.displayName ?? selectedHint?.displayName,
+                    )}
+                  </p>
                   <button
                     type="button"
                     onClick={() => {

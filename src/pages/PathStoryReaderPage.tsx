@@ -51,6 +51,7 @@ import {
   STORY_PATH_KEY_COST,
   useStoryPathState,
 } from "../lib/storyPath";
+import { useSpecialFullLearningAccess } from "../lib/userHandle";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -432,6 +433,7 @@ export function PathStoryReaderPage() {
   const [prefs] = usePrefs();
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
+  const hasFullLearningAccess = useSpecialFullLearningAccess(user);
   const stageKeys = useStageKeys();
   const {
     unlockedSet: storyUnlockedSet,
@@ -443,7 +445,7 @@ export function PathStoryReaderPage() {
   const lockId = getPathStoryLockId(unitId);
   const isDone = isUnitStoryDone(unitId, progress);
   const isStoryUnlocked =
-    isDev || isDone || storyUnlockedSet.has(lockId) || Boolean(storyProgressById[lockId]);
+    isDev || hasFullLearningAccess || isDone || storyUnlockedSet.has(lockId) || Boolean(storyProgressById[lockId]);
 
   const query = useQuery({
     ...pathStoryQuery(prefs.active, unitId, prefs.uiLang),

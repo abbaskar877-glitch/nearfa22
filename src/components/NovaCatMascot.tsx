@@ -153,29 +153,27 @@ export const NovaCatMascot = React.memo(function NovaCatMascot({
         >
           <defs>
             <radialGradient id={bodyGradId} cx="34%" cy="26%" r="74%" fx="30%" fy="20%">
-              <stop offset="0%" stopColor="#31396B" />
-              <stop offset="30%" stopColor="#1D2242" />
-              <stop offset="68%" stopColor="#101326" />
-              <stop offset="100%" stopColor="#070912" />
+              <stop offset="0%" stopColor="#181A2F" />
+              <stop offset="48%" stopColor="#0E101E" />
+              <stop offset="100%" stopColor="#080912" />
             </radialGradient>
             <linearGradient id={earGradId} x1="20%" y1="0%" x2="80%" y2="100%">
-              <stop offset="0%" stopColor="#2B325E" />
-              <stop offset="60%" stopColor="#14172D" />
-              <stop offset="100%" stopColor="#090B17" />
+              <stop offset="0%" stopColor="#181A2F" />
+              <stop offset="58%" stopColor="#0E101E" />
+              <stop offset="100%" stopColor="#080912" />
             </linearGradient>
             <linearGradient id={earInnerId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="100%" stopColor="#DCE6F5" />
+              <stop offset="100%" stopColor="#E6E9F2" />
             </linearGradient>
             <radialGradient id={limbGradId} cx="35%" cy="28%" r="75%">
-              <stop offset="0%" stopColor="#2A3059" />
-              <stop offset="62%" stopColor="#12152A" />
-              <stop offset="100%" stopColor="#070912" />
+              <stop offset="0%" stopColor="#181A2F" />
+              <stop offset="58%" stopColor="#0E101E" />
+              <stop offset="100%" stopColor="#080912" />
             </radialGradient>
             <radialGradient id={eyeShadeId} cx="40%" cy="32%" r="70%">
-              <stop offset="68%" stopColor="#FFFFFF" />
-              <stop offset="92%" stopColor="#E2E8F0" />
-              <stop offset="100%" stopColor="#CBD5E1" />
+              <stop offset="72%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#EDF0F7" />
             </radialGradient>
           </defs>
 
@@ -269,9 +267,19 @@ export const NovaCatMascot = React.memo(function NovaCatMascot({
               </g>
             ) : null}
 
-            {/* Soft rosy cheeks (whiskers removed) */}
-            <ellipse cx="38.5" cy="75" rx="6.2" ry="3.4" fill="#FB7185" opacity="0.45" />
-            <ellipse cx="101.5" cy="75" rx="6.2" ry="3.4" fill="#FB7185" opacity="0.45" />
+            {/* Crisp curved white whiskers matching character sheet */}
+            <g stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" fill="none" opacity="0.96">
+              {!isMegaphone && (
+                <>
+                  <path d="M44 76 Q36 74 30 75" />
+                  <path d="M44 80 Q36 80 29 82.5" />
+                  <path d="M45 84 Q38 86 33 90" />
+                </>
+              )}
+              <path d="M96 76 Q104 74 110 75" />
+              <path d="M96 80 Q104 80 111 82.5" />
+              <path d="M95 84 Q102 86 107 90" />
+            </g>
 
             <ellipse cx="51" cy="61.5" rx="15.6" ry="15.8" fill="rgba(4,6,14,0.34)" />
             <ellipse cx="89" cy="61.5" rx="15.6" ry="15.8" fill="rgba(4,6,14,0.34)" />
@@ -339,22 +347,33 @@ export const NovaCatMascot = React.memo(function NovaCatMascot({
 
             {isMegaphone && (
               <g>
+                {/* Expressive comic sound waves */}
+                <g stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" fill="none" opacity="0.92">
+                  <path d="M8 58 C1 52 2 43 7 40" />
+                  <path d="M5 72 L-3 69" />
+                  <path d="M8 86 C1 92 2 99 7 101" />
+                </g>
+                <g stroke="#080912" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.8">
+                  <path d="M8 58 C1 52 2 43 7 40" />
+                  <path d="M5 72 L-3 69" />
+                  <path d="M8 86 C1 92 2 99 7 101" />
+                </g>
                 <path
                   d="M23 89 L21 100 C20.5 102.5 26.5 103.5 27.5 100 L30 88 Z"
-                  fill="#E2E8F0"
-                  stroke="#0E101E"
+                  fill="#FFFFFF"
+                  stroke="#080912"
                   strokeWidth="1.8"
                   strokeLinejoin="round"
                 />
                 <path
                   d="M44 66 L13 53 L14 96 L44 83 Z"
-                  fill="#F8FAFC"
-                  stroke="#1E293B"
+                  fill="#FFFFFF"
+                  stroke="#080912"
                   strokeWidth="1.8"
                   strokeLinejoin="round"
                 />
-                <ellipse cx="13.5" cy="74.5" rx="6.2" ry="20.5" fill="#181A2F" stroke="#F8FAFC" strokeWidth="1.8" />
-                <ellipse cx="14.2" cy="74.5" rx="3.4" ry="13.5" fill="#06070F" />
+                <ellipse cx="13.5" cy="74.5" rx="6.2" ry="20.5" fill="#181A2F" stroke="#FFFFFF" strokeWidth="1.8" />
+                <ellipse cx="14.2" cy="74.5" rx="3.4" ry="13.5" fill="#080912" />
                 <path d="M36 69 L36 80 L43 82 L43 67 Z" fill="#181A2F" />
               </g>
             )}

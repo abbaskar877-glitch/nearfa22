@@ -75,6 +75,7 @@ import {
   STORY_PATH_KEY_COST,
   useStoryPathState,
 } from "../lib/storyPath";
+import { useSpecialFullLearningAccess } from "../lib/userHandle";
 import { cn } from "../lib/utils";
 
 type StoriesViewMode = "grid3" | "list";
@@ -143,6 +144,8 @@ export function StoriesPage() {
 
   const [isAdmin, setIsAdmin] = useState(false);
   const { isDev: isDevView, isRealDev: isPrimaryDev } = useDevUserPreview(user);
+  const hasFullLearningAccess = useSpecialFullLearningAccess(user);
+  const canOpenAllStories = isDevView || hasFullLearningAccess;
   const reportsOnlyMod = isReportsOnlyModerator(user);
   const [reportsSheetOpen, setReportsSheetOpen] = useState(false);
   const [moderationOpen, setModerationOpen] = useState(false);
@@ -798,7 +801,7 @@ export function StoriesPage() {
                   const done = isOxfordStoryDone(story.levelId, story.groupIdx, oxfordProgress);
                   const lockId = getOxfordStoryLockId(story.levelId, story.groupIdx);
                   const isUnlocked =
-                    isDevView ||
+                    canOpenAllStories ||
                     done ||
                     storyUnlockedSet.has(lockId) ||
                     Boolean(storyProgressById[lockId]);
@@ -886,7 +889,7 @@ export function StoriesPage() {
                 const done = isOxfordStoryDone(story.levelId, story.groupIdx, oxfordProgress);
                 const lockId = getOxfordStoryLockId(story.levelId, story.groupIdx);
                 const isUnlocked =
-                  isDevView ||
+                  canOpenAllStories ||
                   done ||
                   storyUnlockedSet.has(lockId) ||
                   Boolean(storyProgressById[lockId]);
@@ -1024,7 +1027,7 @@ export function StoriesPage() {
                 const done = isUnitStoryDone(story.unitId, pathProgress);
                 const lockId = getPathStoryLockId(story.unitId);
                 const isUnlocked =
-                  isDevView ||
+                  canOpenAllStories ||
                   done ||
                   storyUnlockedSet.has(lockId) ||
                   Boolean(storyProgressById[lockId]);
@@ -1112,7 +1115,7 @@ export function StoriesPage() {
               const done = isUnitStoryDone(story.unitId, pathProgress);
               const lockId = getPathStoryLockId(story.unitId);
               const isUnlocked =
-                isDevView ||
+                canOpenAllStories ||
                 done ||
                 storyUnlockedSet.has(lockId) ||
                 Boolean(storyProgressById[lockId]);
@@ -1257,7 +1260,7 @@ export function StoriesPage() {
               {visibleAppStories.map((story) => {
                 const isCompletedInPath = Boolean(storyProgressById[story.id]);
                 const isUnlocked =
-                  isDevView || story.done || storyUnlockedSet.has(story.id) || isCompletedInPath;
+                  canOpenAllStories || story.done || storyUnlockedSet.has(story.id) || isCompletedInPath;
 
                 const cardInner = (
                   <>
@@ -1339,7 +1342,7 @@ export function StoriesPage() {
             {visibleAppStories.map((story) => {
               const isCompletedInPath = Boolean(storyProgressById[story.id]);
               const isUnlocked =
-                isDevView || story.done || storyUnlockedSet.has(story.id) || isCompletedInPath;
+                canOpenAllStories || story.done || storyUnlockedSet.has(story.id) || isCompletedInPath;
               const rowInner = (
                 <>
                   <div className="relative shrink-0">

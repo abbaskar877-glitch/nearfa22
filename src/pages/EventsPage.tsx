@@ -34,6 +34,7 @@ import {
   joinAppEvent,
   listAppEvents,
   loadUserEventProgress,
+  pushCollectiveContributionIfNeeded,
   recordEventCheckin,
   resolveEventForToday,
   syncAndLoadCollectiveStats,
@@ -165,6 +166,16 @@ export function EventsPage() {
       setLoading(false);
     }
   }, [isDev, user]);
+
+  useEffect(() => {
+    if (events.length === 0) return;
+    for (const ev of events) {
+      if (ev.collective?.enabled && ev.status === "published") {
+        const prog = progressMap[ev.id] ?? getCachedEventProgress(ev.id, user);
+        void pushCollectiveContributionIfNeeded(ev, summary, prog);
+      }
+    }
+  }, [events, progressMap, summary, user]);
 
   useEffect(() => {
     void loadAll();
@@ -328,6 +339,14 @@ export function EventsPage() {
               progress={getProgress(selectedEvent.id)}
               summary={summary}
               collectiveStats={collectiveStats}
+              showDevVisibilityNotice={isDev}
+              onRefreshCollective={() => {
+                const prog = progressMap[selectedEvent.id] ?? getCachedEventProgress(selectedEvent.id, user);
+                void syncAndLoadCollectiveStats(user, selectedEvent, summary, prog, true).then((stats) => {
+                  setCollectiveStats(stats);
+                  toast.success("تم تحديث تقدّم المجتمع.");
+                });
+              }}
               nowMs={nowMs}
               busyId={busyId}
               onBack={() => navigate("/events")}

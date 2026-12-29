@@ -207,9 +207,14 @@ async function main() {
     !fs.existsSync(`${wordsPath}.br`) &&
     !fs.existsSync(`${wordsPath}.gz`)
   ) {
-    throw new Error(
-      'Missing data/core-data.pack (en-words.json). Ensure immutable curriculum bundles data/*.pack and data/*.pack.* are committed in Git while keeping runtime secrets/JSON/keys ignored in .gitignore.',
-    );
+    const msg =
+      'Missing data/core-data.pack (en-words.json). Ensure immutable curriculum bundles data/*.pack and data/*.pack.* are committed in Git while keeping runtime secrets/JSON/keys ignored in .gitignore.';
+    if (process.env.REQUIRE_STATIC_API === '1') {
+      throw new Error(msg);
+    }
+    console.warn(`[static-api] WARNING: ${msg}`);
+    console.warn('[static-api] Skipping dist/static-api/ generation for this build.');
+    return;
   }
   const rawWords = readJsonCompressedStrict<WordTuple[]>(wordsPath);
   const britishWords = rawWords.map((w) => convertWordTupleToBritish(w));

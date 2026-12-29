@@ -24,6 +24,7 @@ import {
   Lightbulb,
   Lock,
   MapPin,
+  Menu,
   MessageSquare,
   MessagesSquare,
   Mic,
@@ -63,9 +64,13 @@ import { AudioCover } from "../components/AudioCover";
 import { DailyStudyPlanCard } from "../components/DailyStudyPlanCard";
 import { GreetingsHeroCarousel } from "../components/GreetingsHeroCarousel";
 import { Icon3D, TileIcon3D } from "../components/Icon3D";
+import { AppDirectoryDrawer } from "../components/AppDirectoryDrawer";
 import { BroadcastNoticeBanner } from "../components/BroadcastNoticeBanner";
+import { ChannelAdsCarousel } from "../components/ChannelAdsCarousel";
+import { FatimaChannelBanner } from "../components/FatimaChannelBanner";
+import { EventsHomeCard } from "../components/EventsHomeCard";
+import { TopLeaderboardHomeCard } from "../components/TopLeaderboardHomeCard";
 import { NotificationsBell } from "../components/NotificationsBell";
-import { CorePathStepsCard } from "../components/CorePathStepsCard";
 import { NovaMoreFeaturesShowcase } from "../components/NovaMoreFeaturesShowcase";
 import { PodcastCapsulePlayer } from "../components/PodcastCapsulePlayer";
 import { StoryCapsulePlayer } from "../components/StoryCapsulePlayer";
@@ -129,7 +134,6 @@ import { useActiveSpecialty } from "../lib/activeSpecialty";
 import { computeConsecutiveStreak, readActivityDays } from "../lib/studyActivity";
 import { getUiLangInfo } from "../lib/uiLanguages";
 import { cn, runWithViewTransition } from "../lib/utils";
-import { HowToUseButton } from "../components/SectionHowToUseGuide";
 
 type HomeTabId = "stories" | "learn" | "school" | "vocab" | "sentences" | "routine" | "top300";
 
@@ -194,6 +198,7 @@ export function HomePage() {
   const [activeTab, setActiveTab] = useState<HomeTabId>("stories");
   const [niHidden, setNiHidden] = useState(() => readNiHidden());
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [appMenuOpen, setAppMenuOpen] = useState(false);
   const [nirComingSoonOpen, setNirComingSoonOpen] = useState(false);
   const [factIdx, setFactIdx] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(() =>
@@ -412,8 +417,8 @@ export function HomePage() {
       listening: {
         to: "/listening",
         icon: Volume2,
-        title: "إستماع",
-        sub: "50 مقطع محادثة يومية",
+        title: "استماع القصص",
+        sub: "استمع للقصص المتدرجة مع ترجمة تفاعلية",
       },
       podcasts: {
         to: "/podcasts",
@@ -1468,17 +1473,6 @@ export function HomePage() {
     const activePair = wordPairs[factIdx % wordPairs.length];
     const factMeaning = getLocalizedStarterMeaning(activePair[1], prefs.uiLang);
 
-    const trackRight = [
-      { num: "01", title: "القصص والروايات", to: "/stories", active: true, shift: "ps-1" },
-      { num: "02", title: "القاموس", to: "/words", active: false, shift: "ps-5" },
-      { num: "03", title: "الجمل", to: "/sentences", active: false, shift: "ps-1" },
-    ];
-    const trackLeft = [
-      { num: "04", title: "القواعد", to: "/grammar", active: false, shift: "ps-5" },
-      { num: "05", title: "لغة الإشارة", to: "/sign-language", active: false, shift: "ps-1" },
-      { num: "06", title: "التخصصات", to: "/specialties", active: false, shift: "ps-5" },
-    ];
-
     return (
       <main className="mx-auto min-h-screen w-full max-w-xl overflow-x-clip px-4 pb-24 pt-3 md:max-w-3xl lg:max-w-5xl lg:px-8">
         {/* 1. Minimal Top Header: User Avatar + Name | Compact Language Pill | Dev-Only Vouchers & Gems */}
@@ -1565,6 +1559,15 @@ export function HomePage() {
               </button>
             )}
             <NotificationsBell />
+            <button
+              type="button"
+              onClick={() => setAppMenuOpen(true)}
+              aria-label="كل أقسام التطبيق"
+              aria-expanded={appMenuOpen}
+              className="grid size-8 shrink-0 place-items-center rounded-full border border-white/90 bg-[radial-gradient(circle_at_30%_24%,#FFFFFF_0%,#F6F4EF_62%,#EAE4D9_100%)] text-[#3B2518] shadow-[-3px_5px_10px_-3px_rgba(45,30,18,0.22),inset_1px_1px_2px_rgba(255,255,255,0.95)] transition hover:-translate-y-0.5 active:translate-y-0.5 active:scale-95"
+            >
+              <Menu className="size-4" strokeWidth={2.1} />
+            </button>
           </div>
         </header>
 
@@ -1625,107 +1628,14 @@ export function HomePage() {
           )}
         </section>
 
-        {/* 3. Slightly Wavy Box-Free 6-Feature Learning Path ("مسار التعلّم") */}
-        <section
-          aria-label="مسار التعلّم"
+        {/* 3. Developer Broadcast & Permanent Fatima Channel Banner (600 subscribers goal) */}
+        <div
           style={{ "--stagger-idx": 2 } as React.CSSProperties}
-          className="stagger-in mb-5"
+          className="stagger-in mb-4"
         >
           <BroadcastNoticeBanner />
-          <div className="mb-2.5 flex items-center justify-between gap-2 px-0.5">
-            <h2 className="font-display text-[15px] font-extrabold tracking-tight text-[#3B2518]">
-              مسار التعلّم
-            </h2>
-            <HowToUseButton sectionId="learning-path" />
-          </div>
-          <div className="grid grid-cols-2 gap-x-4 px-1">
-            {[trackRight, trackLeft].map((col, cIdx) => (
-              <div key={cIdx} className="relative space-y-1.5 py-0.5">
-                {/* Gentle S-Wave Connecting Path */}
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 44 156"
-                  preserveAspectRatio="none"
-                  className="pointer-events-none absolute top-0 bottom-0 start-0 h-full w-11 rtl:-scale-x-100"
-                >
-                  <path
-                    d={
-                      cIdx === 0
-                        ? "M 14 25 C 23 44, 30 56, 30 78 C 30 100, 23 112, 14 131"
-                        : "M 30 25 C 21 44, 14 56, 14 78 C 14 100, 21 112, 30 131"
-                    }
-                    fill="none"
-                    stroke="rgba(158,110,70,0.42)"
-                    strokeWidth="1.75"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                {col.map((node) => {
-                  const locked = isLockedPath(node.to);
-                  const reqLv = getRequiredLevelForPath(node.to);
-                  return (
-                    <Link
-                      key={node.num}
-                      to={node.to}
-                      onMouseEnter={() => prefetchRoute(node.to)}
-                      onTouchStart={() => prefetchRoute(node.to)}
-                      className={cn(
-                        "group relative flex min-h-[46px] items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition active:scale-[0.98]",
-                        node.shift,
-                        locked && "bg-[#ECEFF2]/85 ring-1 ring-[#94A0AD]/45",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "relative z-10 grid size-5 shrink-0 place-items-center rounded-full border transition",
-                          locked
-                            ? "border-[#94A0AD] bg-[#DCE1E7]"
-                            : node.active
-                              ? "border-[#4A3222] bg-[#FAF6EE] shadow-[0_0_10px_rgba(158,110,70,0.4)]"
-                              : "border-[#9E6E46]/55 bg-[#FAF6EE] group-hover:border-[#4A3222]",
-                        )}
-                      >
-                        {locked ? (
-                          <Lock className="size-2.5 text-[#475569]" strokeWidth={2.5} />
-                        ) : (
-                          <span
-                            className={cn(
-                              "size-2 rounded-full transition",
-                              node.active ? "bg-[#4A3222]" : "bg-[#9E6E46]/45 group-hover:bg-[#4A3222]",
-                            )}
-                          />
-                        )}
-                      </span>
-                      <span
-                        className={cn(
-                          "truncate text-[12.5px] font-bold transition",
-                          locked
-                            ? "text-[#475569]"
-                            : "text-[#3B2518] group-hover:text-[#4A3222]",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "me-1 font-mono text-[11px]",
-                            locked ? "text-[#64748B]" : "text-[#9E6E46]",
-                          )}
-                        >
-                          {node.num}.
-                        </span>
-                        {node.title}
-                        {locked && (
-                          <span className="ms-1.5 inline-flex items-center rounded-full bg-[#DCE1E7] px-1.5 py-[1px] text-[9.5px] font-extrabold text-[#475569]">
-                            م{reqLv}
-                          </span>
-                        )}
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </section>
+          <FatimaChannelBanner />
+        </div>
 
         {/* 4. Daily Study Plan Progress Bar */}
         <div
@@ -1733,6 +1643,14 @@ export function HomePage() {
           className="stagger-in mb-5"
         >
           <DailyStudyPlanCard goals={goals} />
+        </div>
+
+        {/* 4.2. Channel Ads Carousel (Developer-managed, above Nir Pass) */}
+        <div
+          style={{ "--stagger-idx": 3 } as React.CSSProperties}
+          className="stagger-in mb-5"
+        >
+          <ChannelAdsCarousel placement="home" />
         </div>
 
         {/* 4.5. Original Nir Pass Artwork Banner moved cleanly ABOVE «هل تعلم» */}
@@ -1784,32 +1702,15 @@ export function HomePage() {
             </button>
           )}
 
-          {/* Direct Public Launch Banner for Events */}
-          <Link
-            to="/events"
-            onMouseEnter={() => prefetchRoute("/events")}
-            onTouchStart={() => prefetchRoute("/events")}
-            className="mt-2.5 flex items-center justify-between gap-3 rounded-[18px] border border-[#9E6E46]/35 bg-[#F7F1E3] px-3.5 py-2.5 text-[#3B2518] shadow-[0_8px_18px_-14px_rgba(59,37,24,0.32)] transition hover:border-[#9E6E46]/70 hover:bg-[#FAF6EE] active:scale-[0.985]"
-          >
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#4A3222] text-[#F3C37A]">
-                <Trophy className="size-4.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate font-display text-[12.5px] font-extrabold text-[#3B2518]">
-                  الأحداث والفعاليات الموسمية
-                </p>
-                <p className="truncate text-[10.5px] font-semibold text-[#755B4A]">
-                  مهام وتحديات يومية · اربح مفاتيح وصناديق مجاناً حتى 2/1
-                </p>
-              </div>
-            </div>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#4A3222] px-2.5 py-1 text-[10.5px] font-extrabold text-[#FAF6EE]">
-              <span>مفتوح</span>
-              <ChevronLeft className="size-3" />
-            </span>
-          </Link>
         </section>
+
+        {/* 5. Standalone Events Card placed right below Nir Pass */}
+        <div
+          style={{ "--stagger-idx": 4 } as React.CSSProperties}
+          className="stagger-in mb-5"
+        >
+          <EventsHomeCard />
+        </div>
 
         {nirComingSoonOpen && (
           <div
@@ -1941,242 +1842,29 @@ export function HomePage() {
           </button>
         </section>
 
-        {/* 6. Colorful Level-Adaptive Shelf: Stories ("القصص") */}
-        <section
-          aria-label="القصص"
+        {/* 6. Remaining features not placed inside the 3 bottom tabs, right below «هل تعلم» */}
+        <div
+          style={{ "--stagger-idx": 5 } as React.CSSProperties}
+          className="stagger-in mb-5"
+        >
+          <NovaMoreFeaturesShowcase
+            nirPassTier={nirPass.currentTier}
+            nirPassClaimable={nirPass.claimableCount}
+            isEnglishLang={isEnglishLang}
+            reduceMotion={reduceMotion}
+            hideCartoons
+            hideLeaderboard
+            remainingOnly
+          />
+        </div>
+
+        {/* 8. Classic Top Leaderboard (replaces curved tasbih gauge) at the bottom before Coming Soon */}
+        <div
           style={{ "--stagger-idx": 6 } as React.CSSProperties}
           className="stagger-in mb-5"
         >
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-0.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="font-display text-[15px] font-extrabold text-[#3B2518]">القصص</h2>
-              <span
-                dir="ltr"
-                className="rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 py-0.5 font-display text-[10px] font-bold tracking-wide text-[#4A3222]"
-              >
-                {levelInfo.code}
-              </span>
-              {isLockedPath("/stories") && (
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#9E6E46]">
-                  <Lock className="size-3" />
-                  <span>يُفتح في المستوى ٢</span>
-                </span>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <HowToUseButton sectionId="stories" />
-              <Link
-                to="/stories"
-                onMouseEnter={() => prefetchRoute("/stories")}
-                className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
-              >
-                <span>عرض الكل</span>
-                <ChevronLeft className="size-3.5" />
-              </Link>
-            </div>
-          </div>
-
-          {storiesQ.isPending ? (
-            <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="aspect-[3/4] w-[114px] shrink-0 animate-pulse rounded-xl bg-[#E8DDCB] sm:w-[124px]"
-                />
-              ))}
-            </div>
-          ) : featuredStories.length > 0 ? (
-            <div className="no-scrollbar flex gap-3 overflow-x-auto pb-2.5 pt-0.5">
-              {featuredStories.slice(0, 10).map((story, idx) => {
-                const isUnlocked =
-                  isDev ||
-                  storyUnlockedSet.has(story.id) ||
-                  Boolean(storyProgressById[story.id]);
-                return (
-                  <Link
-                    key={story.id}
-                    to={`/story/${story.id}`}
-                    onMouseEnter={() => prefetchRoute(`/story/${story.id}`)}
-                    className="group relative shrink-0 rounded-xl transition hover:-translate-y-0.5 active:scale-[0.98]"
-                  >
-                    <StoryCover
-                      id={story.id}
-                      title={story.title}
-                      level={story.level}
-                      alt={story.arabicTitle || story.title}
-                      lang={prefs.active}
-                      uiLang={prefs.uiLang}
-                      wordCount={story.wordCount}
-                      parts={story.parts}
-                      variant="card"
-                      size="sm"
-                      className={cn(
-                        "w-[114px] shadow-[0_10px_22px_-12px_rgba(59,37,24,0.45)] sm:w-[124px]",
-                        !isUnlocked && "brightness-[0.72] saturate-[0.55]",
-                      )}
-                    />
-                    {!isUnlocked ? (
-                      <span
-                        aria-label={`مقفولة (${STORY_PATH_KEY_COST} مفاتيح)`}
-                        className="pointer-events-none absolute right-2 top-2 z-20 inline-flex items-center gap-0.5 rounded-full bg-[#3A2212]/90 px-1.5 py-0.5 text-[9.5px] font-bold text-[#FAF6EE] shadow-sm"
-                      >
-                        <Lock className="size-2.5" />
-                        <span>{STORY_PATH_KEY_COST}</span>
-                      </span>
-                    ) : idx === 0 ? (
-                      <span
-                        dir="ltr"
-                        className="pointer-events-none absolute left-2 top-2 z-20 rounded-full bg-[#4A3222] px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#FAF6EE] shadow-sm"
-                      >
-                        +25 XP
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </div>
-          ) : (
-            <Link
-              to="/stories"
-              className="flex min-h-[68px] items-center justify-between rounded-[16px] border border-[#9E6E46]/30 bg-[#F7F1E3] px-4 py-3 text-[#3B2518] transition hover:border-[#9E6E46]/60 active:scale-[0.99]"
-            >
-              <div>
-                <p className="text-xs font-extrabold">مكتبة القصص والروايات</p>
-                <p className="mt-0.5 text-[11px] text-[#755B4A]">قصص متدرجة بالصوت والترجمة</p>
-              </div>
-              <ChevronLeft className="size-4 text-[#9E6E46]" />
-            </Link>
-          )}
-        </section>
-
-        {/* Animated Capsule Story Listening Player matched to user's Path level */}
-        {featuredStories.length > 0 && (
-          <div
-            style={{ "--stagger-idx": 6 } as React.CSSProperties}
-            className="stagger-in"
-          >
-            <StoryCapsulePlayer
-              stories={featuredStories}
-              userLevel={userPathLevel}
-              lang={prefs.active}
-              uiLang={prefs.uiLang}
-              reduceMotion={reduceMotion}
-            />
-          </div>
-        )}
-
-        {/* 8. Colorful Level-Adaptive Shelf: Podcasts ("البودكاست") */}
-        <section
-          aria-label="البودكاست"
-          style={{ "--stagger-idx": 7 } as React.CSSProperties}
-          className="stagger-in mb-4"
-        >
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-0.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h2 className="font-display text-[15px] font-extrabold text-[#3B2518]">البودكاست</h2>
-              <span
-                dir="ltr"
-                className="rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 py-0.5 font-display text-[10px] font-bold tracking-wide text-[#4A3222]"
-              >
-                {levelInfo.code}
-              </span>
-              {isLockedPath("/podcasts") && (
-                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#9E6E46]">
-                  <Lock className="size-3" />
-                  <span>يُفتح في المستوى ٤</span>
-                </span>
-              )}
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <HowToUseButton sectionId="podcasts" />
-              <Link
-                to="/podcasts"
-                onMouseEnter={() => prefetchRoute("/podcasts")}
-                className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
-              >
-                <span>عرض الكل</span>
-                <ChevronLeft className="size-3.5" />
-              </Link>
-            </div>
-          </div>
-
-          {podcastsQ.isPending ? (
-            <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="aspect-[3/4] w-[116px] shrink-0 animate-pulse rounded-[8px] bg-[#E8DDCB] sm:w-[126px]"
-                />
-              ))}
-            </div>
-          ) : featuredPodcasts.length > 0 ? (
-            <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
-              {featuredPodcasts.map((ep) => (
-                <Link
-                  key={ep.id}
-                  to={`/podcasts/${ep.id}`}
-                  className="group shrink-0 rounded-[8px] transition hover:-translate-y-0.5 active:scale-[0.98]"
-                >
-                  <AudioCover
-                    id={ep.id}
-                    title={ep.title}
-                    arabicTitle={ep.arabicTitle}
-                    cefrCode={ep.cefrCode}
-                    episodeNumber={ep.episodeNumber}
-                    durationSec={ep.durationSec}
-                    uiLang={prefs.uiLang}
-                    variant="card"
-                    size="sm"
-                    className="w-[116px] shadow-[0_10px_22px_-12px_rgba(59,37,24,0.45)] sm:w-[126px]"
-                  />
-                </Link>
-              ))}
-            </div>
-          ) : (
-            <Link
-              to="/podcasts"
-              className="flex min-h-[68px] items-center justify-between rounded-[16px] border border-[#9E6E46]/30 bg-[#F7F1E3] px-4 py-3 text-[#3B2518] transition hover:border-[#9E6E46]/60 active:scale-[0.99]"
-            >
-              <div>
-                <p className="text-xs font-extrabold">البودكاست الصوتي</p>
-                <p className="mt-0.5 text-[11px] text-[#755B4A]">180 حلقة صوتية متدرجة</p>
-              </div>
-              <ChevronLeft className="size-4 text-[#9E6E46]" />
-            </Link>
-          )}
-        </section>
-
-        {/* Animated Capsule Podcast Player matched to user's Path level */}
-        {podcastPool.length > 0 && (
-          <div
-            style={{ "--stagger-idx": 7 } as React.CSSProperties}
-            className="stagger-in"
-          >
-            <PodcastCapsulePlayer
-              episodes={podcastPool}
-              userLevel={userPathLevel}
-              lang={prefs.active}
-              uiLang={prefs.uiLang}
-              reduceMotion={reduceMotion}
-            />
-          </div>
-        )}
-
-        {/* 8b. Core Path Steps Card (replaces old Today's Review slot under Stories & Path) */}
-        <div
-          style={{ "--stagger-idx": 7 } as React.CSSProperties}
-          className="stagger-in mb-5"
-        >
-          <CorePathStepsCard placementCefr={placementResult?.cefrCode ?? null} />
+          <TopLeaderboardHomeCard />
         </div>
-
-        {/* 10. All Remaining App Features — Hand-Crafted Editorial Showcase */}
-        <NovaMoreFeaturesShowcase
-          nirPassTier={nirPass.currentTier}
-          nirPassClaimable={nirPass.claimableCount}
-          isEnglishLang={isEnglishLang}
-          reduceMotion={reduceMotion}
-        />
 
         {/* 11. Coming Soon Features at the Very Bottom (unlocked exclusively in Developer Mode) */}
         <section
@@ -2333,6 +2021,8 @@ export function HomePage() {
             </div>
           )}
         </section>
+
+        <AppDirectoryDrawer open={appMenuOpen} onClose={() => setAppMenuOpen(false)} />
 
         {customizeOpen && (
           <Suspense fallback={null}>
@@ -4193,6 +3883,7 @@ export function HomePage() {
           </div>
         )}
       </section>
+
 
       {isDev && customizeOpen && (
         <Suspense fallback={null}>

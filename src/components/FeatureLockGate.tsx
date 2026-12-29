@@ -8,12 +8,14 @@ import {
   useDevUnlockBypass,
   useRouteUnlockStatus,
 } from "../lib/levelUnlocks";
+import { useSpecialFullLearningAccess } from "../lib/userHandle";
 import { cn } from "../lib/utils";
 
 export function FeatureLockGate({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
+  const hasFullLearningAccess = useSpecialFullLearningAccess(user);
   const [devBypass, setDevBypass] = useDevUnlockBypass();
   const {
     rule,
@@ -25,7 +27,7 @@ export function FeatureLockGate({ children }: { children: React.ReactNode }) {
     isUnlocked,
   } = useRouteUnlockStatus(pathname);
 
-  if (isUnlocked || isDev || !rule) {
+  if (isUnlocked || isDev || hasFullLearningAccess || !rule) {
     return <>{children}</>;
   }
 

@@ -385,44 +385,176 @@ function bestInkOn(bgHex: string): string {
   return relativeLuminance(bgHex) > 0.34 ? "#1E1B18" : "#F9F7F2";
 }
 
+export interface AppColorPalette {
+  id: string;
+  name: string;
+  swatchColor: string;
+  creamBg: string;
+  creamAccent: string;
+  flippedBg: string;
+  flippedAccent: string;
+  isOled?: boolean;
+}
+
+export const APP_COLOR_PALETTES: AppColorPalette[] = [
+  {
+    id: "brown-cream",
+    name: "بني وكريمي",
+    swatchColor: "#5C3A24",
+    creamBg: "#FAF6EE",
+    creamAccent: "#4A3222",
+    flippedBg: "#22160F",
+    flippedAccent: "#E2C397",
+  },
+  {
+    id: "oled-black",
+    name: "أسود ليلي",
+    swatchColor: "#141417",
+    creamBg: "#FAF6EE",
+    creamAccent: "#1A1A1E",
+    flippedBg: "#000000",
+    flippedAccent: "#D4A574",
+    isOled: true,
+  },
+  {
+    id: "slate-gray",
+    name: "رمادي",
+    swatchColor: "#4B5563",
+    creamBg: "#FAF7F2",
+    creamAccent: "#434E5C",
+    flippedBg: "#22272E",
+    flippedAccent: "#CBD5E1",
+  },
+  {
+    id: "lavender-purple",
+    name: "بنفسجي",
+    swatchColor: "#6B4E9B",
+    creamBg: "#FAF6F8",
+    creamAccent: "#5B3E87",
+    flippedBg: "#221734",
+    flippedAccent: "#CBB8F0",
+  },
+  {
+    id: "sky-blue",
+    name: "أزرق سماوي",
+    swatchColor: "#256D96",
+    creamBg: "#F9F7F1",
+    creamAccent: "#1F5D82",
+    flippedBg: "#112230",
+    flippedAccent: "#8CC8E8",
+  },
+  {
+    id: "sage-green",
+    name: "أخضر مريمي",
+    swatchColor: "#3D664D",
+    creamBg: "#FAF6EE",
+    creamAccent: "#365C45",
+    flippedBg: "#15251C",
+    flippedAccent: "#9CD0AC",
+  },
+  {
+    id: "dusty-rose",
+    name: "وردي هادئ",
+    swatchColor: "#8C4252",
+    creamBg: "#FCF6F2",
+    creamAccent: "#803A4A",
+    flippedBg: "#2B141A",
+    flippedAccent: "#E8AEBA",
+  },
+  {
+    id: "calm-teal",
+    name: "تركواز",
+    swatchColor: "#1F6E6C",
+    creamBg: "#F8F6EF",
+    creamAccent: "#1B605E",
+    flippedBg: "#0F2424",
+    flippedAccent: "#80CECB",
+  },
+  {
+    id: "garnet-red",
+    name: "عنابي",
+    swatchColor: "#7E2032",
+    creamBg: "#F9F5EE",
+    creamAccent: "#751B2D",
+    flippedBg: "#2B1016",
+    flippedAccent: "#EAA6B2",
+  },
+  {
+    id: "warm-caramel",
+    name: "كراميل",
+    swatchColor: "#9A6228",
+    creamBg: "#FAF4E8",
+    creamAccent: "#7C4D1E",
+    flippedBg: "#27180B",
+    flippedAccent: "#E7BC82",
+  },
+];
+
+export const PALETTE_ID_KEY = "nearfa-palette-id-v1";
+export const PALETTE_FLIPPED_KEY = "nearfa-palette-flipped-v1";
+
+export function getSavedPaletteState(): { paletteId: string; flipped: boolean } {
+  try {
+    const savedId = localStorage.getItem(PALETTE_ID_KEY);
+    const savedFlipped = localStorage.getItem(PALETTE_FLIPPED_KEY) === "1";
+    const valid = APP_COLOR_PALETTES.some((p) => p.id === savedId);
+    if (valid && savedId) {
+      return { paletteId: savedId, flipped: savedFlipped };
+    }
+    if (isOledDarkMode()) {
+      return { paletteId: "oled-black", flipped: true };
+    }
+    return { paletteId: "brown-cream", flipped: false };
+  } catch {
+    return { paletteId: "brown-cream", flipped: false };
+  }
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = relativeLuminance(hexA);
+  const l2 = relativeLuminance(hexB);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
 function ensureReadableAccent(bgHex: string, rawAccent: string): string {
   const bgLum = relativeLuminance(bgHex);
-  const accLum = relativeLuminance(rawAccent);
-  const ratio = (Math.max(bgLum, accLum) + 0.05) / (Math.min(bgLum, accLum) + 0.05);
-  if (ratio >= 3.2) return rawAccent;
-  return bgLum < 0.35 ? mixHex(rawAccent, "#FFFFFF", 0.55) : mixHex(rawAccent, "#111111", 0.55);
+  if (contrastRatio(bgHex, rawAccent) >= 3.6) return rawAccent;
+  return bgLum < 0.35 ? mixHex(rawAccent, "#FFFFFF", 0.52) : mixHex(rawAccent, "#141210", 0.48);
 }
 
 function applyCustomVars(cfg: CustomThemeConfig) {
   const el = document.documentElement;
   const bgLum = relativeLuminance(cfg.bg);
   const isBgDark = bgLum < 0.25;
-  const fg = bestInkOn(cfg.bg);
+  const fg = isBgDark ? "#F7F3EA" : "#221C16";
   const safeAccent = ensureReadableAccent(cfg.bg, cfg.accent);
-  const card = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.07) : mixHex(cfg.bg, "#FFFFFF", 0.55);
-  const secondary = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.1) : mixHex(cfg.bg, cfg.accent, 0.14);
-  const muted = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.08) : mixHex(cfg.bg, cfg.accent, 0.1);
-  const mutedFg = mixHex(fg, cfg.bg, 0.36);
-  const border = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.18) : mixHex(cfg.bg, cfg.accent, 0.22);
+  const card = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.075) : mixHex(cfg.bg, "#FFFFFF", 0.62);
+  const popover = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.1) : mixHex(cfg.bg, "#FFFFFF", 0.78);
+  const secondary = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.115) : mixHex(cfg.bg, cfg.accent, 0.12);
+  const muted = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.095) : mixHex(cfg.bg, cfg.accent, 0.09);
+  const rawMutedFg = mixHex(fg, cfg.bg, 0.3);
+  const mutedFg = contrastRatio(cfg.bg, rawMutedFg) >= 4.5 ? rawMutedFg : mixHex(fg, cfg.bg, 0.18);
+  const border = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.17) : mixHex(cfg.bg, cfg.accent, 0.24);
 
   const safeAccentFg = bestInkOn(safeAccent);
-  const surfaceBg = isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.08) : cfg.accent;
-  const surfaceFg = bestInkOn(surfaceBg);
-  const surfaceMuted = mixHex(surfaceBg, "#000000", 0.2);
-  const surfaceSecondary = mixHex(surfaceBg, "#FFFFFF", 0.12);
-  const surfaceBorder = mixHex(surfaceBg, surfaceFg, 0.24);
-  const surfacePrimary = isBgDark ? cfg.accent : cfg.bg;
-  const surfacePrimaryFg = bestInkOn(surfacePrimary);
+  const surfaceBg = card;
+  const surfaceFg = fg;
+  const surfaceMuted = muted;
+  const surfaceSecondary = secondary;
+  const surfaceBorder = border;
+  const surfacePrimary = safeAccent;
+  const surfacePrimaryFg = safeAccentFg;
 
-  const navBg = isBgDark ? mixHex(cfg.bg, "#000000", 0.18) : mixHex(cfg.accent, "#000000", 0.12);
+  const navBg = isBgDark ? mixHex(cfg.bg, "#000000", 0.18) : mixHex(card, cfg.bg, 0.4);
   const navFg = bestInkOn(navBg);
+  const navMutedFg = isBgDark ? mixHex(navFg, navBg, 0.32) : mixHex(navFg, navBg, 0.36);
 
   const vars: Record<string, string> = {
     "--background": cfg.bg,
     "--foreground": fg,
     "--card": card,
     "--card-foreground": fg,
-    "--popover": card,
+    "--popover": popover,
     "--popover-foreground": fg,
     "--primary": safeAccent,
     "--primary-foreground": safeAccentFg,
@@ -434,44 +566,54 @@ function applyCustomVars(cfg: CustomThemeConfig) {
     "--accent-foreground": fg,
     "--border": border,
     "--input": border,
-    "--ring": cfg.accent,
-    "--bar": cfg.accent,
+    "--ring": safeAccent,
+    "--bar": safeAccent,
 
     "--s-bg": surfaceBg,
+    "--s-card": surfaceBg,
     "--s-fg": surfaceFg,
-    "--s-muted-fg": mixHex(surfaceFg, surfaceBg, 0.28),
+    "--s-muted-fg": mutedFg,
     "--s-muted": surfaceMuted,
     "--s-secondary": surfaceSecondary,
     "--s-border": surfaceBorder,
     "--s-primary": surfacePrimary,
     "--s-primary-fg": surfacePrimaryFg,
+    "--s-success": isBgDark ? "#4ADE80" : "#2F6F4A",
 
-    "--h-bg": `linear-gradient(160deg, ${mixHex(surfaceBg, "#FFFFFF", 0.08)}, ${mixHex(surfaceBg, "#000000", 0.12)})`,
+    "--h-bg": `linear-gradient(160deg, ${mixHex(card, "#FFFFFF", isBgDark ? 0.04 : 0.2)} 0%, ${cfg.bg} 100%)`,
     "--h-fg": surfaceFg,
-    "--h-muted-fg": mixHex(surfaceFg, surfaceBg, 0.26),
+    "--h-muted-fg": mutedFg,
     "--h-muted": surfaceMuted,
     "--h-border": surfaceBorder,
     "--h-primary": surfacePrimary,
     "--h-primary-fg": surfacePrimaryFg,
     "--h-bar": surfacePrimary,
-    "--h-shadow": "0 24px 42px -28px rgba(0, 0, 0, 0.45)",
+    "--h-shadow": isBgDark
+      ? "0 20px 38px -22px rgba(0, 0, 0, 0.65)"
+      : "0 18px 34px -22px rgba(34, 28, 22, 0.2)",
 
     "--n-bg": navBg,
     "--n-fg": navFg,
-    "--n-muted-fg": mixHex(navFg, navBg, 0.3),
+    "--n-muted-fg": navMutedFg,
     "--n-primary": surfacePrimary,
     "--n-primary-fg": surfacePrimaryFg,
-    "--n-border": mixHex(navBg, navFg, 0.2),
+    "--n-border": border,
 
-    "--reading-bg": isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.04) : "#FFFFFF",
+    "--reading-bg": isBgDark ? mixHex(cfg.bg, "#FFFFFF", 0.03) : "#FFFFFF",
     "--reading-fg": isBgDark ? "#F5F2EC" : "#1B1917",
-    "--reading-ring": cfg.accent,
+    "--reading-ring": safeAccent,
+
+    "--seg-track": muted,
+    "--seg-active-bg": safeAccent,
+    "--seg-active-fg": safeAccentFg,
+    "--seg-muted-fg": mutedFg,
+    "--list-divider": border,
 
     "--color-background": cfg.bg,
     "--color-foreground": fg,
     "--color-card": card,
     "--color-card-foreground": fg,
-    "--color-popover": card,
+    "--color-popover": popover,
     "--color-popover-foreground": fg,
     "--color-primary": safeAccent,
     "--color-primary-foreground": safeAccentFg,
@@ -484,9 +626,12 @@ function applyCustomVars(cfg: CustomThemeConfig) {
   };
 
   el.style.colorScheme = isBgDark ? "dark" : "light";
+  el.dataset.paletteAccent = "true";
   for (const [k, v] of Object.entries(vars)) {
     el.style.setProperty(k, v);
   }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", cfg.bg);
 }
 
 export function getFlippedThemePair(
@@ -511,7 +656,17 @@ export function getFlippedThemePair(
 function clearCustomVars() {
   const el = document.documentElement;
   el.style.removeProperty("color-scheme");
-  for (const k of CUSTOM_CSS_VAR_KEYS) {
+  delete el.dataset.paletteAccent;
+  for (const k of [
+    ...CUSTOM_CSS_VAR_KEYS,
+    "--s-card",
+    "--s-success",
+    "--seg-track",
+    "--seg-active-bg",
+    "--seg-active-fg",
+    "--seg-muted-fg",
+    "--list-divider",
+  ]) {
     el.style.removeProperty(k);
   }
 }
@@ -687,6 +842,12 @@ export function syncColorModeAttr() {
     el.dataset.colorMode = "dark";
     return;
   }
+  const theme = el.dataset.theme;
+  if (theme === "custom") {
+    el.dataset.colorMode = relativeLuminance(getSavedCustomTheme().bg) < 0.25 ? "dark" : "light";
+    return;
+  }
+
   const appDesign = el.dataset.appDesign;
   const paletteActive = el.dataset.appDesignPalette === "true";
 
@@ -694,12 +855,7 @@ export function syncColorModeAttr() {
   if (appDesign && paletteActive) {
     isDark = DARK_STUDIO_DESIGNS.has(appDesign);
   } else {
-    const theme = el.dataset.theme;
-    if (theme === "custom") {
-      isDark = relativeLuminance(getSavedCustomTheme().bg) < 0.25;
-    } else {
-      isDark = DARK_THEMES.has(theme ?? DEFAULT_THEME);
-    }
+    isDark = DARK_THEMES.has(theme ?? DEFAULT_THEME);
   }
   el.dataset.colorMode = isDark ? "dark" : "light";
 }
@@ -778,4 +934,123 @@ export function useTheme(): [
   };
 
   return [theme, setTheme, customColors, setCustomColors];
+}
+
+export function applyAppPalette(paletteId: string, flipped: boolean) {
+  const palette = APP_COLOR_PALETTES.find((p) => p.id === paletteId) ?? APP_COLOR_PALETTES[0];
+  try {
+    localStorage.setItem(PALETTE_ID_KEY, palette.id);
+    localStorage.setItem(PALETTE_FLIPPED_KEY, flipped ? "1" : "0");
+    localStorage.setItem(THEME_V3_KEY, "1");
+    localStorage.setItem("nearfa-profile-updated-at", String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+
+  if (palette.isOled && flipped) {
+    try {
+      localStorage.setItem(OLED_DARK_STORAGE_KEY, "1");
+      localStorage.setItem(THEME_KEY, "blobs-ink");
+    } catch {
+      // ignore
+    }
+    clearCustomVars();
+    document.documentElement.dataset.theme = "blobs-ink";
+    applyOledDarkMode(true);
+    syncColorModeAttr();
+    window.dispatchEvent(new Event(OLED_DARK_EVENT));
+    window.dispatchEvent(new Event(THEME_EVENT));
+    return;
+  }
+
+  // Turn off OLED overlay so chosen color palette shines cleanly
+  try {
+    localStorage.removeItem(OLED_DARK_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  applyOledDarkMode(false);
+
+  if (palette.id === "brown-cream" && !flipped) {
+    try {
+      localStorage.setItem(THEME_KEY, "blobs-ink");
+    } catch {
+      // ignore
+    }
+    clearCustomVars();
+    document.documentElement.dataset.theme = "blobs-ink";
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", "#FAF6EE");
+    syncColorModeAttr();
+    window.dispatchEvent(new Event(OLED_DARK_EVENT));
+    window.dispatchEvent(new Event(THEME_EVENT));
+    return;
+  }
+
+  const nextCustom: CustomThemeConfig = flipped
+    ? { bg: palette.flippedBg, accent: palette.flippedAccent }
+    : { bg: palette.creamBg, accent: palette.creamAccent };
+
+  try {
+    localStorage.setItem(CUSTOM_THEME_KEY, JSON.stringify(nextCustom));
+    localStorage.setItem(THEME_KEY, "custom");
+  } catch {
+    // ignore
+  }
+  document.documentElement.dataset.theme = "custom";
+  applyCustomVars(nextCustom);
+  syncColorModeAttr();
+  window.dispatchEvent(new Event(OLED_DARK_EVENT));
+  window.dispatchEvent(new Event(THEME_EVENT));
+}
+
+export function useAppPalette() {
+  const [state, setState] = useState<{ paletteId: string; flipped: boolean }>(() =>
+    getSavedPaletteState(),
+  );
+
+  useEffect(() => {
+    const sync = () => setState(getSavedPaletteState());
+    sync();
+    window.addEventListener(THEME_EVENT, sync);
+    window.addEventListener(OLED_DARK_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(THEME_EVENT, sync);
+      window.removeEventListener(OLED_DARK_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  const selectPalette = (paletteId: string, flipped?: boolean) => {
+    const current = getSavedPaletteState();
+    const nextFlipped = typeof flipped === "boolean" ? flipped : current.flipped;
+    applyAppPalette(paletteId, nextFlipped);
+    setState({ paletteId, flipped: nextFlipped });
+  };
+
+  const toggleFlipped = () => {
+    const current = getSavedPaletteState();
+    const nextFlipped = !current.flipped;
+    applyAppPalette(current.paletteId, nextFlipped);
+    setState({ paletteId: current.paletteId, flipped: nextFlipped });
+  };
+
+  const setFlipped = (nextFlipped: boolean) => {
+    const current = getSavedPaletteState();
+    applyAppPalette(current.paletteId, nextFlipped);
+    setState({ paletteId: current.paletteId, flipped: nextFlipped });
+  };
+
+  const activePalette =
+    APP_COLOR_PALETTES.find((p) => p.id === state.paletteId) ?? APP_COLOR_PALETTES[0];
+
+  return {
+    paletteId: state.paletteId,
+    flipped: state.flipped,
+    activePalette,
+    selectPalette,
+    toggleFlipped,
+    setFlipped,
+  };
 }

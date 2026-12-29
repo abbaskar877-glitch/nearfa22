@@ -5,7 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
-import { readJsonCompressed, readJsonCompressedStrict } from "./server/compressedFs.ts";
+import { readJsonCompressed } from "./server/compressedFs.ts";
 import { readFromNamedPack, readPackedBuffer } from "./server/dataPack.ts";
 import {
   chatWithCoach,
@@ -453,16 +453,36 @@ interface StoryFull {
   };
 }
 
+const missingPacksWarned = new Set<string>();
+function readStartupJsonOrFallback<T>(label: string, filePath: string, fallback: T): T {
+  const data = readJsonCompressed<T>(filePath);
+  if (data !== null) return data;
+  if (!missingPacksWarned.has(label)) {
+    missingPacksWarned.add(label);
+    console.warn(`[startup] Missing dataset (${label}): ${filePath} — starting with empty fallback.`);
+  }
+  return fallback;
+}
+
 const rawWords: WordTuple[] =
   readJsonCompressed<WordTuple[]>(path.join(__dirname, "data/en-words.json")) ??
-  readJsonCompressedStrict<WordTuple[]>(path.join(__dirname, "public/en-words.json"));
-const rawSentences: SentenceRecord[] = readJsonCompressedStrict<SentenceRecord[]>(
+  readStartupJsonOrFallback<WordTuple[]>(
+    "en-words",
+    path.join(__dirname, "public/en-words.json"),
+    [],
+  );
+const rawSentences: SentenceRecord[] = readStartupJsonOrFallback<SentenceRecord[]>(
+  "sentences-full",
   path.join(__dirname, "data/sentences-full.json"),
+  [],
 );
-const rawStoriesBase: { list: StorySummary[]; stories: StoryFull[] } = readJsonCompressedStrict<{
+const rawStoriesBase: { list: StorySummary[]; stories: StoryFull[] } = readStartupJsonOrFallback<{
   list: StorySummary[];
   stories: StoryFull[];
-}>(path.join(__dirname, "data/stories-full.json"));
+}>("stories-full", path.join(__dirname, "data/stories-full.json"), {
+  list: [],
+  stories: [],
+});
 const seenStoryIds = new Set(rawStoriesBase.stories.map((s) => s.id));
 const rawStories: { list: StorySummary[]; stories: StoryFull[] } = {
   list: [
@@ -504,8 +524,10 @@ interface SpecialtyBucket {
 }
 
 const SPECIALTIES_DIR = path.join(__dirname, "data/specialties");
-const allSpecialties: MedicalSpecialtyMeta[] = readJsonCompressedStrict<MedicalSpecialtyMeta[]>(
+const allSpecialties: MedicalSpecialtyMeta[] = readStartupJsonOrFallback<MedicalSpecialtyMeta[]>(
+  "specialties-index",
   path.join(SPECIALTIES_DIR, "index.json"),
+  [],
 );
 const specialtyById = new Map<string, MedicalSpecialtyMeta>(
   allSpecialties.map((s) => [s.id, s]),
@@ -2284,10 +2306,24 @@ async function startServer() {
 
   function getPlacesDataset(): PlacesDataset {
     if (!cachedPlacesDataset) {
-      cachedPlacesDataset = readJsonCompressedStrict<PlacesDataset>(
+      const loaded = readStartupJsonOrFallback<PlacesDataset | null>(
+        "places-vocab",
         path.join(__dirname, "data/places-vocab.json"),
+        null,
       );
-      cachedPlacesById = new Map(cachedPlacesDataset.places.map((p) => [p.id, p]));
+      const ds: PlacesDataset = loaded ?? {
+        version: 1,
+        totalWords: 0,
+        totalSentences: 0,
+        places: [],
+      };
+      if (loaded) {
+        cachedPlacesDataset = ds;
+        cachedPlacesById = new Map(ds.places.map((p) => [p.id, p]));
+      } else {
+        cachedPlacesById = new Map();
+        return ds;
+      }
     }
     return cachedPlacesDataset;
   }
@@ -7577,7 +7613,7 @@ async function startServer() {
 
     const users = Array.from(map.values())
       .sort((a, b) => b.lastSeenAt - a.lastSeenAt || b.xp - a.xp)
-      .slice(0, 300);
+      .slice(0, 500);
 
     res.setHeader("Cache-Control", "no-store");
     res.json({ users });

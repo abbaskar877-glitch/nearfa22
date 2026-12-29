@@ -1,7 +1,6 @@
 import React from "react";
 import {
   ArrowLeft,
-  ArrowRight,
   Blocks,
   BookMarked,
   Building2,
@@ -20,7 +19,6 @@ import {
   Ticket,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import { useLevelProgress } from "../lib/levelSystem";
@@ -34,6 +32,7 @@ import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 import { TileIcon3D } from "./Icon3D";
+import { CartoonsHeroArtwork } from "./CartoonsHeroArtwork";
 import { ConversationsGrowthShowcase } from "./ConversationsGrowthShowcase";
 import { LeaderboardGaugeCard } from "./LeaderboardGaugeCard";
 
@@ -42,6 +41,9 @@ export interface NovaMoreFeaturesShowcaseProps {
   nirPassClaimable: number;
   isEnglishLang: boolean;
   reduceMotion: boolean;
+  hideCartoons?: boolean;
+  hideLeaderboard?: boolean;
+  remainingOnly?: boolean;
 }
 
 const TIMELINE_FEATURES = [
@@ -157,6 +159,42 @@ const CARTOON_BRANCHES = [
   { to: "/kids", label: "علّم طفلك", labelEn: "For Kids", Icon: Sparkles },
 ] as const;
 
+const REMAINING_HOME_S_CURVE = [
+  {
+    num: "01",
+    to: "/level-zero",
+    title: "المستوى صفر",
+    titleEn: "Level Zero",
+    sub: "البداية من الحروف والأصوات الأساسية خطوة بخطوة",
+    subEn: "Start from letters & core sounds step by step",
+    side: "left" as const,
+    dark: false,
+    iconType: "zero" as const,
+  },
+  {
+    num: "02",
+    to: "/kids",
+    title: "علّم طفلك",
+    titleEn: "Teach Your Child",
+    sub: "حروف، كلمات، رسم وقصص مصوّرة للأطفال",
+    subEn: "Letters, words, drawing & kids' picture stories",
+    side: "right" as const,
+    dark: true,
+    Icon: Blocks,
+  },
+  {
+    num: "03",
+    to: "/tracing",
+    title: "تدريب الكتابة",
+    titleEn: "Writing Practice",
+    sub: "تدرّب على رسم الحروف وكتابة الكلمات بيدك",
+    subEn: "Trace letters & practice writing by hand",
+    side: "left" as const,
+    dark: false,
+    Icon: PenLine,
+  },
+] as const;
+
 function AwardZeroIcon({ className }: { className?: string }) {
   return (
     <span
@@ -170,8 +208,24 @@ function AwardZeroIcon({ className }: { className?: string }) {
   );
 }
 
-function SCurveBadgeIcon({ item }: { item: (typeof S_CURVE_FEATURES)[number] }) {
-  if ("iconType" in item && item.iconType === "venn") {
+function SCurveBadgeIcon({
+  item,
+}: {
+  item: {
+    dark: boolean;
+    iconType?: "venn" | "zero";
+    Icon?: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+    SecondaryIcon?: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  };
+}) {
+  if (item.iconType === "zero") {
+    return (
+      <span className="font-display text-[24px] font-black leading-none text-[#3B2518]">
+        0
+      </span>
+    );
+  }
+  if (item.iconType === "venn") {
     return (
       <svg aria-hidden="true" viewBox="0 0 64 40" className="size-10 text-[#3B2518]">
         <circle cx="24" cy="20" r="14" fill="none" stroke="#3B2518" strokeWidth="2.4" />
@@ -180,13 +234,14 @@ function SCurveBadgeIcon({ item }: { item: (typeof S_CURVE_FEATURES)[number] }) 
       </svg>
     );
   }
-  if (!("Icon" in item)) return null;
   const Icon = item.Icon;
+  if (!Icon) return null;
+  const SecondaryIcon = item.SecondaryIcon;
   return (
     <div className="flex items-center justify-center gap-0.5 text-[#3B2518]">
       <Icon className={cn("size-7", item.dark ? "text-[#3B2518]" : "text-[#4A3222]")} strokeWidth={1.9} />
-      {"SecondaryIcon" in item && item.SecondaryIcon && (
-        <item.SecondaryIcon className="size-5 text-[#9E6E46]" strokeWidth={1.8} />
+      {SecondaryIcon && (
+        <SecondaryIcon className="size-5 text-[#9E6E46]" strokeWidth={1.8} />
       )}
     </div>
   );
@@ -197,6 +252,9 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
   nirPassClaimable,
   isEnglishLang,
   reduceMotion,
+  hideCartoons = false,
+  hideLeaderboard = false,
+  remainingOnly = false,
 }: NovaMoreFeaturesShowcaseProps) {
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
@@ -215,92 +273,62 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
     onMouseEnter: () => prefetchRoute(to),
     onTouchStart: () => prefetchRoute(to),
   });
+  const visibleBranches = remainingOnly ? [] : CARTOON_BRANCHES;
+  const visibleSCurve = remainingOnly
+    ? REMAINING_HOME_S_CURVE
+    : S_CURVE_FEATURES.filter((item) => showNirPass || item.to !== "/nir-pass");
 
   return (
     <section
       aria-label="مميزات التطبيق"
       style={{ "--stagger-idx": 9 } as React.CSSProperties}
-      className="stagger-in space-y-8 border-t border-[#9E6E46]/25 pt-6"
+      className={cn(
+        "stagger-in",
+        remainingOnly ? "space-y-4" : "space-y-8 border-t border-[#9E6E46]/25 pt-6",
+      )}
     >
       {/* =================================================================== */}
       {/* 1. CARTOON CLIPS HERO BANNER + 3 BRANCHES (Exact Attached Artwork)  */}
       {/* =================================================================== */}
+      {(!hideCartoons || visibleBranches.length > 0) && (
       <div>
-        <Link
-          to="/cartoons"
-          {...hoverPrefetch("/cartoons")}
-          aria-label={isAr ? "المقاطع الكرتونية - شاهد الآن" : "Cartoon Clips - Watch now"}
-          className="group relative block w-full overflow-hidden rounded-[22px] border border-[#4A3222]/55 bg-[#F7F1E3] shadow-[0_14px_30px_-18px_rgba(59,37,24,0.34)] transition duration-200 hover:-translate-y-0.5 hover:border-[#9E6E46] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#9E6E46]"
-        >
-          {/* Exact user-supplied artwork cropped cleanly to the main card with zero modification */}
-          <svg
-            viewBox="118 176 2064 930"
-            className="block h-auto w-full transition-transform duration-300 group-hover:scale-[1.012]"
-            role="img"
-            aria-label={
-              isAr
-                ? "المقاطع الكرتونية - تعلّم اللغة من خلال الرسوم المتحركة والقصص المصورة"
-                : "Cartoon Clips - Learn through animated stories and dialogues"
-            }
-          >
-            <image
-              href={assetUrl("/assets/aistudio/1797782260611_9653e829.jpg")}
-              x="0"
-              y="0"
-              width="2304"
-              height="1728"
-              preserveAspectRatio="none"
-            />
-          </svg>
-          {!isAr && (
-            <div
-              dir="ltr"
-              className="pointer-events-none absolute inset-y-0 right-0 flex w-[47%] flex-col items-start justify-center bg-gradient-to-l from-[#F7F1E3] via-[#F7F1E3] to-[#F7F1E3]/92 px-3.5 py-2 text-left sm:px-6"
-            >
-              <span className="rounded-full border border-[#9E6E46]/35 bg-[#EFE6D3] px-2 py-0.5 text-[8.5px] font-bold tracking-wide text-[#755B4A] sm:text-[10px]">
-                Visual Path · Cartoons
-              </span>
-              <h3 className="mt-1 font-display text-[17px] font-black leading-tight text-[#3B2518] sm:text-[24px]">
-                Cartoon Clips
-              </h3>
-              <p className="mt-1 text-[10px] font-medium leading-snug text-[#6F5544] sm:text-[12.5px]">
-                Learn through animated scenes &amp; dialogues
-              </p>
-              <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-[#4A3222] px-3 py-1 text-[10px] font-extrabold text-[#FAF6EE] shadow-xs sm:px-4 sm:py-1.5 sm:text-[12px]">
-                <span>Watch now</span>
-                <ArrowRight className="size-3" />
-              </span>
-            </div>
-          )}
-        </Link>
+        {!hideCartoons && <CartoonsHeroArtwork isAr={isAr} />}
 
-        {/* Live Branching Curved Connector down to 3 Interactive Links */}
+        {/* Live Branching Curved Connector down to Interactive Links */}
         <div className="px-1 sm:px-2">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 360 34"
-            preserveAspectRatio="none"
-            className="pointer-events-none block h-[26px] w-full sm:h-[32px]"
-          >
-            <path d="M 180 0 L 180 34" fill="none" stroke="#4A3222" strokeOpacity="0.72" strokeWidth="2" />
-            <path
-              d="M 180 2 C 180 16, 200 16, 244 16 L 280 16 C 296 16, 300 22, 300 34"
-              fill="none"
-              stroke="#4A3222"
-              strokeOpacity="0.72"
-              strokeWidth="2"
-            />
-            <path
-              d="M 180 2 C 180 16, 160 16, 116 16 L 80 16 C 64 16, 60 22, 60 34"
-              fill="none"
-              stroke="#4A3222"
-              strokeOpacity="0.72"
-              strokeWidth="2"
-            />
-          </svg>
+          {!hideCartoons && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 360 34"
+              preserveAspectRatio="none"
+              className="pointer-events-none block h-[26px] w-full sm:h-[32px]"
+            >
+              <path d="M 180 0 L 180 34" fill="none" stroke="#4A3222" strokeOpacity="0.72" strokeWidth="2" />
+              <path
+                d="M 180 2 C 180 16, 200 16, 244 16 L 280 16 C 296 16, 300 22, 300 34"
+                fill="none"
+                stroke="#4A3222"
+                strokeOpacity="0.72"
+                strokeWidth="2"
+              />
+              <path
+                d="M 180 2 C 180 16, 160 16, 116 16 L 80 16 C 64 16, 60 22, 60 34"
+                fill="none"
+                stroke="#4A3222"
+                strokeOpacity="0.72"
+                strokeWidth="2"
+              />
+            </svg>
+          )}
 
-          <div dir={isAr ? "rtl" : "ltr"} className="grid grid-cols-3 gap-2 sm:gap-3">
-            {CARTOON_BRANCHES.map(({ to, label, labelEn, Icon }) => {
+          <div
+            dir={isAr ? "rtl" : "ltr"}
+            className={cn(
+              "grid gap-2 sm:gap-3",
+              visibleBranches.length === 2 ? "grid-cols-2" : "grid-cols-3",
+            )}
+          >
+            {visibleBranches.map(({ to, label, labelEn, Icon }) => {
               const locked = isLockedPath(to);
               const reqLv = getRequiredLevelForPath(to);
               return (
@@ -345,10 +373,12 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
           </div>
         </div>
       </div>
+      )}
 
       {/* =================================================================== */}
       {/* 2. MAIN 5 CORE FEATURES VERTICAL TIMELINE (Image 2 Exact Layout)    */}
       {/* =================================================================== */}
+      {!remainingOnly && (
       <div className="relative">
         <div className="mb-3.5 flex items-end justify-between gap-2 px-0.5">
           <div>
@@ -379,7 +409,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
             className="pointer-events-none absolute -bottom-1 start-[22px] size-3.5 -translate-x-1/2 rounded-full bg-[#9E6E46] sm:start-[26px]"
           />
 
-          {TIMELINE_FEATURES.map(({ num, to, title, titleEn, sub, subEn, Icon }) => {
+          {TIMELINE_FEATURES.filter((item) => !(hideCartoons && item.to === "/cartoons")).map(({ num, to, title, titleEn, sub, subEn, Icon }) => {
             const locked = isLockedPath(to);
             const reqLv = getRequiredLevelForPath(to);
             return (
@@ -475,6 +505,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
           })}
         </div>
       </div>
+      )}
 
       {/* =================================================================== */}
       {/* 3. مزايا ومميزات إضافية — WINDING S-CURVE ROADMAP (Image 3 Exact)   */}
@@ -489,7 +520,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
         </div>
 
         <div className="space-y-4">
-          {S_CURVE_FEATURES.filter((item) => showNirPass || item.to !== "/nir-pass").map((item) => {
+          {visibleSCurve.map((item) => {
             const isLeft = item.side === "left";
             const locked = isLockedPath(item.to);
             const reqLv = getRequiredLevelForPath(item.to);
@@ -608,45 +639,51 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
       {/* =================================================================== */}
       {/* 5. LEADERBOARD PREVIEW CARD + CURVED GAUGE DIAL (Image 6 Exact)     */}
       {/* =================================================================== */}
-      <LeaderboardGaugeCard reduceMotion={reduceMotion} />
+      {!hideLeaderboard && <LeaderboardGaugeCard reduceMotion={reduceMotion} />}
 
       {/* =================================================================== */}
       {/* 6. Conversations & Continuous Growth (Image 2 Exact Layout)         */}
       {/* =================================================================== */}
-      <ConversationsGrowthShowcase />
+      {!remainingOnly && <ConversationsGrowthShowcase />}
 
       {/* =================================================================== */}
       {/* 7. Remaining Quick-Access Sections (Not Yet Custom-Designed)        */}
       {/* =================================================================== */}
-      <div className="space-y-3 pt-1">
-        <h3 className="px-1 font-display text-[14px] font-extrabold text-[#4A3222]">
-          أقسام أخرى
-        </h3>
-        <EventsProtectedQuickGrid hoverPrefetch={hoverPrefetch} />
+      {(!remainingOnly || isEnglishLang) && (
+        <div className="space-y-3 pt-1">
+          {!remainingOnly && (
+            <>
+              <h3 className="px-1 font-display text-[14px] font-extrabold text-[#4A3222]">
+                أقسام أخرى
+              </h3>
+              <EventsProtectedQuickGrid hoverPrefetch={hoverPrefetch} />
+            </>
+          )}
 
-        {isEnglishLang && (
-          <Link
-            to="/school"
-            {...hoverPrefetch("/school")}
-            className="group flex min-h-[68px] items-center justify-between gap-3 rounded-[20px] border border-[#9E6E46]/45 bg-[#F7F1E3] px-4 py-3 text-[#3B2518] transition hover:-translate-y-0.5 hover:border-[#4A3222] hover:bg-[#FAF6EE]"
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#EFE6D3] text-[#4A3222]">
-                <GraduationCap className="size-5" />
-              </span>
-              <div className="min-w-0">
-                <h4 className="truncate font-display text-[14.5px] font-extrabold">
-                  المناهج الدراسية العربية
-                </h4>
-                <p className="mt-0.5 truncate text-[11px] text-[#755B4A]">
-                  22 دولة عربية · ابتدائي، متوسط، إعدادي
-                </p>
+          {isEnglishLang && (
+            <Link
+              to="/school"
+              {...hoverPrefetch("/school")}
+              className="group flex min-h-[68px] items-center justify-between gap-3 rounded-[20px] border border-[#9E6E46]/45 bg-[#F7F1E3] px-4 py-3 text-[#3B2518] transition hover:-translate-y-0.5 hover:border-[#4A3222] hover:bg-[#FAF6EE]"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#EFE6D3] text-[#4A3222]">
+                  <GraduationCap className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <h4 className="truncate font-display text-[14.5px] font-extrabold">
+                    المناهج الدراسية العربية
+                  </h4>
+                  <p className="mt-0.5 truncate text-[11px] text-[#755B4A]">
+                    22 دولة عربية · ابتدائي، متوسط، إعدادي
+                  </p>
+                </div>
               </div>
-            </div>
-            <ArrowLeft className="size-4 shrink-0 text-[#9E6E46] transition group-hover:-translate-x-1" />
-          </Link>
-        )}
-      </div>
+              <ArrowLeft className="size-4 shrink-0 text-[#9E6E46] transition group-hover:-translate-x-1" />
+            </Link>
+          )}
+        </div>
+      )}
     </section>
   );
 });

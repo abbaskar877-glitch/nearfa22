@@ -1171,11 +1171,38 @@
         "claimedMissionIds": { "type": "array" },
         "claimedMilestoneIds": { "type": "array" },
         "earnedEventPoints": { "type": "integer" },
+        "contribution": { "type": "integer" },
+        "qualified": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "eventId", "userId", "joinedAt", "checkins",
         "claimedMissionIds", "claimedMilestoneIds", "earnedEventPoints", "updatedAt"
+      ]
+    },
+    "ChannelAd": {
+      "title": "ChannelAd",
+      "description": "Developer-managed promotional channel card displayed in the Home (above Nir Pass) and School Curriculums carousels.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "subtitle": { "type": "string", "maxLength": 180 },
+        "channelUrl": { "type": "string", "minLength": 8, "maxLength": 320, "pattern": "^https?://.+" },
+        "ctaLabel": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "coverImage": { "type": "string", "maxLength": 300000 },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "placement": { "type": "string", "enum": ["both", "home", "school"] },
+        "sortOrder": { "type": "integer" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "title", "subtitle", "channelUrl", "ctaLabel", "coverImage",
+        "status", "placement", "sortOrder", "createdBy", "createdAtMs", "updatedAtMs", "updatedAt"
       ]
     },
     "AppConfig": {
@@ -1464,7 +1491,11 @@
     },
     "/app_events/{eventId}/progress/{userId}": {
       "schema": { "$ref": "#/entities/AppEventProgress" },
-      "description": "Owner-scoped participation progress and claimed missions/milestones for an event."
+      "description": "Owner-scoped participation progress and claimed missions/milestones for an event, readable for collective progress aggregation."
+    },
+    "/channel_ads/{adId}": {
+      "schema": { "$ref": "#/entities/ChannelAd" },
+      "description": "Developer-managed promotional channel ads; publicly readable when status is 'published', and writable exclusively by verified developer admins."
     },
     "/app_config/{docId}": {
       "schema": { "$ref": "#/entities/AppConfig" },

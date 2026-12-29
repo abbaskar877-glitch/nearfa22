@@ -37,7 +37,7 @@ import {
   hasSignalAdvanced,
 } from "./syncSignals";
 
-export const DEVELOPER_CHAT_PAUSED_FOR_USERS = true;
+export const DEVELOPER_CHAT_PAUSED_FOR_USERS = false;
 export const DEVELOPER_CHAT_PAUSED_MESSAGE =
   "متوقف مؤقتاً لأن المطور ماعنده فلوس لهالشي🌚";
 

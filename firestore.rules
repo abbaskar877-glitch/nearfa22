@@ -1329,6 +1329,59 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // CHANNEL ADS (DEVELOPER-MANAGED PROMOTIONAL CAROUSEL)
+    // =========================================================================
+
+    function isValidChannelAd(data, adId) {
+      return data.keys().hasAll([
+          'id', 'title', 'subtitle', 'channelUrl', 'ctaLabel', 'coverImage',
+          'status', 'placement', 'sortOrder', 'createdBy',
+          'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'subtitle', 'channelUrl', 'ctaLabel', 'coverImage',
+          'status', 'placement', 'sortOrder', 'createdBy',
+          'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id == adId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.subtitle is string && data.subtitle.size() <= 180
+        && data.channelUrl is string
+        && data.channelUrl.size() >= 8 && data.channelUrl.size() <= 320
+        && data.channelUrl.matches('^https?://.+')
+        && data.ctaLabel is string && data.ctaLabel.size() >= 1 && data.ctaLabel.size() <= 32
+        && data.coverImage is string && data.coverImage.size() <= 300000
+        && (
+          data.coverImage == ''
+          || data.coverImage.matches('^data:image/(jpeg|png|webp);base64,.*')
+          || data.coverImage.matches('^https?://.+')
+        )
+        && data.status in ['published', 'draft']
+        && data.placement in ['both', 'home', 'school']
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0;
+    }
+
+    match /channel_ads/{adId} {
+      allow get: if isValidId(adId) && (isAdmin() || existing().status == 'published');
+      allow list: if isAdmin() || existing().status == 'published';
+      allow create: if isAdmin()
+        && isValidId(adId)
+        && isValidChannelAd(incoming(), adId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(adId)
+        && isValidChannelAd(incoming(), adId)
+        && (!('createdAt' in existing()) || ('createdAt' in incoming() && incoming().createdAt == existing().createdAt))
+        && (!('createdAtMs' in existing()) || incoming().createdAtMs == existing().createdAtMs)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(adId) && isAdmin();
+    }
+
+    // =========================================================================
     // COURSES ENTERPRISE HARDENING (SPLIT PUBLIC CATALOG vs PAID MEDIA)
     // =========================================================================
 

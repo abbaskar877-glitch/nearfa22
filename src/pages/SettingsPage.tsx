@@ -52,6 +52,7 @@ import { DevModChatSheet } from "../components/DevModChatSheet";
 import { openIosHomeScreenGuide } from "../components/IosHomeScreenGuide";
 import { StoryReportsOnlySheet } from "../components/StoryReportsOnlySheet";
 import { fetchModChatUnreadCount } from "../lib/modChat";
+import { ThemeAppearanceCard } from "../components/ThemeAppearanceCard";
 import { lazy, Suspense } from "react";
 import type { CustomizeTab } from "../components/CustomizationSheet";
 
@@ -133,7 +134,14 @@ import {
   useSubscription,
   type UserSubscription,
 } from "../lib/subscriptions";
-import { getThemeDisplayName, useIphonePreview, useOledDarkMode, useTheme } from "../lib/themes";
+import {
+  applyAppPalette,
+  getSavedPaletteState,
+  getThemeDisplayName,
+  useIphonePreview,
+  useOledDarkMode,
+  useTheme,
+} from "../lib/themes";
 import { getUiLangInfo, searchUiLanguages, UI_LANGUAGES } from "../lib/uiLanguages";
 import { isUiPackReadySync, loadUiLanguagePack } from "../lib/uiPackLoader";
 import { cn } from "../lib/utils";
@@ -181,7 +189,7 @@ export function SettingsPage() {
   );
   const [whatsNewStoryStep, setWhatsNewStoryStep] = useState<number | null>(null);
   const [theme] = useTheme();
-  const [oledDark, setOledDark] = useOledDarkMode();
+  const [oledDark] = useOledDarkMode();
   const [iphonePreview, setIphonePreview] = useIphonePreview();
   const { customization, updateFontScale, updateHeadingScale } = useCustomization();
   const [langSearch, setLangSearch] = useState("");
@@ -552,15 +560,16 @@ export function SettingsPage() {
           value="المظهر، القبعات، الهدايا"
           onClick={() => setWardrobeOpen(true)}
         />
+        <ThemeAppearanceCard />
         <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
           <div className="flex min-w-0 items-center gap-2.5">
             <IconBox>
               <Moon className={oledDark ? "text-primary" : undefined} />
             </IconBox>
             <div className="min-w-0">
-              <span className="block truncate text-[13px] font-medium">الوضع الليلي والنهاري</span>
+              <span className="block truncate text-[13px] font-medium">الوضع الليلي الأسود (OLED)</span>
               <span className="block truncate text-[10.5px] text-muted-foreground">
-                {oledDark ? "الوضع الليلي مفعّل" : "الوضع النهاري مفعّل"}
+                {oledDark ? "أسود ليلي مريح للعين مفعّل" : "خلفية فاتحة أو ملوّنة حسب اختيارك"}
               </span>
             </div>
           </div>
@@ -568,8 +577,15 @@ export function SettingsPage() {
             type="button"
             role="switch"
             aria-checked={oledDark}
-            aria-label="تبديل الوضع الليلي والنهاري"
-            onClick={() => setOledDark(!oledDark)}
+            aria-label="تبديل الوضع الليلي الأسود"
+            onClick={() => {
+              if (!oledDark) {
+                applyAppPalette("oled-black", true);
+              } else {
+                const current = getSavedPaletteState();
+                applyAppPalette(current.paletteId === "oled-black" ? "brown-cream" : current.paletteId, false);
+              }
+            }}
             className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
               oledDark ? "bg-primary" : "bg-muted-foreground/25"
             }`}

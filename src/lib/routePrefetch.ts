@@ -17,6 +17,15 @@ function makeNamedLoader<K extends string, M extends Record<K, AnyComponent>>(
 }
 
 export const ROUTE_LOADERS = {
+  "/paths": makeNamedLoader(() => import("../pages/PathsHubPage"), "PathsHubPage"),
+  "/vocab-sentences": makeNamedLoader(
+    () => import("../pages/VocabSentencesHubPage"),
+    "VocabSentencesHubPage",
+  ),
+  "/reading-listening": makeNamedLoader(
+    () => import("../pages/ReadingListeningPage"),
+    "ReadingListeningPage",
+  ),
   "/learn": makeNamedLoader(() => import("../pages/LearnPage"), "LearnPage"),
   "/learn/vocab": makeNamedLoader(() => import("../pages/LearnVocabPage"), "LearnVocabPage"),
   "/level-zero": makeNamedLoader(() => import("../pages/LevelZeroPage"), "LevelZeroPage"),
@@ -137,6 +146,9 @@ export const ROUTE_LOADERS = {
 export type PrefetchRouteKey = keyof typeof ROUTE_LOADERS;
 
 export const LazyPages = {
+  PathsHubPage: lazyWithRetry(ROUTE_LOADERS["/paths"]),
+  VocabSentencesHubPage: lazyWithRetry(ROUTE_LOADERS["/vocab-sentences"]),
+  ReadingListeningPage: lazyWithRetry(ROUTE_LOADERS["/reading-listening"]),
   LearnPage: lazyWithRetry(ROUTE_LOADERS["/learn"]),
   LearnVocabPage: lazyWithRetry(ROUTE_LOADERS["/learn/vocab"]),
   LevelZeroPage: lazyWithRetry(ROUTE_LOADERS["/level-zero"]),
@@ -253,9 +265,9 @@ export function prewarmCoreRoutes(): void {
 
   // Gently prewarm only primary tabs well after initial render so mobile boot stays snappy
   const targets: PrefetchRouteKey[] = [
-    "/learn",
-    "/stories",
-    "/words",
+    "/paths",
+    "/reading-listening",
+    "/vocab-sentences",
     "/settings",
   ];
 

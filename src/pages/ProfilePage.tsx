@@ -86,43 +86,10 @@ import { useRealStudyTrackerState } from "../lib/realStudyTracker";
 import { useReviewStore } from "../lib/reviewStore";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { useStoryLibrary } from "../lib/storyLibrary";
+import { buildUniqueUsername } from "../lib/userHandle";
 import { cn } from "../lib/utils";
 
 type ProfileTab = "overview" | "read" | "published" | "achievements";
-
-function buildUniqueUsername(userId?: string | null, displayName?: string | null): string {
-  const safeId = (userId || "").trim();
-  if (!safeId || safeId === "guest") return "@guest_nearfa";
-  const storageKey = `nearfa-handle-v1:${safeId}`;
-  try {
-    const saved = localStorage.getItem(storageKey);
-    if (saved && /^@[a-z0-9_.-]+$/i.test(saved)) return saved;
-  } catch {
-    // ignore storage errors
-  }
-  // Deterministic unique 6-char base36 hash derived strictly from userId (never exposes email)
-  let h1 = 2166136261;
-  let h2 = 5381;
-  for (let i = 0; i < safeId.length; i++) {
-    const ch = safeId.charCodeAt(i);
-    h1 ^= ch;
-    h1 = Math.imul(h1, 16777619);
-    h2 = (h2 * 33) ^ ch;
-  }
-  const suffix = `${((h1 >>> 0) % 1296).toString(36).padStart(2, "0")}${((h2 >>> 0) % 46656).toString(36).padStart(3, "0")}`.slice(0, 5);
-  const rawBase = (displayName || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "")
-    .slice(0, 8);
-  const prefix = rawBase.length >= 2 ? rawBase : "u";
-  const handle = `@${prefix}_${suffix}`;
-  try {
-    localStorage.setItem(storageKey, handle);
-  } catch {
-    // ignore storage errors
-  }
-  return handle;
-}
 
 
 

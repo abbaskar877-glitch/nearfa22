@@ -10,6 +10,7 @@ import {
   Lock,
   MessageSquareText,
   Play,
+  RefreshCw,
   Route,
   Sparkles,
   Target,
@@ -40,6 +41,8 @@ interface EventDetailViewProps {
   progress: UserEventProgress;
   summary: LearningSummary;
   collectiveStats?: CollectiveStats | null;
+  showDevVisibilityNotice?: boolean;
+  onRefreshCollective?: () => void;
   nowMs?: number;
   previewMode?: boolean;
   previewSimPct?: number;
@@ -79,6 +82,8 @@ export function EventDetailView({
   progress,
   summary,
   collectiveStats,
+  showDevVisibilityNotice = false,
+  onRefreshCollective,
   nowMs = Date.now(),
   previewMode = false,
   previewSimPct,
@@ -243,11 +248,33 @@ export function EventDetailView({
                   </p>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#4A3222]/10 px-2.5 py-0.5 text-[10px] font-extrabold text-[#4A3222] tabular-nums">
-                <Users className="size-3" />
-                <span>{participants} مشارك</span>
-              </span>
+              <div className="flex items-center gap-1.5">
+                {onRefreshCollective && !previewMode && (
+                  <button
+                    type="button"
+                    onClick={onRefreshCollective}
+                    aria-label="تحديث تقدّم المجتمع"
+                    className="grid size-7 place-items-center rounded-full border border-[#C9A27C]/45 bg-[#FFF8EB] text-[#4A3222] transition hover:border-[#4A3222] active:scale-95"
+                  >
+                    <RefreshCw className="size-3.5" />
+                  </button>
+                )}
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#4A3222]/10 px-2.5 py-0.5 text-[10px] font-extrabold text-[#4A3222] tabular-nums">
+                  <Users className="size-3" />
+                  <span>{participants} مشارك</span>
+                </span>
+              </div>
             </div>
+
+            {showDevVisibilityNotice && (event.status !== "published" || event.visibility !== "all") && (
+              <p className="rounded-xl border border-[#D49A3E]/50 bg-[#FFF4DC] px-2.5 py-1.5 text-[10.5px] font-bold text-[#6E4412]">
+                تنبيه للمطوّر: هذا الحدث مضبوط حالياً كـ
+                {event.status !== "published" ? " مسودة/موقوف" : ""}
+                {event.status !== "published" && event.visibility !== "all" ? " و" : ""}
+                {event.visibility !== "all" ? " غير ظاهر للجميع" : ""}
+                — لن يُحتسب تقدّم باقي المستخدمين حتى تنشره وتضبط الظهور على «الجميع».
+              </p>
+            )}
 
             <div>
               <div className="mb-1 flex items-center justify-between text-[11px] font-extrabold text-[#3B2518] tabular-nums">

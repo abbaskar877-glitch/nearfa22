@@ -21,6 +21,7 @@ import {
 } from "./firebase";
 import { fetchWithAdminToken, getAdminIdToken } from "./moderationAdmin";
 import { getVerifiedCallerAuthHeaders } from "./callerAuth";
+import { useSpecialFullLearningAccess } from "./userHandle";
 
 export type SubscriptionPlan = "free" | "monthly" | "yearly" | "lifetime";
 export type SubscriptionStatus = "active" | "expired" | "revoked";
@@ -240,6 +241,7 @@ export async function getMySubscription(
 
 export function useSubscription() {
   const { user } = useAuth();
+  const hasFullLearningAccess = useSpecialFullLearningAccess(user);
   const [subscription, setSubscription] = useState<UserSubscription | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -262,9 +264,22 @@ export function useSubscription() {
     return () => window.removeEventListener(SUBSCRIPTION_CHANGED_EVENT, onUpdated);
   }, [refresh]);
 
+  const effectiveSubscription: UserSubscription | null =
+    hasFullLearningAccess && user?.id && !isSubscriptionActive(subscription)
+      ? {
+          userId: user.id,
+          plan: "lifetime",
+          status: "active",
+          expiresAt: 0,
+          grantedBy: "system-unlock",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        }
+      : subscription;
+
   return {
-    subscription,
-    isPro: isSubscriptionActive(subscription),
+    subscription: effectiveSubscription,
+    isPro: hasFullLearningAccess || isSubscriptionActive(subscription),
     loading,
     refresh,
   };

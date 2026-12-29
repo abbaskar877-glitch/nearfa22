@@ -55,6 +55,7 @@ import {
   STORY_PATH_KEY_COST,
   useStoryPathState,
 } from "../lib/storyPath";
+import { useSpecialFullLearningAccess } from "../lib/userHandle";
 import { cn } from "../lib/utils";
 
 type StorySpeed = 0.5 | 0.75 | 1;
@@ -436,6 +437,7 @@ export function OxfordStoryReaderPage() {
   const [prefs] = usePrefs();
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
+  const hasFullLearningAccess = useSpecialFullLearningAccess(user);
   const stageKeys = useStageKeys();
   const {
     unlockedSet: storyUnlockedSet,
@@ -447,7 +449,7 @@ export function OxfordStoryReaderPage() {
   const lockId = getOxfordStoryLockId(levelId, groupIdx);
   const isDone = isOxfordStoryDone(levelId, groupIdx, progress);
   const isStoryUnlocked =
-    isDev || isDone || storyUnlockedSet.has(lockId) || Boolean(storyProgressById[lockId]);
+    isDev || hasFullLearningAccess || isDone || storyUnlockedSet.has(lockId) || Boolean(storyProgressById[lockId]);
 
   const query = useQuery({
     ...oxfordStoryQuery(levelId, groupIdx, prefs.active, prefs.uiLang),

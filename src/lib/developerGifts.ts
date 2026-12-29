@@ -16,6 +16,7 @@ import type { AuthUser } from "./auth";
 import { isPrimaryAdminEmail } from "./communityStories";
 import {
   auth,
+  clearFirestorePermissionBlock,
   db,
   hasFirebaseCloudAccess,
   isFirestoreBlocked,
@@ -28,6 +29,7 @@ import {
   getChannelVersion,
   hasSignalAdvanced,
 } from "./syncSignals";
+import { matchesHandleQuery } from "./userHandle";
 
 export type GiftProPlan = "none" | "monthly" | "yearly" | "lifetime";
 
@@ -290,49 +292,97 @@ export async function searchUsersForGiftAdmin(
   if (!getVerifiedDevUser()) throw new Error("يجب تسجيل الدخول بحساب المطوّر الموثّق.");
   const qNorm = queryText.trim().toLowerCase();
 
+  if (forceRefresh) {
+    cachedGiftSearchPool = null;
+    clearFirestorePermissionBlock("developer_gifts_search");
+    clearFirestorePermissionBlock("users_admin");
+  }
+
+  const filterCandidates = (all: GiftSearchCandidate[]) => {
+    if (!qNorm) return all.slice(0, 30);
+    return all
+      .filter((u) => {
+        const hay = `${u.displayName} ${u.email || ""} ${u.userId}`.toLowerCase();
+        if (hay.includes(qNorm)) return true;
+        return matchesHandleQuery(qNorm, u.userId, u.displayName, u.email);
+      })
+      .slice(0, 30);
+  };
+
   if (
     !forceRefresh &&
     cachedGiftSearchPool &&
     Date.now() - cachedGiftSearchPool.at < GIFT_SEARCH_CACHE_TTL_MS
   ) {
-    const all = cachedGiftSearchPool.items;
-    if (!qNorm) return all.slice(0, 20);
-    return all
-      .filter((u) => {
-        const hay = `${u.displayName} ${u.email || ""} ${u.userId}`.toLowerCase();
-        return hay.includes(qNorm);
-      })
-      .slice(0, 20);
+    return filterCandidates(cachedGiftSearchPool.items);
   }
 
   const byId = new Map<string, GiftSearchCandidate>();
   if (!db || isFirestoreBlocked("developer_gifts_search")) {
-    return cachedGiftSearchPool?.items.slice(0, 20) ?? [];
+    return cachedGiftSearchPool ? filterCandidates(cachedGiftSearchPool.items) : [];
   }
 
-  const [presenceRes, threadsRes, subsRes] = await Promise.allSettled([
-    getDocs(query(collection(db, "live_presence"), limit(80))),
-    getDocs(query(collection(db, "support_threads"), limit(80))),
-    getDocs(query(collection(db, "subscriptions"), limit(80))),
+  const [usersRes, presenceRes, threadsRes, subsRes] = await Promise.allSettled([
+    getDocs(query(collection(db, "users"), limit(300))),
+    getDocs(query(collection(db, "live_presence"), limit(200))),
+    getDocs(query(collection(db, "support_threads"), limit(200))),
+    getDocs(query(collection(db, "subscriptions"), limit(200))),
   ]);
-  for (const r of [presenceRes, threadsRes, subsRes]) {
+  for (const r of [usersRes, presenceRes, threadsRes, subsRes]) {
     if (r.status === "rejected") recordFirestoreError(r.reason, "developer_gifts_search");
+  }
+
+  if (usersRes.status === "fulfilled") {
+    for (const snap of usersRes.value.docs) {
+      const d = snap.data() as Record<string, unknown>;
+      const userId = String(d.userId ?? snap.id);
+      if (!userId || userId === "guest") continue;
+      const nameRaw =
+        typeof d.displayName === "string" && d.displayName
+          ? d.displayName
+          : typeof d.nameCustom === "string" && d.nameCustom
+            ? d.nameCustom
+            : "متعلّم";
+      byId.set(userId, {
+        userId,
+        displayName: nameRaw,
+        email: typeof d.email === "string" ? d.email : undefined,
+        accountType: userId.startsWith("u_") ? "quick" : "google",
+        activeLang: typeof d.activeLang === "string" ? d.activeLang : "en",
+        xp: Math.max(0, Math.floor(Number(d.xp) || 0)),
+        isPro: false,
+        lastSeenAt: Math.max(toEpochMs(d.updatedAt), toEpochMs(d.clientUpdatedAt)),
+      });
+    }
   }
 
   if (presenceRes.status === "fulfilled") {
     for (const snap of presenceRes.value.docs) {
       const d = snap.data() as Record<string, unknown>;
       const userId = snap.id;
-      byId.set(userId, {
-        userId,
-        displayName: typeof d.displayName === "string" && d.displayName ? d.displayName : "متعلّم",
-        email: typeof d.email === "string" ? d.email : undefined,
-        accountType: d.accountType === "quick" ? "quick" : "google",
-        activeLang: typeof d.learningLang === "string" ? d.learningLang : "en",
-        xp: Math.max(0, Math.floor(Number(d.xp) || 0)),
-        isPro: false,
-        lastSeenAt: Math.max(toEpochMs(d.lastSeenMs), toEpochMs(d.updatedAt)),
-      });
+      const existing = byId.get(userId);
+      const nameRaw =
+        typeof d.displayName === "string" && d.displayName ? d.displayName : "متعلّم";
+      const lastSeen = Math.max(toEpochMs(d.lastSeenMs), toEpochMs(d.updatedAt));
+      if (existing) {
+        if (existing.displayName === "متعلّم" && nameRaw !== "متعلّم") {
+          existing.displayName = nameRaw;
+        }
+        if (!existing.email && typeof d.email === "string") existing.email = d.email;
+        existing.xp = Math.max(existing.xp, Math.floor(Number(d.xp) || 0));
+        existing.lastSeenAt = Math.max(existing.lastSeenAt, lastSeen);
+      } else {
+        byId.set(userId, {
+          userId,
+          displayName: nameRaw,
+          email: typeof d.email === "string" ? d.email : undefined,
+          accountType: d.accountType === "quick" ? "quick" : "google",
+          activeLang: typeof d.learningLang === "string" ? d.learningLang : "en",
+          xp: Math.max(0, Math.floor(Number(d.xp) || 0)),
+          isPro: false,
+          lastSeenAt: lastSeen,
+        });
+      }
     }
   }
 
@@ -343,7 +393,8 @@ export async function searchUsersForGiftAdmin(
       const existing = byId.get(userId);
       if (existing) {
         if (!existing.displayName || existing.displayName === "متعلّم") {
-          existing.displayName = typeof d.userName === "string" && d.userName ? d.userName : existing.displayName;
+          existing.displayName =
+            typeof d.userName === "string" && d.userName ? d.userName : existing.displayName;
         }
         existing.lastSeenAt = Math.max(existing.lastSeenAt, toEpochMs(d.updatedAt));
       } else {
@@ -384,13 +435,7 @@ export async function searchUsersForGiftAdmin(
 
   const all = Array.from(byId.values()).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
   cachedGiftSearchPool = { at: Date.now(), items: all };
-  if (!qNorm) return all.slice(0, 20);
-  return all
-    .filter((u) => {
-      const hay = `${u.displayName} ${u.email || ""} ${u.userId}`.toLowerCase();
-      return hay.includes(qNorm);
-    })
-    .slice(0, 20);
+  return filterCandidates(all);
 }
 
 export async function listDeveloperGiftsAdmin(): Promise<DeveloperGiftRecord[]> {

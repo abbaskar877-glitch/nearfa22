@@ -3164,69 +3164,21 @@ export async function resolveStaticApiFallback(
     }
 
     if (path === '/api/listening') {
-      const data = await loadGzJson<{
-        catalog: {
-          items: Array<{ level?: number; title?: string; arabicTitle?: string; [k: string]: unknown }>;
-          totalEpisodes?: number;
-          totalClips?: number;
-          levelCounts?: number[];
-          series?: unknown[];
-        };
-      }>(nativeFetch, 'listening.gzbin');
-      const level = Number(q.get('level') ?? -1);
-      const search = (q.get('search') ?? '').trim().toLowerCase();
-      const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
-      const pageSize = Math.max(1, Number(q.get('pageSize') ?? 10) || 10);
-      let pool = data.catalog.items ?? [];
-      if (level >= 0) pool = pool.filter((e) => Number(e.level) === level);
-      if (search) {
-        pool = pool.filter(
-          (e) =>
-            String(e.title ?? '').toLowerCase().includes(search) ||
-            String(e.arabicTitle ?? '').toLowerCase().includes(search),
-        );
-      }
       return jsonResponse({
-        ...data.catalog,
-        items: pool.slice(page * pageSize, (page + 1) * pageSize),
-        total: pool.length,
-        page,
-        pageSize,
+        items: [],
+        total: 0,
+        totalEpisodes: 0,
+        totalClips: 0,
+        page: 0,
+        pageSize: 10,
+        series: [],
+        levelCounts: [0, 0, 0, 0],
       });
     }
 
     const listenDetailMatch = path.match(/^\/api\/listening\/([^/]+)$/);
     if (listenDetailMatch) {
-      const id = decodeURIComponent(listenDetailMatch[1]);
-      const lang = normalizeStaticLang(q.get('lang'));
-      const uiBase = getActiveUiLangParam(q);
-      const data = await loadGzJson<{
-        detailsById: Record<
-          string,
-          {
-            parts?: Array<{
-              lines?: Array<{ en?: string; pron?: string; [k: string]: unknown }>;
-              [k: string]: unknown;
-            }>;
-            [k: string]: unknown;
-          }
-        >;
-      }>(nativeFetch, 'listening.gzbin');
-      const found = data.detailsById[id];
-      return found
-        ? jsonResponse({
-            ...found,
-            parts: (found.parts ?? []).map((p) => ({
-              ...p,
-              lines: (p.lines ?? []).map((l) => ({
-                ...l,
-                pron: localizeClientPhonetic(String(l.pron ?? ''), String(l.en ?? ''), lang, {
-                  uiLang: uiBase,
-                }),
-              })),
-            })),
-          })
-        : jsonResponse({ error: 'المقطع غير موجود' }, 404);
+      return jsonResponse({ error: 'المقطع غير موجود' }, 404);
     }
 
     // ── Graceful empty responses for backend-only read endpoints on static hosts ──

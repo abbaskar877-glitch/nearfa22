@@ -5,6 +5,7 @@ import {
   Crown,
   Gift,
   LoaderCircle,
+  RefreshCw,
   Search,
   Send,
   Sparkles,
@@ -28,6 +29,7 @@ import {
   type GiftSearchCandidate,
 } from "../lib/developerGifts";
 import { getLangInfo } from "../lib/prefs";
+import { computeDeterministicHandle } from "../lib/userHandle";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
@@ -313,7 +315,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                     setSelectedCandidate(null);
                     setTargetInput(e.target.value);
                   }}
-                  placeholder="اكتب اسماً أو بريداً إلكترونياً أو UID..."
+                  placeholder="اكتب اسماً أو معرّفاً (@handle) أو بريداً أو UID..."
                   className="h-10 w-full rounded-xl border border-input bg-background pr-9 pl-3 text-xs outline-none focus:border-primary"
                 />
               </div>
@@ -342,9 +344,26 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
 
               {!selectedCandidate && (
                 <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-border/60 bg-muted/30 p-1.5">
-                  <div className="flex items-center justify-between px-2 py-1 text-[10px] text-muted-foreground">
+                  <div className="flex items-center justify-between gap-2 px-2 py-1 text-[10px] text-muted-foreground">
                     <span>الحسابات المطابقة</span>
-                    {searching && <LoaderCircle className="size-3 animate-spin text-primary" />}
+                    <div className="flex items-center gap-1.5">
+                      {searching && <LoaderCircle className="size-3 animate-spin text-primary" />}
+                      <button
+                        type="button"
+                        disabled={searching}
+                        onClick={() => {
+                          setSearching(true);
+                          void searchUsersForGiftAdmin(targetInput.trim(), true)
+                            .then((res) => setCandidates(res))
+                            .catch(() => setCandidates([]))
+                            .finally(() => setSearching(false));
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-primary transition hover:bg-primary/10 disabled:opacity-50"
+                      >
+                        <RefreshCw className={cn("size-2.5", searching && "animate-spin")} />
+                        <span>تحديث</span>
+                      </button>
+                    </div>
                   </div>
                   {candidates.length === 0 ? (
                     <p className="px-2 py-2 text-center text-[11px] text-muted-foreground">
@@ -371,7 +390,8 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                                   dir="ltr"
                                   className="truncate text-[10px] text-muted-foreground"
                                 >
-                                  {c.email || c.userId}
+                                  {computeDeterministicHandle(c.userId, c.displayName)}
+                                  {c.email ? ` · ${c.email}` : ""}
                                 </p>
                               </div>
                               <div className="shrink-0 text-left text-[10px] text-muted-foreground tabular-nums">

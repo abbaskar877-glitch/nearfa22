@@ -19,6 +19,7 @@ import type {
   SchoolGradeSummary,
   SchoolStage,
 } from "../../server/schoolData";
+import { ChannelAdsCarousel } from "../components/ChannelAdsCarousel";
 import { Button } from "../components/ui/button";
 import { AVAILABLE_LANGS, getLangInfo, LANGUAGES, usePrefs } from "../lib/prefs";
 import { useReviewStore } from "../lib/reviewStore";
@@ -268,6 +269,9 @@ export function SchoolHubPage() {
           </p>
         </div>
       </header>
+
+      {/* Channel Ads Carousel (Developer-managed, above School Curriculums) */}
+      <ChannelAdsCarousel placement="school" className="mt-4" />
 
       {/* Country Selector & Official Ministry Summary */}
       <section className="surface mt-4 rounded-2xl p-4 space-y-3" aria-label="اختيار الدولة العربية">

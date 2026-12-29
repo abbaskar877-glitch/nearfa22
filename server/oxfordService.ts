@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readJsonCompressedStrict } from "./compressedFs.ts";
+import { readJsonCompressed } from "./compressedFs.ts";
 import { isBritishLang, toBritishEnglishText, toBritishPronAr } from "./britishEnglish.ts";
 import { CORE_STAGE_WORD_GUIDES } from "./coreStageExamples.ts";
 import {
@@ -168,9 +168,24 @@ function normalizeOxfordLevelId(levelId?: string): string {
   return clean || "ox-a1";
 }
 
+let missingDatasetWarned = false;
+const EMPTY_OXFORD_DATASET: OxfordDataset = {
+  version: 1,
+  totalWords: 0,
+  totalUnits: 0,
+  levels: [],
+};
+
 function loadDataset(): OxfordDataset {
   if (cachedDataset) return cachedDataset;
-  const raw = readJsonCompressedStrict<OxfordDataset>(DATA_PATH);
+  const raw = readJsonCompressed<OxfordDataset>(DATA_PATH);
+  if (!raw) {
+    if (!missingDatasetWarned) {
+      missingDatasetWarned = true;
+      console.warn(`[oxford] Missing dataset: ${DATA_PATH} — serving empty fallback.`);
+    }
+    return EMPTY_OXFORD_DATASET;
+  }
   const dataset = redistributeOxfordToA1B2(raw);
   cachedDataset = dataset;
   unitIndex.clear();
@@ -524,6 +539,26 @@ export async function getOxfordLevelUnits(opts: {
   const safeLevelId = normalizeOxfordLevelId(opts.levelId);
 
   const targetLevel = data.levels.find((l) => l.levelId === safeLevelId) ?? data.levels[0];
+  if (!targetLevel) {
+    return {
+      level: {
+        levelId: safeLevelId,
+        code: safeLevelId.replace(/^ox-/, "").toUpperCase() || "A1",
+        nameAr: "",
+        tagAr: "",
+        descriptionAr: "",
+        color: "",
+        image: "",
+        wordCount: 0,
+        unitCount: 0,
+      },
+      page: 0,
+      pageSize,
+      totalUnits: 0,
+      totalPages: 1,
+      units: [],
+    };
+  }
 
   let sourcePool: OxfordUnitSummaryItem[];
 
@@ -929,6 +964,7 @@ export async function getOxfordGroupReviewDetail(
   const data = loadDataset();
   const safeLevelId = normalizeOxfordLevelId(levelId);
   const level = data.levels.find((l) => l.levelId === safeLevelId) ?? data.levels[0];
+  if (!level) return null;
   const safeGroupIdx = Math.max(1, Math.min(Math.ceil(level.units.length / 4), groupIdx));
   const startIdx = (safeGroupIdx - 1) * 4;
   const groupUnits = level.units.slice(startIdx, startIdx + 4);
@@ -992,6 +1028,7 @@ export async function getOxfordLocalizedLevelUnitsSafe(
   lang: SupportedForeignLang,
 ): Promise<OxfordUnitSummaryItem[]> {
   const levels = loadDataset().levels;
+  if (levels.length === 0) return [];
   const lvl = levels[Math.max(0, Math.min(levels.length - 1, levelIdx))];
   return ensureLocalizedLevelUnits(lvl, lang);
 }

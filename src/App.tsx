@@ -111,6 +111,9 @@ const routeScrollMemory = new Map<string, number>();
 
 const HUB_LIST_ROUTES = new Set<string>([
   "/",
+  "/paths",
+  "/reading-listening",
+  "/vocab-sentences",
   "/learn",
   "/words",
   "/sentences",
@@ -618,6 +621,9 @@ function AppShell() {
           <FeatureLockGate>
             <Routes>
             <Route path="/" element={<HomePage />} />
+            <Route path="/paths" element={<LazyPages.PathsHubPage />} />
+            <Route path="/reading-listening" element={<LazyPages.ReadingListeningPage />} />
+            <Route path="/vocab-sentences" element={<LazyPages.VocabSentencesHubPage />} />
             <Route path="/learn" element={<LazyPages.LearnPage />} />
             <Route path="/learn/vocab" element={<LazyPages.LearnVocabPage />} />
             <Route path="/level-zero" element={<LazyPages.LevelZeroPage />} />
