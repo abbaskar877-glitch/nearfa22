@@ -27,6 +27,7 @@ import {
   RealCartoonEpisodeSummary,
   saveMusicIsolationPref,
 } from "../lib/cartoons";
+import { localizeClientPhonetic } from "../lib/latinPhoneticRules";
 import {
   fetchNeuralTtsBlobUrl,
   getCurrentUiLang,
@@ -308,32 +309,95 @@ function needsAutoTranslation(sourceText: string, existingTrans: string | undefi
   return false;
 }
 
-async function fetchAutoTranslation(text: string, targetLang: string): Promise<string | null> {
-  const clean = text.trim();
-  if (!clean) return null;
+async function fetchAutoTranslationsBatch(
+  texts: string[],
+  targetLang: string,
+): Promise<Array<string | null>> {
   const tl = (targetLang || "ar").split("-")[0] || "ar";
-  const cacheKey = `${tl}::${clean}`;
   loadAutoTransCache();
-  const hit = autoTransMemoryCache.get(cacheKey);
-  if (hit) return hit;
+  const results: Array<string | null> = new Array(texts.length).fill(null);
+  const missingIdx: number[] = [];
+  const missingTexts: string[] = [];
 
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean)}`;
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const data = (await res.json()) as unknown;
-    if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
-    const translated = (data[0] as unknown[])
-      .map((part) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : ""))
-      .join("")
-      .trim();
-    if (!translated) return null;
-    autoTransMemoryCache.set(cacheKey, translated);
-    saveAutoTransCache();
-    return translated;
-  } catch {
-    return null;
+  for (let i = 0; i < texts.length; i += 1) {
+    const clean = texts[i].trim();
+    if (!clean) continue;
+    const hit = autoTransMemoryCache.get(`${tl}::${clean}`);
+    if (hit) {
+      results[i] = hit;
+    } else {
+      missingIdx.push(i);
+      missingTexts.push(clean);
+    }
   }
+  if (missingTexts.length === 0) return results;
+
+  // Primary: clients5 multi-q POST returns exact 1:1 array without rate-limiting like gtx
+  try {
+    const params = new URLSearchParams();
+    for (const t of missingTexts) params.append("q", t);
+    const res = await fetch(
+      `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: params,
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (res.ok) {
+      const data = (await res.json()) as unknown;
+      if (Array.isArray(data) && data.length === missingTexts.length) {
+        for (let j = 0; j < missingTexts.length; j += 1) {
+          const item = data[j];
+          const translated = (
+            typeof item === "string"
+              ? item
+              : Array.isArray(item) && typeof item[0] === "string"
+                ? item[0]
+                : ""
+          ).trim();
+          if (translated) {
+            results[missingIdx[j]] = translated;
+            autoTransMemoryCache.set(`${tl}::${missingTexts[j]}`, translated);
+          }
+        }
+        saveAutoTransCache();
+        return results;
+      }
+    }
+  } catch {
+    // fall through to single fallback
+  }
+
+  // Secondary fallback: newline-joined gtx request
+  try {
+    const joined = missingTexts.map((t) => t.replace(/\r?\n/g, " ")).join("\n");
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(joined)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(7000) });
+    if (res.ok) {
+      const data = (await res.json()) as unknown;
+      if (Array.isArray(data) && Array.isArray(data[0])) {
+        const full = (data[0] as unknown[])
+          .map((part) => (Array.isArray(part) && typeof part[0] === "string" ? part[0] : ""))
+          .join("");
+        const split = full.split(/\r?\n/);
+        if (split.length === missingTexts.length) {
+          for (let j = 0; j < missingTexts.length; j += 1) {
+            const translated = (split[j] ?? "").trim();
+            if (translated) {
+              results[missingIdx[j]] = translated;
+              autoTransMemoryCache.set(`${tl}::${missingTexts[j]}`, translated);
+            }
+          }
+          saveAutoTransCache();
+        }
+      }
+    }
+  } catch {
+    // ignore network failure
+  }
+  return results;
 }
 
 function InterlinearDialogueStack({
@@ -362,13 +426,16 @@ function InterlinearDialogueStack({
     loadAutoTransCache();
     let cancelled = false;
     const startIdx = Math.max(0, activeLineIndex - 1);
-    const endIdx = Math.min(lines.length, startIdx + 12);
+    const endIdx = Math.min(lines.length, startIdx + 20);
     const candidates: Array<{ key: string; src: string }> = [];
+    const seen = new Set<string>();
     for (let i = startIdx; i < endIdx; i += 1) {
       const l = lines[i];
       const src = (l.en ?? "").trim();
       if (!needsAutoTranslation(src, l.ar, uiLang)) continue;
       const cacheKey = `${uiLang}::${src}`;
+      if (seen.has(cacheKey)) continue;
+      seen.add(cacheKey);
       const cached = autoTransMemoryCache.get(cacheKey);
       if (cached) {
         if (!autoTranslations[cacheKey]) {
@@ -383,14 +450,17 @@ function InterlinearDialogueStack({
     if (candidates.length === 0) return;
     candidates.forEach((c) => inFlightKeysRef.current.add(c.key));
     void (async () => {
-      const updates: Record<string, string> = {};
-      await Promise.all(
-        candidates.slice(0, 6).map(async (c) => {
-          const t = await fetchAutoTranslation(c.src, uiLang);
-          inFlightKeysRef.current.delete(c.key);
-          if (t) updates[c.key] = t;
-        }),
+      const batch = candidates.slice(0, 20);
+      const translatedList = await fetchAutoTranslationsBatch(
+        batch.map((c) => c.src),
+        uiLang,
       );
+      const updates: Record<string, string> = {};
+      batch.forEach((c, idx) => {
+        inFlightKeysRef.current.delete(c.key);
+        const t = translatedList[idx];
+        if (t) updates[c.key] = t;
+      });
       if (!cancelled && Object.keys(updates).length > 0) {
         setAutoTranslations((prev) => ({ ...prev, ...updates }));
       }
@@ -550,18 +620,24 @@ function InterlinearDialogueStack({
               })}
             </div>
 
-            {/* Localized Phonetic Pronunciation Line */}
-            {showPronunciation && line.pron && (
-              <p
-                dir="auto"
-                className={cn(
-                  "mt-1.5 text-[11.5px] font-medium leading-relaxed text-primary",
-                  isRtlTarget ? "text-right" : "text-left",
-                )}
-              >
-                {line.pron}
-              </p>
-            )}
+            {/* Localized Phonetic Pronunciation Line (with instant client fallback) */}
+            {showPronunciation && (() => {
+              const resolvedPron =
+                (line.pron ?? "").trim() ||
+                localizeClientPhonetic("", srcText, lang, { uiLang });
+              if (!resolvedPron) return null;
+              return (
+                <p
+                  dir="auto"
+                  className={cn(
+                    "mt-1.5 text-[11.5px] font-medium leading-relaxed text-primary",
+                    isRtlTarget ? "text-right" : "text-left",
+                  )}
+                >
+                  {resolvedPron}
+                </p>
+              );
+            })()}
 
             {/* Full Natural Sentence Translation */}
             {showTranslation && resolvedTranslation && (

@@ -4582,29 +4582,20 @@ a:active {
 
 .saturn-float-wrap {
   animation: saturn-float 9s ease-in-out infinite;
-  will-change: transform;
 }
 
 .saturn-ring-sheen-el {
   animation: saturn-ring-sheen 7.5s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 .silk-ribbon-a {
   animation: silk-ribbon-drift-a 12s ease-in-out infinite;
-  will-change: transform;
   transform-origin: center;
 }
 
 .silk-ribbon-b {
   animation: silk-ribbon-drift-b 15s ease-in-out infinite;
-  will-change: transform;
   transform-origin: center;
-}
-
-.silk-shimmer-line {
-  animation: silk-shimmer-flow 10s linear infinite;
-  will-change: stroke-dashoffset;
 }
 
 .saturn-star {
@@ -4618,7 +4609,6 @@ a:active {
   .saturn-ring-sheen-el,
   .silk-ribbon-a,
   .silk-ribbon-b,
-  .silk-shimmer-line,
   .saturn-star {
     animation: none !important;
   }

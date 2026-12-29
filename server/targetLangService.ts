@@ -1992,17 +1992,62 @@ async function callClients5Batch(
   }
 }
 
+async function callClients5MultiQ(
+  texts: string[],
+  lang: SupportedForeignLang,
+): Promise<Array<TranslatedPair & { failed?: boolean }> | null> {
+  if (texts.length === 0) return [];
+  const tl = lang === "zh" ? "zh-CN" : lang;
+  try {
+    const params = new URLSearchParams();
+    for (const t of texts) {
+      params.append("q", t.replace(/\r?\n/g, " ").trim() || " ");
+    }
+    const res = await fetch(
+      `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=${tl}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: params,
+        signal: AbortSignal.timeout(7000),
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as unknown;
+    if (!Array.isArray(data) || data.length !== texts.length) return null;
+    return texts.map((orig, i) => {
+      const item = data[i];
+      const rawText = (
+        typeof item === "string"
+          ? item
+          : Array.isArray(item) && typeof item[0] === "string"
+            ? item[0]
+            : ""
+      ).trim();
+      if (!rawText) return { text: orig, pron: "", failed: true };
+      return { text: rawText, pron: formatPhonetic(lang, rawText, "") };
+    });
+  } catch {
+    return null;
+  }
+}
+
 async function callFallbackTranslateBatch(
   texts: string[],
   lang: SupportedForeignLang,
 ): Promise<Array<TranslatedPair & { failed?: boolean }>> {
-  if (getFallbackGenAi()) {
-    const gemRes = await callGeminiTranslateBatch(texts, lang);
-    if (gemRes.some((item) => !item.failed)) {
-      return gemRes;
-    }
+  const fastMulti = await callClients5MultiQ(texts, lang);
+  if (fastMulti && fastMulti.some((item) => !item.failed)) {
+    return fastMulti;
   }
-  return callClients5Batch(texts, lang);
+  const fast = await callClients5Batch(texts, lang);
+  if (fast.some((item) => !item.failed)) {
+    return fast;
+  }
+  if (getFallbackGenAi()) {
+    return callGeminiTranslateBatch(texts, lang);
+  }
+  return fast;
 }
 
 async function callGtxBatch(
@@ -2012,6 +2057,12 @@ async function callGtxBatch(
   if (texts.length === 0) return [];
   if (lang === "pcm") {
     return callFallbackTranslateBatch(texts, lang);
+  }
+
+  // Primary fast path: clients5 multi-q POST (exact 1:1 array, ~150-300ms, avoids gtx 429 & Gemini 12s stalls)
+  const fastMulti = await callClients5MultiQ(texts, lang);
+  if (fastMulti && fastMulti.some((item) => !item.failed)) {
+    return fastMulti;
   }
 
   if (Date.now() < gtxBlockedUntil) {
@@ -2291,23 +2342,17 @@ export async function translateUniqueStrings(
       Array.from({ length: Math.min(concurrency, chunks.length) }, () => worker()),
     );
 
-    // One targeted retry pass via fallback translator for any failed/untranslated items
-    if (failedOrEchoed.length > 0) {
+    // One targeted retry pass only when the primary batch actually failed (not for cognates that returned cleanly)
+    if (failedOrEchoed.length > 0 && failedOrEchoed.length <= 10) {
       const uniqueRetry = Array.from(new Set(failedOrEchoed));
-      const retryChunks: string[][] = [];
-      for (let i = 0; i < uniqueRetry.length; i += Math.min(15, chunkSize)) {
-        retryChunks.push(uniqueRetry.slice(i, i + Math.min(15, chunkSize)));
-      }
-      for (const batch of retryChunks) {
-        const retryResults = await callFallbackTranslateBatch(batch, lang);
-        for (let i = 0; i < batch.length; i++) {
-          const item = retryResults[i];
-          const src = batch[i];
-          const isSent = src.split(/\s+/).length >= 2;
-          if (item && !item.failed && !isUntranslatedEnglishText(lang, src, item.text, isSent)) {
-            const fixed = await ensurePairPhonetic(lang, { text: item.text, pron: item.pron });
-            cache.set(src, fixed);
-          }
+      const retryResults = await callClients5Batch(uniqueRetry, lang);
+      for (let i = 0; i < uniqueRetry.length; i++) {
+        const item = retryResults[i];
+        const src = uniqueRetry[i];
+        const isSent = src.split(/\s+/).length >= 2;
+        if (item && !item.failed && !isUntranslatedEnglishText(lang, src, item.text, isSent)) {
+          const fixed = await ensurePairPhonetic(lang, { text: item.text, pron: item.pron });
+          cache.set(src, fixed);
         }
       }
     }
@@ -2523,11 +2568,11 @@ export async function translateWordListBatchGtx(
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
           body: params,
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(7000),
         },
       );
       if (res.status === 429 || res.status === 503) {
-        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
         continue;
       }
       if (!res.ok) break;
@@ -3347,7 +3392,7 @@ export async function localizeSpecialtiesMeta<T extends SpecialtyMeta>(
     const translated = await translateUniqueStrings(
       missing.map((m) => m.nameEn),
       lang,
-      { chunkSize: 30, concurrency: 3 },
+      { chunkSize: 45, concurrency: 4 },
     );
     for (const m of missing) {
       map[m.id] = translated.get(m.nameEn)?.text || m.nameEn;
@@ -3374,7 +3419,7 @@ export async function localizeSpecialtyItemsList(
   const translated = await translateUniqueStrings(
     items.map((item) => item.text),
     lang,
-    { chunkSize: 24, concurrency: 2 },
+    { chunkSize: 40, concurrency: 4 },
   );
   return items.map((item) => {
     const pair = translated.get(item.text);
@@ -3410,8 +3455,8 @@ export async function localizeSpecialtyStagePayload(
     ...basePayload.sentences.map((s) => s.target),
   ];
   const translated = await translateUniqueStrings(allTexts, lang, {
-    chunkSize: 25,
-    concurrency: 3,
+    chunkSize: 40,
+    concurrency: 4,
   });
 
   const out: StagePayload = {

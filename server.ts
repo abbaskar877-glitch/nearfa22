@@ -3708,6 +3708,7 @@ async function startServer() {
     }
   });
 
+  const specialtyItemsPageCache = new Map<string, unknown>();
   app.get(["/api/specialties/items", "/api/medical/items"], async (req, res) => {
     const lang = String(req.query.lang ?? "en");
     const uiLang = getRequestUiLang(req);
@@ -3721,49 +3722,64 @@ async function startServer() {
     const page = Math.max(0, Number(req.query.page ?? 0) || 0);
     const pageSize = 24;
     res.setHeader("Vary", "X-UI-Lang");
+    res.setHeader("Cache-Control", "public, max-age=1800");
 
-    const metaList = isTargetForeignLang(lang)
-      ? await localizeSpecialtiesMeta(allSpecialties, lang)
-      : isBritishLang(lang)
-        ? britishSpecialtiesMetaCache
-        : allSpecialties;
-    const rawMeta = metaList.find((s) => s.id === specialty) ?? specialtyById.get(specialty);
+    const pageCacheKey = `${lang}:${uiLang}:${specialty}:${kind}:${category}:${level}:${page}:${search}`;
+    const cachedPage = specialtyItemsPageCache.get(pageCacheKey);
+    if (cachedPage) {
+      res.json(cachedPage);
+      return;
+    }
+
+    const baseMeta = isBritishLang(lang)
+      ? britishSpecialtiesMetaCache.find((s) => s.id === specialty) ?? specialtyById.get(specialty)
+      : specialtyById.get(specialty);
     const bucket = getSpecialtyBucket(specialty, isTargetForeignLang(lang) ? "en" : lang);
     const enBucket = getSpecialtyBucket(specialty, "en");
-    if (!rawMeta || !bucket || !enBucket) {
+    if (!baseMeta || !bucket || !enBucket) {
       res.status(404).json({ error: "التخصص غير موجود" });
       return;
     }
+
+    const rawMeta = isTargetForeignLang(lang)
+      ? (await localizeSpecialtiesMeta([baseMeta], lang))[0] ?? baseMeta
+      : baseMeta;
 
     const meta =
       uiLang !== "ar"
         ? (await localizeSpecialtiesMetaForUiLang([rawMeta], uiLang, origSpecialtyEnById))[0] ?? rawMeta
         : rawMeta;
 
-    let poolWithEn = bucket[kind].map((row, origIdx) => ({
-      row,
-      enText: String(enBucket[kind][origIdx]?.[0] ?? row[0] ?? ""),
-    }));
-    if (category >= 0 && category < rawMeta.categories.length) {
-      poolWithEn = poolWithEn.filter((entry) => entry.row[4] === category);
-    }
-    if (level >= 0 && level <= 5) {
-      poolWithEn = poolWithEn.filter((entry) => entry.row[3] === level);
-    }
-    if (search) {
-      poolWithEn = poolWithEn.filter(
-        ({ row, enText }) =>
+    const rows = bucket[kind];
+    const enRows = enBucket[kind];
+    const hasCat = category >= 0 && category < rawMeta.categories.length;
+    const hasLvl = level >= 0 && level <= 5;
+    let total = 0;
+    const startIdx = page * pageSize;
+    const endIdx = startIdx + pageSize;
+    const slice: Array<{ row: typeof rows[number]; enText: string }> = [];
+
+    for (let origIdx = 0; origIdx < rows.length; origIdx++) {
+      const row = rows[origIdx];
+      if (hasCat && row[4] !== category) continue;
+      if (hasLvl && row[3] !== level) continue;
+      const enText = String(enRows[origIdx]?.[0] ?? row[0] ?? "");
+      if (search) {
+        const hit =
           String(row[0]).toLowerCase().includes(search) ||
           String(row[2]).toLowerCase().includes(search) ||
           String(row[1]).includes(search) ||
-          enText.toLowerCase().includes(search),
-      );
+          enText.toLowerCase().includes(search);
+        if (!hit) continue;
+      }
+      if (total >= startIdx && total < endIdx) {
+        slice.push({ row, enText });
+      }
+      total++;
     }
 
-    const total = poolWithEn.length;
-    const slice = poolWithEn.slice(page * pageSize, (page + 1) * pageSize);
     let items = slice.map(({ row }, idx) => ({
-      id: page * pageSize + idx + 1,
+      id: startIdx + idx + 1,
       text: String(row[0]),
       pron: String(row[1]),
       meaning: String(row[2]),
@@ -3771,31 +3787,46 @@ async function startServer() {
       category: Number(row[4]),
     }));
 
-    if (isTargetForeignLang(lang)) {
+    if (isTargetForeignLang(lang) && items.length > 0) {
       items = await localizeSpecialtyItemsList(items, lang);
     }
-    items = await localizeSpecialtyItemsForUiLang(
-      items,
-      slice.map((s) => s.enText),
-      lang,
-      uiLang,
-    );
+    if (items.length > 0) {
+      items = await localizeSpecialtyItemsForUiLang(
+        items,
+        slice.map((s) => s.enText),
+        lang,
+        uiLang,
+      );
+    }
 
-    res.json({
+    const payload = {
       specialty: meta,
       kind,
       items,
       total,
       pageSize,
-    });
+    };
+    if (specialtyItemsPageCache.size > 600) specialtyItemsPageCache.clear();
+    specialtyItemsPageCache.set(pageCacheKey, payload);
+    res.json(payload);
   });
 
+  const specialtyStageCache = new Map<string, unknown>();
   app.get(["/api/specialties/stage", "/api/medical/stage"], async (req, res) => {
     const lang = String(req.query.lang ?? "en");
     const uiLang = getRequestUiLang(req);
     const specialty = String(req.query.specialty ?? "lab-analysis");
     const unit = Number(req.query.unit ?? 0);
     res.setHeader("Vary", "X-UI-Lang");
+    res.setHeader("Cache-Control", "public, max-age=1800");
+
+    const stageCacheKey = `${lang}:${uiLang}:${specialty}:${unit}`;
+    const cachedStage = specialtyStageCache.get(stageCacheKey);
+    if (cachedStage) {
+      res.json(cachedStage);
+      return;
+    }
+
     const meta = specialtyById.get(specialty);
     const bucket = getSpecialtyBucket(specialty, isTargetForeignLang(lang) ? "en" : lang);
     const enBucket = getSpecialtyBucket(specialty, "en");
@@ -3813,6 +3844,7 @@ async function startServer() {
     const sSlice = bucket.sentences.slice(unit * 20, (unit + 1) * 20);
     const enWSlice = enBucket.words.slice(unit * 20, (unit + 1) * 20);
     const enSSlice = enBucket.sentences.slice(unit * 20, (unit + 1) * 20);
+
     const basePayload = {
       stage: unit,
       topic: 19,
@@ -3833,7 +3865,10 @@ async function startServer() {
     const stagePayload = isTargetForeignLang(lang)
       ? await localizeSpecialtyStagePayload(specialty, unit, basePayload, lang)
       : basePayload;
-    res.json(await localizeStagePayloadForUiLang(stagePayload, lang, uiLang));
+    const finalPayload = await localizeStagePayloadForUiLang(stagePayload, lang, uiLang);
+    if (specialtyStageCache.size > 600) specialtyStageCache.clear();
+    specialtyStageCache.set(stageCacheKey, finalPayload);
+    res.json(finalPayload);
   });
 
   app.get("/api/cartoons", (req, res) => {

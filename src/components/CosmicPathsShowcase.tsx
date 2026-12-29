@@ -44,31 +44,30 @@ const SATURN_BAND_GRADIENT =
 function AnimatedSaturnBackdrop({ index }: { index: number }) {
   const gradId = `silkGold_${index}`;
   const gradIdSoft = `silkGoldSoft_${index}`;
-  const sheenId = `silkSheen_${index}`;
   const delaySec = index * -3.2;
-
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden bg-[radial-gradient(ellipse_at_72%_48%,#432612_0%,#29150A_48%,#160B05_100%)]"
+      style={{ contain: "layout paint style" }}
     >
-      {/* Subtle warm golden nebula blooms */}
+      {/* Subtle warm golden nebula blooms (pure radial gradients, zero blur filter) */}
       <div
-        className="absolute -right-8 top-1/2 size-44 -translate-y-1/2 rounded-full opacity-55 blur-2xl"
+        className="absolute -right-8 top-1/2 size-52 -translate-y-1/2 rounded-full"
         style={{
           background:
-            "radial-gradient(circle, rgba(226,172,96,0.42) 0%, rgba(164,104,46,0.16) 52%, transparent 76%)",
+            "radial-gradient(circle, rgba(226,172,96,0.28) 0%, rgba(164,104,46,0.12) 42%, transparent 72%)",
         }}
       />
       <div
-        className="absolute -left-10 -bottom-10 size-40 rounded-full opacity-35 blur-2xl"
+        className="absolute -left-10 -bottom-10 size-48 rounded-full"
         style={{
           background:
-            "radial-gradient(circle, rgba(212,158,82,0.34) 0%, transparent 72%)",
+            "radial-gradient(circle, rgba(212,158,82,0.2) 0%, rgba(164,104,46,0.06) 44%, transparent 72%)",
         }}
       />
 
-      {/* Twinkling warm champagne stardust */}
+      {/* Twinkling warm champagne stardust (pure opacity, no box-shadow blur) */}
       <span
         className="saturn-star absolute left-[10%] top-[18%] size-1 rounded-full bg-[#FFEBC2]"
         style={{ animationDelay: `${delaySec}s` }}
@@ -78,7 +77,7 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
         style={{ animationDelay: `${delaySec - 1.4}s` }}
       />
       <span
-        className="saturn-star absolute left-[42%] top-[14%] size-1.5 rounded-full bg-[#FFF5DF] shadow-[0_0_8px_#FFE4A8]"
+        className="saturn-star absolute left-[42%] top-[14%] size-1.5 rounded-full bg-[#FFF5DF]"
         style={{ animationDelay: `${delaySec - 2.6}s` }}
       />
       <span
@@ -89,12 +88,8 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
         className="saturn-star absolute right-[8%] top-[16%] size-1 rounded-full bg-[#FFF1D4]"
         style={{ animationDelay: `${delaySec - 3.1}s` }}
       />
-      <span
-        className="saturn-star absolute right-[16%] bottom-[14%] size-[3px] rounded-full bg-[#F7D79E]"
-        style={{ animationDelay: `${delaySec - 1.9}s` }}
-      />
 
-      {/* Silky Flowing Golden Ribbons (layered SVG paths with smooth drifting wave motion) */}
+      {/* Silky Flowing Golden Ribbons (pure GPU translate3d drift, zero stroke-dashoffset repaint) */}
       <svg
         viewBox="0 0 640 360"
         preserveAspectRatio="xMidYMid slice"
@@ -102,92 +97,35 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
       >
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#FFF2D6" stopOpacity="0.1" />
-            <stop offset="28%" stopColor="#F5D9A4" stopOpacity="0.46" />
-            <stop offset="56%" stopColor="#FFF5DF" stopOpacity="0.62" />
-            <stop offset="82%" stopColor="#CE974E" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="#F4D396" stopOpacity="0.08" />
+            <stop offset="0%" stopColor="#FFF2D6" stopOpacity="0.08" />
+            <stop offset="28%" stopColor="#F5D9A4" stopOpacity="0.44" />
+            <stop offset="56%" stopColor="#FFF5DF" stopOpacity="0.58" />
+            <stop offset="82%" stopColor="#CE974E" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="#F4D396" stopOpacity="0.06" />
           </linearGradient>
           <linearGradient id={gradIdSoft} x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#E4B56C" stopOpacity="0.05" />
-            <stop offset="40%" stopColor="#FBE6BC" stopOpacity="0.32" />
-            <stop offset="72%" stopColor="#C98E42" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#FFF0CF" stopOpacity="0.05" />
-          </linearGradient>
-          <linearGradient id={sheenId} x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#FFF8E8" stopOpacity="0" />
-            <stop offset="50%" stopColor="#FFF6DC" stopOpacity="0.95" />
-            <stop offset="100%" stopColor="#F6CF83" stopOpacity="0" />
+            <stop offset="0%" stopColor="#E4B56C" stopOpacity="0.04" />
+            <stop offset="40%" stopColor="#FBE6BC" stopOpacity="0.28" />
+            <stop offset="72%" stopColor="#C98E42" stopOpacity="0.24" />
+            <stop offset="100%" stopColor="#FFF0CF" stopOpacity="0.04" />
           </linearGradient>
         </defs>
 
-        {/* Sweeping silk ribbon layer A (back wave) */}
-        <g
-          className="silk-ribbon-a"
-          style={{ animationDelay: `${delaySec}s` }}
-        >
+        <g className="silk-ribbon-a" style={{ animationDelay: `${delaySec}s` }}>
           <path
             d="M -40,260 C 90,150 180,310 300,190 C 410,80 510,20 690,85"
             fill="none"
             stroke={`url(#${gradIdSoft})`}
-            strokeWidth="36"
+            strokeWidth="34"
             strokeLinecap="round"
           />
           <path
             d="M -40,260 C 90,150 180,310 300,190 C 410,80 510,20 690,85"
             fill="none"
             stroke={`url(#${gradId})`}
-            strokeWidth="12"
+            strokeWidth="10"
             strokeLinecap="round"
           />
-          <path
-            d="M -40,260 C 90,150 180,310 300,190 C 410,80 510,20 690,85"
-            fill="none"
-            stroke={`url(#${sheenId})`}
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeDasharray="110 530"
-            className="silk-shimmer-line"
-            style={{ animationDelay: `${delaySec}s` }}
-          />
-        </g>
-
-        {/* Sweeping silk ribbon layer B (upper diagonal ribbon) */}
-        <g
-          className="silk-ribbon-b"
-          style={{ animationDelay: `${delaySec - 4}s` }}
-        >
-          <path
-            d="M 140,-40 C 200,110 110,190 230,270 C 350,350 470,280 680,220"
-            fill="none"
-            stroke={`url(#${gradIdSoft})`}
-            strokeWidth="28"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 140,-40 C 200,110 110,190 230,270 C 350,350 470,280 680,220"
-            fill="none"
-            stroke={`url(#${gradId})`}
-            strokeWidth="7"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 140,-40 C 200,110 110,190 230,270 C 350,350 470,280 680,220"
-            fill="none"
-            stroke={`url(#${sheenId})`}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeDasharray="85 555"
-            className="silk-shimmer-line"
-            style={{ animationDuration: "13s", animationDelay: `${delaySec - 2.5}s` }}
-          />
-        </g>
-
-        {/* Delicate golden accent thread hugging the bottom sweep */}
-        <g
-          className="silk-ribbon-a"
-          style={{ animationDuration: "16s", animationDelay: `${delaySec - 6}s` }}
-        >
           <path
             d="M -20,318 C 120,248 250,362 390,268 C 510,188 570,290 680,245"
             fill="none"
@@ -197,15 +135,32 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
             opacity="0.72"
           />
         </g>
+
+        <g className="silk-ribbon-b" style={{ animationDelay: `${delaySec - 4}s` }}>
+          <path
+            d="M 140,-40 C 200,110 110,190 230,270 C 350,350 470,280 680,220"
+            fill="none"
+            stroke={`url(#${gradIdSoft})`}
+            strokeWidth="26"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 140,-40 C 200,110 110,190 230,270 C 350,350 470,280 680,220"
+            fill="none"
+            stroke={`url(#${gradId})`}
+            strokeWidth="6"
+            strokeLinecap="round"
+          />
+        </g>
       </svg>
 
-      {/* Living 3D Spinning Saturn Planet (positioned on the right side) */}
+      {/* Living 3D Spinning Saturn Planet (zero blur filters — silky 60fps GPU layer) */}
       <div className="saturn-float-wrap absolute right-[6%] top-1/2 -mt-[62px] flex size-[124px] items-center justify-center sm:right-[7%] sm:-mt-[70px] sm:size-[140px]">
         <div
           className="relative flex size-full items-center justify-center"
           style={{ transform: "rotate(-15deg)" }}
         >
-          {/* BACK HALF of Saturn's golden translucent rings (renders behind the planet) */}
+          {/* BACK HALF of Saturn's golden translucent rings */}
           <div
             className="pointer-events-none absolute left-1/2 top-1/2 h-[176px] w-[176px] -translate-x-1/2 -translate-y-1/2 rounded-full sm:h-[200px] sm:w-[200px]"
             style={{
@@ -220,12 +175,11 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
           <div
             className="relative z-10 size-[82px] overflow-hidden rounded-full sm:size-[94px]"
             style={{
-              boxShadow:
-                "0 0 26px rgba(240,192,118,0.34), inset -12px -8px 22px rgba(24,11,4,0.82), inset 8px 6px 16px rgba(255,244,218,0.48)",
               backgroundColor: "#C8985C",
+              transform: "translateZ(0)",
             }}
           >
-            {/* Horizontally looping equatorial cloud bands (seamless 2x width spin!) */}
+            {/* Horizontally looping equatorial cloud bands (single GPU transform, zero blur) */}
             <div
               className="saturn-bands-track absolute inset-y-0 left-0 flex w-[200%]"
               style={{
@@ -239,57 +193,49 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
                   className="relative h-full w-1/2 shrink-0"
                   style={{ backgroundImage: SATURN_BAND_GRADIENT }}
                 >
-                  {/* Swirling atmospheric storm ovals moving around the globe */}
                   <span
-                    className="absolute left-[18%] top-[28%] h-[7px] w-[26px] rounded-full bg-[#FFF2D4]/45 blur-[1.5px]"
+                    className="absolute left-[18%] top-[27%] h-[9px] w-[28px] rounded-full"
+                    style={{
+                      background:
+                        "radial-gradient(ellipse, rgba(255,242,212,0.5) 0%, transparent 72%)",
+                    }}
                   />
                   <span
-                    className="absolute left-[58%] top-[56%] h-[8px] w-[30px] rounded-full bg-[#9D6938]/38 blur-[1.5px]"
+                    className="absolute left-[58%] top-[55%] h-[10px] w-[32px] rounded-full"
+                    style={{
+                      background:
+                        "radial-gradient(ellipse, rgba(157,105,56,0.42) 0%, transparent 72%)",
+                    }}
                   />
                   <span
-                    className="absolute left-[38%] top-[74%] h-[5px] w-[20px] rounded-full bg-[#FFEBC0]/42 blur-[1px]"
+                    className="absolute left-[36%] top-[73%] h-[7px] w-[22px] rounded-full"
+                    style={{
+                      background:
+                        "radial-gradient(ellipse, rgba(255,235,192,0.46) 0%, transparent 72%)",
+                    }}
                   />
                   <span
-                    className="absolute left-[76%] top-[20%] h-[5px] w-[18px] rounded-full bg-[#A87240]/35 blur-[1px]"
-                  />
-                  <span
-                    className="absolute left-[6%] top-[62%] h-[6px] w-[22px] rounded-full bg-[#FFF0D2]/40 blur-[1.5px]"
-                  />
-                  {/* Subtle curved shading across latitudes */}
-                  <span
-                    className="absolute inset-x-0 top-[42%] h-[9%] bg-[#FFF4DC]/18 blur-[2px]"
-                  />
-                  <span
-                    className="absolute inset-x-0 top-[63%] h-[6%] bg-[#75451F]/22 blur-[2px]"
+                    className="absolute left-[74%] top-[19%] h-[7px] w-[20px] rounded-full"
+                    style={{
+                      background:
+                        "radial-gradient(ellipse, rgba(168,114,64,0.38) 0%, transparent 72%)",
+                    }}
                   />
                 </div>
               ))}
             </div>
 
-            {/* Spherical 3D lighting terminator & specular rim highlight (stays fixed relative to sun!) */}
+            {/* Spherical 3D lighting terminator & equator shadow (single gradient overlay) */}
             <div
               className="pointer-events-none absolute inset-0 rounded-full"
               style={{
                 background:
-                  "radial-gradient(circle at 28% 24%, rgba(255,248,228,0.52) 0%, rgba(255,228,176,0.12) 34%, rgba(38,18,7,0.34) 68%, rgba(16,8,3,0.88) 98%)",
-              }}
-            />
-
-            {/* Soft golden shadow cast by the ring across Saturn's equator */}
-            <div
-              className="pointer-events-none absolute inset-x-[-10%] top-[49%] h-[8px] rounded-full bg-[#1C0D05]/36 blur-[2px]"
-            />
-
-            {/* Crisp atmospheric golden rim gleam on sunlit edge */}
-            <div
-              className="pointer-events-none absolute inset-0 rounded-full"
-              style={{
-                boxShadow: "inset 2px 2px 5px rgba(255,246,220,0.65)",
+                  "linear-gradient(180deg, transparent 46%, rgba(28,13,5,0.32) 51%, transparent 56%), radial-gradient(circle at 28% 24%, rgba(255,248,228,0.55) 0%, rgba(255,228,176,0.12) 34%, rgba(38,18,7,0.36) 68%, rgba(16,8,3,0.9) 98%)",
               }}
             />
           </div>
 
-          {/* FRONT HALF of Saturn's golden translucent rings (wraps in front of the sphere!) */}
+          {/* FRONT HALF of Saturn's golden translucent rings */}
           <div
             className="pointer-events-none absolute left-1/2 top-1/2 z-20 h-[176px] w-[176px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-full sm:h-[200px] sm:w-[200px]"
             style={{
@@ -297,15 +243,13 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
               background:
                 "radial-gradient(circle, transparent 41%, rgba(210,158,86,0.22) 44%, rgba(255,232,184,0.68) 50%, rgba(168,114,54,0.32) 54%, rgba(255,244,210,0.82) 60%, rgba(130,82,36,0.16) 64%, rgba(240,192,124,0.52) 70%, transparent 75%)",
               clipPath: "inset(50% 0 0 0)",
-              filter: "drop-shadow(0 2px 6px rgba(246,204,132,0.3))",
             }}
           >
-            {/* Silky gliding sheen orbiting along the front ring */}
             <div
               className="saturn-ring-sheen-el absolute inset-0 rounded-full"
               style={{
                 background:
-                  "linear-gradient(90deg, transparent 22%, rgba(255,250,235,0.55) 50%, transparent 78%)",
+                  "linear-gradient(90deg, transparent 22%, rgba(255,250,235,0.5) 50%, transparent 78%)",
                 animationDelay: `${delaySec}s`,
               }}
             />

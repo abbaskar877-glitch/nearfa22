@@ -51,7 +51,11 @@ export function PathsHeroBanner({
       {/* Subtle warm golden glow in the corner (keeps the card light & harmonious with the app) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -left-8 -top-10 size-32 rounded-full bg-[#E8C588]/22 blur-2xl"
+        className="pointer-events-none absolute -left-8 -top-10 size-40 rounded-full"
+        style={{
+          background:
+            "radial-gradient(circle, rgba(232,197,136,0.24) 0%, transparent 72%)",
+        }}
       />
 
       {/* Compact Top Bar: User Avatar + Name (Right) · Store + Notifications (Left) */}
