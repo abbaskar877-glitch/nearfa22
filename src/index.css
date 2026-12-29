@@ -4485,10 +4485,10 @@ textarea {
     will-change: transform;
   }
 
-  .backdrop-blur-md,
-  .backdrop-blur-lg,
-  .backdrop-blur-xl,
-  .backdrop-blur-2xl {
+  :root:not([data-glass="true"]) .backdrop-blur-md,
+  :root:not([data-glass="true"]) .backdrop-blur-lg,
+  :root:not([data-glass="true"]) .backdrop-blur-xl,
+  :root:not([data-glass="true"]) .backdrop-blur-2xl {
     -webkit-backdrop-filter: blur(4px) !important;
     backdrop-filter: blur(4px) !important;
   }
@@ -4613,3 +4613,180 @@ a:active {
     animation: none !important;
   }
 }
+
+/* ============================================================================
+   OPTIONAL FROSTED GLASS MODE ("وضع الخلفيات الزجاجية" · [data-glass="true"])
+   Diffused translucent frosted panes across the entire app (never rough/opaque,
+   never raw transparent) with ambient multi-tone backdrop visible underneath.
+   ============================================================================ */
+:root[data-glass="true"] {
+  --glass-surface-bg: linear-gradient(
+    148deg,
+    rgba(255, 252, 246, 0.64) 0%,
+    rgba(247, 240, 228, 0.48) 100%
+  );
+  --glass-card-solid: rgba(255, 251, 244, 0.56);
+  --glass-header-bg: rgba(250, 245, 236, 0.66);
+  --glass-nav-bg: rgba(252, 247, 238, 0.68);
+  --glass-track-bg: rgba(255, 251, 244, 0.42);
+  --glass-node-bg: rgba(255, 251, 245, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.62);
+  --glass-border-subtle: rgba(158, 110, 70, 0.24);
+  --glass-specular: rgba(255, 255, 255, 0.78);
+  --glass-shadow: 0 12px 32px -18px rgba(45, 28, 16, 0.22);
+  --glass-blur: blur(15px) saturate(160%);
+}
+
+:root[data-glass="true"][data-color-mode="dark"] {
+  --glass-surface-bg: linear-gradient(
+    148deg,
+    rgba(32, 40, 58, 0.62) 0%,
+    rgba(19, 24, 36, 0.48) 100%
+  );
+  --glass-card-solid: rgba(26, 33, 48, 0.56);
+  --glass-header-bg: rgba(18, 23, 35, 0.64);
+  --glass-nav-bg: rgba(20, 26, 39, 0.68);
+  --glass-track-bg: rgba(24, 31, 46, 0.42);
+  --glass-node-bg: rgba(34, 43, 62, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-border-subtle: rgba(255, 255, 255, 0.12);
+  --glass-specular: rgba(255, 255, 255, 0.18);
+  --glass-shadow: 0 14px 36px -18px rgba(0, 0, 0, 0.58);
+  --glass-blur: blur(16px) saturate(155%);
+}
+
+:root[data-glass="true"] body {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Fixed GPU ambient gradient backdrop so glass surfaces visibly diffuse what's behind them */
+:root[data-glass="true"] #root {
+  position: relative;
+  z-index: 1;
+}
+
+:root[data-glass="true"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: #f4ecdf;
+  background-image:
+    radial-gradient(62% 48% at 14% 12%, rgba(226, 152, 88, 0.30), transparent 72%),
+    radial-gradient(56% 46% at 86% 24%, rgba(76, 168, 148, 0.22), transparent 74%),
+    radial-gradient(60% 48% at 24% 78%, rgba(204, 118, 102, 0.18), transparent 74%),
+    radial-gradient(54% 46% at 84% 86%, rgba(168, 134, 212, 0.16), transparent 72%);
+}
+
+:root[data-glass="true"][data-color-mode="dark"] body::before {
+  background-color: #0b0f18;
+  background-image:
+    radial-gradient(62% 48% at 16% 14%, rgba(72, 116, 228, 0.26), transparent 72%),
+    radial-gradient(56% 46% at 84% 26%, rgba(36, 178, 156, 0.20), transparent 74%),
+    radial-gradient(60% 48% at 26% 78%, rgba(214, 132, 64, 0.16), transparent 74%),
+    radial-gradient(54% 46% at 82% 86%, rgba(138, 96, 214, 0.18), transparent 72%);
+}
+
+:root[data-glass="true"][data-has-wallpaper="true"] body::before {
+  display: none;
+}
+
+/* Primary glass cards, surfaces & hero panels */
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) .surface,
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) [data-slot="card"],
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) .hero-card,
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) .path-hero {
+  background: var(--glass-surface-bg) !important;
+  background-color: var(--glass-card-solid) !important;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow) !important;
+}
+
+:root[data-glass="true"][data-palette-mode="filled-on-cream"] .surface,
+:root[data-glass="true"][data-palette-mode="filled-on-cream"] [data-slot="card"],
+:root[data-glass="true"][data-palette-mode="filled-on-cream"] .hero-card,
+:root[data-glass="true"][data-palette-mode="filled-on-cream"] .path-hero {
+  background: color-mix(in srgb, var(--palette-fill) 62%, transparent) !important;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--glass-shadow) !important;
+}
+
+/* Translucent frosted cards & controls using bg-card */
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(.bg-card, .bg-card\/70, .bg-card\/95, .bg-card\/98):not(.surface) {
+  background-color: var(--glass-card-solid) !important;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-border) !important;
+}
+
+/* Learning Paths: winding canvas, unit containers & path nodes let underlying layers glow through */
+:root[data-glass="true"] .grid-dots {
+  background-color: var(--glass-track-bg) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(145%);
+  backdrop-filter: blur(10px) saturate(145%);
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), 0 10px 26px -18px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-glass="true"] .node-idle,
+:root[data-glass="true"] .node-locked {
+  background-color: var(--glass-node-bg) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: blur(10px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--glass-specular);
+}
+
+/* Sticky Headers & Top Bars across paths, vocab, stories, videos */
+:root[data-glass="true"] :is(.path-sticky-header, header.sticky, .sticky.top-0) {
+  background-color: var(--glass-header-bg) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  border-bottom-color: var(--glass-border) !important;
+  box-shadow: 0 6px 20px -14px rgba(0, 0, 0, 0.18);
+}
+
+/* Floating Frosted Bottom Navigation Dock */
+:root[data-glass="true"] nav[aria-label="التنقل الرئيسي"] {
+  background: var(--glass-nav-bg) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  border-top-color: var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), 0 -10px 28px -16px rgba(0, 0, 0, 0.24) !important;
+}
+
+:root[data-glass="true"]:not([data-color-mode="dark"]):not([data-palette-mode="filled-on-cream"]) nav[aria-label="التنقل الرئيسي"]:not(.navbar) {
+  color: #3b2518 !important;
+}
+
+:root[data-glass="true"]:not([data-color-mode="dark"]):not([data-palette-mode="filled-on-cream"]) nav[aria-label="التنقل الرئيسي"]:not(.navbar) a:not([aria-current="page"]) {
+  color: #6b5241 !important;
+}
+
+/* Frosted Modals, Drawers & Inputs */
+:root[data-glass="true"] [role="dialog"] {
+  background: var(--glass-surface-bg) !important;
+  background-color: var(--glass-card-solid) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
+  backdrop-filter: blur(18px) saturate(165%) !important;
+  border-color: var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), 0 22px 52px -18px rgba(0, 0, 0, 0.36) !important;
+}
+
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea) {
+  background-color: rgba(255, 255, 255, 0.45) !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-color: var(--glass-border-subtle) !important;
+}
+
+:root[data-glass="true"][data-color-mode="dark"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea) {
+  background-color: rgba(24, 32, 48, 0.5) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+

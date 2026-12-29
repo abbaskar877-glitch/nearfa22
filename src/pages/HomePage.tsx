@@ -67,7 +67,6 @@ import { Icon3D, TileIcon3D } from "../components/Icon3D";
 import { AppDirectoryDrawer } from "../components/AppDirectoryDrawer";
 import { BroadcastNoticeBanner } from "../components/BroadcastNoticeBanner";
 import { ChannelAdsCarousel } from "../components/ChannelAdsCarousel";
-import { FatimaChannelBanner } from "../components/FatimaChannelBanner";
 import { EventsHomeCard } from "../components/EventsHomeCard";
 import { TopLeaderboardHomeCard } from "../components/TopLeaderboardHomeCard";
 import { NotificationsBell } from "../components/NotificationsBell";
@@ -1628,13 +1627,12 @@ export function HomePage() {
           )}
         </section>
 
-        {/* 3. Developer Broadcast & Permanent Fatima Channel Banner (600 subscribers goal) */}
+        {/* 3. Developer Broadcast Banner */}
         <div
           style={{ "--stagger-idx": 2 } as React.CSSProperties}
           className="stagger-in mb-4"
         >
           <BroadcastNoticeBanner />
-          <FatimaChannelBanner />
         </div>
 
         {/* 4. Daily Study Plan Progress Bar */}

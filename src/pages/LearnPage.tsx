@@ -146,7 +146,7 @@ export function LearnPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-md overflow-x-clip pb-28 md:max-w-3xl">
-      <div className="sticky top-0 z-30 border-b border-border bg-background/92 px-3 py-2.5 backdrop-blur-xl sm:px-4 md:px-6">
+      <div className="path-sticky-header sticky top-0 z-30 border-b border-border bg-background/95 px-3 py-2.5 sm:px-4 md:px-6">
         <header className="flex items-center justify-between gap-1 sm:gap-2">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <Button
@@ -720,8 +720,11 @@ function UnitSection({
   const storyPt = coords[unit.length];
 
   return (
-    <section className="mt-8" aria-label={`الوحدة ${uIdx + 1}`}>
-      <div className="flex items-center gap-3 rounded-2xl border border-border bg-card/70 px-4 py-3">
+    <section
+      className="mt-8 [content-visibility:auto] [contain-intrinsic-size:520px]"
+      aria-label={`الوحدة ${uIdx + 1}`}
+    >
+      <div className="surface flex items-center gap-3 rounded-2xl border border-border bg-card/70 px-4 py-3">
         <span
           className={cn(
             "grid size-9 shrink-0 place-items-center rounded-xl font-display text-sm font-bold",

@@ -946,6 +946,113 @@ function adaptNeutralLatinToUiClient(rawLat: string, uiBase: string): string {
   }
 }
 
+const HIRAGANA_DIGRAPHS: Record<string, string> = {
+  きゃ: "kya", きゅ: "kyu", きょ: "kyo",
+  ぎゃ: "gya", ぎゅ: "gyu", ぎょ: "gyo",
+  しゃ: "sha", しゅ: "shu", しょ: "sho", じぇ: "je",
+  じゃ: "ja", じゅ: "ju", じょ: "jo",
+  ちゃ: "cha", ちゅ: "chu", ちょ: "cho", ちぇ: "che",
+  ぢゃ: "ja", ぢゅ: "ju", ぢょ: "jo",
+  にゃ: "nya", にゅ: "nyu", にょ: "nyo",
+  ひゃ: "hya", ひゅ: "hyu", ひょ: "hyo",
+  びゃ: "bya", びゅ: "byu", びょ: "byo",
+  ぴゃ: "pya", ぴゅ: "pyu", ぴょ: "pyo",
+  みゃ: "mya", みゅ: "myu", みょ: "myo",
+  りゃ: "rya", りゅ: "ryu", りょ: "ryo",
+  ふぁ: "fa", ふぃ: "fi", ふぇ: "fe", ふぉ: "fo",
+  しぇ: "she", てぃ: "ti", でぃ: "di", どぅ: "du",
+  うぃ: "wi", うぇ: "we", うぉ: "wo", ゔぁ: "va", ゔぃ: "vi", ゔぇ: "ve", ゔぉ: "vo",
+};
+
+const HIRAGANA_SINGLE: Record<string, string> = {
+  あ: "a", い: "i", う: "u", え: "e", お: "o",
+  か: "ka", き: "ki", く: "ku", け: "ke", こ: "ko",
+  が: "ga", ぎ: "gi", ぐ: "gu", げ: "ge", ご: "go",
+  さ: "sa", し: "shi", す: "su", せ: "se", そ: "so",
+  ざ: "za", じ: "ji", ず: "zu", ぜ: "ze", ぞ: "zo",
+  た: "ta", ち: "chi", つ: "tsu", て: "te", と: "to",
+  だ: "da", ぢ: "ji", づ: "zu", で: "de", ど: "do",
+  な: "na", に: "ni", ぬ: "nu", ね: "ne", の: "no",
+  は: "ha", ひ: "hi", ふ: "fu", へ: "he", ほ: "ho",
+  ば: "ba", び: "bi", ぶ: "bu", べ: "be", ぼ: "bo",
+  ぱ: "pa", ぴ: "pi", ぷ: "pu", ぺ: "pe", ぽ: "po",
+  ま: "ma", み: "mi", む: "mu", め: "me", も: "mo",
+  や: "ya", ゆ: "yu", よ: "yo",
+  ら: "ra", り: "ri", る: "ru", れ: "re", ろ: "ro",
+  わ: "wa", ゐ: "wi", ゑ: "we", を: "o", ん: "n",
+  ぁ: "a", ぃ: "i", ぅ: "u", ぇ: "e", ぉ: "o",
+  ゃ: "ya", ゅ: "yu", ょ: "yo", ゔ: "vu",
+  "ー": "-",
+};
+
+function katakanaToHiraganaChar(ch: string): string {
+  const code = ch.charCodeAt(0);
+  if (code >= 0x30a1 && code <= 0x30f6) {
+    return String.fromCharCode(code - 0x60);
+  }
+  return ch;
+}
+
+export function kanaToRomajiClient(input: string): string {
+  const normalized = Array.from(input || "")
+    .map((ch) => {
+      if (ch === "。") return ". ";
+      if (ch === "、") return ", ";
+      if (ch === "？") return "?";
+      if (ch === "！") return "!";
+      if (ch === "・" || ch === "　") return " ";
+      if (ch === "「" || ch === "」" || ch === "『" || ch === "』") return "";
+      return katakanaToHiraganaChar(ch);
+    })
+    .join("");
+
+  let out = "";
+  const chars = Array.from(normalized);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (ch === "っ") {
+      const pair = i + 2 < chars.length ? chars[i + 1] + chars[i + 2] : "";
+      const nextRom = HIRAGANA_DIGRAPHS[pair] || HIRAGANA_SINGLE[chars[i + 1] || ""] || "";
+      if (nextRom && /^[a-z]/.test(nextRom)) {
+        out += nextRom.startsWith("ch") ? "t" : nextRom[0];
+      }
+      continue;
+    }
+    if (ch === "ー") {
+      const lastVowel = out.match(/[aeiou]$/);
+      if (lastVowel) {
+        out += lastVowel[0] === "o" ? "u" : lastVowel[0];
+      }
+      continue;
+    }
+    const pair = i + 1 < chars.length ? ch + chars[i + 1] : "";
+    if (pair && HIRAGANA_DIGRAPHS[pair]) {
+      out += HIRAGANA_DIGRAPHS[pair];
+      i++;
+      continue;
+    }
+    if (HIRAGANA_SINGLE[ch]) {
+      if (ch === "ん") {
+        const nextPair = i + 2 < chars.length ? chars[i + 1] + chars[i + 2] : "";
+        const nextRom = HIRAGANA_DIGRAPHS[nextPair] || HIRAGANA_SINGLE[chars[i + 1] || ""] || "";
+        out += /^[aeiouy]/.test(nextRom) ? "n'" : "n";
+      } else {
+        out += HIRAGANA_SINGLE[ch];
+      }
+      continue;
+    }
+    out += ch;
+  }
+
+  return out
+    .replace(/\s+([,.?!])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const CJK_OR_NON_LATIN_SCRIPT_RE =
+  /[\u3040-\u30ff\u4e00-\u9fff\u3400-\u4dbf\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f\u0900-\u097f]/;
+
 export function localizeClientPhonetic(
   rawPhonetic: string,
   targetText: string,
@@ -1004,32 +1111,50 @@ export function localizeClientPhonetic(
     return adaptNeutralLatinToUiClient(lat, uiBase);
   };
 
-  if (lBase === "zh" && cleanTarget) {
+  if (
+    alwaysLatin &&
+    cleanRaw &&
+    !ARABIC_CHAR_RE.test(cleanRaw) &&
+    !CJK_OR_NON_LATIN_SCRIPT_RE.test(cleanRaw) &&
+    /[A-Za-z]/.test(cleanRaw)
+  ) {
+    return applyUiScript(cleanRaw);
+  }
+
+  if ((lBase === "zh" || lBase === "yue") && cleanTarget) {
     if (opts?.zhPinyin && /[\u4e00-\u9fff]/.test(cleanTarget)) {
       const py = opts.zhPinyin(cleanTarget).replace(/\s+/g, " ").trim();
-      if (py && !ARABIC_CHAR_RE.test(py)) return applyUiScript(py);
+      if (py && !ARABIC_CHAR_RE.test(py) && !/[\u4e00-\u9fff]/.test(py)) {
+        return applyUiScript(py);
+      }
     }
   }
   if (lBase === "ja" && cleanTarget) {
     if (opts?.jaRomaji) {
       const rm = opts.jaRomaji(cleanTarget).replace(/\s+/g, " ").trim();
-      if (rm && !ARABIC_CHAR_RE.test(rm) && !/[\u3040-\u30ff]/.test(rm)) {
+      if (rm && !ARABIC_CHAR_RE.test(rm) && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(rm)) {
         return applyUiScript(rm);
+      }
+    }
+    if (!/[\u4e00-\u9fff\u3400-\u4dbf]/.test(cleanTarget)) {
+      const kanaRm = kanaToRomajiClient(cleanTarget);
+      if (kanaRm && /[A-Za-z]/.test(kanaRm) && !CJK_OR_NON_LATIN_SCRIPT_RE.test(kanaRm)) {
+        return applyUiScript(kanaRm);
       }
     }
   }
   if (lBase === "ko" && cleanTarget) {
     if (uiBase === "ko") return cleanTarget;
     const rm = hangulToRomajiClient(cleanTarget);
-    if (rm && !ARABIC_CHAR_RE.test(rm)) return applyUiScript(rm);
+    if (rm && !ARABIC_CHAR_RE.test(rm) && !/[\uac00-\ud7af]/.test(rm)) return applyUiScript(rm);
   }
 
   const tail = extractPureLatinTail(cleanRaw);
-  if (tail && !ARABIC_CHAR_RE.test(tail)) {
+  if (tail && !ARABIC_CHAR_RE.test(tail) && !CJK_OR_NON_LATIN_SCRIPT_RE.test(tail)) {
     return applyUiScript(tail);
   }
 
-  if (cleanRaw && !ARABIC_CHAR_RE.test(cleanRaw)) {
+  if (cleanRaw && !ARABIC_CHAR_RE.test(cleanRaw) && !CJK_OR_NON_LATIN_SCRIPT_RE.test(cleanRaw)) {
     return applyUiScript(cleanRaw);
   }
 
@@ -1037,13 +1162,25 @@ export function localizeClientPhonetic(
     const enPhon = englishToReadableLatinClient(cleanTarget);
     if (enPhon) return applyUiScript(enPhon);
   }
-  if (cleanTarget) {
+  if (cleanTarget && !CJK_OR_NON_LATIN_SCRIPT_RE.test(cleanTarget)) {
     const eu = europeanTargetToLatinPhonetic(lBase, cleanTarget);
     if (eu && !ARABIC_CHAR_RE.test(eu)) return applyUiScript(eu);
   }
 
   const stripped = stripArabicCharsClean(cleanRaw);
-  if (stripped && !ARABIC_CHAR_RE.test(stripped)) return applyUiScript(stripped);
-  return cleanTarget && !ARABIC_CHAR_RE.test(cleanTarget) ? cleanTarget : "";
+  if (
+    stripped &&
+    !ARABIC_CHAR_RE.test(stripped) &&
+    !CJK_OR_NON_LATIN_SCRIPT_RE.test(stripped)
+  ) {
+    return applyUiScript(stripped);
+  }
+  if (alwaysLatin) return "";
+  return cleanTarget &&
+    !ARABIC_CHAR_RE.test(cleanTarget) &&
+    !CJK_OR_NON_LATIN_SCRIPT_RE.test(cleanTarget)
+    ? cleanTarget
+    : "";
 }
+
 

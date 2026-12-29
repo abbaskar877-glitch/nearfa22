@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { isBritishLang, toBritishEnglishText } from "./britishEnglish.ts";
+import { readJsonCompressed } from "./compressedFs.ts";
+import { ORIGINAL_STORIES_EXPANSION } from "./originalStoriesExpansion.ts";
 import { resolvePhoneticForUiLang } from "./phoneticByUiEngine.ts";
 import {
   computePhoneticForText,
@@ -23,7 +25,7 @@ const PATH_STORIES_CACHE_DIR = path.join(__dirname, "..", "data", "path-stories"
 export const TOTAL_PATH_UNITS = 156; // 6 CEFR levels * 26 units
 export const UNITS_PER_LEVEL = 26;
 export const CEFR_CODES = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
-export const PATH_STORY_WORD_TARGETS = [100, 250, 450, 650, 850, 1000] as const;
+export const PATH_STORY_WORD_TARGETS = [100, 250, 450, 700, 1550, 1750] as const;
 
 const COVER_PRESET_IDS = [
   "emerald",
@@ -509,17 +511,17 @@ const LEVEL_PROMPTS: Record<
   },
   4: {
     cefr: "C1",
-    targetWords: 850,
-    sentenceGuide: "44 to 54 nuanced sentences. Total MUST be close to 810-890 words.",
+    targetWords: 1650,
+    sentenceGuide: "12 to 15 deeply interconnected literary paragraphs (125-155 words each). Total MUST be AT LEAST 1,550 words.",
     styleGuide:
-      "Advanced, literary-quality short fiction with sophisticated transitions, subtle humor or emotion, precise vocabulary, and rich scene-setting.",
+      "Challenging, literary-quality C1 fiction with ONE cohesive plot, sophisticated vocabulary, complex syntax, inversion, subtle irony, and psychological realism.",
   },
   5: {
     cefr: "C2",
-    targetWords: 1000,
-    sentenceGuide: "50 to 62 crafted sentences. Total MUST be close to 960-1080 words.",
+    targetWords: 1850,
+    sentenceGuide: "13 to 16 dense mastery-level paragraphs (130-160 words each). Total MUST be AT LEAST 1,650 words.",
     styleGuide:
-      "Mastery-level short story with native literary cadence, subtle reflection, evocative imagery, natural dialogue, and seamless integration of the unit's advanced vocabulary.",
+      "Mastery-level C2 literary fiction with ONE seamless plot, rare high-register lexicon, nuanced cadence, evocative imagery, and intellectual depth.",
   },
 };
 
@@ -607,7 +609,7 @@ async function generateStoryWithGemini(
 
   try {
     const geminiCall = ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+      model: "gemini-3.5-flash-lite",
       contents: prompt,
       config: {
         systemInstruction:
@@ -696,6 +698,40 @@ const UNIT_STORY_ARCS: Array<Array<{ en: string; ar: string }>> = [
   ],
 ];
 
+const PREBUILT_PATH_STORIES_FILE = path.join(
+  __dirname,
+  "..",
+  "curriculum-data",
+  "path-stories-en.json",
+);
+
+interface PrebuiltPathStoryEntry {
+  unitId: number;
+  level: number;
+  title: string;
+  arabicTitle: string;
+  synopsisArabic: string;
+  lines: string[];
+  arabicLines: string[];
+  wordCount: number;
+}
+
+let cachedPrebuiltPathStories: Record<string, PrebuiltPathStoryEntry> | null = null;
+function getPrebuiltPathStories(): Record<string, PrebuiltPathStoryEntry> {
+  if (!cachedPrebuiltPathStories) {
+    cachedPrebuiltPathStories =
+      readJsonCompressed<Record<string, PrebuiltPathStoryEntry>>(PREBUILT_PATH_STORIES_FILE) ?? {};
+  }
+  return cachedPrebuiltPathStories;
+}
+
+function getCohesiveStoriesByLevel(level: number) {
+  const safeLevel = Math.max(0, Math.min(5, level));
+  return ORIGINAL_STORIES_EXPANSION.stories
+    .filter((s) => s.level === safeLevel && s.version.lines.length >= 3)
+    .sort((a, b) => b.version.wordCount - a.version.wordCount || a.id.localeCompare(b.id));
+}
+
 async function buildDeterministicUnitStory(
   unitData: LocalizedUnitData,
 ): Promise<{
@@ -706,119 +742,46 @@ async function buildDeterministicUnitStory(
   arabicLines: string[];
 }> {
   const level = unitData.level;
-  const targetWords = PATH_STORY_WORD_TARGETS[level] ?? 100;
-  const uniqueWords = deduplicateWords(unitData.words);
-  const spotlight = pickSpotlightWords(uniqueWords, 8);
 
-  // Deduplicate sentences across the 5 stages by normalized text
-  const wordSet = new Set(uniqueWords.map((w) => w.target.toLowerCase()));
-  const seenNorm = new Set<string>();
-  const scoredSents: Array<{ sent: StageSentenceItem; hits: number; wc: number }> = [];
-
-  for (const s of unitData.sentences) {
-    if (!s.target || !s.gloss) continue;
-    const norm = s.target
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, "");
-    if (!norm || seenNorm.has(norm)) continue;
-    seenNorm.add(norm);
-    const tokens = s.target.toLowerCase().split(/\s+/);
-    let hits = 0;
-    for (const tok of tokens) {
-      const clean = tok.replace(/[^\p{L}\p{N}]/gu, "");
-      if (clean && wordSet.has(clean)) hits++;
-    }
-    scoredSents.push({ sent: s, hits, wc: tokens.length });
+  // 1) Prefer permanent unit-specific Gemini cohesive story from curriculum-data/
+  const prebuilt = getPrebuiltPathStories()[String(unitData.unitId)];
+  if (
+    prebuilt &&
+    Array.isArray(prebuilt.lines) &&
+    prebuilt.lines.length >= 4 &&
+    prebuilt.arabicLines.length === prebuilt.lines.length
+  ) {
+    return {
+      title: prebuilt.title,
+      arabicTitle: prebuilt.arabicTitle,
+      synopsisArabic:
+        prebuilt.synopsisArabic ||
+        `قصة متماسكة مبنية على كلمات الوحدة ${unitData.unitNumber} (المراحل ${unitData.stageStart}–${unitData.stageEnd}).`,
+      lines: prebuilt.lines,
+      arabicLines: prebuilt.arabicLines,
+    };
   }
 
-  // Pace sentence length by CEFR level: A1 short & clear (~5-7 words), A2 (~7-9), B1+ progressively richer
-  const idealWc = level === 0 ? 5 : level === 1 ? 8 : 9 + level * 2;
-  scoredSents.sort((a, b) => {
-    const da = Math.abs(a.wc - idealWc);
-    const db = Math.abs(b.wc - idealWc);
-    if (level <= 1) {
-      return da - db || b.hits - a.hits;
-    }
-    return b.hits - a.hits || da - db || a.sent.id - b.sent.id;
-  });
+  // 2) Select a genuine, single-plot cohesive story from ORIGINAL_STORIES_EXPANSION
+  //    matching this unit's CEFR level. NEVER concatenate unrelated random sentences!
+  const pool = getCohesiveStoriesByLevel(level);
+  const picked =
+    pool.length > 0
+      ? pool[unitData.unitInLevel % pool.length]
+      : ORIGINAL_STORIES_EXPANSION.stories[unitData.unitId % ORIGINAL_STORIES_EXPANSION.stories.length];
 
-  const tpl = STORY_TEMPLATES_AR[(unitData.unitId * 7 + level * 3) % STORY_TEMPLATES_AR.length];
-  const w1Target = spotlight[0]?.target || `Unit ${unitData.unitNumber}`;
-  const w2Target = spotlight[1]?.target || spotlight[0]?.target || "Words";
-  const w1Ar = spotlight[0]?.gloss || `الوحدة ${unitData.unitNumber}`;
-  const w2Ar = spotlight[1]?.gloss || w1Ar;
-  const baseEnTitle = tpl.titleEnFn(w1Target, w2Target, unitData.unitNumber);
-
-  const arcBeats = UNIT_STORY_ARCS[unitData.unitId % UNIT_STORY_ARCS.length];
-
-  // Translate framing beats + title cleanly in one fast batch when learning a non-English language
-  const frameTexts = [...arcBeats.map((b) => b.en), baseEnTitle];
-  const translatedFrames = isTargetForeignLang(unitData.lang)
-    ? await translateUniqueStrings(frameTexts, unitData.lang as SupportedForeignLang, {
-        chunkSize: 10,
-        concurrency: 2,
-      })
-    : null;
-
-  const lines: string[] = [];
-  const arabicLines: string[] = [];
-
-  const getFrame = (idx: number) => {
-    const base = arcBeats[idx % arcBeats.length];
-    const t = translatedFrames?.get(base.en)?.text || base.en;
-    return { target: t, arabic: base.ar };
-  };
-
-  // Opening beat
-  const open = getFrame(0);
-  lines.push(open.target);
-  arabicLines.push(open.arabic);
-
-  let beatCursor = 1;
-  let sentIdx = 0;
-  let addedSents = 0;
-
-  while (countStoryWords(lines, unitData.lang) < targetWords - 12 && sentIdx < scoredSents.length) {
-    const item = scoredSents[sentIdx++].sent;
-    const wc = item.target.trim().split(/\s+/).length;
-    if (level === 0 && wc > 12 && scoredSents.length > 8) {
-      continue;
-    }
-    lines.push(item.target.trim());
-    arabicLines.push(item.gloss.trim());
-    addedSents++;
-
-    if (addedSents % 5 === 0 && beatCursor < arcBeats.length - 1) {
-      const beat = getFrame(beatCursor++);
-      lines.push(beat.target);
-      arabicLines.push(beat.arabic);
-    }
-  }
-
-  // If unit had fewer sentences than target word count, include remaining distinct unit sentences without repetition
-  if (countStoryWords(lines, unitData.lang) < targetWords - 15) {
-    for (const s of unitData.sentences) {
-      if (!s.target || !s.gloss) continue;
-      if (lines.includes(s.target.trim())) continue;
-      lines.push(s.target.trim());
-      arabicLines.push(s.gloss.trim());
-      if (countStoryWords(lines, unitData.lang) >= targetWords - 12) break;
-    }
-  }
-
-  // Closing beat
-  const close = getFrame(arcBeats.length - 1);
-  lines.push(close.target);
-  arabicLines.push(close.arabic);
-
-  const finalTitle = translatedFrames?.get(baseEnTitle)?.text || baseEnTitle;
+  const firstArLine = (picked.arabic.lines[0] || "").replace(/\s+/g, " ").trim();
+  const shortSynopsis =
+    firstArLine.length > 130 ? `${firstArLine.slice(0, 127).trim()}…` : firstArLine;
 
   return {
-    title: finalTitle,
-    arabicTitle: tpl.titleFn(w1Ar, w2Ar, unitData.unitNumber),
-    synopsisArabic: `قصة ممتعة مبنية على كلمات الوحدة ${unitData.unitNumber} (المراحل ${unitData.stageStart}–${unitData.stageEnd}).`,
-    lines,
-    arabicLines,
+    title: picked.version.title,
+    arabicTitle: picked.arabic.title,
+    synopsisArabic:
+      shortSynopsis ||
+      `قصة أدبية متماسكة للوحدة ${unitData.unitNumber} (المراحل ${unitData.stageStart}–${unitData.stageEnd}).`,
+    lines: picked.version.lines,
+    arabicLines: picked.arabic.lines,
   };
 }
 
@@ -909,7 +872,7 @@ async function ensurePersistedUnitStory(
   const memHit = STORY_MEM_CACHE.get(memKey);
   if (
     memHit &&
-    memHit.schemaVersion === 2 &&
+    memHit.schemaVersion === 3 &&
     !isCachedPathStoryUntranslated(memHit, lang, rawEnglishSet)
   ) {
     return memHit;
@@ -919,7 +882,7 @@ async function ensurePersistedUnitStory(
   const diskHit = readJsonFile<PersistedPathStory>(diskPath);
   if (
     diskHit &&
-    diskHit.schemaVersion === 2 &&
+    diskHit.schemaVersion === 3 &&
     Array.isArray(diskHit.lines) &&
     diskHit.lines.length > 0 &&
     !isCachedPathStoryUntranslated(diskHit, lang, rawEnglishSet)
@@ -995,7 +958,7 @@ async function ensurePersistedUnitStory(
     const wordCount = countStoryWords(finalLines, lang);
 
     const persisted: PersistedPathStory = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       unitId: safeUnitId,
       level: rawBundle.level,
       lang,
@@ -1245,7 +1208,7 @@ export async function getPathStoriesCatalog(
       STORY_MEM_CACHE.get(`${lang}:${unitId}`) ?? readJsonFile<PersistedPathStory>(diskPath);
     const cachedStory =
       rawCached &&
-      rawCached.schemaVersion === 2 &&
+      rawCached.schemaVersion === 3 &&
       !isCachedPathStoryUntranslated(rawCached, lang, rawEnglishSet)
         ? rawCached
         : null;
@@ -1265,20 +1228,41 @@ export async function getPathStoriesCatalog(
       };
     });
 
-    const tpl = STORY_TEMPLATES_AR[unitId % STORY_TEMPLATES_AR.length];
-    const rawW1 = spotlightRaw[0]?.target || `Unit ${unitNumber}`;
-    const rawW2 = spotlightRaw[1]?.target || spotlightRaw[0]?.target || "Words";
-    const w1Ar = spotlightWords[0]?.gloss || `الوحدة ${unitNumber}`;
-    const w2Ar = spotlightWords[1]?.gloss || w1Ar;
+    const prebuilt = getPrebuiltPathStories()[String(unitId)];
+    const cohesivePool = getCohesiveStoriesByLevel(level);
+    const cohesivePicked =
+      prebuilt && Array.isArray(prebuilt.lines) && prebuilt.lines.length >= 4
+        ? {
+            title: prebuilt.title,
+            arabicTitle: prebuilt.arabicTitle,
+            synopsis: prebuilt.synopsisArabic,
+            wordCount: prebuilt.wordCount,
+            parts: prebuilt.lines.length,
+          }
+        : (() => {
+            const p =
+              cohesivePool.length > 0
+                ? cohesivePool[unitInLevel % cohesivePool.length]
+                : ORIGINAL_STORIES_EXPANSION.stories[unitId % ORIGINAL_STORIES_EXPANSION.stories.length];
+            const ar0 = (p.arabic.lines[0] || "").replace(/\s+/g, " ").trim();
+            return {
+              title: p.version.title,
+              arabicTitle: p.arabic.title,
+              synopsis: ar0.length > 130 ? `${ar0.slice(0, 127).trim()}…` : ar0,
+              wordCount: p.version.wordCount,
+              parts: p.version.lines.length,
+            };
+          })();
 
-    const baseEnTitle = tpl.titleEnFn(rawW1, rawW2, unitNumber);
+    const baseEnTitle = cohesivePicked.title;
     if (isForeign && !cachedStory?.title) {
       toTranslateSet.add(baseEnTitle);
     }
 
-    const arabicTitle = cachedStory?.arabicTitle || tpl.titleFn(w1Ar, w2Ar, unitNumber);
+    const arabicTitle = cachedStory?.arabicTitle || cohesivePicked.arabicTitle;
     const synopsis =
       cachedStory?.synopsisArabic ||
+      cohesivePicked.synopsis ||
       `${LEVEL_DIFFICULTY_AR[level] ?? LEVEL_DIFFICULTY_AR[0]} · المراحل ${stageStart}–${stageEnd}`;
 
     metaRows.push({
@@ -1288,7 +1272,7 @@ export async function getPathStoriesCatalog(
       stageStart,
       stageEnd,
       cefrCode,
-      targetWordCount,
+      targetWordCount: cohesivePicked.wordCount || targetWordCount,
       coverPreset,
       cachedStory,
       spotlightRaw,

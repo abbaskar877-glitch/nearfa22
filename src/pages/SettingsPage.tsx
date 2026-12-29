@@ -18,6 +18,7 @@ import {
   Heart,
   Languages,
   Laptop,
+  Layers,
   Link2,
   LoaderCircle,
   LogOut,
@@ -593,6 +594,37 @@ export function SettingsPage() {
             <span
               className={`inline-block size-5 transform rounded-full bg-background shadow transition-transform ${
                 oledDark ? "-translate-x-5" : "-translate-x-0.5"
+              }`}
+            />
+          </button>
+        </div>
+        <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <IconBox>
+              <Layers className={prefs.glassMode ? "text-primary" : undefined} />
+            </IconBox>
+            <div className="min-w-0">
+              <span className="block truncate text-[13px] font-medium">وضع الخلفيات الزجاجية</span>
+              <span className="block truncate text-[10.5px] text-muted-foreground">
+                {prefs.glassMode
+                  ? "مفعّل · بطاقات ومسارات وقوائم زجاجية بلورية تُظهر ما خلفها"
+                  : "اختياري · تحويل البطاقات والمسارات والشاشات لزجاج بلوري"}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.glassMode}
+            aria-label="تبديل وضع الخلفيات الزجاجية"
+            onClick={() => updatePrefs({ glassMode: !prefs.glassMode })}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+              prefs.glassMode ? "bg-primary" : "bg-muted-foreground/25"
+            }`}
+          >
+            <span
+              className={`inline-block size-5 transform rounded-full bg-background shadow transition-transform ${
+                prefs.glassMode ? "-translate-x-5" : "-translate-x-0.5"
               }`}
             />
           </button>

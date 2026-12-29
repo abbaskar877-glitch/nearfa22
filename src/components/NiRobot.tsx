@@ -303,13 +303,9 @@ export const NiRobot = React.memo(function NiRobot({
                           : "nr-idle";
 
   const height = Math.round(size * 1.22);
-  // Real chunky 3D volumetric extrusion depth proportional to figurine size!
   const depthPx = Math.max(5.5, +(size * 0.16).toFixed(1));
-  const midSlices = [
-    { z: -depthPx * 0.22, fill: "#BDD9F5", hairFill: p.hairMid, hatFill: p.hatCrownMid },
-    { z: -depthPx * 0.46, fill: "#9EC4EA", hairFill: p.hairDeep, hatFill: p.hatCrownDeep },
-    { z: -depthPx * 0.72, fill: "#82AFDE", hairFill: p.hairDeep, hatFill: p.hatCrownDeep },
-  ];
+  const normalizedTurn = Math.abs((((Math.round(effectiveTurnY) % 360) + 540) % 360) - 180);
+  const showBackShell = external3d || normalizedTurn > 82;
 
   // Shared helper for rendering Ni's customizable hat shape across Front & Back shells
   const renderNiHat = (isBack = false) => {
@@ -663,83 +659,6 @@ export const NiRobot = React.memo(function NiRobot({
     );
   };
 
-  // Shared sculpted 3D silhouette used for solid ceramic mid-depth slices (zero paper-edge collapse!)
-  const renderVolumeCoreSvg = (
-    sliceFill: string,
-    hairFill: string,
-    hatFill: string,
-    zOffset: number,
-    key: string,
-  ) => (
-    <svg
-      key={key}
-      width={size}
-      height={height}
-      viewBox="0 0 124 150"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className="pointer-events-none absolute inset-0 overflow-visible"
-      style={{
-        transform: `translateZ(${zOffset.toFixed(2)}px)`,
-        backfaceVisibility: "visible",
-      }}
-    >
-      <g className={`nr-root-${uid} ${bodyAnim}-${uid}`}>
-        {/* Solid Na lower-back hair volume */}
-        {isNa && (
-          <path
-            className={`nr-hair-back-${uid}`}
-            d="M32 45 C20 62 18 96 24 114 C28 122 44 123 62 121 C80 123 96 122 100 114 C106 96 104 62 92 45 C86 27 76 19 62 19 C48 19 38 27 32 45 Z"
-            fill={hairFill}
-          />
-        )}
-        {/* Solid legs */}
-        <path
-          className={`nr-leg-l-${uid}`}
-          d="M46 109 C45 115 44 121 44 126 C44 130 47 133 52 133 C56 133 58 130 58 126 C58 121 57 115 56 109 Z"
-          fill={sliceFill}
-        />
-        <path
-          className={`nr-leg-r-${uid}`}
-          d="M68 109 C67 115 66 121 66 126 C66 130 68 133 72 133 C76 133 80 131 80 127 C80 123 79 117 78 109 Z"
-          fill={sliceFill}
-        />
-        {/* Solid arms */}
-        <path
-          className={`nr-arm-l-${uid}`}
-          d="M39 81 C30 84 24 92 25 101 C25.6 105.5 29.8 107.8 33.8 106.2 C37.2 104.8 38.4 100.5 39 95.5 C39.6 90.5 41.2 86.5 43.5 83.5 Z"
-          fill={sliceFill}
-        />
-        <path
-          className={cn(`nr-arm-r-${uid}`, isWaving && `nr-wave-arm-${uid}`)}
-          d="M85 81 C94 84 100 92 99 101 C98.4 105.5 94.2 107.8 90.2 106.2 C86.8 104.8 85.6 100.5 85 95.5 C84.4 90.5 82.8 86.5 80.5 83.5 Z"
-          fill={sliceFill}
-        />
-        {/* Solid torso */}
-        <path
-          d={
-            isNa
-              ? "M44 77 C41 85 37 101 38 110 C38.8 115 47 118 62 118 C77 118 85.2 115 86 110 C87 101 83 85 80 77 C75 73.5 49 73.5 44 77 Z"
-              : "M43 78 C39 86 40 105 45 112 C49 116.5 55 117.5 62 117.5 C69 117.5 75 116.5 79 112 C84 105 85 86 81 78 C75 73.5 49 73.5 43 78 Z"
-          }
-          fill={sliceFill}
-        />
-        {/* Solid rounded 3D head core + ear pods */}
-        <g className={`nr-head-${uid}`}>
-          <ellipse cx="26.5" cy="54" rx="5.5" ry="9" fill={sliceFill} />
-          <ellipse cx="97.5" cy="54" rx="5.5" ry="9" fill={sliceFill} />
-          <rect x="28" y="28" width="68" height="51" rx="24.5" fill={sliceFill} />
-          {!isNa && hatStyle !== "none" && (
-            <g className={`nr-hat-${uid}`}>
-              <ellipse cx="62" cy="29.5" rx={hatStyle === "crown" ? 24 : 38} ry={hatStyle === "crown" ? 6 : 8.5} fill={hatFill} />
-              <path d="M39 28.5 C39 14.5 48.5 8 62 8 C75.5 8 85 14.5 85 28.5 Z" fill={hatFill} />
-            </g>
-          )}
-        </g>
-      </g>
-    </svg>
-  );
-
   // Sculpted 3D Back Shell (visible when turning around 90°..270° — real 3D figurine back!)
   const renderBackShellSvg = () => (
     <svg
@@ -859,15 +778,9 @@ export const NiRobot = React.memo(function NiRobot({
               : undefined,
         }}
       >
-        {/* 1. Rear Sculpted 3D Back Shell */}
-        {renderBackShellSvg()}
+        {showBackShell && renderBackShellSvg()}
 
-        {/* 2. Solid Rounded Ceramic Mid-Depth Extrusion Slices (Eliminates Flat Paper Edge!) */}
-        {midSlices.map((slice, idx) =>
-          renderVolumeCoreSvg(slice.fill, slice.hairFill, slice.hatFill, slice.z, `slice-${idx}`),
-        )}
-
-        {/* 3. Front Studio-Lit Sculpted 3D Figurine */}
+        {/* Front Studio-Lit Sculpted 3D Figurine */}
         <svg
           width={size}
           height={height}
@@ -949,15 +862,6 @@ export const NiRobot = React.memo(function NiRobot({
               <stop offset="50%" stopColor={p.hatBand} />
               <stop offset="100%" stopColor={p.hatCrownDeep} />
             </linearGradient>
-
-            {/* Soft Luminous Eye Glow */}
-            <filter id={`eyeGlow-${uid}`} x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="1.4" result="b" />
-              <feMerge>
-                <feMergeNode in="b" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
           </defs>
 
           <style>{`
@@ -1517,12 +1421,12 @@ export const NiRobot = React.memo(function NiRobot({
 
                 {/* EYES */}
                 {isDizzy ? (
-                  <g filter={`url(#eyeGlow-${uid})`} stroke={p.eyeMain} strokeWidth="2.2" strokeLinecap="round" fill="none">
+                  <g stroke={p.eyeMain} strokeWidth="2.2" strokeLinecap="round" fill="none">
                     <path d="M49 54 C49 51 52.5 51 52.5 54 C52.5 57.5 46.5 57.5 46.5 53.5 C46.5 49 54 49 54 54.5" />
                     <path d="M75 54 C75 51 71.5 51 71.5 54 C71.5 57.5 77.5 57.5 77.5 53.5 C77.5 49 70 49 70 54.5" />
                   </g>
                 ) : isCelebrate ? (
-                  <g filter={`url(#eyeGlow-${uid})`}>
+                  <g>
                     <path
                       d="M49.5 47.5 L51.3 51.4 L55.5 51.9 L52.3 54.8 L53.2 58.9 L49.5 56.8 L45.8 58.9 L46.7 54.8 L43.5 51.9 L47.7 51.4 Z"
                       fill="#FDE047"
@@ -1533,7 +1437,7 @@ export const NiRobot = React.memo(function NiRobot({
                     />
                   </g>
                 ) : isLoving ? (
-                  <g filter={`url(#eyeGlow-${uid})`}>
+                  <g>
                     <path
                       d="M49.5 58.5 C49.5 58.5 43.5 54.8 43.5 51.2 C43.5 49 45.2 47.6 47.2 47.6 C48.4 47.6 49.1 48.3 49.5 49.1 C49.9 48.3 50.6 47.6 51.8 47.6 C53.8 47.6 55.5 49 55.5 51.2 C55.5 54.8 49.5 58.5 49.5 58.5 Z"
                       fill="#5EEAD4"
@@ -1544,7 +1448,7 @@ export const NiRobot = React.memo(function NiRobot({
                     />
                   </g>
                 ) : isLaughing || isHappy || isStretching ? (
-                  <g filter={`url(#eyeGlow-${uid})`} stroke={p.eyeMain} strokeWidth="3.2" strokeLinecap="round" fill="none">
+                  <g stroke={p.eyeMain} strokeWidth="3.2" strokeLinecap="round" fill="none">
                     <path d="M44 55.5 Q49.5 48.5 55 55.5" />
                     <path d="M69 55.5 Q74.5 48.5 80 55.5" />
                   </g>
@@ -1554,14 +1458,14 @@ export const NiRobot = React.memo(function NiRobot({
                     <path d="M69.5 54.5 Q74.5 58.5 79.5 54.5" />
                   </g>
                 ) : isDancing || isWaving ? (
-                  <g filter={`url(#eyeGlow-${uid})`}>
+                  <g>
                     <ellipse cx="49.5" cy="53.5" rx="5.2" ry="6.2" fill={p.eyeMain} />
                     <circle cx="48" cy="51.2" r="2.2" fill="#FFFFFF" />
                     <circle cx="51.8" cy="55.6" r="1" fill={p.eyeBright} />
                     <path d="M69 54.5 Q74.5 48.5 80 54.5" stroke={p.eyeMain} strokeWidth="3.1" strokeLinecap="round" fill="none" />
                   </g>
                 ) : (
-                  <g className={`nr-blink-${uid}`} filter={`url(#eyeGlow-${uid})`}>
+                  <g className={`nr-blink-${uid}`}>
                     <ellipse cx="49.5" cy="53.5" rx="5.3" ry={isTwirling ? 6.6 : 6.1} fill={p.eyeMain} />
                     <circle cx="48.1" cy="51.1" r="2.3" fill="#FFFFFF" />
                     <circle cx="52" cy="55.8" r="1.05" fill={p.eyeBright} />

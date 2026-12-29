@@ -172,18 +172,18 @@ function RealCartoonPlayerPageInner() {
     [id, lang, queryClient, uiLang],
   );
 
-  // Immediately transcribe Scene 1 (or the currently active scene if it has no subtitles yet)
+  // Immediately transcribe Scene 1 (or active scene) in background if it only has fallback lines or is empty
   useEffect(() => {
     if (!episode || !timeline) return;
     const activePart = episode.parts[activeSceneIdx] ?? episode.parts[0];
     if (!activePart) return;
-    if (activePart.lines && activePart.lines.length > 0) {
+    if (activePart.lines && activePart.lines.length > 0 && !activePart.hasSynthesizedLines) {
       if (timeline.lines.length > 0) setTranscribeStatus("idle");
       return;
     }
     const timer = window.setTimeout(() => {
       void requestTranscription(episode, false, activePart.partNumber || activeSceneIdx + 1);
-    }, 150);
+    }, 180);
     return () => window.clearTimeout(timer);
   }, [activeSceneIdx, episode, requestTranscription, timeline]);
 

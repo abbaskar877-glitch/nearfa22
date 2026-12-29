@@ -2467,6 +2467,24 @@ function VideoCartoonPlayerImpl({
             </span>
           </button>
         )}
+
+        {/* Live Bilingual On-Video Subtitle Overlay */}
+        {activeLine && (activeLine.en || activeLine.ar) && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-center sm:inset-x-4 sm:bottom-3">
+            <div className="max-w-[94%] rounded-xl bg-black/72 px-3 py-1.5 text-center text-white shadow-md backdrop-blur-xs">
+              {activeLine.en && (
+                <p dir={isRtlTarget ? "rtl" : "ltr"} className="text-[12px] font-bold leading-snug sm:text-[13.5px]">
+                  {activeLine.en}
+                </p>
+              )}
+              {showTranslation && activeLine.ar && (
+                <p dir="auto" className="mt-0.5 text-[11px] font-medium leading-tight text-amber-200 sm:text-[12px]">
+                  {activeLine.ar}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Directly Below Video: Compact Scrubber + Media Controls */}

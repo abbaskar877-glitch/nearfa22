@@ -7,6 +7,7 @@
 
 import { localizeClientPhonetic } from './latinPhoneticRules';
 import { buildDefaultSpecialtyLabPayload } from './specialtyLabsData';
+import { buildFallbackSceneSeeds, buildTimedFallbackCues } from './cartoonDialogueFallback';
 
 type WordTuple = [string, string, string, number];
 interface SentenceItem {
@@ -344,18 +345,96 @@ async function loadLangManifest(nativeFetch: typeof window.fetch): Promise<LangM
   }
 }
 
+const STATIC_SINGLE_CHAR_OK = new Set(['zh', 'yue', 'ja', 'ko', 'th', 'km', 'lo', 'my', 'ar', 'fa', 'ur']);
+
+function isValidStaticSingleWord(src: string, translated: string, lang: string): boolean {
+  const s = src.trim();
+  const t = translated.trim();
+  if (!t) return false;
+  if (/[\r\n]/.test(t)) return false;
+  const srcHasSentencePunct = /[.!?。！？]/.test(s);
+  if (!srcHasSentencePunct && /[.!?。！？]/.test(t)) return false;
+  const srcTokens = s.split(/\s+/).filter(Boolean).length;
+  const trTokens = t.split(/\s+/).filter(Boolean).length;
+  if (srcTokens <= 2 && trTokens > 4) return false;
+  const baseLang = lang.split('-')[0].toLowerCase();
+  if (t.length < 2 && !STATIC_SINGLE_CHAR_OK.has(baseLang)) return false;
+  const maxLen = STATIC_SINGLE_CHAR_OK.has(baseLang) ? 20 : 42;
+  if (srcTokens <= 1 && s.length <= 18 && t.length > maxLen) return false;
+  if (baseLang !== 'en' && s.toLowerCase() === t.toLowerCase() && /^[A-Za-z\s'-]+$/.test(t) && t.length <= 3) {
+    return false;
+  }
+  return true;
+}
+
 async function loadLangWords(nativeFetch: typeof window.fetch, lang: string): Promise<WordTuple[]> {
-  if (lang !== 'en') {
-    const manifest = await loadLangManifest(nativeFetch);
-    if (manifest[lang]?.words) {
-      try {
-        return await loadGzJson<WordTuple[]>(nativeFetch, `langs/${lang}/words.gzbin`);
-      } catch {
-        // fall back to English
+  if (lang === 'en' || lang === 'en-gb') {
+    return loadJson<WordTuple[]>(nativeFetch, 'words.json');
+  }
+  const manifest = await loadLangManifest(nativeFetch);
+  if (manifest[lang]?.words) {
+    try {
+      const packed = await loadGzJson<WordTuple[]>(nativeFetch, `langs/${lang}/words.gzbin`);
+      if (Array.isArray(packed) && packed.length > 0) {
+        const seen = new Set<string>();
+        const cleaned: WordTuple[] = [];
+        for (const w of packed) {
+          const t = String(w[0] ?? '').trim();
+          if (!t || !isValidStaticSingleWord('', t, lang)) continue;
+          const k = t.toLowerCase();
+          if (seen.has(k)) continue;
+          seen.add(k);
+          cleaned.push([t, String(w[1] ?? ''), String(w[2] ?? ''), Number(w[3] ?? 0)]);
+        }
+        if (cleaned.length > 0) return cleaned;
       }
+    } catch {
+      // fall through to synthesized foreign dictionary below
     }
   }
-  return loadJson<WordTuple[]>(nativeFetch, 'words.json');
+
+  // Never serve raw English `words.json` (the, of, and, to) for a foreign language!
+  // Build target-language vocabulary from pre-cached translations.gzbin + live starter batch.
+  const [rawEnWords, targetTrans] = await Promise.all([
+    loadJson<WordTuple[]>(nativeFetch, 'words.json'),
+    loadLangTranslations(nativeFetch, lang),
+  ]);
+  const cachedMap = getStaticTrMap(lang);
+  const seenSrc = new Set<string>();
+  const cleanEnPool: WordTuple[] = [];
+  for (const w of rawEnWords) {
+    const en = String(w[0] ?? '').trim();
+    if (!en || !/^[A-Za-z][A-Za-z'-]{1,22}$/.test(en)) continue;
+    const low = en.toLowerCase();
+    if (seenSrc.has(low)) continue;
+    seenSrc.add(low);
+    cleanEnPool.push(w);
+  }
+
+  const missingToTranslate: string[] = [];
+  for (let i = 0; i < cleanEnPool.length && missingToTranslate.length < 220; i++) {
+    const en = String(cleanEnPool[i][0]).trim();
+    const hit = lookupDictPair(en, targetTrans)?.[0] || cachedMap.get(en);
+    if (!hit) missingToTranslate.push(en);
+  }
+  const liveMap =
+    missingToTranslate.length > 0
+      ? await translateMapClientSide(nativeFetch, missingToTranslate, lang, 220)
+      : new Map<string, string>();
+
+  const out: WordTuple[] = [];
+  const seenTargets = new Set<string>();
+  for (const w of cleanEnPool) {
+    const en = String(w[0]).trim();
+    const dictHit = lookupDictPair(en, targetTrans);
+    const tr = dictHit?.[0] || liveMap.get(en) || cachedMap.get(en) || '';
+    if (!tr || tr.toLowerCase() === en.toLowerCase() || !isValidStaticSingleWord(en, tr, lang)) continue;
+    const dedupKey = tr.trim().toLowerCase();
+    if (seenTargets.has(dedupKey)) continue;
+    seenTargets.add(dedupKey);
+    out.push([tr.trim(), dictHit?.[1] ?? '', String(w[2] ?? ''), Number(w[3] ?? 0)]);
+  }
+  return out;
 }
 
 async function loadLangTranslations(
@@ -515,42 +594,84 @@ function parseClients5TranslationResponse(payload: unknown, expectedLen: number)
   return null;
 }
 
+async function fetchGtxBatchFallback(
+  nativeFetch: typeof window.fetch,
+  batch: string[],
+  tl: string,
+): Promise<string[] | null> {
+  if (!batch.length) return [];
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 9000);
+  try {
+    const res = await nativeFetch(
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(tl)}&dt=t`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: new URLSearchParams({ q: batch.map((s) => s.replace(/\r?\n/g, ' ')).join('\n') }),
+        referrerPolicy: 'no-referrer',
+        signal: controller.signal,
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as [unknown[]] | undefined;
+    const rows = Array.isArray(data?.[0]) ? data[0] : [];
+    const fullText = rows
+      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('');
+    const split = fullText.split(/\r?\n/);
+    if (split.length !== batch.length) return null;
+    return split.map((out, i) => (out && out.trim() ? out.trim() : batch[i]));
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function fetchClients5Batch(
   nativeFetch: typeof window.fetch,
   batch: string[],
   tl: string,
 ): Promise<string[]> {
   if (!batch.length) return [];
-  const params = new URLSearchParams({ client: 'dict-chrome-ex', sl: 'en', tl });
+  const params = new URLSearchParams();
   for (const item of batch) params.append('q', item);
-  const url = `https://clients5.google.com/translate_a/t?${params.toString()}`;
+  const url = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=${encodeURIComponent(tl)}`;
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 8000);
+  const timer = window.setTimeout(() => controller.abort(), 8500);
   try {
     const res = await nativeFetch(url, {
-      method: 'GET',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      body: params,
       referrerPolicy: 'no-referrer',
       signal: controller.signal,
     });
-    if (!res.ok) return batch;
-    const json = (await res.json()) as unknown;
-    const parsed = parseClients5TranslationResponse(json, batch.length);
-    if (!parsed || parsed.length !== batch.length) return batch;
-    return parsed.map((out, i) => (out && out.trim() ? out.trim() : batch[i]));
+    if (res.ok) {
+      const json = (await res.json()) as unknown;
+      const parsed = parseClients5TranslationResponse(json, batch.length);
+      if (parsed && parsed.length === batch.length) {
+        return parsed.map((out, i) => (out && out.trim() ? out.trim() : batch[i]));
+      }
+    }
   } catch {
-    return batch;
+    // fall through to gtx batch fallback
   } finally {
     window.clearTimeout(timer);
   }
+  const gtx = await fetchGtxBatchFallback(nativeFetch, batch, tl);
+  return gtx ?? batch;
 }
 
-async function translateBatchClientSide(
+async function translateMapClientSide(
   nativeFetch: typeof window.fetch,
   texts: string[],
   lang: string,
-  maxNewItems = 120,
-): Promise<string[]> {
-  if (!texts.length || !lang || lang === 'en') return texts;
+  maxNewItems = 240,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (!texts.length || !lang || lang === 'en' || lang === 'en-gb') return result;
   const tl = getClientTranslateTargetCode(lang);
   const cache = getStaticTrMap(tl);
 
@@ -559,7 +680,12 @@ async function translateBatchClientSide(
   for (const raw of texts) {
     const t = raw.trim();
     if (!t || !/[A-Za-z]/.test(t)) continue;
-    if (cache.has(t) || seenMissing.has(t)) continue;
+    const hit = cache.get(t);
+    if (hit) {
+      result.set(t, hit);
+      continue;
+    }
+    if (seenMissing.has(t)) continue;
     seenMissing.add(t);
     if (uniqueMissing.length < maxNewItems) uniqueMissing.push(t);
   }
@@ -570,7 +696,7 @@ async function translateBatchClientSide(
     let currentEncodedLen = 0;
     for (const item of uniqueMissing) {
       const encLen = encodeURIComponent(item).length + 3;
-      if (current.length > 0 && (current.length >= 10 || currentEncodedLen + encLen > 1300)) {
+      if (current.length > 0 && (current.length >= 25 || currentEncodedLen + encLen > 3200)) {
         batches.push(current);
         current = [];
         currentEncodedLen = 0;
@@ -581,7 +707,7 @@ async function translateBatchClientSide(
     if (current.length > 0) batches.push(current);
 
     let changed = false;
-    const concurrency = 3;
+    const concurrency = 4;
     for (let i = 0; i < batches.length; i += concurrency) {
       const chunk = batches.slice(i, i + concurrency);
       const results = await Promise.all(
@@ -592,7 +718,9 @@ async function translateBatchClientSide(
         b.forEach((src, si) => {
           const translated = out[si];
           if (translated && translated.trim() && translated.trim() !== src) {
-            cache.set(src, translated.trim());
+            const clean = translated.trim();
+            cache.set(src, clean);
+            result.set(src, clean);
             changed = true;
           }
         });
@@ -601,10 +729,28 @@ async function translateBatchClientSide(
     if (changed) saveStaticTrMap(tl, cache);
   }
 
+  for (const raw of texts) {
+    const t = raw.trim();
+    if (t && !result.has(t)) {
+      const hit = cache.get(t);
+      if (hit) result.set(t, hit);
+    }
+  }
+  return result;
+}
+
+async function translateBatchClientSide(
+  nativeFetch: typeof window.fetch,
+  texts: string[],
+  lang: string,
+  maxNewItems = 240,
+): Promise<string[]> {
+  if (!texts.length || !lang || lang === 'en' || lang === 'en-gb') return texts;
+  const map = await translateMapClientSide(nativeFetch, texts, lang, maxNewItems);
   return texts.map((raw) => {
     const t = raw.trim();
     if (!t) return raw;
-    return cache.get(t) ?? raw;
+    return map.get(t) ?? raw;
   });
 }
 
@@ -834,14 +980,13 @@ export async function resolveStaticApiFallback(
           }
         });
         if (batchSrc.length > 0) {
-          const translated = await translateBatchClientSide(nativeFetch, batchSrc, lang, 160);
-          let cursor = 0;
-          if (needsTitle) nextTitle = translated[cursor++] || nextTitle;
+          const trMap = await translateMapClientSide(nativeFetch, batchSrc, lang, 180);
+          if (needsTitle) nextTitle = trMap.get(enTitle.trim()) || nextTitle;
           if (untranslatedIdx.length > 0) {
             nextLines = [...nextLines];
             rawProns = [...rawProns];
             for (const li of untranslatedIdx) {
-              const tLine = translated[cursor++];
+              const tLine = trMap.get(enLines[li].trim());
               if (tLine && tLine !== enLines[li]) {
                 nextLines[li] = tLine;
                 rawProns[li] = '';
@@ -1083,19 +1228,20 @@ export async function resolveStaticApiFallback(
           }
         });
         if (batchSrc.length > 0) {
-          const translated = await translateBatchClientSide(nativeFetch, batchSrc, lang, 160);
-          let cursor = 0;
-          if (needsTitle) nextTitle = translated[cursor++] || nextTitle;
+          const trMap = await translateMapClientSide(nativeFetch, batchSrc, lang, 180);
+          if (needsTitle) nextTitle = trMap.get(enTitle.trim()) || nextTitle;
           for (const si of sceneIdx) {
-            const tText = translated[cursor++];
+            const orig = scenesDraft[si].baseEnText.trim();
+            const tText = trMap.get(orig);
             if (tText && tText !== scenesDraft[si].baseEnText) {
               scenesDraft[si].nextText = tText;
               scenesDraft[si].rawPron = '';
             }
           }
           for (const vi of vocabIdx) {
-            const tWord = translated[cursor++];
-            if (tWord && tWord !== vocabDraft[vi].enWord) {
+            const origW = vocabDraft[vi].enWord.trim();
+            const tWord = trMap.get(origW);
+            if (tWord && tWord !== vocabDraft[vi].enWord && isValidStaticSingleWord(origW, tWord, lang)) {
               vocabDraft[vi].nextWord = tWord;
               vocabDraft[vi].rawPron = '';
             }
@@ -1137,14 +1283,14 @@ export async function resolveStaticApiFallback(
       const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
       const pageSize = 12;
 
-      let pool = data.items;
+      let pool = data.items.map((s) => ({ ...s, _origEn: s.text, _dictHit: false }));
       if (level >= 0 && level <= 5) {
         pool = pool.filter((s) => s.level === level);
       }
       if (lang !== 'en' && targetTrans) {
         pool = pool.map((s) => {
-          const hit = translateLineWithDict(s.text, targetTrans);
-          return hit ? { ...s, text: hit.text, pron: hit.pron } : s;
+          const hit = translateLineWithDict(s._origEn, targetTrans);
+          return hit ? { ...s, text: hit.text, pron: hit.pron, _dictHit: true } : s;
         });
       }
       if (search) {
@@ -1160,30 +1306,28 @@ export async function resolveStaticApiFallback(
       }
       const total = pool.length;
       const pageSlice = pool.slice(page * pageSize, (page + 1) * pageSize);
-      let items = pageSlice;
-      if (lang !== 'en') {
-        const missingIdx: number[] = [];
+      let items: Array<typeof pageSlice[number]> = pageSlice;
+      if (lang !== 'en' && lang !== 'en-gb') {
         const missingTexts: string[] = [];
-        pageSlice.forEach((s, i) => {
-          const hit = targetTrans ? translateLineWithDict(s.text, targetTrans) : null;
-          if (!hit && /[A-Za-z]/.test(s.text)) {
-            missingIdx.push(i);
-            missingTexts.push(s.text);
+        for (const s of pageSlice) {
+          if (!s._dictHit && /[A-Za-z]/.test(s._origEn)) {
+            missingTexts.push(s._origEn);
           }
-        });
+        }
         if (missingTexts.length > 0) {
-          const translated = await translateBatchClientSide(nativeFetch, missingTexts, lang, 60);
-          items = pageSlice.map((s) => ({ ...s }));
-          missingIdx.forEach((idx, k) => {
-            const tr = translated[k];
-            if (tr && tr.trim() && tr.trim() !== missingTexts[k]) {
-              items[idx] = { ...items[idx], text: tr.trim(), pron: '' };
+          const trMap = await translateMapClientSide(nativeFetch, missingTexts, lang, 60);
+          items = pageSlice.map((s) => {
+            if (s._dictHit) return s;
+            const tr = trMap.get(s._origEn.trim());
+            if (tr && tr.trim() && tr.trim() !== s._origEn) {
+              return { ...s, text: tr.trim(), pron: '' };
             }
+            return s;
           });
         }
       }
       return jsonResponse({
-        items: items.map((s) => ({
+        items: items.map(({ _origEn: _oe, _dictHit: _dh, ...s }) => ({
           ...s,
           pron: localizeClientPhonetic(s.pron, s.text, lang, { uiLang: uiBase }),
         })),
@@ -1362,35 +1506,28 @@ export async function resolveStaticApiFallback(
       });
       if (lang !== 'en') {
         const batchSrc: string[] = [];
-        const wordIdxToFill: number[] = [];
-        const sentIdxToFill: number[] = [];
-        wordsDraft.forEach((w, i) => {
-          if (w.needsLiveTr && /[A-Za-z]/.test(w.key)) {
-            wordIdxToFill.push(i);
-            batchSrc.push(w.key);
-          }
+        wordsDraft.forEach((w) => {
+          if (w.needsLiveTr && /[A-Za-z]/.test(w.key)) batchSrc.push(w.key);
         });
-        sentencesDraft.forEach((s, i) => {
-          if (s.needsLiveTr && /[A-Za-z]/.test(s.key)) {
-            sentIdxToFill.push(i);
-            batchSrc.push(s.key);
-          }
+        sentencesDraft.forEach((s) => {
+          if (s.needsLiveTr && /[A-Za-z]/.test(s.key)) batchSrc.push(s.key);
         });
         if (batchSrc.length > 0) {
-          const translated = await translateBatchClientSide(nativeFetch, batchSrc, lang, 120);
-          let cursor = 0;
-          for (const wi of wordIdxToFill) {
-            const tr = translated[cursor++];
-            if (tr && tr.trim() && tr.trim() !== wordsDraft[wi].key) {
-              wordsDraft[wi].target = tr.trim();
-              wordsDraft[wi].pron = '';
+          const trMap = await translateMapClientSide(nativeFetch, batchSrc, lang, 160);
+          for (const w of wordsDraft) {
+            if (!w.needsLiveTr) continue;
+            const tr = trMap.get(w.key.trim());
+            if (tr && tr !== w.key && isValidStaticSingleWord(w.key, tr, lang)) {
+              w.target = tr;
+              w.pron = '';
             }
           }
-          for (const si of sentIdxToFill) {
-            const tr = translated[cursor++];
-            if (tr && tr.trim() && tr.trim() !== sentencesDraft[si].key) {
-              sentencesDraft[si].target = tr.trim();
-              sentencesDraft[si].pron = '';
+          for (const s of sentencesDraft) {
+            if (!s.needsLiveTr) continue;
+            const tr = trMap.get(s.key.trim());
+            if (tr && tr !== s.key) {
+              s.target = tr;
+              s.pron = '';
             }
           }
         }
@@ -1545,14 +1682,13 @@ export async function resolveStaticApiFallback(
           }
         });
         if (batchSrc.length > 0) {
-          const translated = await translateBatchClientSide(nativeFetch, batchSrc, lang, 160);
-          let cursor = 0;
-          if (needsTitle) nextTitle = translated[cursor++] || nextTitle;
+          const trMap = await translateMapClientSide(nativeFetch, batchSrc, lang, 180);
+          if (needsTitle) nextTitle = trMap.get(enTitle.trim()) || nextTitle;
           if (lineIdx.length > 0) {
             nextLines = [...nextLines];
             rawProns = [...rawProns];
             for (const li of lineIdx) {
-              const tLine = translated[cursor++];
+              const tLine = trMap.get(enLines[li].trim());
               if (tLine && tLine !== enLines[li]) {
                 nextLines[li] = tLine;
                 rawProns[li] = '';
@@ -1560,8 +1696,9 @@ export async function resolveStaticApiFallback(
             }
           }
           for (const wi of wordIdx) {
-            const tWord = translated[cursor++];
-            if (tWord && tWord !== String(rawUnitWords[wi]?.target ?? '')) {
+            const origW = String(rawUnitWords[wi]?.target ?? '').trim();
+            const tWord = trMap.get(origW);
+            if (tWord && tWord !== origW && isValidStaticSingleWord(origW, tWord, lang)) {
               unitWords[wi] = {
                 ...unitWords[wi],
                 target: tWord,
@@ -1609,11 +1746,17 @@ export async function resolveStaticApiFallback(
     const oxLevelMatch = path.match(/^\/api\/oxford\/level\/([^/]+)$/);
     if (oxLevelMatch) {
       const levelId = decodeURIComponent(oxLevelMatch[1]);
+      const lang = normalizeStaticLang(q.get('lang'));
+      const uiBase = getActiveUiLangParam(q);
       const page = Math.max(0, Number(q.get('page') ?? 0) || 0);
       const pageSize = Math.max(1, Number(q.get('pageSize') ?? 24) || 24);
       const search = (q.get('search') ?? '').trim().toLowerCase();
       const globalSearch = q.get('global') === '1';
-      const data = await loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json');
+      const [data, targetTrans, uiTrans] = await Promise.all([
+        loadJson<OxfordSnapshot>(nativeFetch, 'oxford.json'),
+        lang !== 'en' && lang !== 'en-gb' ? loadLangTranslations(nativeFetch, lang) : Promise.resolve(null),
+        uiBase !== 'ar' && uiBase !== 'en' ? loadLangTranslations(nativeFetch, uiBase) : Promise.resolve(null),
+      ]);
       const lvl = data.levels.find((l) => l.levelId === levelId) ?? data.levels[0];
       if (!lvl) return jsonResponse({ error: 'المستوى غير موجود' }, 404);
       const sourceUnits = globalSearch && search ? data.levels.flatMap((l) => l.units) : lvl.units;
@@ -1630,13 +1773,27 @@ export async function resolveStaticApiFallback(
       const totalPages = Math.max(1, Math.ceil(totalUnits / pageSize));
       const safePage = Math.min(page, totalPages - 1);
       const { units: _unused, ...levelMeta } = lvl;
+      const pageUnits = filtered.slice(safePage * pageSize, (safePage + 1) * pageSize);
+      const localizedUnits =
+        lang === 'en' && uiBase === 'ar'
+          ? pageUnits
+          : pageUnits.map((u) => ({
+              ...u,
+              words: u.words.map((w) => {
+                const lw = localizeStaticOxfordWord(w, lang, uiBase, targetTrans, uiTrans);
+                const origT = String(w.target ?? '').trim();
+                const safeTarget =
+                  lang === 'en' || isValidStaticSingleWord(origT, lw.target, lang) ? lw.target : origT;
+                return { ...lw, target: safeTarget };
+              }),
+            }));
       return jsonResponse({
         level: { ...levelMeta, firstUnitId: lvl.units[0]?.unitId ?? '' },
         page: safePage,
         pageSize,
         totalUnits,
         totalPages,
-        units: filtered.slice(safePage * pageSize, (safePage + 1) * pageSize),
+        units: localizedUnits,
       });
     }
 
@@ -1751,17 +1908,22 @@ export async function resolveStaticApiFallback(
       targetTrans: CompactTransMap | null,
       uiTrans: CompactTransMap | null,
     ): Promise<OxfordWord[]> => {
-      const baseLocalized = words.map((w) =>
-        localizeStaticOxfordWord(w, lang, uiBase, targetTrans, uiTrans),
-      );
-      if (lang === 'en') return baseLocalized;
+      const baseLocalized = words.map((w) => {
+        const lw = localizeStaticOxfordWord(w, lang, uiBase, targetTrans, uiTrans);
+        const origT = String(w.target ?? '').trim();
+        if (lang !== 'en' && !isValidStaticSingleWord(origT, lw.target, lang)) {
+          return { ...lw, target: origT, pronAr: '' };
+        }
+        return lw;
+      });
+      if (lang === 'en' || lang === 'en-gb') return baseLocalized;
       const batchSrc: string[] = [];
       const wordIdx: number[] = [];
       const ex1Idx: number[] = [];
       baseLocalized.forEach((lw, i) => {
-        const origTarget = String(words[i].target ?? '');
-        const origEx1 = String(words[i].exampleEn ?? '');
-        if (lw.target === origTarget && /[A-Za-z]/.test(origTarget)) {
+        const origTarget = String(words[i].target ?? '').trim();
+        const origEx1 = String(words[i].exampleEn ?? '').trim();
+        if (origTarget && lw.target === origTarget && /[A-Za-z]/.test(origTarget)) {
           wordIdx.push(i);
           batchSrc.push(origTarget);
         }
@@ -1771,23 +1933,22 @@ export async function resolveStaticApiFallback(
         }
       });
       if (!batchSrc.length) return baseLocalized;
-      const translated = await translateBatchClientSide(nativeFetch, batchSrc, lang, 160);
-      let cursor = 0;
+      const trMap = await translateMapClientSide(nativeFetch, batchSrc, lang, 220);
       const out = baseLocalized.map((w) => ({ ...w }));
       for (const i of wordIdx) {
-        const tr = translated[cursor++];
-        if (tr && tr.trim() && tr.trim() !== String(words[i].target ?? '')) {
-          const nextT = tr.trim();
-          out[i].target = nextT;
-          out[i].pronAr = localizeClientPhonetic('', nextT, lang, { uiLang: uiBase });
+        const origTarget = String(words[i].target ?? '').trim();
+        const tr = trMap.get(origTarget);
+        if (tr && tr !== origTarget && isValidStaticSingleWord(origTarget, tr, lang)) {
+          out[i].target = tr;
+          out[i].pronAr = localizeClientPhonetic('', tr, lang, { uiLang: uiBase });
         }
       }
       for (const i of ex1Idx) {
-        const tr = translated[cursor++];
-        if (tr && tr.trim() && tr.trim() !== String(words[i].exampleEn ?? '')) {
-          const nextE = tr.trim();
-          out[i].exampleEn = nextE;
-          out[i].examplePron = localizeClientPhonetic('', nextE, lang, { uiLang: uiBase });
+        const origEx1 = String(words[i].exampleEn ?? '').trim();
+        const tr = trMap.get(origEx1);
+        if (tr && tr !== origEx1) {
+          out[i].exampleEn = tr;
+          out[i].examplePron = localizeClientPhonetic('', tr, lang, { uiLang: uiBase });
         }
       }
       return out;
@@ -2056,14 +2217,13 @@ export async function resolveStaticApiFallback(
           }
         });
         if (batchSrc.length > 0) {
-          const translated = await translateBatchClientSide(nativeFetch, batchSrc, lang, 160);
-          let cursor = 0;
-          if (needsTitle) nextTitle = translated[cursor++] || nextTitle;
+          const trMap = await translateMapClientSide(nativeFetch, batchSrc, lang, 180);
+          if (needsTitle) nextTitle = trMap.get(enTitle.trim()) || nextTitle;
           if (lineIdx.length > 0) {
             nextLines = [...nextLines];
             rawProns = [...rawProns];
             for (const li of lineIdx) {
-              const tLine = translated[cursor++];
+              const tLine = trMap.get(enLines[li].trim());
               if (tLine && tLine !== enLines[li]) {
                 nextLines[li] = tLine;
                 rawProns[li] = '';
@@ -2071,8 +2231,9 @@ export async function resolveStaticApiFallback(
             }
           }
           for (const wi of wordIdx) {
-            const tWord = translated[cursor++];
-            if (tWord && tWord !== String(rawUnitWords[wi]?.target ?? '')) {
+            const origW = String(rawUnitWords[wi]?.target ?? '').trim();
+            const tWord = trMap.get(origW);
+            if (tWord && tWord !== origW && isValidStaticSingleWord(origW, tWord, lang)) {
               unitWords[wi] = {
                 ...unitWords[wi],
                 target: tWord,
@@ -3301,9 +3462,10 @@ export async function resolveStaticApiFallback(
       });
     }
 
+    const rcTranscribeMatch = path.match(/^\/api\/real-cartoons\/([^/]+)\/transcribe$/);
     const rcDetailMatch = path.match(/^\/api\/real-cartoons\/([^/]+)$/);
-    if (rcDetailMatch) {
-      const id = decodeURIComponent(rcDetailMatch[1]);
+    if (rcTranscribeMatch || rcDetailMatch) {
+      const id = decodeURIComponent((rcTranscribeMatch ?? rcDetailMatch)![1]);
       let lang = normalizeStaticLang(q.get('lang'));
       const prefixMatch = id.match(/^([a-z]{2,3})-\d+$/i);
       if (prefixMatch && prefixMatch[1].toLowerCase() !== 'real') {
@@ -3315,8 +3477,12 @@ export async function resolveStaticApiFallback(
       let data: {
         episodes: Array<{
           id?: string;
+          index?: number;
           parts?: Array<{
-            lines?: Array<{ en?: string; pron?: string; [k: string]: unknown }>;
+            partNumber?: number;
+            startSec?: number;
+            endSec?: number;
+            lines?: Array<{ en?: string; pron?: string; ar?: string; [k: string]: unknown }>;
             [k: string]: unknown;
           }>;
           [k: string]: unknown;
@@ -3334,21 +3500,77 @@ export async function resolveStaticApiFallback(
       const idx = data.episodes.findIndex((e) => e.id === id);
       if (idx < 0) return jsonResponse({ error: 'المقطع غير موجود' }, 404);
       const ep = data.episodes[idx];
+      const epIndex = Number(ep.index ?? idx + 1) || idx + 1;
+      const rawParts = ep.parts ?? [];
+      const hasAnyEmptyPart = rawParts.some((p) => !Array.isArray(p.lines) || p.lines.length === 0);
+
+      let targetTrans: CompactTransMap | null = null;
+      let liveTrMap = new Map<string, string>();
+      if (hasAnyEmptyPart && lang !== 'en' && lang !== 'en-gb') {
+        targetTrans = await loadLangTranslations(nativeFetch, lang);
+        const baseLang = lang.split('-')[0].toLowerCase();
+        const missingEn: string[] = [];
+        for (const p of rawParts) {
+          if (Array.isArray(p.lines) && p.lines.length > 0) continue;
+          const seeds = buildFallbackSceneSeeds(epIndex, Number(p.partNumber ?? 1));
+          for (const s of seeds) {
+            if (!s.presets?.[baseLang] && !s.presets?.[lang] && !translateLineWithDict(s.en, targetTrans)) {
+              missingEn.push(s.en);
+            }
+          }
+        }
+        if (missingEn.length > 0 && lang !== 'ar') {
+          liveTrMap = await translateMapClientSide(nativeFetch, missingEn, lang, 40);
+        }
+      }
+
       return jsonResponse({
         ...ep,
-        parts: (ep.parts ?? []).map((p) => ({
-          ...p,
-          lines: (p.lines ?? []).map((l) => {
-            const rawAr = String(l.ar ?? l.arabic ?? l.translation ?? '').trim();
+        nativeAudioMatchesLang: true,
+        parts: rawParts.map((p, pIdx) => {
+          const existingLines = Array.isArray(p.lines) ? p.lines : [];
+          if (existingLines.length > 0) {
             return {
-              ...l,
-              ar: rawAr,
-              pron: localizeClientPhonetic(String(l.pron ?? ''), String(l.en ?? ''), lang, {
-                uiLang: uiBase,
+              ...p,
+              hasSynthesizedLines: false,
+              lines: existingLines.map((l) => {
+                const rawAr = String(l.ar ?? l.arabic ?? l.translation ?? '').trim();
+                return {
+                  ...l,
+                  ar: rawAr,
+                  pron: localizeClientPhonetic(String(l.pron ?? ''), String(l.en ?? ''), lang, {
+                    uiLang: uiBase,
+                  }),
+                };
               }),
             };
-          }),
-        })),
+          }
+          const partNum = Number(p.partNumber ?? pIdx + 1) || pIdx + 1;
+          const cues = buildTimedFallbackCues({
+            episodeIndex: epIndex,
+            partNumber: partNum,
+            startSec: Number(p.startSec ?? 0),
+            endSec: Number(p.endSec ?? Number(p.startSec ?? 0) + 60),
+            lang,
+            uiLang: uiBase,
+            translateLine: (en) => {
+              const dictHit = translateLineWithDict(en, targetTrans);
+              if (dictHit) return dictHit;
+              const tr = liveTrMap.get(en.trim());
+              return tr ? { text: tr } : null;
+            },
+          });
+          return {
+            ...p,
+            hasSynthesizedLines: !rcTranscribeMatch,
+            lines: cues.map((c) => ({
+              ...c,
+              pron: localizeClientPhonetic(String(c.pron ?? ''), String(c.en ?? ''), lang, {
+                uiLang: uiBase,
+              }),
+            })),
+          };
+        }),
         prevId: idx > 0 ? data.episodes[idx - 1].id ?? null : null,
         nextId: idx + 1 < data.episodes.length ? data.episodes[idx + 1].id ?? null : null,
       });

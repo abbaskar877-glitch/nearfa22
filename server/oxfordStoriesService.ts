@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { isBritishLang, toBritishEnglishText } from "./britishEnglish.ts";
 import { getMultilingualWordOverride } from "./coreStageMultilingual.ts";
+import { ORIGINAL_STORIES_EXPANSION } from "./originalStoriesExpansion.ts";
 import {
   getOxfordPassiveLocalizedLevelUnits,
   getOxfordRawLevels,
@@ -100,19 +101,19 @@ const LEVEL_PROMPTS: Record<
   },
   4: {
     cefr: "C1",
-    targetWords: 850,
+    targetWords: 1650,
     sentenceGuide:
-      "44 to 54 sophisticated sentences. Total MUST be close to 810-890 words.",
+      "12 to 15 interconnected literary paragraphs (125-155 words each). Total MUST be AT LEAST 1,550 words.",
     styleGuide:
-      "Advanced literary short story with nuanced vocabulary, refined transitions, depth of character, and expressive detail.",
+      "Advanced C1 literary narrative with ONE cohesive plot, challenging high-register vocabulary, complex syntax, and nuanced detail.",
   },
   5: {
     cefr: "C2",
-    targetWords: 1000,
+    targetWords: 1850,
     sentenceGuide:
-      "50 to 62 masterful sentences. Total MUST be close to 960-1080 words.",
+      "13 to 16 mastery-level paragraphs (130-160 words each). Total MUST be AT LEAST 1,650 words.",
     styleGuide:
-      "Mastery-level narrative with native literary cadence, evocative imagery, thoughtful reflection, and seamless integration of advanced Oxford C2 lexicon.",
+      "Mastery-level C2 narrative with native literary cadence, evocative imagery, rare lexicon, and seamless cohesive storytelling.",
   },
 };
 
@@ -488,7 +489,7 @@ async function generateOxfordStoryWithGemini(opts: {
 
   try {
     const call = ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+      model: "gemini-3.5-flash-lite",
       contents: prompt,
       config: {
         systemInstruction:
@@ -554,111 +555,29 @@ async function buildDeterministicOxfordStory(opts: {
   lines: string[];
   arabicLines: string[];
 }> {
-  const targetWords = PATH_STORY_WORD_TARGETS[opts.levelIdx] ?? 100;
-  const spotlight = pickSpotlight(opts.words, 6);
-  const w1 = spotlight[0] ?? opts.words[0];
-  const w2 = spotlight[1] ?? spotlight[0] ?? opts.words[1];
-  const tpl = STORY_TEMPLATES[(opts.levelIdx * 5 + opts.groupIdx) % STORY_TEMPLATES.length];
-  const baseEnTitle = tpl.titleEnFn(w1?.target || "Story", w2?.target || "Words", opts.groupIdx);
-  const arabicTitle = tpl.titleArFn(
-    w1?.meaningAr || `الوحدة ${opts.groupIdx}`,
-    w2?.meaningAr || "",
-    opts.groupIdx,
-  );
+  // Always serve a 100% cohesive, single-plot bilingual story matching this CEFR level.
+  // Offset by 26 so Oxford units pick distinct stories from Path units (26/level <= 88/level!).
+  const safeLevel = Math.max(0, Math.min(5, opts.levelIdx));
+  const pool = ORIGINAL_STORIES_EXPANSION.stories
+    .filter((s) => s.level === safeLevel && s.version.lines.length >= 3)
+    .sort((a, b) => b.version.wordCount - a.version.wordCount || a.id.localeCompare(b.id));
 
-  // Collect all unique example sentences across all 20 Oxford words (up to 40 sentences!)
-  const candidateSents: Array<{ target: string; arabic: string; wc: number }> = [];
-  const seenNorm = new Set<string>();
+  const picked =
+    pool.length > 0
+      ? pool[(26 + opts.groupIdx - 1) % pool.length]
+      : ORIGINAL_STORIES_EXPANSION.stories[(opts.groupIdx - 1) % ORIGINAL_STORIES_EXPANSION.stories.length];
 
-  const pushExample = (t?: string, a?: string) => {
-    if (!t || !a) return;
-    const cleanT = t.replace(/\s+/g, " ").trim();
-    const cleanA = a.replace(/\s+/g, " ").trim();
-    const norm = cleanT.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-    if (!norm || seenNorm.has(norm)) return;
-    seenNorm.add(norm);
-    candidateSents.push({
-      target: cleanT,
-      arabic: cleanA,
-      wc: cleanT.split(/\s+/).filter(Boolean).length,
-    });
-  };
-
-  for (const w of opts.words) {
-    pushExample(w.exampleEn, w.exampleAr);
-  }
-  for (const w of opts.words) {
-    pushExample(w.example2En, w.example2Ar);
-  }
-
-  // Sort for gentle readability at A1/A2
-  const idealWc = opts.levelIdx === 0 ? 6 : opts.levelIdx === 1 ? 9 : 12 + opts.levelIdx * 2;
-  candidateSents.sort((a, b) => Math.abs(a.wc - idealWc) - Math.abs(b.wc - idealWc));
-
-  const arcBeats = OXFORD_STORY_ARCS[(opts.levelIdx * 7 + opts.groupIdx) % OXFORD_STORY_ARCS.length];
-  const frameTexts = [...arcBeats.map((b) => b.en), baseEnTitle];
-  const translatedFrames = isTargetForeignLang(opts.lang)
-    ? await translateUniqueStrings(frameTexts, opts.lang as SupportedForeignLang, {
-        chunkSize: 10,
-        concurrency: 2,
-      })
-    : null;
-
-  const getBeat = (idx: number) => {
-    const base = arcBeats[idx % arcBeats.length];
-    const targetText = isBritishLang(opts.lang)
-      ? toBritishEnglishText(base.en)
-      : translatedFrames?.get(base.en)?.text || base.en;
-    return { target: targetText, arabic: base.ar };
-  };
-
-  const lines: string[] = [];
-  const arabicLines: string[] = [];
-
-  const open = getBeat(0);
-  lines.push(open.target);
-  arabicLines.push(open.arabic);
-
-  let beatIdx = 1;
-  let sentIdx = 0;
-  let added = 0;
-  while (countStoryWords(lines, opts.lang) < targetWords - 12 && sentIdx < candidateSents.length) {
-    const s = candidateSents[sentIdx++];
-    if (opts.levelIdx === 0 && s.wc > 12 && candidateSents.length > 8) continue;
-    lines.push(s.target);
-    arabicLines.push(s.arabic);
-    added++;
-    if (added % 5 === 0 && beatIdx < arcBeats.length - 1) {
-      const beat = getBeat(beatIdx++);
-      lines.push(beat.target);
-      arabicLines.push(beat.arabic);
-    }
-  }
-
-  // Top-up if remaining unused examples needed to hit higher CEFR word targets (B2/C1/C2)
-  if (countStoryWords(lines, opts.lang) < targetWords - 15) {
-    for (const s of candidateSents) {
-      if (lines.includes(s.target)) continue;
-      lines.push(s.target);
-      arabicLines.push(s.arabic);
-      if (countStoryWords(lines, opts.lang) >= targetWords - 12) break;
-    }
-  }
-
-  const close = getBeat(arcBeats.length - 1);
-  lines.push(close.target);
-  arabicLines.push(close.arabic);
-
-  const finalTitle = isBritishLang(opts.lang)
-    ? toBritishEnglishText(baseEnTitle)
-    : translatedFrames?.get(baseEnTitle)?.text || baseEnTitle;
+  const firstAr = (picked.arabic.lines[0] || "").replace(/\s+/g, " ").trim();
+  const shortSynopsis = firstAr.length > 130 ? `${firstAr.slice(0, 127).trim()}…` : firstAr;
 
   return {
-    title: finalTitle,
-    arabicTitle,
-    synopsisArabic: `${LEVEL_DIFFICULTY_AR[opts.levelIdx] ?? LEVEL_DIFFICULTY_AR[0]} — مراحل ${opts.startUnitNumber} إلى ${opts.endUnitNumber}.`,
-    lines,
-    arabicLines,
+    title: picked.version.title,
+    arabicTitle: picked.arabic.title,
+    synopsisArabic:
+      shortSynopsis ||
+      `${LEVEL_DIFFICULTY_AR[opts.levelIdx] ?? LEVEL_DIFFICULTY_AR[0]} — مراحل ${opts.startUnitNumber} إلى ${opts.endUnitNumber}.`,
+    lines: picked.version.lines,
+    arabicLines: picked.arabic.lines,
   };
 }
 
@@ -749,7 +668,7 @@ async function ensurePersistedOxfordStory(
   const lang = normalizeTargetLang(rawLang) || "en";
   const memKey = `${lang}:${levelMeta.levelId}:${safeGroupIdx}`;
   const memHit = OX_STORY_MEM_CACHE.get(memKey);
-  if (memHit && memHit.schemaVersion === 2 && !isCachedOxfordStoryUntranslated(memHit, lang, rawEnglishSet)) {
+  if (memHit && memHit.schemaVersion === 3 && !isCachedOxfordStoryUntranslated(memHit, lang, rawEnglishSet)) {
     return memHit;
   }
 
@@ -757,7 +676,7 @@ async function ensurePersistedOxfordStory(
   const diskHit = readJsonFile<PersistedOxfordStory>(diskPath);
   if (
     diskHit &&
-    diskHit.schemaVersion === 2 &&
+    diskHit.schemaVersion === 3 &&
     Array.isArray(diskHit.lines) &&
     diskHit.lines.length > 0 &&
     !isCachedOxfordStoryUntranslated(diskHit, lang, rawEnglishSet)
@@ -842,7 +761,7 @@ async function ensurePersistedOxfordStory(
     const wordCount = countStoryWords(finalLines, lang);
 
     const persisted: PersistedOxfordStory = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       levelId: levelMeta.levelId,
       groupIdx: safeGroupIdx,
       level: levelIdx,
@@ -1116,7 +1035,7 @@ export async function getOxfordStoriesCatalog(opts: {
         readJsonFile<PersistedOxfordStory>(diskPath);
       const cachedStory =
         rawCached &&
-        rawCached.schemaVersion === 2 &&
+        rawCached.schemaVersion === 3 &&
         !isCachedOxfordStoryUntranslated(rawCached, lang, rawEnglishSet)
           ? rawCached
           : null;
@@ -1160,21 +1079,26 @@ export async function getOxfordStoriesCatalog(opts: {
         }
       }
 
-      const w1 = spotlightEntries[0] ?? rawEntries[0];
-      const w2 = spotlightEntries[1] ?? spotlightEntries[0] ?? rawEntries[1];
-      const tpl = STORY_TEMPLATES[(lvlIdx * 5 + gIdx) % STORY_TEMPLATES.length];
+      const safeLvl = Math.max(0, Math.min(5, lvlIdx));
+      const oxPool = ORIGINAL_STORIES_EXPANSION.stories
+        .filter((s) => s.level === safeLvl && s.version.lines.length >= 3)
+        .sort((a, b) => b.version.wordCount - a.version.wordCount || a.id.localeCompare(b.id));
+      const oxPicked =
+        oxPool.length > 0
+          ? oxPool[(26 + gIdx - 1) % oxPool.length]
+          : ORIGINAL_STORIES_EXPANSION.stories[(gIdx - 1) % ORIGINAL_STORIES_EXPANSION.stories.length];
+      const oxAr0 = (oxPicked.arabic.lines[0] || "").replace(/\s+/g, " ").trim();
 
-      const baseEnTitle = tpl.titleEnFn(w1?.enSrc || `Unit ${gIdx}`, w2?.enSrc || "", gIdx);
+      const baseEnTitle = oxPicked.version.title;
       if (isForeign && !cachedStory?.title) {
         toTranslateSet.add(baseEnTitle);
       }
 
-      const arabicTitle =
-        cachedStory?.arabicTitle ||
-        tpl.titleArFn(w1?.gloss || `الوحدة ${gIdx}`, w2?.gloss || "", gIdx);
+      const arabicTitle = cachedStory?.arabicTitle || oxPicked.arabic.title;
 
       const synopsis =
         cachedStory?.synopsisArabic ||
+        (oxAr0.length > 130 ? `${oxAr0.slice(0, 127).trim()}…` : oxAr0) ||
         `${LEVEL_DIFFICULTY_AR[lvlIdx] ?? LEVEL_DIFFICULTY_AR[0]} · المراحل ${unitStart}–${unitEnd}`;
 
       metaRows.push({
@@ -1185,7 +1109,7 @@ export async function getOxfordStoriesCatalog(opts: {
         totalGroups,
         unitStart,
         unitEnd,
-        targetWordCount,
+        targetWordCount: oxPicked.version.wordCount || targetWordCount,
         coverPreset,
         cachedStory,
         spotlightWords: spotlightEntries,

@@ -807,9 +807,16 @@ export function NiCompanion() {
       return;
     }
 
-    // Lively Pixar-Style 3D Depth-Scale + True 3D Full-Body Turn + 8 Choreographed Duo Skits Engine
-    const vw = () => (typeof window !== "undefined" ? window.innerWidth : 390);
-    const vh = () => (typeof window !== "undefined" ? window.innerHeight : 844);
+    // Lively Pixar-Style 3D Depth-Scale + True 3D Full-Body Turn + Choreographed Duo Skits Engine
+    let cachedVw = typeof window !== "undefined" ? window.innerWidth : 390;
+    let cachedVh = typeof window !== "undefined" ? window.innerHeight : 844;
+    const vw = () => cachedVw;
+    const vh = () => cachedVh;
+    const onViewportResize = () => {
+      cachedVw = window.innerWidth || 390;
+      cachedVh = window.innerHeight || 844;
+    };
+    window.addEventListener("resize", onViewportResize, { passive: true });
     const minYBound = () => Math.max(130, vh() * 0.16);
     const maxYBound = () => Math.max(240, vh() - 118);
 
@@ -1643,6 +1650,7 @@ export function NiCompanion() {
 
     const startMs = performance.now();
     let lastTs = startMs;
+    let lastIdleWriteTs = 0;
     let lastLookSyncTs = 0;
     let rafId = 0;
 
@@ -1781,8 +1789,31 @@ export function NiCompanion() {
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
       if (document.hidden) return;
-      const dt = Math.min((now - lastTs) / 1000, 0.045);
+
+      const isActiveMotion =
+        niPos.dragging ||
+        naPos.dragging ||
+        niPos.flung ||
+        naPos.flung ||
+        niPos.jumpZ > 0 ||
+        naPos.jumpZ > 0 ||
+        Math.abs(niPos.vx) > 3 ||
+        Math.abs(niPos.vy) > 3 ||
+        Math.abs(naPos.vx) > 3 ||
+        Math.abs(naPos.vy) > 3 ||
+        Math.abs(niPos.targetTurnY - niPos.turnY) > 1.2 ||
+        Math.abs(naPos.targetTurnY - naPos.turnY) > 1.2 ||
+        Math.abs(niPos.targetZDepth - niPos.zDepth) > 0.015 ||
+        Math.abs(naPos.targetZDepth - naPos.zDepth) > 0.015;
+
+      // Throttle stationary idle breathing/sway to ~18fps instead of saturating 60-120fps on mobile
+      if (!isActiveMotion && now - lastIdleWriteTs < 54 && now < nextSkitAt) {
+        return;
+      }
+
+      const dt = Math.min((now - lastTs) / 1000, 0.06);
       lastTs = now;
+      lastIdleWriteTs = now;
 
       if (now >= nextSkitAt) {
         runNextSkit(now);
@@ -1791,7 +1822,7 @@ export function NiCompanion() {
       stepActor(niPos, "ni", dt, now);
       stepActor(naPos, "na", dt, now);
 
-      if (now - lastLookSyncTs > 360) {
+      if (!niPos.dragging && !naPos.dragging && !niPos.flung && !naPos.flung && now - lastLookSyncTs > 680) {
         lastLookSyncTs = now;
         const focusPointer = now - pointerPos.activeAt < 3500;
         const niTargetX = focusPointer ? pointerPos.x : naPos.x;
@@ -1805,12 +1836,12 @@ export function NiCompanion() {
         const nextNaY = Math.max(-1, Math.min(1, (naTargetY - naPos.y) / 180));
 
         setNiLook((prev) =>
-          Math.abs(nextNiX - prev.x) > 0.16 || Math.abs(nextNiY - prev.y) > 0.16
+          Math.abs(nextNiX - prev.x) > 0.2 || Math.abs(nextNiY - prev.y) > 0.2
             ? { x: Number(nextNiX.toFixed(2)), y: Number(nextNiY.toFixed(2)) }
             : prev,
         );
         setNaLook((prev) =>
-          Math.abs(nextNaX - prev.x) > 0.16 || Math.abs(nextNaY - prev.y) > 0.16
+          Math.abs(nextNaX - prev.x) > 0.2 || Math.abs(nextNaY - prev.y) > 0.2
             ? { x: Number(nextNaX.toFixed(2)), y: Number(nextNaY.toFixed(2)) }
             : prev,
         );
@@ -1825,6 +1856,7 @@ export function NiCompanion() {
     return () => {
       cancelAnimationFrame(rafId);
       clearSkitTimers();
+      window.removeEventListener("resize", onViewportResize);
       window.removeEventListener("pointermove", onGlobalPointerMove);
       window.removeEventListener("scroll", onWindowScroll);
       brainRef.current = null;

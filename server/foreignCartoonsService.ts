@@ -6,8 +6,17 @@ import {
   applyTranscriptToEpisode,
   getCachedCartoonTranscript,
 } from "./cartoonTranscriptService.ts";
-import { normalizeTargetLang } from "./targetLangService.ts";
+import {
+  computePhoneticForText,
+  normalizeTargetLang,
+} from "./targetLangService.ts";
+import { isLatinPhoneticLang } from "../src/lib/latinPhoneticRules.ts";
+import {
+  buildFallbackSceneSeeds,
+  buildTimedFallbackCues,
+} from "../src/lib/cartoonDialogueFallback.ts";
 import type {
+  RealCartoonCue,
   RealCartoonEpisodeFull,
   RealCartoonEpisodeSummary,
   RealCartoonSeriesMeta,
@@ -381,6 +390,73 @@ export async function getForeignCartoonEpisodeById(
           lines: Array.isArray(part.lines) ? part.lines.map((l) => ({ ...l })) : [],
         })),
       };
+
+  // Enrich cached cues missing valid phonetics (e.g., ja-0001/ja-0002 empty or kana pron)
+  const isCjkLatin = isLatinPhoneticLang(lang);
+  const targetLang = normalizeTargetLang(lang);
+  for (const part of baseEp.parts) {
+    if (!Array.isArray(part.lines) || part.lines.length === 0) continue;
+    for (const cue of part.lines) {
+      if (lang === "ar") continue;
+      const badCjkPron =
+        isCjkLatin &&
+        (!cue.pron ||
+          !cue.pron.trim() ||
+          /[\u0600-\u06FF\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(cue.pron));
+      if (badCjkPron && cue.en) {
+        cue.pron = await computePhoneticForText(targetLang, cue.en).catch(() => cue.pron || "");
+      }
+    }
+  }
+
+  // Guarantee every scene part has interactive translated lines + phonetics immediately (upgradable by live Gemini transcription)
+  const emptyParts = baseEp.parts.filter((p) => !Array.isArray(p.lines) || p.lines.length === 0);
+  if (emptyParts.length > 0) {
+    const baseLang = lang.split("-")[0].toLowerCase();
+    const needsBatchEn = new Set<string>();
+    for (const p of emptyParts) {
+      const seeds = buildFallbackSceneSeeds(baseEp.index, p.partNumber);
+      for (const s of seeds) {
+        if (lang !== "ar" && !s.presets?.[baseLang] && !s.presets?.[lang]) {
+          needsBatchEn.add(s.en);
+        }
+      }
+    }
+    const trByEn = new Map<string, string>();
+    if (needsBatchEn.size > 0 && lang !== "en" && lang !== "en-gb") {
+      const enArr = [...needsBatchEn];
+      const trArr = await translateForeignLinesBatch(enArr, "en", lang === "zh" ? "zh-CN" : lang);
+      enArr.forEach((en, i) => {
+        if (trArr[i] && trArr[i].trim() && trArr[i].trim() !== en) {
+          trByEn.set(en, trArr[i].trim());
+        }
+      });
+    }
+    for (const p of baseEp.parts) {
+      if (Array.isArray(p.lines) && p.lines.length > 0) continue;
+      const cues: RealCartoonCue[] = buildTimedFallbackCues({
+        episodeIndex: baseEp.index,
+        partNumber: p.partNumber,
+        startSec: p.startSec,
+        endSec: p.endSec,
+        lang,
+        uiLang: "ar",
+        translateLine: (en) => {
+          const hit = trByEn.get(en);
+          return hit ? { text: hit } : null;
+        },
+      });
+      if (lang !== "ar") {
+        for (const c of cues) {
+          if (!c.pron || (isCjkLatin && /[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(c.pron))) {
+            c.pron = await computePhoneticForText(targetLang, c.en).catch(() => c.pron || "");
+          }
+        }
+      }
+      p.lines = cues;
+      p.hasSynthesizedLines = true;
+    }
+  }
 
   if (baseEp.parts.some((p) => p.lines.length > 0)) {
     await ensurePreloadedSrtTranslated(baseEp, lang);

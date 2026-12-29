@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GoogleGenAI } from "@google/genai";
 import { readJsonCompressed, writeJsonCompressed } from "./compressedFs.ts";
-import { normalizeTargetLang } from "./targetLangService.ts";
+import { computePhoneticForText, normalizeTargetLang } from "./targetLangService.ts";
+import { isLatinPhoneticLang } from "../src/lib/latinPhoneticRules.ts";
 import type {
   RealCartoonClipPart,
   RealCartoonCue,
@@ -409,7 +410,9 @@ export async function transcribeCartoonEpisodeAudio(opts: {
     const translationTarget = isArabicTarget ? "natural English" : "natural Arabic";
     const pronInstruction = isArabicTarget
       ? "Set pronunciation to an empty string."
-      : "Provide a short clear pronunciation reading in Arabic letters (or empty string if redundant).";
+      : isLatinPhoneticLang(normLang)
+        ? `Provide a clear Latin romanization (${normLang === "ja" ? "Hepburn Romaji" : normLang === "ko" ? "Revised Romanization" : "Pinyin"}) in ASCII Latin letters.`
+        : "Provide a short clear pronunciation reading in Arabic letters (or empty string if redundant).";
 
     const prompt = [
       `You are an accurate subtitle transcriber for language learners.`,
@@ -520,12 +523,23 @@ export async function transcribeCartoonEpisodeAudio(opts: {
       const relEnd = Number.isFinite(c.endOffsetSec)
         ? Math.max(relStart + 0.6, Math.min(clipDurSec, Number(c.endOffsetSec)))
         : Math.min(clipDurSec, relStart + 3);
+      const isCjkLatin = isLatinPhoneticLang(normLang);
+      const needsComputePron =
+        !isArabicTarget &&
+        (!pron ||
+          (isCjkLatin && /[\u0600-\u06FF\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/.test(pron)));
+      const targetLang = normalizeTargetLang(normLang);
+      const finalPron = isArabicTarget
+        ? ""
+        : needsComputePron
+          ? await computePhoneticForText(targetLang, text).catch(() => "")
+          : pron;
       normalizedCues.push({
         startSec: Number((minStart + relStart).toFixed(2)),
         endSec: Number((minStart + relEnd).toFixed(2)),
         en: text,
         ar: translation,
-        pron: isArabicTarget ? "" : pron,
+        pron: finalPron || "",
         speaker: i % 2 === 0 ? "a" : "b",
       });
     }

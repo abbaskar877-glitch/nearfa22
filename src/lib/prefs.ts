@@ -597,6 +597,7 @@ export interface Prefs {
   deviceKind: DeviceKind;
   pathLayout: PathLayoutMode;
   ttsVoice: TtsVoiceId;
+  glassMode: boolean;
 }
 
 export function detectDeviceKind(): DeviceKind {
@@ -658,10 +659,17 @@ const DEFAULT_PREFS: Prefs = {
   deviceKind: "phone",
   pathLayout: "winding",
   ttsVoice: "m1",
+  glassMode: false,
 };
 
 const PREFS_KEY = "lugha-prefs";
 const PREFS_EVENT = "lugha-prefs-change";
+
+export function applyGlassModeAttribute(glassMode: boolean) {
+  if (typeof document !== "undefined") {
+    document.documentElement.dataset.glass = glassMode ? "true" : "false";
+  }
+}
 
 export function applyDeviceModeAttribute(mode: DeviceMode, kind?: DeviceKind) {
   if (typeof document !== "undefined") {
@@ -704,6 +712,7 @@ function sanitizePrefs(p: Prefs): Prefs {
     deviceMode,
     pathLayout: p.pathLayout === "winding" ? "winding" : "rows",
     ttsVoice: isValidTtsVoiceId(p.ttsVoice) ? p.ttsVoice : "m1",
+    glassMode: Boolean(p.glassMode),
   };
 }
 
@@ -714,6 +723,10 @@ function readPrefs(): Prefs {
   } catch {
     return sanitizePrefs(DEFAULT_PREFS);
   }
+}
+
+if (typeof window !== "undefined") {
+  applyGlassModeAttribute(readPrefs().glassMode);
 }
 
 export function getCurrentUiLang(): string {
@@ -730,6 +743,7 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
       setPrefsState(latest);
       applyDeviceModeAttribute(latest.deviceMode, latest.deviceKind);
       applyUiLangAttributes(latest.uiLang);
+      applyGlassModeAttribute(latest.glassMode);
     };
     syncLatest();
     setReady(true);
@@ -776,7 +790,8 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
       if (
         patch.uiLang !== undefined ||
         patch.ttsVoice !== undefined ||
-        patch.pathLayout !== undefined
+        patch.pathLayout !== undefined ||
+        patch.glassMode !== undefined
       ) {
         localStorage.setItem("nearfa-profile-updated-at", String(Date.now()));
       }
@@ -785,6 +800,7 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
     }
     applyDeviceModeAttribute(next.deviceMode, next.deviceKind);
     applyUiLangAttributes(next.uiLang);
+    applyGlassModeAttribute(next.glassMode);
     setPrefsState(next);
     window.dispatchEvent(new Event(PREFS_EVENT));
   };

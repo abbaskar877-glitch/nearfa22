@@ -2173,17 +2173,19 @@ async function callGtxBatch(
 }
 
 export async function computePhoneticForText(
-  lang: SupportedForeignLang,
+  lang: string,
   txt: string,
   romanHint = "",
 ): Promise<string> {
   const clean = (txt || "").trim();
   if (!clean) return "";
-  if (lang === "ja" && !romanHint) {
+  const norm = normalizeTargetLang(lang);
+  if (norm === "en" || norm === "en-gb" || norm === "ar") return "";
+  if (norm === "ja" && !romanHint) {
     const romaji = await japaneseToRomajiAsync(clean);
     return formatPhonetic("ja", clean, romaji);
   }
-  return formatPhonetic(lang, clean, romanHint);
+  return formatPhonetic(norm as SupportedForeignLang, clean, romanHint);
 }
 
 async function ensurePairPhonetic(
@@ -2464,6 +2466,7 @@ export function isValidTranslatedDictWord(
 ): boolean {
   const clean = target.trim();
   if (!clean || clean.length > 48) return false;
+  if (/[\r\n.!?。！？]/.test(clean)) return false;
   if (!SINGLE_CHAR_OK_LANGS.has(lang) && clean.replace(/[\s\-_'’`.,;:!?()]/g, "").length < 2) {
     return false;
   }
@@ -2653,11 +2656,10 @@ export async function getLocalizedWords(
     return disk;
   }
 
-  const inflight = wordsInFlight.get(lang);
-  if (inflight) return inflight;
-
-  const job = (async () => {
-    const seenSrcKeys = new Set<string>();
+  const startBackgroundFullBuild = () => {
+    if (wordsInFlight.has(lang)) return wordsInFlight.get(lang)!;
+    const job = (async () => {
+      const seenSrcKeys = new Set<string>();
     const cleanPool: WordTuple[] = [];
     for (const w of rawWords) {
       if (!isCleanEnglishSourceWord(w)) continue;
@@ -2783,14 +2785,81 @@ export async function getLocalizedWords(
     writeJsonFile(file, out);
     wordsMemCache.set(lang, out);
     return out;
+    })();
+    wordsInFlight.set(lang, job);
+    void job.finally(() => {
+      wordsInFlight.delete(lang);
+    });
+    return job;
+  };
+
+  if (mem && mem.length > 0) {
+    void startBackgroundFullBuild();
+    return mem;
+  }
+
+  // Kick off full 44,000-word background build, while racing a fast starter slice so UI never stalls
+  const fullJob = startBackgroundFullBuild();
+
+  const starterBuild = (async (): Promise<WordTuple[]> => {
+    const transCache = readJsonFile<Record<string, { text?: string; pron?: string }>>(
+      cachePath(lang, "translations.json"),
+    );
+    const seen = new Set<string>();
+    const starter: WordTuple[] = [];
+    const missingForQuick: WordTuple[] = [];
+    for (const w of rawWords) {
+      if (!isCleanEnglishSourceWord(w)) continue;
+      const src = String(w[0]).trim();
+      const hit = transCache?.[src] ?? transCache?.[src.toLowerCase()];
+      if (hit?.text && isValidTranslatedDictWord(lang, src, hit.text)) {
+        const key = normalizeDictDedupKey(lang, hit.text);
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          starter.push([
+            hit.text.trim(),
+            hit.pron || formatPhonetic(lang, hit.text.trim(), ""),
+            String(w[2]),
+            Number(w[3]),
+          ]);
+        }
+      } else if (missingForQuick.length < 400) {
+        missingForQuick.push(w);
+      }
+      if (starter.length >= 1200 && missingForQuick.length >= 200) break;
+    }
+    if (starter.length < 250 && missingForQuick.length > 0) {
+      const quickSlice = missingForQuick.slice(0, 300);
+      const tr = await translateWordListBatchGtx(quickSlice.map((w) => String(w[0])), lang);
+      for (let i = 0; i < quickSlice.length; i++) {
+        const w = quickSlice[i];
+        const src = String(w[0]);
+        const target = (tr[i] || "").trim();
+        if (!isValidTranslatedDictWord(lang, src, target)) continue;
+        const key = normalizeDictDedupKey(lang, target);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        const pron =
+          lang === "ja"
+            ? await computePhoneticForText("ja", target)
+            : formatPhonetic(lang, target, "");
+        starter.push([target, pron || "", String(w[2]), Number(w[3])]);
+      }
+    }
+    if (starter.length > 0 && !wordsMemCache.has(lang)) {
+      wordsMemCache.set(lang, starter);
+    }
+    return starter;
   })();
 
-  wordsInFlight.set(lang, job);
-  try {
-    return await job;
-  } finally {
-    wordsInFlight.delete(lang);
-  }
+  const result = await Promise.race([
+    fullJob,
+    new Promise<WordTuple[]>((resolve) => {
+      starterBuild.then((s) => resolve(s)).catch(() => resolve([]));
+    }),
+  ]);
+  if (result.length > 0) return result;
+  return await fullJob;
 }
 
 // ---------- Sentences ----------

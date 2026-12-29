@@ -150,7 +150,7 @@ export function OxfordPathPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-md overflow-x-clip pb-28 md:max-w-3xl">
-      <div className="sticky top-0 z-30 border-b border-border bg-background/92 px-3 py-2.5 backdrop-blur-xl sm:px-4 md:px-6">
+      <div className="path-sticky-header sticky top-0 z-30 border-b border-border bg-background/95 px-3 py-2.5 sm:px-4 md:px-6">
         <header className="flex items-center justify-between gap-1 sm:gap-2">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <Button

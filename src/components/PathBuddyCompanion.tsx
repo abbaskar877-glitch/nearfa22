@@ -272,13 +272,39 @@ export function PathBuddyCompanion({
       }
     };
 
+    let cachedVw = typeof window !== "undefined" ? window.innerWidth : 390;
+    let cachedVh = typeof window !== "undefined" ? window.innerHeight : 844;
+    const onWinResize = () => {
+      cachedVw = window.innerWidth || 390;
+      cachedVh = window.innerHeight || 844;
+    };
+    window.addEventListener("resize", onWinResize, { passive: true });
+    let lastIdleWriteTs = 0;
+
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
       if (document.hidden) return;
-      const dt = Math.min((now - lastTs) / 1000, 0.045);
-      lastTs = now;
-      const t = (now - startMs) / 1000;
       const p = physRef.current;
+
+      const isActiveMotion =
+        p.dragging ||
+        p.flung ||
+        p.hopZ > 0 ||
+        p.hopVz > 0 ||
+        Math.abs(p.targetTurnY - p.turnY) > 1.2 ||
+        Math.abs(p.targetPlayX - p.playX) > 0.6 ||
+        Math.abs(p.targetPlayY - p.playY) > 0.6 ||
+        Math.abs(p.sx - 1) > 0.02 ||
+        Math.abs(p.sy - 1) > 0.02;
+
+      if (!isActiveMotion && now - lastIdleWriteTs < 55 && now < p.nextPlayAt) {
+        return;
+      }
+
+      const dt = Math.min((now - lastTs) / 1000, 0.06);
+      lastTs = now;
+      lastIdleWriteTs = now;
+      const t = (now - startMs) / 1000;
 
       if (now >= p.nextPlayAt) {
         triggerMiniPlay(now);
@@ -286,8 +312,8 @@ export function PathBuddyCompanion({
 
       // Free-mode elastic fling bounce physics
       if (!p.dragging && p.flung && stateRef.current.mode === "free") {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
+        const vw = cachedVw;
+        const vh = cachedVh;
         const minX = 8;
         const maxX = Math.max(16, vw - size - 10);
         const minY = 8;
@@ -387,7 +413,10 @@ export function PathBuddyCompanion({
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", onWinResize);
+    };
   }, [size, state.hidden, updateState]);
 
   // Keep freePos clamped inside viewport on window resize

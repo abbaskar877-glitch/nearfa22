@@ -89,8 +89,11 @@ import {
   europeanTargetToArabicPhonetic,
   europeanTargetToLatinPhonetic,
   extractPureLatinTail,
+  hangulToRomajiClient,
   isLatinPhoneticLang,
+  kanaToRomajiClient,
 } from './src/lib/latinPhoneticRules.ts';
+import { pinyin } from 'pinyin-pro';
 import {
   EXTRA_FOREIGN_LANG_SET,
   formatExtraPhonetic,
@@ -829,13 +832,26 @@ async function main() {
           return cleanRaw;
         }
         const tail = extractPureLatinTail(cleanRaw);
-        if (tail && !ARABIC_RE.test(tail)) return tail;
+        if (tail && !ARABIC_RE.test(tail) && !NON_LATIN_RE.test(tail)) return tail;
+        const base = lang.split('-')[0];
+        if ((base === 'zh' || base === 'yue') && /[\u4e00-\u9fff]/.test(cleanTarget)) {
+          const py = pinyin(cleanTarget, { toneType: 'symbol', type: 'string' }).replace(/\s+/g, ' ').trim();
+          if (py && !NON_LATIN_RE.test(py) && !ARABIC_RE.test(py)) return py;
+        }
+        if (base === 'ja' && cleanTarget && !/[\u4e00-\u9fff\u3400-\u4dbf]/.test(cleanTarget)) {
+          const rm = kanaToRomajiClient(cleanTarget);
+          if (rm && /[A-Za-z]/.test(rm) && !NON_LATIN_RE.test(rm)) return rm;
+        }
+        if (base === 'ko' && cleanTarget) {
+          const kr = hangulToRomajiClient(cleanTarget);
+          if (kr && /[A-Za-z]/.test(kr) && !NON_LATIN_RE.test(kr)) return kr;
+        }
         const ext = toLatinPhoneticExtra(lang, cleanTarget);
-        if (ext && !ARABIC_RE.test(ext)) return ext;
+        if (ext && !ARABIC_RE.test(ext) && !NON_LATIN_RE.test(ext)) return ext;
         const euro = europeanTargetToLatinPhonetic(lang, cleanTarget);
-        if (euro && !ARABIC_RE.test(euro)) return euro;
-        if (cleanRaw && !ARABIC_RE.test(cleanRaw)) return cleanRaw;
-        return cleanTarget;
+        if (euro && !ARABIC_RE.test(euro) && !NON_LATIN_RE.test(euro)) return euro;
+        if (cleanRaw && !ARABIC_RE.test(cleanRaw) && !NON_LATIN_RE.test(cleanRaw)) return cleanRaw;
+        return '';
       }
       if (lang === 'fa' || lang === 'ur' || lang === 'ps' || lang === 'ar') {
         return cleanRaw || cleanTarget;

@@ -348,7 +348,7 @@ export function ChannelAdsManagerModal({
                   maxLength={80}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="مثال: قناة الست فاطمة لتعلّم الإنجليزية"
+                  placeholder="مثال: قناة تعلّم الإنجليزية اليومية"
                   className="h-10 w-full rounded-xl border border-[#DFCEB1] bg-[#FAF6EE] px-3 text-[12.5px] font-semibold text-[#3B2518] placeholder:text-[#A08A73] focus:border-[#C98A2E] focus:outline-none"
                 />
               </div>
