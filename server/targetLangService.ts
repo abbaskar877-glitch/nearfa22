@@ -2324,7 +2324,7 @@ export async function translateUniqueStrings(
   return out;
 }
 
-const TARGET_DICT_WORD_COUNT = 25_000;
+const TARGET_DICT_WORD_COUNT = 44_000;
 
 const EN_STOPWORD_ECHO_BLOCK = new Set([
   "the", "of", "and", "to", "in", "is", "that", "it", "he", "was", "for", "on", "are", "as", "with",
@@ -2590,8 +2590,8 @@ export async function getLocalizedWords(
     const chunkSize = lang === "pcm" ? 900 : 200;
     const concurrency = lang === "pcm" ? 1 : 4;
 
-    // Process clean English pool in order (A1 -> A2 -> B1 -> B2 -> C1 -> C2) until >= 25,000 unique valid target words
-    const targetPoolSize = Math.min(cleanPool.length, 38_000);
+    // Process clean English pool in order (A1 -> A2 -> B1 -> B2 -> C1 -> C2) until >= 44,000 unique valid target words
+    const targetPoolSize = Math.min(cleanPool.length, 66_000);
     const initialSlice = cleanPool.slice(0, targetPoolSize);
 
     const processSlice = async (slice: WordTuple[]) => {
