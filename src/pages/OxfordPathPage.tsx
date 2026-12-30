@@ -29,6 +29,13 @@ import {
   type OxfordProgressState,
   type OxfordUnitSummary,
 } from "../lib/oxfordData";
+import { useAuth } from "../lib/auth";
+import {
+  getPromoRemainingLabelAr,
+  hasPromo18Unlock,
+  isPromoWindowActive,
+  PROMO_OPEN_STAGES_COUNT,
+} from "../lib/pathPromo";
 import { getLocalizedCefrLevel } from "../lib/path";
 import { getLangInfo, getLocalizedLangName, playAudio, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
@@ -50,8 +57,14 @@ export function OxfordPathPage() {
   const langInfo = getLangInfo(oxfordLang);
   const localizedLangName = getLocalizedLangName(oxfordLang, prefs.uiLang);
   const isRtlTarget = oxfordLang === "fa" || oxfordLang === "ur" || oxfordLang === "ps" || oxfordLang === "ar";
+  const { user } = useAuth();
   const { progress, completedUnitCount, getLevelCompletedUnits } =
     useOxfordProgress(oxfordLang);
+  const promo18Unlocked = useMemo(() => hasPromo18Unlock(user?.id), [user?.id]);
+  const promoWindowLabel = useMemo(
+    () => (isPromoWindowActive() ? getPromoRemainingLabelAr() : null),
+    [],
+  );
 
   const [selectedLevelId, setSelectedLevelId] = useState<string>("ox-a1");
   const [levelModalOpen, setLevelModalOpen] = useState(false);
@@ -113,7 +126,27 @@ export function OxfordPathPage() {
   const allLevelUnits = unitsQuery.data?.units ?? [];
   const totalStages = allLevelUnits.length || activeLevel.unitCount;
 
-  const unlockedUpTo = Math.max(totalStages, 1000);
+  const highestCompletedIdx = useMemo(() => {
+    let highest = -1;
+    for (let i = 0; i < totalStages; i++) {
+      const uid = allLevelUnits[i]?.unitId ?? `${activeLevel.levelId}-u${i + 1}`;
+      if ((progress.completedUnits[uid]?.stars ?? 0) > 0) {
+        highest = i;
+      }
+    }
+    return highest;
+  }, [totalStages, allLevelUnits, activeLevel.levelId, progress.completedUnits]);
+
+  // Sequential progress unlocking: Stage 1 is always open; completing stage N opens N+1.
+  // First 18 stages (indices 0..17) in A1 are open permanently for users who entered during the 48h window.
+  // Anyone who already progressed past 18 (19, 20, ...) ALWAYS keeps those stages unlocked forever!
+  const unlockedUpTo = useMemo(() => {
+    const sequential = Math.max(0, highestCompletedIdx + 1);
+    if (activeLevel.levelId === "ox-a1" && promo18Unlocked) {
+      return Math.max(sequential, PROMO_OPEN_STAGES_COUNT - 1);
+    }
+    return sequential;
+  }, [highestCompletedIdx, activeLevel.levelId, promo18Unlocked]);
 
   const nextPlayIdx = useMemo(() => {
     for (let i = 0; i < totalStages; i++) {
@@ -267,8 +300,8 @@ export function OxfordPathPage() {
         <section className="mt-3.5">
           {pathLayout === "rows" ? (
             <>
-              {/* Clean Compact Summary Card */}
-              <div className="surface rounded-2xl p-4 animate-rise">
+              {/* Clean Compact Frosted Glass Summary Card */}
+              <div className="surface glass-panel rounded-2xl p-4 animate-rise">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="truncate text-sm font-bold text-foreground">
@@ -277,13 +310,22 @@ export function OxfordPathPage() {
                       </span>{" "}
                       · {activeLevelName}
                     </h2>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                      {levelCompletedUnits}/{activeLevel.unitCount} مرحلة · {levelStarsEarned} ★
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+                      <span>
+                        {levelCompletedUnits}/{activeLevel.unitCount} مرحلة
+                      </span>
+                      <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold">
+                        <Star className="size-3 fill-amber-400 text-amber-400" />
+                        {levelStarsEarned}/{(activeLevel.unitCount * 3).toLocaleString("en-US")}
+                      </span>
+                      <span dir="ltr" className="font-bold text-foreground">
+                        {levelPct}%
+                      </span>
                     </p>
                   </div>
                   <Link
                     to={`/oxford/lesson/${activeLevel.levelId}/${nextPlayUnitId}`}
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95 whitespace-nowrap"
+                    className="glass-dark-btn inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95 whitespace-nowrap"
                   >
                     <Play className="size-3 fill-current" />
                     <span>
@@ -292,14 +334,23 @@ export function OxfordPathPage() {
                   </Link>
                 </div>
 
+                {activeLevel.levelId === "ox-a1" && promo18Unlocked && promoWindowLabel && (
+                  <p className="glass-soft-panel mt-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-bold text-amber-700 dark:text-amber-300">
+                    <Star className="size-3 fill-amber-400 text-amber-400" />
+                    <span>
+                      أول {PROMO_OPEN_STAGES_COUNT} مرحلة مفتوحة للجميع (متبقٍ {promoWindowLabel})
+                    </span>
+                  </p>
+                )}
+
                 <div className="mt-3 flex items-center gap-2.5">
-                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                  <span className="glass-track h-2 flex-1 overflow-hidden rounded-full bg-muted">
                     <span
-                      className="block h-full rounded-full bg-bar transition-all duration-700"
-                      style={{ width: `${levelPct}%` }}
+                      className="block h-full rounded-full bg-[linear-gradient(90deg,#F5B942,#D48A28)] transition-all duration-700"
+                      style={{ width: `${Math.max(levelCompletedUnits > 0 ? 3 : 0, levelPct)}%` }}
                     />
                   </span>
-                  <span className="font-display text-[11px] font-semibold tabular-nums text-muted-foreground">
+                  <span className="font-display text-[11px] font-extrabold tabular-nums text-foreground">
                     {levelPct}%
                   </span>
                 </div>
@@ -408,7 +459,7 @@ export function OxfordPathPage() {
                 })}
               </div>
 
-              <div className="surface mt-3 rounded-2xl p-3.5">
+              <div className="surface glass-panel mt-3 rounded-2xl p-3.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold">
                     <span dir="ltr" className="font-display font-bold">
@@ -417,11 +468,14 @@ export function OxfordPathPage() {
                     · {activeLevelName}
                   </span>
                   <span className="text-muted-foreground tabular-nums">
-                    {levelCompletedUnits}/{activeLevel.unitCount} مكتملة · ★ {levelStarsEarned}
+                    {levelCompletedUnits}/{activeLevel.unitCount} ({levelPct}%) · ★{" "}
+                    {levelStarsEarned}/{(activeLevel.unitCount * 3).toLocaleString("en-US")}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  جميع المراحل مفتوحة بالكامل (A1–B2)، كل مرحلة 5 كلمات و15 سؤالاً فعلياً.
+                  {activeLevel.levelId === "ox-a1" && promo18Unlocked
+                    ? `أول ${PROMO_OPEN_STAGES_COUNT} مرحلة مفتوحة${promoWindowLabel ? ` (${promoWindowLabel})` : ""}، ثم تُفتح كل مرحلة تالياً حسب تقدّمك.`
+                    : "تُفتح المراحل تدريجياً حسب تقدّمك — كل مرحلة 5 كلمات وتمارين شاملة."}
                 </p>
                 <div className="no-scrollbar mt-3 flex gap-1.5 overflow-x-auto pb-0.5">
                   {Array.from({ length: totalSections }, (_, s) => {
@@ -700,26 +754,48 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
   const storyDone = isOxfordStoryDone(levelId, groupNumber, progress);
   const groupUnlocked = startNum - 1 <= unlockedUpTo;
 
+  const groupCompletedCount = groupUnits.filter(
+    (u) => (progress.completedUnits[u.unitId]?.stars ?? 0) > 0,
+  ).length;
+  const groupStarsEarned =
+    groupUnits.reduce((sum, u) => sum + (progress.completedUnits[u.unitId]?.stars ?? 0), 0) +
+    reviewStars;
+  const groupMaxStars = (groupUnits.length + 1) * 3;
+  const groupPct = Math.round(
+    ((groupCompletedCount + (reviewDone ? 1 : 0)) / Math.max(1, groupUnits.length + 1)) * 100,
+  );
+
   return (
     <section
       aria-label={`الوحدة ${groupNumber}`}
-      className="surface rounded-xl px-2.5 py-2.5 sm:px-3 [content-visibility:auto] [contain-intrinsic-size:94px]"
+      className="surface glass-panel rounded-xl px-2.5 py-2.5 sm:px-3 [content-visibility:auto] [contain-intrinsic-size:112px]"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-foreground">الوحدة {groupNumber}</h3>
-        <span className="text-[11px] text-muted-foreground tabular-nums">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h3 className="text-[13px] font-bold text-foreground">الوحدة {groupNumber}</h3>
+          <span
+            dir="ltr"
+            className="glass-pill rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold text-foreground tabular-nums"
+          >
+            {groupPct}%
+          </span>
+        </div>
+        <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground tabular-nums">
+          <span className="inline-flex items-center gap-0.5 font-bold text-amber-500">
+            <Star className="size-2.5 fill-amber-400 text-amber-400" />
+            {groupStarsEarned}/{groupMaxStars}
+          </span>
           <span dir="ltr" className="font-display">
             {startNum}–{endNum}
-          </span>{" "}
-          + مراجعة + قصة
+          </span>
         </span>
       </div>
 
-      <div className="relative mt-2.5 mb-1 flex items-center justify-between gap-1">
+      <div className="relative mt-2.5 mb-2 flex items-start justify-between gap-1">
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-x-5 top-1/2 h-1 -translate-y-1/2 rounded-full",
+            "pointer-events-none absolute inset-x-5 top-[21px] h-1 -translate-y-1/2 rounded-full sm:top-[23px]",
             groupUnlocked ? "bg-success/65" : "bg-muted",
           )}
         />
@@ -732,34 +808,48 @@ const OxfordUnitGroupRow = React.memo(function OxfordUnitGroupRow({
           const isCurrent = stageIdx === nextPlayIdx && !isDone;
 
           return (
-            <button
-              key={unit.unitId}
-              ref={isCurrent ? currentRef : undefined}
-              type="button"
-              onClick={() => onSelectUnit(unit)}
-              aria-label={`المرحلة ${unit.unitNumber}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
-              className={cn(
-                "relative z-10 grid size-[42px] shrink-0 place-items-center rounded-full font-display text-sm font-bold tabular-nums transition-transform duration-100 sm:size-[46px] sm:text-base",
-                isCurrent
-                  ? "node-current"
-                  : isDone
-                    ? "node-done"
-                    : isLocked
-                      ? "node-locked"
-                      : "node-idle",
-              )}
-            >
-              <span>{unit.unitNumber}</span>
-              {isDone && (
-                <Check
-                  className="absolute -left-0.5 -top-0.5 size-4 rounded-full bg-background p-0.5 text-success shadow-xs"
-                  strokeWidth={3}
-                />
-              )}
-              {isLocked && (
-                <Lock className="absolute -bottom-1 left-1/2 size-3.5 -translate-x-1/2 rounded-full bg-background p-0.5 text-muted-foreground" />
-              )}
-            </button>
+            <div key={unit.unitId} className="relative z-10 flex shrink-0 flex-col items-center gap-1">
+              <button
+                ref={isCurrent ? currentRef : undefined}
+                type="button"
+                onClick={() => onSelectUnit(unit)}
+                aria-label={`المرحلة ${unit.unitNumber}${isLocked ? " (مقفلة)" : isDone ? ` (مكتملة · ${stars} نجوم)` : ""}`}
+                className={cn(
+                  "relative grid size-[42px] shrink-0 place-items-center rounded-full font-display text-sm font-bold tabular-nums transition-transform duration-100 sm:size-[46px] sm:text-base",
+                  isCurrent
+                    ? "node-current"
+                    : isDone
+                      ? "node-done"
+                      : isLocked
+                        ? "node-locked"
+                        : "node-idle",
+                )}
+              >
+                <span>{unit.unitNumber}</span>
+                {isDone && (
+                  <Check
+                    className="absolute -left-0.5 -top-0.5 size-4 rounded-full bg-background p-0.5 text-success shadow-xs"
+                    strokeWidth={3}
+                  />
+                )}
+                {isLocked && (
+                  <Lock className="absolute -bottom-1 left-1/2 size-3.5 -translate-x-1/2 rounded-full bg-background p-0.5 text-muted-foreground" />
+                )}
+              </button>
+              <span aria-hidden="true" className="flex items-center gap-0.5">
+                {[1, 2, 3].map((s) => (
+                  <Star
+                    key={s}
+                    className={cn(
+                      "size-2.5",
+                      s <= stars
+                        ? "fill-amber-400 text-amber-400"
+                        : "text-muted-foreground/30",
+                    )}
+                  />
+                ))}
+              </span>
+            </div>
           );
         })}
 

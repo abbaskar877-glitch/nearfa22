@@ -3807,6 +3807,8 @@ html, body {
 :root[data-color-mode="dark"] [class*="bg-[#FDF9F0]"],
 :root[data-color-mode="dark"] [class*="bg-[#FBF2DC]"],
 :root[data-color-mode="dark"] [class*="bg-[#FDF1D4]"],
+:root[data-color-mode="dark"] [class*="bg-[#F1E5CE]"],
+:root[data-color-mode="dark"] [class*="bg-[#F3EBDC]"],
 :root[data-color-mode="dark"] [class*="bg-[#E5D7C0]"] {
   background-color: var(--card) !important;
   color: #ffffff;
@@ -5287,6 +5289,53 @@ a:active {
     rgba(255, 255, 255, 0) 100%
   );
   opacity: 1;
+}
+
+/* Scalloped «تعلّم بأن» Speech Cloud adapts gracefully to Dark & Glass Mode */
+:root[data-color-mode="dark"] .fact-cloud-outer {
+  fill: #1b2438;
+  stroke: rgba(245, 201, 120, 0.72);
+}
+:root[data-color-mode="dark"] .fact-cloud-inner {
+  stroke: rgba(255, 246, 229, 0.24);
+}
+:root[data-glass="true"][data-color-mode="dark"] .fact-cloud-outer {
+  fill: rgba(22, 32, 54, calc(0.76 - var(--glass-clarity) * 0.28));
+  stroke: rgba(255, 244, 214, calc(0.42 + var(--glass-shine) * 0.38));
+}
+:root[data-glass="true"]:not([data-color-mode="dark"]) .fact-cloud-outer {
+  fill: rgba(255, 251, 244, calc(0.84 - var(--glass-clarity) * 0.24));
+  stroke: rgba(158, 110, 70, 0.65);
+}
+
+/* Cosmic Liquid-Glass Path Cards sheen & luminous rim */
+.glass-path-sheen {
+  background: linear-gradient(
+    128deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.04) 26%,
+    rgba(255, 255, 255, 0) 50%,
+    rgba(255, 240, 204, 0.06) 78%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+:root[data-glass="true"] .glass-path-card {
+  border-color: rgba(255, 246, 229, calc(0.32 + var(--glass-shine) * 0.42)) !important;
+  box-shadow:
+    0 18px 36px -14px rgba(10, 12, 24, 0.68),
+    inset 0 1.5px 0 rgba(255, 255, 255, calc(0.36 + var(--glass-shine) * 0.48)),
+    inset 0 -1.5px 0 rgba(255, 255, 255, calc(0.12 + var(--glass-shine) * 0.18)),
+    inset 0 0 26px rgba(255, 242, 210, calc(var(--glass-shine) * 0.18)) !important;
+}
+:root[data-glass="true"] .glass-path-sheen {
+  background: linear-gradient(
+    126deg,
+    rgba(255, 255, 255, calc(0.24 + var(--glass-shine) * 0.34)) 0%,
+    rgba(255, 255, 255, calc(0.06 + var(--glass-shine) * 0.14)) 24%,
+    rgba(255, 255, 255, 0) 46%,
+    rgba(255, 232, 180, calc(0.08 + var(--glass-shine) * 0.16)) 74%,
+    rgba(255, 255, 255, 0) 100%
+  );
 }
 
 /* 3D Sculptural Frosted Liquid Glass Tiles & Circular Discs (zero nested blur overhead) */

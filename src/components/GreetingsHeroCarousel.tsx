@@ -328,19 +328,19 @@ export function GreetingsHeroCarousel({
           >
             <div
               data-mascot-safe-zone="true"
-              className="keep-cream-ink flex max-w-[62%] flex-col items-start text-right sm:max-w-[58%]"
+              className="flex max-w-[62%] flex-col items-start text-right sm:max-w-[58%]"
             >
-              <span className="glass-pill inline-flex items-center gap-1.5 rounded-full border border-[#C8B69E]/85 bg-[#EFE5D8] px-3 py-1 text-[11px] font-bold text-[#3E2723] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] sm:px-3.5 sm:text-[12px]">
+              <span className="glass-pill inline-flex items-center gap-1.5 rounded-full border border-[#C8B69E]/85 bg-[#EFE5D8] px-3 py-1 text-[11px] font-bold text-[#3E2723] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:text-[#FFF6E5] sm:px-3.5 sm:text-[12px]">
                 <Star className="size-3.5 fill-[#D4A359] text-[#D4A359]" />
                 <span>مسار أوكسفورد</span>
               </span>
 
-              <h2 className="mt-2.5 font-display text-[32px] font-black leading-[1.06] tracking-tight text-[#3E2723] sm:mt-3 sm:text-[40px]">
+              <h2 className="mt-2.5 font-display text-[32px] font-black leading-[1.06] tracking-tight text-[#3E2723] dark:text-[#FFF6E5] dark:drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)] sm:mt-3 sm:text-[40px]">
                 <span className="block">مسار</span>
                 <span className="block">أوكسفورد</span>
               </h2>
 
-              <p className="mt-2 text-[13px] font-bold text-[#5E4639] tabular-nums sm:text-[14.5px]">
+              <p className="mt-2 text-[13px] font-bold text-[#5E4639] tabular-nums dark:text-[#E8D8C2] sm:text-[14.5px]">
                 المرحلة {currentStage.toLocaleString("en-US")} من{" "}
                 {totalStages.toLocaleString("en-US")}
               </p>
@@ -405,7 +405,7 @@ export function GreetingsHeroCarousel({
                 : `Daily Check-In · Day ${displayStreak}`
             }
             className={cn(
-              "glass-checkin-badge keep-cream-ink absolute -left-[6px] top-[2px] z-30 grid size-[68px] place-items-center rounded-full p-[3px] text-center transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359]",
+              "glass-checkin-badge absolute -left-[6px] top-[2px] z-30 grid size-[68px] place-items-center rounded-full p-[3px] text-center transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359]",
               checkIn.claimedToday
                 ? "bg-gradient-to-br from-[#C9A882] via-[#9E6E46]/70 to-[#6B462B]/80 shadow-[0_10px_22px_-10px_rgba(59,37,24,0.48),inset_0_1px_1px_rgba(255,255,255,0.45)]"
                 : "bg-gradient-to-br from-[#E9C98E] via-[#B77E3C] to-[#5D381C] shadow-[0_14px_26px_-10px_rgba(59,37,24,0.58),0_0_0_2.5px_rgba(250,246,240,0.92),0_0_0_4px_rgba(212,163,89,0.3)]",
@@ -458,14 +458,16 @@ export function GreetingsHeroCarousel({
               <Flame
                 className={cn(
                   "relative z-10 size-3.5 shrink-0",
-                  checkIn.claimedToday ? "text-[#9E6E46]" : "text-[#C05A1C]",
+                  checkIn.claimedToday
+                    ? "text-[#9E6E46] dark:text-[#F5C978]"
+                    : "text-[#C05A1C] dark:text-[#FF9E5D]",
                 )}
                 strokeWidth={2.3}
               />
-              <span className="relative z-10 mt-[1px] font-display text-[15px] font-black leading-none tabular-nums text-[#3E2723]">
+              <span className="relative z-10 mt-[1px] font-display text-[15px] font-black leading-none tabular-nums text-[#3E2723] dark:text-[#FFF6E5]">
                 {displayStreak}
               </span>
-              <span className="relative z-10 mt-[2px] whitespace-nowrap text-[6.8px] font-extrabold leading-none tracking-tight text-[#5E3B22]">
+              <span className="relative z-10 mt-[2px] whitespace-nowrap text-[6.8px] font-extrabold leading-none tracking-tight text-[#5E3B22] dark:text-[#F0DFC2]">
                 {isAr ? "التسجيل اليومي" : "Daily"}
               </span>
             </span>

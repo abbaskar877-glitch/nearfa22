@@ -12,7 +12,6 @@ import {
   CalendarHeart,
   Compass,
   FileText,
-  Film,
   FlaskConical,
   GitCompare,
   GraduationCap,
@@ -120,7 +119,6 @@ const DIRECTORY_GROUPS: DirectoryGroup[] = [
       { to: "/stories", label: "القصص والروايات", labelEn: "Stories", Icon: BookOpen, keywords: "stories novels قصص روايات" },
       { to: "/listening", label: "الاستماع", labelEn: "Listening", Icon: Headphones, keywords: "listening audio استماع صوت" },
       { to: "/podcasts", label: "البودكاست", labelEn: "Podcasts", Icon: Mic, keywords: "podcast بودكاست حلقات" },
-      { to: "/movies", label: "الأفلام", labelEn: "Movies", Icon: Film, keywords: "movies افلام سينما" },
       { to: "/speaking-videos", label: "فيديوهات التحدث", labelEn: "Speaking", Icon: Video, keywords: "speaking video تحدث فيديو" },
       { to: "/kids", label: "علّم طفلك", labelEn: "For Kids", Icon: Baby, keywords: "kids طفل أطفال" },
       { to: "/school", label: "المناهج", labelEn: "School", Icon: School, keywords: "school مناهج دراسية", englishOnly: true },
@@ -254,6 +252,7 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
 
   const handleOpenNotifications = () => {
     markAllBroadcastsRead();
+    onClose();
     setNotificationsOpen(true);
   };
 
@@ -262,7 +261,13 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
       toast(DEVELOPER_CHAT_PAUSED_MESSAGE);
       return;
     }
+    onClose();
     setChatOpen(true);
+  };
+
+  const handleOpenTheme = () => {
+    onClose();
+    setThemeOpen(true);
   };
 
   return (
@@ -283,8 +288,8 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
             className="absolute inset-0 bg-[#1B1816]/45 backdrop-blur-[2px] transition-opacity"
           />
 
-          {/* Sculptural 3D Drawer Surface (adapts cleanly to Light, Dark & Liquid Glass Modes) */}
-          <aside className="glass-panel relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-hidden bg-[linear-gradient(155deg,#EFEFED_0%,#E8E8E6_55%,#E2E2E0_100%)] text-[#2A2F38] shadow-[0_24px_60px_-12px_rgba(20,22,26,0.45)] animate-in slide-in-from-left duration-250 dark:bg-[linear-gradient(160deg,#1B2336_0%,#111726_100%)] dark:text-[#FFF6E5]">
+          {/* Sculptural 3D Drawer Surface (everything scrolls naturally upward together) */}
+          <aside className="glass-panel relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-y-auto overscroll-contain bg-[linear-gradient(155deg,#EFEFED_0%,#E8E8E6_55%,#E2E2E0_100%)] text-[#2A2F38] shadow-[0_24px_60px_-12px_rgba(20,22,26,0.45)] animate-in slide-in-from-left duration-250 dark:bg-[linear-gradient(160deg,#1B2336_0%,#111726_100%)] dark:text-[#FFF6E5]">
             {/* Header */}
             <div className="flex items-center justify-between gap-3 px-5 pb-2.5 pt-5">
               <div className="min-w-0">
@@ -317,99 +322,103 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
               </button>
             </div>
 
-            {/* VERY TOP 3D QUICK ACTION DOCK: Right = Notifications & Message Dev | Left = Colors & Store */}
+            {/* TOP 3D QUICK ACTION DOCK: Row 1 = Alerts + Colors | Row 2 = Wide Support + Compact Square Store */}
             <div className="px-4 pb-3 pt-1 sm:px-5">
-              <div className="glass-soft-panel rounded-[24px] border border-white/85 bg-white/55 p-3 shadow-[0_6px_0_rgba(180,174,165,0.45),0_14px_26px_-10px_rgba(30,32,38,0.22),inset_0_1.5px_0_rgba(255,255,255,0.9)] dark:border-white/15 dark:bg-white/[0.06] dark:shadow-[0_6px_0_rgba(8,12,22,0.7),0_14px_26px_-10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.18)]">
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Start Side (Right in RTL): Notifications + Message Developer */}
-                  <div className="space-y-2.5">
+              <div className="glass-soft-panel space-y-2.5 rounded-[24px] border border-white/85 bg-white/55 p-3 shadow-[0_6px_0_rgba(180,174,165,0.45),0_14px_26px_-10px_rgba(30,32,38,0.22),inset_0_1.5px_0_rgba(255,255,255,0.9)] dark:border-white/15 dark:bg-white/[0.06] dark:shadow-[0_6px_0_rgba(8,12,22,0.7),0_14px_26px_-10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.18)]">
+                {/* Row 1: Alerts + Colors (unchanged balanced split) */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleOpenNotifications}
+                    className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                  >
+                    <span className="relative grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFE29E_0%,#E09B2D_100%)] text-[#3B2105] shadow-[0_3px_0_#A96D12,inset_0_1px_0_rgba(255,255,255,0.75)]">
+                      <Bell className={cn("size-4", unseenBroadcastCount > 0 && "bell-shake")} strokeWidth={2.3} />
+                      {unseenBroadcastCount > 0 && (
+                        <span className="absolute -end-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E53935] px-1 text-[9.5px] font-black text-white shadow-sm ring-2 ring-white">
+                          {unseenBroadcastCount > 99 ? "99+" : unseenBroadcastCount}
+                        </span>
+                      )}
+                    </span>
+                    <span className="truncate text-[12.5px] font-black">
+                      {isAr ? "الإشعارات" : "Alerts"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenTheme}
+                    className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#C8B5FF_0%,#7C5CE6_100%)] text-[#FFF9FF] shadow-[0_3px_0_#4F34AC,inset_0_1px_0_rgba(255,255,255,0.65)]">
+                      <Palette className="size-4" strokeWidth={2.3} />
+                    </span>
+                    <span className="truncate text-[12.5px] font-black">
+                      {isAr ? "الألوان" : "Colors"}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Row 2: Extended Message Developer + Compact Square Store Icon */}
+                <div className="flex items-stretch gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleOpenChat}
+                    className="glass-3d-tile group relative flex h-[54px] min-w-0 flex-1 items-center gap-3 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3.5 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                  >
+                    <span className="relative grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#86E6C6_0%,#1FA180_100%)] text-[#07382B] shadow-[0_3px_0_#116B54,inset_0_1px_0_rgba(255,255,255,0.7)]">
+                      <MessageCircle className="size-4" strokeWidth={2.3} />
+                      {unreadDevCount > 0 && (
+                        <span className="absolute -end-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E53935] px-1 text-[9.5px] font-black text-white shadow-sm ring-2 ring-white">
+                          {unreadDevCount}
+                        </span>
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-black leading-tight">
+                        {isAr ? "راسل المطور" : "Message Support"}
+                      </span>
+                      <span className="block truncate text-[10px] font-semibold text-[#6F665C] dark:text-[#CBD5E1]">
+                        {isAr ? "تواصل مباشر وسريع" : "Direct & fast chat"}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isDev ? (
+                    <Link
+                      to="/store"
+                      onClick={onClose}
+                      onMouseEnter={() => prefetchRoute("/store")}
+                      aria-label={isAr ? "المتجر" : "Store"}
+                      title={isAr ? "المتجر" : "Store"}
+                      className="glass-3d-tile group relative grid size-[54px] shrink-0 place-items-center rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                    >
+                      <span className="grid size-9 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFD3BA_0%,#E37B54_100%)] text-[#4A1C0A] shadow-[0_3px_0_#A64B29,inset_0_1px_0_rgba(255,255,255,0.75)]">
+                        <ShoppingBag className="size-4" strokeWidth={2.3} />
+                      </span>
+                    </Link>
+                  ) : (
                     <button
                       type="button"
-                      onClick={handleOpenNotifications}
-                      className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                      onClick={() => {
+                        onClose();
+                        toast.info("قريباً · سيتم إطلاق المتجر قريباً");
+                      }}
+                      aria-label={isAr ? "المتجر (قريباً)" : "Store (Coming Soon)"}
+                      title={isAr ? "المتجر" : "Store"}
+                      className="glass-3d-tile group relative grid size-[54px] shrink-0 place-items-center rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
                     >
-                      <span className="relative grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFE29E_0%,#E09B2D_100%)] text-[#3B2105] shadow-[0_3px_0_#A96D12,inset_0_1px_0_rgba(255,255,255,0.75)]">
-                        <Bell className={cn("size-4", unseenBroadcastCount > 0 && "bell-shake")} strokeWidth={2.3} />
-                        {unseenBroadcastCount > 0 && (
-                          <span className="absolute -end-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E53935] px-1 text-[9.5px] font-black text-white shadow-sm ring-2 ring-white">
-                            {unseenBroadcastCount > 99 ? "99+" : unseenBroadcastCount}
-                          </span>
-                        )}
-                      </span>
-                      <span className="truncate text-[12.5px] font-black">
-                        {isAr ? "الإشعارات" : "Alerts"}
+                      <span className="grid size-9 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFD3BA_0%,#E37B54_100%)] text-[#4A1C0A] shadow-[0_3px_0_#A64B29,inset_0_1px_0_rgba(255,255,255,0.75)]">
+                        <ShoppingBag className="size-4" strokeWidth={2.3} />
                       </span>
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={handleOpenChat}
-                      className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
-                    >
-                      <span className="relative grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#86E6C6_0%,#1FA180_100%)] text-[#07382B] shadow-[0_3px_0_#116B54,inset_0_1px_0_rgba(255,255,255,0.7)]">
-                        <MessageCircle className="size-4" strokeWidth={2.3} />
-                        {unreadDevCount > 0 && (
-                          <span className="absolute -end-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E53935] px-1 text-[9.5px] font-black text-white shadow-sm ring-2 ring-white">
-                            {unreadDevCount}
-                          </span>
-                        )}
-                      </span>
-                      <span className="truncate text-[12.5px] font-black">
-                        {isAr ? "راسل المطور" : "Support"}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Opposite Side (Left in RTL): Colors + Store */}
-                  <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setThemeOpen(true)}
-                      className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
-                    >
-                      <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#C8B5FF_0%,#7C5CE6_100%)] text-[#FFF9FF] shadow-[0_3px_0_#4F34AC,inset_0_1px_0_rgba(255,255,255,0.65)]">
-                        <Palette className="size-4" strokeWidth={2.3} />
-                      </span>
-                      <span className="truncate text-[12.5px] font-black">
-                        {isAr ? "الألوان" : "Colors"}
-                      </span>
-                    </button>
-
-                    {isDev ? (
-                      <Link
-                        to="/store"
-                        onClick={onClose}
-                        onMouseEnter={() => prefetchRoute("/store")}
-                        className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
-                      >
-                        <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFD3BA_0%,#E37B54_100%)] text-[#4A1C0A] shadow-[0_3px_0_#A64B29,inset_0_1px_0_rgba(255,255,255,0.75)]">
-                          <ShoppingBag className="size-4" strokeWidth={2.3} />
-                        </span>
-                        <span className="truncate text-[12.5px] font-black">
-                          {isAr ? "المتجر" : "Store"}
-                        </span>
-                      </Link>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => toast.info("قريباً · سيتم إطلاق المتجر قريباً")}
-                        className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
-                      >
-                        <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFD3BA_0%,#E37B54_100%)] text-[#4A1C0A] shadow-[0_3px_0_#A64B29,inset_0_1px_0_rgba(255,255,255,0.75)]">
-                          <ShoppingBag className="size-4" strokeWidth={2.3} />
-                        </span>
-                        <span className="truncate text-[12.5px] font-black">
-                          {isAr ? "المتجر" : "Store"}
-                        </span>
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
               </div>
             </div>
 
-            {/* Soft recessed search bar */}
-            <div className="px-4 pb-3 sm:px-5">
+            {/* Soft recessed search bar (scrolls naturally upward with the drawer) */}
+            <div className="px-4 pb-4 sm:px-5">
               <div className="relative flex items-center">
                 <Search
                   className="pointer-events-none absolute start-3.5 size-4 text-[#6B7280] dark:text-[#B9C4D8]"
@@ -425,8 +434,8 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
               </div>
             </div>
 
-            {/* Scrollable 3D Circular Disc Grid (App Features) */}
-            <div className="flex-1 overflow-y-auto px-4 pb-10 pt-1 sm:px-5">
+            {/* 3D Circular Disc Grid (App Features) */}
+            <div className="px-4 pb-12 pt-1 sm:px-5">
               {filteredGroups.length === 0 ? (
                 <div className="py-16 text-center text-[13px] font-semibold text-[#5E6570] dark:text-[#B9C4D8]">
                   {isAr ? "لا توجد نتائج مطابقة" : "No matching sections"}

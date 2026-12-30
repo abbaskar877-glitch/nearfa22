@@ -269,7 +269,7 @@ export function LearnPage() {
       ) : (
         <div className="px-4 md:px-6">
           <BroadcastNoticeBanner className="mt-3.5 mb-0" />
-          <section className="surface mt-3.5 rounded-2xl p-4 animate-rise">
+          <section className="surface glass-panel mt-3.5 rounded-2xl p-4 animate-rise">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-foreground">
@@ -278,8 +278,12 @@ export function LearnPage() {
                   </span>{" "}
                   · {levelInfo.name}
                 </h2>
-                <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                  {Math.min(doneInView, 156)}/156 محطة · {starsInView.toLocaleString("en")} ★
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground tabular-nums">
+                  <span>{Math.min(doneInView, 156)}/156 محطة</span>
+                  <span className="inline-flex items-center gap-0.5 font-bold text-amber-500">
+                    <Star className="size-3 fill-amber-400 text-amber-400" />
+                    {starsInView.toLocaleString("en")}/{(156 * 3).toLocaleString("en")}
+                  </span>
                 </p>
               </div>
               {!finishedAll ? (
@@ -289,7 +293,7 @@ export function LearnPage() {
                     setPickedLevel(activeLevelFromProgress);
                     setJumpCount((c) => c + 1);
                   }}
-                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95 whitespace-nowrap"
+                  className="glass-dark-btn inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95 whitespace-nowrap"
                 >
                   <Play className="size-3 fill-current" />
                   <span>
@@ -305,13 +309,13 @@ export function LearnPage() {
             </div>
 
             <div className="mt-3 flex items-center gap-2.5">
-              <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+              <span className="glass-track h-2 flex-1 overflow-hidden rounded-full bg-muted">
                 <span
-                  className="block h-full rounded-full bg-bar transition-all duration-700"
-                  style={{ width: `${pctInView}%` }}
+                  className="block h-full rounded-full bg-[linear-gradient(90deg,#F5B942,#D48A28)] transition-all duration-700"
+                  style={{ width: `${Math.max(doneInView > 0 ? 3 : 0, pctInView)}%` }}
                 />
               </span>
-              <span className="font-display text-[11px] font-semibold tabular-nums text-muted-foreground">
+              <span className="font-display text-[11px] font-extrabold tabular-nums text-foreground">
                 {pctInView}%
               </span>
             </div>
@@ -617,27 +621,43 @@ const UnitRowCard = React.memo(function UnitRowCard({
   const storyDone = isUnitStoryDone(unitId, progress);
   const storyReady = reviewDone && !storyDone;
 
+  const unitDoneCount = unit.filter((n) => isNodeDone(n.node, progress)).length;
+  const unitStarsEarned = unit.reduce((sum, n) => sum + getDisplayNodeStars(progress, n.node), 0);
+  const unitMaxStars = unit.length * 3;
+  const unitPct = Math.round((unitDoneCount / Math.max(1, unit.length)) * 100);
+
   return (
     <section
       aria-label={`الوحدة ${uIdx + 1}`}
-      className="surface rounded-xl px-2.5 py-2.5 sm:px-3 [content-visibility:auto] [contain-intrinsic-size:94px]"
+      className="surface glass-panel rounded-xl px-2.5 py-2.5 sm:px-3 [content-visibility:auto] [contain-intrinsic-size:112px]"
     >
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-foreground">الوحدة {uIdx + 1}</h3>
-        <span className="text-[10.5px] text-muted-foreground tabular-nums sm:text-[11px]">
+        <div className="flex items-center gap-1.5">
+          <h3 className="text-[13px] font-bold text-foreground">الوحدة {uIdx + 1}</h3>
+          <span
+            dir="ltr"
+            className="glass-pill rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold text-foreground tabular-nums"
+          >
+            {unitPct}%
+          </span>
+        </div>
+        <span className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground tabular-nums sm:text-[11px]">
+          <span className="inline-flex items-center gap-0.5 font-bold text-amber-500">
+            <Star className="size-2.5 fill-amber-400 text-amber-400" />
+            {unitStarsEarned}/{unitMaxStars}
+          </span>
           <span dir="ltr" className="font-display">
             {firstStageNum}–{firstStageNum + 4}
-          </span>{" "}
-          + مراجعة + قصة
+          </span>
         </span>
       </div>
 
       {/* Compact Horizontal RTL Track: 3D Extruded Circles */}
-      <div className="relative mt-2.5 mb-1 flex items-center justify-between gap-0.5 sm:gap-1">
+      <div className="relative mt-2.5 mb-1.5 flex items-start justify-between gap-0.5 sm:gap-1">
         <div
           aria-hidden="true"
           className={cn(
-            "pointer-events-none absolute inset-x-4 top-1/2 h-1 -translate-y-1/2 rounded-full sm:inset-x-5",
+            "pointer-events-none absolute inset-x-4 top-[18.5px] h-1 -translate-y-1/2 rounded-full sm:inset-x-5 sm:top-[22px]",
             firstUnlocked ? "bg-success/65" : "bg-muted",
           )}
         />
@@ -647,65 +667,90 @@ const UnitRowCard = React.memo(function UnitRowCard({
           const isCurrent = n.node === progress.next && !isDone;
           const isLocked = !isNodeUnlocked(n.node, progress, unlockedNodes);
           const isReview = n.kind === "review";
+          const stars = getDisplayNodeStars(progress, n.node);
 
           if (isReview) {
             return (
-              <button
-                key={n.node}
-                ref={isCurrent ? currentRef : undefined}
-                type="button"
-                onClick={() => onOpen(n)}
-                aria-label={`${getNodeTitle(n)}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
-                className={cn(
-                  "relative z-10 flex size-[37px] sm:size-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100",
-                  isCurrent
-                    ? "node-current"
-                    : isDone
-                      ? "node-done"
-                      : !isLocked
-                        ? "stage-3d-review"
-                        : "node-locked",
-                )}
-              >
-                {isDone ? (
-                  <Check className="size-3.5 sm:size-4" strokeWidth={2.8} />
-                ) : (
-                  <History className="size-3 sm:size-3.5" />
-                )}
-                <span className="text-[7px] font-bold leading-none sm:text-[8px]">مراجعة</span>
-              </button>
+              <div key={n.node} className="relative z-10 flex shrink-0 flex-col items-center gap-1">
+                <button
+                  ref={isCurrent ? currentRef : undefined}
+                  type="button"
+                  onClick={() => onOpen(n)}
+                  aria-label={`${getNodeTitle(n)}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
+                  className={cn(
+                    "relative flex size-[37px] sm:size-[44px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-full transition-transform duration-100",
+                    isCurrent
+                      ? "node-current"
+                      : isDone
+                        ? "node-done"
+                        : !isLocked
+                          ? "stage-3d-review"
+                          : "node-locked",
+                  )}
+                >
+                  {isDone ? (
+                    <Check className="size-3.5 sm:size-4" strokeWidth={2.8} />
+                  ) : (
+                    <History className="size-3 sm:size-3.5" />
+                  )}
+                  <span className="text-[7px] font-bold leading-none sm:text-[8px]">مراجعة</span>
+                </button>
+                <span aria-hidden="true" className="flex items-center gap-[1px]">
+                  {[1, 2, 3].map((s) => (
+                    <Star
+                      key={s}
+                      className={cn(
+                        "size-2",
+                        s <= stars ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30",
+                      )}
+                    />
+                  ))}
+                </span>
+              </div>
             );
           }
 
           return (
-            <button
-              key={n.node}
-              ref={isCurrent ? currentRef : undefined}
-              type="button"
-              onClick={() => onOpen(n)}
-              aria-label={`${getNodeTitle(n)}${isLocked ? " (مقفلة)" : isDone ? " (مكتملة)" : ""}`}
-              className={cn(
-                "relative z-10 grid size-[37px] sm:size-[44px] shrink-0 place-items-center rounded-full font-display text-xs sm:text-[15px] font-bold tabular-nums transition-transform duration-100",
-                isCurrent
-                  ? "node-current"
-                  : isDone
-                    ? "node-done"
-                    : isLocked
-                      ? "node-locked"
-                      : "node-idle",
-              )}
-            >
-              <span>{n.number}</span>
-              {isDone && (
-                <Check
-                  className="absolute -left-0.5 -top-0.5 size-3.5 rounded-full bg-background p-0.5 text-success shadow-xs"
-                  strokeWidth={3}
-                />
-              )}
-              {isLocked && (
-                <Lock className="absolute -bottom-1 left-1/2 size-3 -translate-x-1/2 rounded-full bg-background p-0.5 text-muted-foreground" />
-              )}
-            </button>
+            <div key={n.node} className="relative z-10 flex shrink-0 flex-col items-center gap-1">
+              <button
+                ref={isCurrent ? currentRef : undefined}
+                type="button"
+                onClick={() => onOpen(n)}
+                aria-label={`${getNodeTitle(n)}${isLocked ? " (مقفلة)" : isDone ? ` (مكتملة · ${stars} نجوم)` : ""}`}
+                className={cn(
+                  "relative grid size-[37px] sm:size-[44px] shrink-0 place-items-center rounded-full font-display text-xs sm:text-[15px] font-bold tabular-nums transition-transform duration-100",
+                  isCurrent
+                    ? "node-current"
+                    : isDone
+                      ? "node-done"
+                      : isLocked
+                        ? "node-locked"
+                        : "node-idle",
+                )}
+              >
+                <span>{n.number}</span>
+                {isDone && (
+                  <Check
+                    className="absolute -left-0.5 -top-0.5 size-3.5 rounded-full bg-background p-0.5 text-success shadow-xs"
+                    strokeWidth={3}
+                  />
+                )}
+                {isLocked && (
+                  <Lock className="absolute -bottom-1 left-1/2 size-3 -translate-x-1/2 rounded-full bg-background p-0.5 text-muted-foreground" />
+                )}
+              </button>
+              <span aria-hidden="true" className="flex items-center gap-[1px]">
+                {[1, 2, 3].map((s) => (
+                  <Star
+                    key={s}
+                    className={cn(
+                      "size-2",
+                      s <= stars ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30",
+                    )}
+                  />
+                ))}
+              </span>
+            </div>
           );
         })}
 

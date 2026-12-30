@@ -1532,7 +1532,11 @@ export function HomePage() {
             >
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full bg-white/65 blur-[0.5px] dark:bg-white/20"
+                className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full opacity-80"
+                style={{
+                  background:
+                    "linear-gradient(180deg, rgba(255,255,255,0.58) 0%, rgba(255,255,255,0) 100%)",
+                }}
               />
               <Menu className="relative z-10 size-[19px]" strokeWidth={2.4} />
               {homeUnreadCount > 0 && (
@@ -1554,14 +1558,14 @@ export function HomePage() {
           className="stagger-in mb-5"
         >
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-0.5">
-            <h1 className="font-display text-[15px] font-extrabold tracking-tight text-[#3B2518]">
+            <h1 className="font-display text-[15px] font-extrabold tracking-tight text-[#3B2518] dark:text-[#FFF6E5]">
               لوحة التحكم ومسار اليوم
             </h1>
             <Link
               to="/settings?open=langs"
               onMouseEnter={() => prefetchRoute("/settings")}
               aria-label="تغيير اللغة التي تتعلمها"
-              className="glass-pill keep-cream-ink inline-flex h-8 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3]/95 px-3 text-[11px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#4A3222] active:scale-95 whitespace-nowrap"
+              className="glass-pill inline-flex h-8 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3]/95 px-3 text-[11px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#4A3222] active:scale-95 whitespace-nowrap dark:text-[#FFF6E5]"
             >
               <span aria-hidden="true" className="text-xs leading-none">
                 {langInfo.flag}
@@ -1745,6 +1749,7 @@ export function HomePage() {
               >
                 <path
                   d="M 46,128 C 16,128 4,106 12,78 C 4,50 24,22 58,26 C 78,6 116,6 138,22 C 164,4 204,4 230,20 C 258,4 298,4 322,22 C 344,6 380,10 396,30 C 424,28 438,56 426,84 C 434,112 414,132 384,130 C 360,148 320,148 294,134 C 266,150 224,150 196,134 C 168,150 128,150 102,134 C 78,146 58,142 46,128 Z"
+                  className="fact-cloud-outer"
                   fill="#FAF6EE"
                   stroke="#3B2518"
                   strokeWidth="2.8"
@@ -1753,6 +1758,7 @@ export function HomePage() {
                 <path
                   d="M 46,128 C 16,128 4,106 12,78 C 4,50 24,22 58,26 C 78,6 116,6 138,22 C 164,4 204,4 230,20 C 258,4 298,4 322,22 C 344,6 380,10 396,30 C 424,28 438,56 426,84 C 434,112 414,132 384,130 C 360,148 320,148 294,134 C 266,150 224,150 196,134 C 168,150 128,150 102,134 C 78,146 58,142 46,128 Z"
                   transform="translate(220 80) scale(0.955 0.90) translate(-220 -80)"
+                  className="fact-cloud-inner"
                   fill="none"
                   stroke="#9E6E46"
                   strokeOpacity="0.65"
@@ -1764,34 +1770,34 @@ export function HomePage() {
               {/* Sparkle star accents echoing the reference art */}
               <Sparkles
                 aria-hidden="true"
-                className="pointer-events-none absolute top-5 right-6 size-4 text-[#C99B63] sm:right-9"
+                className="pointer-events-none absolute top-5 right-6 size-4 text-[#C99B63] dark:text-[#F5C978] sm:right-9"
               />
               <Sparkles
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-5 left-6 size-3.5 text-[#9E6E46] sm:left-9"
+                className="pointer-events-none absolute bottom-5 left-6 size-3.5 text-[#9E6E46] dark:text-[#E5B869] sm:left-9"
               />
 
               <div className="relative z-10">
-                <p className="font-display text-[13px] font-black text-[#4A3222] sm:text-[15px]">
+                <p className="font-display text-[13px] font-black text-[#4A3222] dark:text-[#F5D78E] sm:text-[15px]">
                   {(prefs.uiLang || "ar").split("-")[0] === "ar" ? "تعلّم بأن:" : "Learn that:"}
                 </p>
-                <p className="mt-1 font-display text-[16px] font-black leading-snug text-[#3B2518] sm:text-[20px]">
-                  <span className="font-black text-[#3B2518]">
+                <p className="mt-1 font-display text-[16px] font-black leading-snug text-[#3B2518] dark:text-[#FFF6E5] sm:text-[20px]">
+                  <span className="font-black text-[#3B2518] dark:text-[#FFF6E5]">
                     {factMeaning.trim().toLowerCase() === activePair[0].trim().toLowerCase()
                       ? activePair[1]
                       : factMeaning}
                   </span>{" "}
-                  <span className="text-[#755B4A]">
+                  <span className="text-[#755B4A] dark:text-[#D8CBB8]">
                     {(prefs.uiLang || "ar").split("-")[0] === "ar" ? "معناها" : "means"}
                   </span>{" "}
                   <span
                     dir="ltr"
-                    className="inline-block font-display font-black text-[#4A3222] underline decoration-[#9E6E46]/70 decoration-2 underline-offset-4"
+                    className="inline-block font-display font-black text-[#4A3222] underline decoration-[#9E6E46]/70 decoration-2 underline-offset-4 dark:text-[#FDE8B0] dark:decoration-[#F5C978]/75"
                   >
                     {activePair[0]}
                   </span>
                 </p>
-                <p className="mt-1 text-[10px] font-bold text-[#9E6E46]">
+                <p className="mt-1 text-[10px] font-bold text-[#9E6E46] dark:text-[#E5D2B5]">
                   {(prefs.uiLang || "ar").split("-")[0] === "ar"
                     ? "اضغط لكلمة أخرى"
                     : "Tap for another word"}

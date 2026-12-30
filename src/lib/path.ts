@@ -3,6 +3,7 @@ import { markDailyRoutineStep } from "./dailyRoutine";
 import { recordGoalActivity } from "./goals";
 import { scopedStorageKey } from "./prefs";
 import { recordStudyActivity } from "./studyActivity";
+import { hasPromo18Unlock, PROMO_OPEN_STAGES_COUNT } from "./pathPromo";
 
 export interface CefrLevelInfo {
   code: string;
@@ -194,19 +195,49 @@ export function useSelectedPathLevel(lang = "en"): [number | null, (lvl: number)
   return [level, setLevel];
 }
 
-export const OPEN_INITIAL_STAGES = 20;
-export const OPEN_INITIAL_NODES = 24; // Stages 0..19 (nodes 0..22) + Unit Reviews 1..4 (node 23)
+export const OPEN_INITIAL_STAGES = 18;
+export const OPEN_INITIAL_NODES = 21; // Stages 0..17 (nodes 0..20) + first 3 unit reviews
 
 export function isLevelFirstNode(node: number): boolean {
   return node >= 156 && node < 936 && node % 156 === 0;
 }
 
 export function isNodeUnlocked(
-  _node: number,
-  _progressOrNext: number | Pick<LangProgress, "next" | "stars" | "done">,
-  _unlockedNodes: readonly number[] = [],
+  node: number,
+  progressOrNext: number | Pick<LangProgress, "next" | "stars" | "done">,
+  unlockedNodes: readonly number[] = [],
+  userId?: string | null,
 ): boolean {
-  return true;
+  if (node <= 0) return true;
+
+  const progress =
+    typeof progressOrNext === "number"
+      ? { next: progressOrNext, stars: {}, done: undefined }
+      : progressOrNext;
+
+  // Completed or reached stages ALWAYS stay permanently open forever
+  if (node <= progress.next) return true;
+  if (isNodeDone(node, progress)) return true;
+  if (unlockedNodes.includes(node)) return true;
+
+  // Sequential unlock: finishing previous node immediately opens the next node
+  if (isNodeDone(node - 1, progress)) return true;
+
+  // 48-hour launch promo (permanent grant for users who entered during the window)
+  if (hasPromo18Unlock(userId)) {
+    const parsed = parseNode(node);
+    if (parsed.kind === "stage" && parsed.stage < PROMO_OPEN_STAGES_COUNT) {
+      return true;
+    }
+    if (
+      parsed.kind === "review" &&
+      parsed.stages.every((s) => s < PROMO_OPEN_STAGES_COUNT)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export function isNodeDone(

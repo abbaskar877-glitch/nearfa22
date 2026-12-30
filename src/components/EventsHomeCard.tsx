@@ -70,7 +70,7 @@ export function EventsHomeCard({ className }: EventsHomeCardProps) {
     <section
       aria-label={isAr ? "الأحداث والفعاليات" : "Events"}
       className={cn(
-        "relative overflow-hidden rounded-[24px] border border-[#C99B63]/45 bg-[#FAF6EE] p-4 shadow-[0_14px_30px_-20px_rgba(59,37,24,0.28)]",
+        "glass-panel relative overflow-hidden rounded-[24px] border border-[#C99B63]/45 bg-[#FAF6EE] p-4 shadow-[0_14px_30px_-20px_rgba(59,37,24,0.28)]",
         className,
       )}
     >
@@ -81,10 +81,10 @@ export function EventsHomeCard({ className }: EventsHomeCardProps) {
             <CalendarClock className="size-5" strokeWidth={2} />
           </span>
           <div className="min-w-0">
-            <h2 className="truncate font-display text-[15.5px] font-extrabold leading-tight text-[#3B2518]">
+            <h2 className="truncate font-display text-[15.5px] font-extrabold leading-tight text-[#3B2518] dark:text-[#FFF6E5]">
               {isAr ? "الأحداث والفعاليات" : "Seasonal Events"}
             </h2>
-            <p className="mt-0.5 truncate text-[11px] font-medium text-[#755B4A]">
+            <p className="mt-0.5 truncate text-[11px] font-medium text-[#755B4A] dark:text-[#E2D4BD]">
               {activeEvents.length > 0
                 ? isAr
                   ? `${activeEvents.length} فعالية نشطة · مهام وجوائز موسمية`
@@ -100,10 +100,10 @@ export function EventsHomeCard({ className }: EventsHomeCardProps) {
           to="/events"
           onMouseEnter={() => prefetchRoute("/events")}
           onTouchStart={() => prefetchRoute("/events")}
-          className="inline-flex min-h-[38px] shrink-0 items-center gap-1 text-[11.5px] font-extrabold text-[#4A3222] transition hover:text-[#9E6E46] whitespace-nowrap"
+          className="inline-flex min-h-[38px] shrink-0 items-center gap-1 text-[11.5px] font-extrabold text-[#4A3222] transition hover:text-[#9E6E46] whitespace-nowrap dark:text-[#FFF6E5] dark:hover:text-[#F5C978]"
         >
           <span>{isAr ? "عرض الكل" : "View all"}</span>
-          <ChevronLeft className="size-3.5 text-[#9E6E46]" strokeWidth={2.4} />
+          <ChevronLeft className="size-3.5 text-[#9E6E46] dark:text-[#F5C978]" strokeWidth={2.4} />
         </Link>
       </div>
 

@@ -510,13 +510,13 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
       {/* =================================================================== */}
       {/* 3. مزايا ومميزات إضافية — WINDING S-CURVE ROADMAP (Image 3 Exact)   */}
       {/* =================================================================== */}
-      <div className="relative overflow-hidden rounded-[26px] border border-[#9E6E46]/25 bg-[#FAF6EE] px-2 py-5 sm:px-4">
+      <div className="glass-panel relative overflow-hidden rounded-[26px] border border-[#9E6E46]/25 bg-[#FAF6EE] px-2 py-5 sm:px-4">
         <div className="mb-5 flex items-center justify-center gap-2 text-center">
-          <Sparkles className="size-4 text-[#C99B63]" />
-          <h2 className="font-display text-[19px] font-black text-[#3B2518] sm:text-[22px]">
+          <Sparkles className="size-4 text-[#C99B63] dark:text-[#F5C978]" />
+          <h2 className="font-display text-[19px] font-black text-[#3B2518] dark:text-[#FFF6E5] sm:text-[22px]">
             {isAr ? "مزايا ومميزات إضافية" : "Extra Learning Features"}
           </h2>
-          <Sparkles className="size-4 text-[#C99B63]" />
+          <Sparkles className="size-4 text-[#C99B63] dark:text-[#F5C978]" />
         </div>
 
         <div className="space-y-4">
@@ -548,14 +548,14 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                           : "M 50 6 A 44 44 0 1 1 50 94"
                       }
                       fill="none"
-                      stroke={locked ? "#94A0AD" : item.dark ? "#3B2518" : "#9E6E46"}
+                      stroke={locked ? "#94A0AD" : item.dark ? "#9E6E46" : "#C99B63"}
                       strokeWidth="10"
                       strokeLinecap="round"
                     />
                   </svg>
                   <div
                     className={cn(
-                      "relative z-10 grid size-[56px] place-items-center rounded-full border-2 transition duration-200 group-hover:scale-105 sm:size-[66px]",
+                      "glass-icon-chip relative z-10 grid size-[56px] place-items-center rounded-full border-2 transition duration-200 group-hover:scale-105 sm:size-[66px]",
                       locked
                         ? "border-[#94A0AD] bg-[#E3E7EC]"
                         : item.dark
@@ -564,7 +564,7 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                     )}
                   >
                     {locked ? (
-                      <Lock className="size-6 text-[#475569]" strokeWidth={2.2} />
+                      <Lock className="size-6 text-[#475569] dark:text-[#CBD5E1]" strokeWidth={2.2} />
                     ) : (
                       <SCurveBadgeIcon item={item} />
                     )}
@@ -576,10 +576,10 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                   className={cn(
                     "relative min-w-0 flex-1 rounded-[18px] px-4 py-3.5 transition duration-200 group-hover:-translate-y-0.5 sm:px-5 sm:py-4",
                     locked
-                      ? "border border-[#94A0AD]/75 bg-[#ECEFF2] text-[#475569] shadow-none"
+                      ? "glass-soft-panel border border-[#94A0AD]/75 bg-[#ECEFF2] text-[#475569] shadow-none dark:text-[#CBD5E1]"
                       : item.dark
-                        ? "border border-[#9E6E46]/45 bg-gradient-to-l from-[#3B2518] to-[#4A301F] text-[#FAF6EE] shadow-[0_10px_24px_-16px_rgba(59,37,24,0.32)]"
-                        : "border border-[#9E6E46]/45 bg-[#F7F1E3] text-[#3B2518] shadow-[0_10px_24px_-16px_rgba(59,37,24,0.32)]",
+                        ? "glass-dark-panel border border-[#C99B63]/45 bg-gradient-to-l from-[#3B2518] to-[#4A301F] text-[#FAF6EE] shadow-[0_10px_24px_-16px_rgba(59,37,24,0.32)]"
+                        : "glass-soft-panel border border-[#9E6E46]/45 bg-[#F7F1E3] text-[#3B2518] shadow-[0_10px_24px_-16px_rgba(59,37,24,0.32)] dark:text-[#FFF6E5]",
                     isLeft ? "text-start" : "text-end",
                   )}
                 >
@@ -588,10 +588,10 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                     className={cn(
                       "inline-flex items-center gap-1 font-mono text-[11px] font-extrabold",
                       locked
-                        ? "text-[#64748B]"
+                        ? "text-[#64748B] dark:text-[#94A3B8]"
                         : item.dark
                           ? "text-[#F1CFA0]"
-                          : "text-[#9E6E46]",
+                          : "text-[#9E6E46] dark:text-[#F5C978]",
                     )}
                   >
                     <span>•</span>
@@ -601,10 +601,10 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                     className={cn(
                       "mt-0.5 font-display text-[15px] font-extrabold sm:text-[17px]",
                       locked
-                        ? "text-[#475569]"
+                        ? "text-[#475569] dark:text-[#E2E8F0]"
                         : item.dark
                           ? "text-[#FAF6EE]"
-                          : "text-[#3B2518]",
+                          : "text-[#3B2518] dark:text-[#FFF6E5]",
                     )}
                   >
                     {isAr ? item.title : item.titleEn}
@@ -613,10 +613,10 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
                     className={cn(
                       "mt-0.5 text-[11px] leading-relaxed sm:text-[12px]",
                       locked
-                        ? "font-semibold text-[#64748B]"
+                        ? "font-semibold text-[#64748B] dark:text-[#CBD5E1]"
                         : item.dark
                           ? "text-[#E9D7C2]/90"
-                          : "text-[#755B4A]",
+                          : "text-[#755B4A] dark:text-[#E2D4BD]",
                     )}
                   >
                     {locked

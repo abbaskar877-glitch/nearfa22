@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Star } from "lucide-react";
 import { Link } from "react-router-dom";
 import { readMedProgress } from "../lib/activeSpecialty";
 import { oxfordLevelsQuery, useOxfordProgress } from "../lib/oxfordData";
-import { usePathProgress } from "../lib/path";
+import { getTotalPathStars, usePathProgress } from "../lib/path";
 import { usePrefs } from "../lib/prefs";
 import { medicalSpecialtiesQuery, storiesQuery } from "../lib/queries";
 import { prefetchRoute } from "../lib/routePrefetch";
@@ -26,6 +26,8 @@ interface CosmicPathCardSpec {
   current: number;
   total: number;
   unitLabel: string;
+  starsEarned: number;
+  maxStars: number;
 }
 
 function AnimatedSaturnBackdrop({ index }: { index: number }) {
@@ -41,7 +43,7 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
         alt=""
         loading={index < 2 ? "eager" : "lazy"}
         decoding="async"
-        className="saturn-drift-img size-full object-cover object-right"
+        className="saturn-drift-img size-full object-cover object-right opacity-90"
         style={{ animationDelay: `${delaySec}s` }}
       />
       {/* Diagonal golden ring glint sweeping effortlessly across Saturn */}
@@ -58,8 +60,10 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
         className="saturn-mote pointer-events-none absolute right-[34%] bottom-[26%] size-1 rounded-full bg-[#F5C978]"
         style={{ animationDelay: `${delaySec - 3.1}s` }}
       />
-      {/* Subtle espresso vignette behind the left text column for crisp Arabic legibility */}
-      <div className="pointer-events-none absolute inset-y-0 left-0 w-[68%] bg-[linear-gradient(90deg,rgba(20,10,4,0.88)_0%,rgba(20,10,4,0.62)_58%,rgba(20,10,4,0)_100%)]" />
+      {/* Translucent frosted smoky vignette behind left text column for crystal depth & readability */}
+      <div className="pointer-events-none absolute inset-y-0 left-0 w-[72%] bg-[linear-gradient(90deg,rgba(14,18,28,0.84)_0%,rgba(20,14,10,0.56)_58%,rgba(20,10,4,0)_100%)]" />
+      {/* Crystal specular diagonal glass reflection overlay */}
+      <div className="glass-path-sheen pointer-events-none absolute inset-0" />
     </div>
   );
 }
@@ -98,6 +102,8 @@ export function CosmicPathsShowcase({
     return new Set([...doneKeys, ...starKeys]).size;
   }, [pathProgress.done, pathProgress.stars]);
 
+  const learnStars = useMemo(() => getTotalPathStars(pathProgress), [pathProgress]);
+
   const storiesCompleted = useMemo(
     () => Math.max(Object.keys(progressByStory ?? {}).length, 0),
     [progressByStory],
@@ -131,6 +137,8 @@ export function CosmicPathsShowcase({
       current: Math.min(oxford.completedUnitCount, oxfordTotal),
       total: oxfordTotal,
       unitLabel: "المرحلة",
+      starsEarned: oxford.totalStars,
+      maxStars: oxfordTotal * 3,
     },
     {
       id: "learn",
@@ -140,6 +148,8 @@ export function CosmicPathsShowcase({
       current: Math.min(learnCompleted, learnTotal),
       total: learnTotal,
       unitLabel: "المرحلة",
+      starsEarned: learnStars,
+      maxStars: learnTotal * 3,
     },
     {
       id: "stories",
@@ -149,6 +159,8 @@ export function CosmicPathsShowcase({
       current: Math.min(storiesCompleted, storiesTotal),
       total: storiesTotal,
       unitLabel: "المرحلة",
+      starsEarned: storiesCompleted * 3,
+      maxStars: storiesTotal * 3,
     },
     {
       id: "specialties",
@@ -158,6 +170,8 @@ export function CosmicPathsShowcase({
       current: Math.min(specialtiesCompleted, specialtiesTotal),
       total: specialtiesTotal,
       unitLabel: "المرحلة",
+      starsEarned: specialtiesCompleted * 3,
+      maxStars: specialtiesTotal * 3,
     },
     ...(isDev
       ? [
@@ -169,6 +183,8 @@ export function CosmicPathsShowcase({
             current: Math.min(ielts.completedCount, ielts.totalStages),
             total: ielts.totalStages,
             unitLabel: "Stage",
+            starsEarned: ielts.completedCount * 3,
+            maxStars: ielts.totalStages * 3,
           },
         ]
       : []),
@@ -194,13 +210,13 @@ export function CosmicPathsShowcase({
 
       <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
         {cards.map((card, index) => {
-          const pct =
+          const exactPct =
             card.total > 0
-              ? Math.max(
-                  card.current > 0 ? 6 : 4,
-                  Math.min(100, Math.round((card.current / card.total) * 100)),
-                )
-              : 4;
+              ? Math.min(100, Math.round((card.current / card.total) * 100))
+              : 0;
+          const barWidth = Math.max(card.current > 0 ? 6 : 3, exactPct);
+          const litStars =
+            exactPct >= 90 ? 3 : exactPct >= 40 ? 2 : card.current > 0 ? 1 : 0;
           return (
             <Link
               key={card.id}
@@ -209,21 +225,43 @@ export function CosmicPathsShowcase({
               onMouseEnter={() => prefetchRoute(card.to)}
               onTouchStart={() => prefetchRoute(card.to)}
               onFocus={() => prefetchRoute(card.to)}
-              className="group relative flex aspect-[16/9] w-full items-center overflow-hidden rounded-[22px] border border-[#C99B63]/65 bg-[#23140A] px-5 py-4 shadow-[0_14px_28px_-14px_rgba(24,12,4,0.68),inset_0_0_0_1px_rgba(255,235,198,0.18)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#E5C185]/85 active:scale-[0.99]"
+              className="glass-path-card group relative flex aspect-[16/9] w-full items-center overflow-hidden rounded-[24px] border border-white/35 bg-[#23140A]/80 px-5 py-4 shadow-[0_16px_32px_-14px_rgba(16,10,6,0.72),inset_0_1.5px_0_rgba(255,255,255,0.45),inset_0_-1px_0_rgba(255,255,255,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F5DAA6]/80 active:scale-[0.99]"
             >
-              {/* Smooth GPU-composited living Saturn backdrop */}
+              {/* Smooth GPU-composited living Saturn backdrop + liquid glass sheen */}
               <AnimatedSaturnBackdrop index={index} />
 
-              {/* Left column: ivory title, stage counter, glossy golden progress bar, warm champagne CTA */}
+              {/* Left frosted glass info column */}
               <div
                 dir="rtl"
-                className="relative z-10 flex w-[54%] min-w-0 flex-col items-start justify-center gap-2 sm:gap-2.5"
+                className="relative z-10 flex w-[58%] min-w-0 flex-col items-start justify-center gap-1.5 sm:gap-2"
               >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-0.5 rounded-full border border-white/25 bg-white/12 px-2 py-0.5">
+                    {[1, 2, 3].map((s) => (
+                      <Star
+                        key={s}
+                        className={cn(
+                          "size-3",
+                          s <= litStars
+                            ? "fill-[#FACC15] text-[#FACC15]"
+                            : "text-white/35",
+                        )}
+                      />
+                    ))}
+                  </span>
+                  <span
+                    dir="ltr"
+                    className="rounded-full border border-[#F5DAA6]/45 bg-[#1B0E06]/55 px-2 py-0.5 text-[10px] font-black text-[#FDE8B0] tabular-nums"
+                  >
+                    {exactPct}%
+                  </span>
+                </div>
+
                 <h3 className="text-[20px] font-extrabold leading-tight tracking-tight text-[#FFF6E5] drop-shadow-[0_2px_8px_rgba(12,6,2,0.82)] sm:text-[23px]">
                   {card.title}
                 </h3>
 
-                <span className="text-[12px] font-bold text-[#F0DFC2] tabular-nums drop-shadow-[0_1px_4px_rgba(12,6,2,0.75)] sm:text-[12.5px]">
+                <span className="text-[11.5px] font-bold text-[#F0DFC2] tabular-nums drop-shadow-[0_1px_4px_rgba(12,6,2,0.75)] sm:text-[12.5px]">
                   {card.id === "ielts" ? (
                     <span dir="ltr">
                       {card.current.toLocaleString("en-US")} / {card.total.toLocaleString("en-US")}
@@ -234,19 +272,24 @@ export function CosmicPathsShowcase({
                       {card.total.toLocaleString("en-US")}
                     </>
                   )}
+                  {card.starsEarned > 0 && (
+                    <span className="ms-1.5 text-[#FDE8B0]">
+                      · ★ {card.starsEarned.toLocaleString("en-US")}
+                    </span>
+                  )}
                 </span>
 
                 <div
                   dir="rtl"
-                  className="h-[10px] w-full max-w-[205px] overflow-hidden rounded-full border border-[#E7C68E]/45 bg-[#1B0E06]/70 p-[1px] shadow-[inset_0_1px_3px_rgba(0,0,0,0.45)]"
+                  className="h-[10px] w-full max-w-[210px] overflow-hidden rounded-full border border-white/35 bg-[#1B0E06]/55 p-[1px] shadow-[inset_0_1px_3px_rgba(0,0,0,0.45)]"
                 >
                   <div
-                    className="h-full rounded-full bg-[linear-gradient(180deg,#FDE8B0_0%,#E2AB4B_54%,#B77B20_100%)] shadow-[0_0_8px_rgba(244,196,104,0.55)] transition-all duration-500"
-                    style={{ width: `${pct}%` }}
+                    className="h-full rounded-full bg-[linear-gradient(180deg,#FDE8B0_0%,#E2AB4B_54%,#B77B20_100%)] shadow-[0_0_8px_rgba(244,196,104,0.65)] transition-all duration-500"
+                    style={{ width: `${barWidth}%` }}
                   />
                 </div>
 
-                <span className="mt-1 inline-flex h-8 items-center gap-1.5 rounded-[11px] border border-[#F5DAA6]/75 bg-[linear-gradient(180deg,#F9E7BE_0%,#E1B263_100%)] px-3.5 text-[12px] font-extrabold text-[#2B170A] shadow-[0_6px_16px_-6px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,250,235,0.85)] transition-all duration-150 group-hover:brightness-105 group-active:scale-95 sm:h-9 sm:px-4 sm:text-[12.5px]">
+                <span className="mt-1 inline-flex h-8 items-center gap-1.5 rounded-[12px] border border-[#FFF5DB]/70 bg-[linear-gradient(180deg,rgba(249,231,190,0.92)_0%,rgba(225,178,99,0.88)_100%)] px-3.5 text-[12px] font-extrabold text-[#2B170A] shadow-[0_6px_16px_-6px_rgba(0,0,0,0.65),inset_0_1.5px_0_rgba(255,255,255,0.85)] transition-all duration-150 group-hover:brightness-105 group-active:scale-95 sm:h-9 sm:px-4 sm:text-[12.5px]">
                   <span>{card.cta}</span>
                   <ArrowLeft className="size-3.5 transition-transform duration-150 group-hover:-translate-x-0.5" />
                 </span>
