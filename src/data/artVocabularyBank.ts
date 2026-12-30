@@ -4,144 +4,297 @@ export interface PieceLearningEntry {
   word: string;
   arabic: string;
   ipa: string;
-  /** True when matched directly to a hand-verified visible object on Stages 1–10 */
+  /** True when matched directly to a hand-verified visible landmark on Stages 1–10 */
   isVerifiedObject: boolean;
-  /** Real sampled average pigment tone from the painting's exact tile pixels (if readable) */
-  pigment?: PigmentTone | null;
 }
 
-export interface ArtVocabItem {
+export interface CoreVocabItem {
   word: string;
   arabic: string;
   ipa: string;
 }
 
-export interface PigmentTone {
-  nameEn: string;
-  nameAr: string;
-  ipa: string;
-  hex: string;
-}
-
 /**
- * 100 real, high-value Fine-Art, Light, Color, Composition & Nature vocabulary words.
- * Every single piece (1..100) in any 10x10 jigsaw stage maps to a UNIQUE word from this bank
- * (or to an exact hand-verified visible object on Stages 1–10).
- * Zero fabricated object claims on paintings!
+ * 260 genuinely valuable, high-utility real-world English words
+ * (mindset, communication, daily life, decision-making, work, travel, fluency & clarity).
+ * Zero color names, zero filler labels, zero duplicates.
+ * Every painting selects 100 unique words from this bank (with verified landmarks pinned on Stages 1–10).
  */
-export const ART_VOCAB_BANK_100: readonly ArtVocabItem[] = [
-  // Composition & Form (20)
-  { word: "Composition", arabic: "تكوين اللوحة", ipa: "/ˌkɒmpəˈzɪʃən/" },
-  { word: "Perspective", arabic: "منظور بصري", ipa: "/pəˈspektɪv/" },
-  { word: "Horizon", arabic: "خط الأفق", ipa: "/həˈraɪzən/" },
-  { word: "Foreground", arabic: "المقدمة", ipa: "/ˈfɔːɡraʊnd/" },
-  { word: "Background", arabic: "الخلفية", ipa: "/ˈbækɡraʊnd/" },
-  { word: "Midground", arabic: "العمق الأوسط", ipa: "/ˈmɪdɡraʊnd/" },
-  { word: "Silhouette", arabic: "ظلّ محدّد", ipa: "/ˌsɪluˈet/" },
-  { word: "Contour", arabic: "خط محيطي", ipa: "/ˈkɒntʊə/" },
-  { word: "Proportion", arabic: "تناسب الأبعاد", ipa: "/prəˈpɔːʃən/" },
-  { word: "Symmetry", arabic: "تناظر متوازن", ipa: "/ˈsɪmətri/" },
-  { word: "Balance", arabic: "توازن بصري", ipa: "/ˈbæləns/" },
-  { word: "Harmony", arabic: "انسجام لوني", ipa: "/ˈhɑːməni/" },
-  { word: "Focal Point", arabic: "نقطة التركيز", ipa: "/ˈfəʊkəl pɔɪnt/" },
-  { word: "Depth", arabic: "عمق المشهد", ipa: "/depθ/" },
-  { word: "Scale", arabic: "مقياس الرسم", ipa: "/skeɪl/" },
-  { word: "Geometry", arabic: "هندسة الشكل", ipa: "/dʒiˈɒmətri/" },
-  { word: "Curve", arabic: "انحناء ناعم", ipa: "/kɜːv/" },
-  { word: "Diagonal", arabic: "خط قطري", ipa: "/daɪˈæɡənəl/" },
-  { word: "Framing", arabic: "تأطير بصري", ipa: "/ˈfreɪmɪŋ/" },
-  { word: "Vanishing Point", arabic: "نقطة التلاشي", ipa: "/ˈvænɪʃɪŋ pɔɪnt/" },
+export const REAL_VOCAB_BANK: readonly CoreVocabItem[] = [
+  // Communication & Expression (35)
+  { word: "Articulate", arabic: "يُعبّر بوضوح وطلاقة", ipa: "/ɑːˈtɪkjʊlət/" },
+  { word: "Clarity", arabic: "وضوح الفكرة", ipa: "/ˈklærəti/" },
+  { word: "Persuade", arabic: "يُقنع", ipa: "/pəˈsweɪd/" },
+  { word: "Negotiate", arabic: "يتفاوض", ipa: "/nɪˈɡəʊʃieɪt/" },
+  { word: "Emphasize", arabic: "يُؤكّد على", ipa: "/ˈemfəsaɪz/" },
+  { word: "Summarize", arabic: "يُلخّص", ipa: "/ˈsʌməraɪz/" },
+  { word: "Elaborate", arabic: "يشرح بتفصيل", ipa: "/ɪˈlæbəreɪt/" },
+  { word: "Convince", arabic: "يُقنع بالحجة", ipa: "/kənˈvɪns/" },
+  { word: "Acknowledge", arabic: "يعترف بـ / يقدّر", ipa: "/əkˈnɒlɪdʒ/" },
+  { word: "Interpret", arabic: "يفسّر / يترجم المعنى", ipa: "/ɪnˈtɜːprət/" },
+  { word: "Convey", arabic: "ينقل فكرة أو شعوراً", ipa: "/kənˈveɪ/" },
+  { word: "Clarify", arabic: "يوضّح اللبس", ipa: "/ˈklærəfaɪ/" },
+  { word: "Dialogue", arabic: "حوار بنّاء", ipa: "/ˈdaɪəlɒɡ/" },
+  { word: "Feedback", arabic: "ملاحظات وتقييم", ipa: "/ˈfiːdbæk/" },
+  { word: "Fluency", arabic: "طلاقة لغوية", ipa: "/ˈfluːənsi/" },
+  { word: "Concise", arabic: "موجز ووافٍ", ipa: "/kənˈsaɪs/" },
+  { word: "Eloquent", arabic: "فصيح وبليغ", ipa: "/ˈeləkwənt/" },
+  { word: "Debate", arabic: "نقاش منهجي", ipa: "/dɪˈbeɪt/" },
+  { word: "Argument", arabic: "حجة / دليل", ipa: "/ˈɑːɡjʊmənt/" },
+  { word: "Perspective", arabic: "وجهة نظر", ipa: "/pəˈspektɪv/" },
+  { word: "Context", arabic: "سياق الكلام", ipa: "/ˈkɒntekst/" },
+  { word: "Imply", arabic: "يُلمّح إلى", ipa: "/ɪmˈplaɪ/" },
+  { word: "Confirm", arabic: "يؤكّد صحة أمر", ipa: "/kənˈfɜːm/" },
+  { word: "Respond", arabic: "يستجيب / يردّ", ipa: "/rɪˈspɒnd/" },
+  { word: "Interrupt", arabic: "يُقاطع", ipa: "/ˌɪntəˈrʌpt/" },
+  { word: "Listen", arabic: "ينصت بتركيز", ipa: "/ˈlɪsən/" },
+  { word: "Explain", arabic: "يشرح ببساطة", ipa: "/ɪkˈspleɪn/" },
+  { word: "Promise", arabic: "يَعِد / وعد", ipa: "/ˈprɒmɪs/" },
+  { word: "Recommend", arabic: "يوصي بـ", ipa: "/ˌrekəˈmend/" },
+  { word: "Mention", arabic: "يذكر بإيجاز", ipa: "/ˈmenʃən/" },
+  { word: "Announce", arabic: "يُعلن رسمياً", ipa: "/əˈnaʊns/" },
+  { word: "Discuss", arabic: "يناقش", ipa: "/dɪˈskʌs/" },
+  { word: "Inquire", arabic: "يستفسر", ipa: "/ɪnˈkwaɪə/" },
+  { word: "Compliment", arabic: "يمدح بلباقة", ipa: "/ˈkɒmplɪmənt/" },
+  { word: "Apologize", arabic: "يعتذر بصدق", ipa: "/əˈpɒlədʒaɪz/" },
 
-  // Light, Shadow & Atmosphere (20)
-  { word: "Chiaroscuro", arabic: "تباين الضوء والظل", ipa: "/ˌkjɑːrəˈskʊərəʊ/" },
-  { word: "Luminosity", arabic: "إشراق الضوء", ipa: "/ˌluːmɪˈnɒsəti/" },
-  { word: "Atmosphere", arabic: "أجواء المشهد", ipa: "/ˈætməsfɪə/" },
-  { word: "Radiance", arabic: "توهّج ناعم", ipa: "/ˈreɪdiəns/" },
-  { word: "Twilight", arabic: "الشفق", ipa: "/ˈtwaɪlaɪt/" },
-  { word: "Dusk", arabic: "الغسق", ipa: "/dʌsk/" },
-  { word: "Dawn", arabic: "الفجر", ipa: "/dɔːn/" },
-  { word: "Glow", arabic: "بريق دافئ", ipa: "/ɡləʊ/" },
-  { word: "Reflection", arabic: "انعكاس الضوء", ipa: "/rɪˈflekʃən/" },
-  { word: "Shimmer", arabic: "تألّق متموج", ipa: "/ˈʃɪmə/" },
-  { word: "Glare", arabic: "وهج ساطع", ipa: "/ɡleə/" },
-  { word: "Haze", arabic: "ضبابية خفيفة", ipa: "/heɪz/" },
-  { word: "Mist", arabic: "ضباب ناعم", ipa: "/mɪst/" },
-  { word: "Shadow", arabic: "الظل", ipa: "/ˈʃædəʊ/" },
-  { word: "Highlight", arabic: "لمسة ضوء", ipa: "/ˈhaɪlaɪt/" },
-  { word: "Penumbra", arabic: "شبه الظل", ipa: "/pɪˈnʌmbrə/" },
-  { word: "Backlight", arabic: "إضاءة خلفية", ipa: "/ˈbæklaɪt/" },
-  { word: "Sunbeam", arabic: "شعاع شمس", ipa: "/ˈsʌnbiːm/" },
-  { word: "Overcast", arabic: "سماء غائمة", ipa: "/ˌəʊvəˈkɑːst/" },
-  { word: "Stillness", arabic: "سكون المشهد", ipa: "/ˈstɪlnəs/" },
+  // Character, Mindset & Growth (40)
+  { word: "Resilient", arabic: "مرن وقادر على التعافي", ipa: "/rɪˈzɪliənt/" },
+  { word: "Integrity", arabic: "نزاهة وصدق المبدأ", ipa: "/ɪnˈteɡrəti/" },
+  { word: "Discipline", arabic: "انضباط ذاتي", ipa: "/ˈdɪsəplɪn/" },
+  { word: "Patience", arabic: "صبر وثبات", ipa: "/ˈpeɪʃəns/" },
+  { word: "Courage", arabic: "شجاعة", ipa: "/ˈkʌrɪdʒ/" },
+  { word: "Humility", arabic: "تواضع", ipa: "/hjuːˈmɪləti/" },
+  { word: "Gratitude", arabic: "امتنان وتقدير", ipa: "/ˈɡrætɪtjuːd/" },
+  { word: "Empathy", arabic: "تعاطف وتفهّم", ipa: "/ˈempəθi/" },
+  { word: "Wisdom", arabic: "حكمة وبصيرة", ipa: "/ˈwɪzdəm/" },
+  { word: "Curiosity", arabic: "فضول وشغف بالتعلم", ipa: "/ˌkjʊəriˈɒsəti/" },
+  { word: "Ambition", arabic: "طموح عالٍ", ipa: "/æmˈbɪʃən/" },
+  { word: "Persistence", arabic: "إصرار ومثابرة", ipa: "/pəˈsɪstəns/" },
+  { word: "Confidence", arabic: "ثقة بالنفس", ipa: "/ˈkɒnfɪdəns/" },
+  { word: "Mindset", arabic: "عقلية / طريقة تفكير", ipa: "/ˈmaɪndset/" },
+  { word: "Consistent", arabic: "مستمر وثابت", ipa: "/kənˈsɪstənt/" },
+  { word: "Authentic", arabic: "أصيل وحقيقي", ipa: "/ɔːˈθentɪk/" },
+  { word: "Adaptable", arabic: "قابل للتكيّف", ipa: "/əˈdæptəbəl/" },
+  { word: "Dedicated", arabic: "مخلص ومتفانٍ", ipa: "/ˈdedɪkeɪtɪd/" },
+  { word: "Reliable", arabic: "موثوق ويُعتمد عليه", ipa: "/rɪˈlaɪəbəl/" },
+  { word: "Generous", arabic: "كريم ومعطاء", ipa: "/ˈdʒenərəs/" },
+  { word: "Honest", arabic: "صادق وأمين", ipa: "/ˈɒnɪst/" },
+  { word: "Decisive", arabic: "حاسم في قراراته", ipa: "/dɪˈsaɪsɪv/" },
+  { word: "Resourceful", arabic: "بارع في إيجاد الحلول", ipa: "/rɪˈzɔːsfəl/" },
+  { word: "Diligent", arabic: "مجتهد ودقيق", ipa: "/ˈdɪlɪdʒənt/" },
+  { word: "Thoughtful", arabic: "عميق ومراعٍ للآخرين", ipa: "/ˈθɔːtfəl/" },
+  { word: "Objective", arabic: "موضوعي ومنصف", ipa: "/əbˈdʒektɪv/" },
+  { word: "Optimistic", arabic: "متفائل", ipa: "/ˌɒptɪˈmɪstɪk/" },
+  { word: "Humble", arabic: "متواضع", ipa: "/ˈhʌmbəl/" },
+  { word: "Respect", arabic: "احترام متبادل", ipa: "/rɪˈspekt/" },
+  { word: "Trustworthy", arabic: "جدير بالثقة", ipa: "/ˈtrʌstwɜːði/" },
+  { word: "Purpose", arabic: "هدف وغاية", ipa: "/ˈpɜːpəs/" },
+  { word: "Passion", arabic: "شغف حقيقي", ipa: "/ˈpæʃən/" },
+  { word: "Self-control", arabic: "ضبط النفس", ipa: "/ˌself kənˈtrəʊl/" },
+  { word: "Awareness", arabic: "وعي وإدراك", ipa: "/əˈweənəs/" },
+  { word: "Character", arabic: "أخلاق وشخصية", ipa: "/ˈkærəktə/" },
+  { word: "Dignity", arabic: "كرامة ووقار", ipa: "/ˈdɪɡnəti/" },
+  { word: "Compassion", arabic: "رحمة وعطف", ipa: "/kəmˈpæʃən/" },
+  { word: "Stability", arabic: "استقرار وتوازن", ipa: "/stəˈbɪləti/" },
+  { word: "Growth", arabic: "نمو وتطوّر", ipa: "/ɡrəʊθ/" },
+  { word: "Maturity", arabic: "نضج فكري", ipa: "/məˈtjʊərəti/" },
 
-  // Color & Pigments (20)
-  { word: "Pigment", arabic: "صبغة لونية", ipa: "/ˈpɪɡmənt/" },
-  { word: "Palette", arabic: "لوحة الألوان", ipa: "/ˈpælət/" },
-  { word: "Hue", arabic: "درجة اللون", ipa: "/hjuː/" },
-  { word: "Tint", arabic: "ظل فاتح", ipa: "/tɪnt/" },
-  { word: "Shade", arabic: "ظل داكن", ipa: "/ʃeɪd/" },
-  { word: "Tone", arabic: "نغمة لونية", ipa: "/təʊn/" },
-  { word: "Contrast", arabic: "تباين لوني", ipa: "/ˈkɒntrɑːst/" },
-  { word: "Saturation", arabic: "تَشبُّع اللون", ipa: "/ˌsætʃəˈreɪʃən/" },
-  { word: "Warmth", arabic: "دفء اللون", ipa: "/wɔːmθ/" },
-  { word: "Ochre", arabic: "مغرة ذهبية", ipa: "/ˈəʊkə/" },
-  { word: "Sienna", arabic: "سيينا محروقة", ipa: "/siˈenə/" },
-  { word: "Umber", arabic: "بنّي أرضي", ipa: "/ˈʌmbə/" },
-  { word: "Cobalt", arabic: "أزرق كوبالت", ipa: "/ˈkəʊbɒlt/" },
-  { word: "Cerulean", arabic: "أزرق سماوي صافي", ipa: "/səˈruːliən/" },
-  { word: "Ultramarine", arabic: "لازوردي عميق", ipa: "/ˌʌltrəməˈriːn/" },
-  { word: "Vermilion", arabic: "أحمر قرمزي مشرق", ipa: "/vəˈmɪljən/" },
-  { word: "Crimson", arabic: "قرمزي داكن", ipa: "/ˈkrɪmzən/" },
-  { word: "Emerald", arabic: "زمردي", ipa: "/ˈemərəld/" },
-  { word: "Ivory", arabic: "عاجي ناعم", ipa: "/ˈaɪvəri/" },
-  { word: "Sepia", arabic: "بني عتيق", ipa: "/ˈsiːpiə/" },
+  // Thinking, Strategy & Learning (40)
+  { word: "Analyze", arabic: "يحلّل بعمق", ipa: "/ˈænəlaɪz/" },
+  { word: "Evaluate", arabic: "يُقيّم بموضوعية", ipa: "/ɪˈvæljueɪt/" },
+  { word: "Prioritize", arabic: "يرتّب الأولويات", ipa: "/praɪˈɒrətaɪz/" },
+  { word: "Anticipate", arabic: "يتوقّع مسبقاً", ipa: "/ænˈtɪsɪpeɪt/" },
+  { word: "Comprehend", arabic: "يستوعب بالكامل", ipa: "/ˌkɒmprɪˈhend/" },
+  { word: "Concentrate", arabic: "يركّز انتباهه", ipa: "/ˈkɒnsəntreɪt/" },
+  { word: "Distinguish", arabic: "يميّز الفرق بين", ipa: "/dɪˈstɪŋɡwɪʃ/" },
+  { word: "Recognize", arabic: "يدرك / يتعرّف على", ipa: "/ˈrekəɡnaɪz/" },
+  { word: "Overcome", arabic: "يتغلّب على", ipa: "/ˌəʊvəˈkʌm/" },
+  { word: "Determine", arabic: "يحدّد / يعزم على", ipa: "/dɪˈtɜːmɪn/" },
+  { word: "Consider", arabic: "يأخذ بعين الاعتبار", ipa: "/kənˈsɪdə/" },
+  { word: "Compare", arabic: "يقارن بين", ipa: "/kəmˈpeə/" },
+  { word: "Conclude", arabic: "يستنتج", ipa: "/kənˈkluːd/" },
+  { word: "Observe", arabic: "يلاحظ بدقة", ipa: "/əbˈzɜːv/" },
+  { word: "Investigate", arabic: "يتحقّق ويبحث", ipa: "/ɪnˈvestɪɡeɪt/" },
+  { word: "Discover", arabic: "يكتشف", ipa: "/dɪˈskʌvə/" },
+  { word: "Solution", arabic: "حلّ عملي", ipa: "/səˈluːʃən/" },
+  { word: "Evidence", arabic: "دليل وبرهان", ipa: "/ˈevɪdəns/" },
+  { word: "Principle", arabic: "مبدأ أساسي", ipa: "/ˈprɪnsəpəl/" },
+  { word: "Concept", arabic: "مفهوم", ipa: "/ˈkɒnsept/" },
+  { word: "Insight", arabic: "رؤية عميقة", ipa: "/ˈɪnsaɪt/" },
+  { word: "Logic", arabic: "منطق سليم", ipa: "/ˈlɒdʒɪk/" },
+  { word: "Judgment", arabic: "حُكم صائب", ipa: "/ˈdʒʌdʒmənt/" },
+  { word: "Assumption", arabic: "افتراض", ipa: "/əˈsʌmpʃən/" },
+  { word: "Alternative", arabic: "بديل متاح", ipa: "/ɔːlˈtɜːnətɪv/" },
+  { word: "Strategy", arabic: "استراتيجية وخطة", ipa: "/ˈstrætədʒi/" },
+  { word: "Approach", arabic: "منهج / أسلوب", ipa: "/əˈprəʊtʃ/" },
+  { word: "Method", arabic: "طريقة منظّمة", ipa: "/ˈmeθəd/" },
+  { word: "Knowledge", arabic: "معرفة وعلم", ipa: "/ˈnɒlɪdʒ/" },
+  { word: "Skill", arabic: "مهارة عملية", ipa: "/skɪl/" },
+  { word: "Experience", arabic: "خبرة وتجربة", ipa: "/ɪkˈspɪəriəns/" },
+  { word: "Memory", arabic: "ذاكرة", ipa: "/ˈmeməri/" },
+  { word: "Focus", arabic: "تركيز عميق", ipa: "/ˈfəʊkəs/" },
+  { word: "Reflection", arabic: "تأمّل ومراجعة ذاتية", ipa: "/rɪˈflekʃən/" },
+  { word: "Curriculum", arabic: "منهج دراسي", ipa: "/kəˈrɪkjʊləm/" },
+  { word: "Practice", arabic: "ممارسة مستمرة", ipa: "/ˈpræktɪs/" },
+  { word: "Mastery", arabic: "إتقان كامل", ipa: "/ˈmɑːstəri/" },
+  { word: "Habit", arabic: "عادة يومية", ipa: "/ˈhæbɪt/" },
+  { word: "Routine", arabic: "روتين منظّم", ipa: "/ruːˈtiːn/" },
+  { word: "Progress", arabic: "تقدّم ملموس", ipa: "/ˈprəʊɡres/" },
 
-  // Technique & Texture (20)
-  { word: "Brushstroke", arabic: "ضربة فرشاة", ipa: "/ˈbrʌʃstrəʊk/" },
-  { word: "Impasto", arabic: "طبقة طلاء سميكة", ipa: "/ɪmˈpæstəʊ/" },
-  { word: "Glaze", arabic: "طبقة لونية شفافة", ipa: "/ɡleɪz/" },
-  { word: "Canvas", arabic: "قماش اللوحة", ipa: "/ˈkænvəs/" },
-  { word: "Texture", arabic: "ملمس السطح", ipa: "/ˈtekstʃə/" },
-  { word: "Layering", arabic: "تراكم الطبقات", ipa: "/ˈleɪərɪŋ/" },
-  { word: "Blending", arabic: "دمج الألوان", ipa: "/ˈblendɪŋ/" },
-  { word: "Gradient", arabic: "تدرّج لوني", ipa: "/ˈɡreɪdiənt/" },
-  { word: "Stroke", arabic: "لمسة رسم", ipa: "/strəʊk/" },
-  { word: "Wash", arabic: "غسيل لوني خفيف", ipa: "/wɒʃ/" },
-  { word: "Stipple", arabic: "تنقيط فني", ipa: "/ˈstɪpəl/" },
-  { word: "Varnish", arabic: "ورنيش الحماية", ipa: "/ˈvɑːnɪʃ/" },
-  { word: "Medium", arabic: "وسيط الرسم", ipa: "/ˈmiːdiəm/" },
-  { word: "Pigmentation", arabic: "تصبّغ غني", ipa: "/ˌpɪɡmenˈteɪʃən/" },
-  { word: "Underpainting", arabic: "طبقة تأسيسية", ipa: "/ˈʌndəpeɪntɪŋ/" },
-  { word: "Masterpiece", arabic: "تحفة فنية", ipa: "/ˈmɑːstəpiːs/" },
-  { word: "Gallery", arabic: "معرض فني", ipa: "/ˈɡæləri/" },
-  { word: "Museum", arabic: "متحف", ipa: "/mjuːˈziːəm/" },
-  { word: "Curator", arabic: "أمين المعرض", ipa: "/kjʊəˈreɪtə/" },
-  { word: "Heritage", arabic: "تراث فني", ipa: "/ˈherɪtɪdʒ/" },
+  // Action, Work & Achievement (45)
+  { word: "Accomplish", arabic: "يُنجز بنجاح", ipa: "/əˈkʌmplɪʃ/" },
+  { word: "Achieve", arabic: "يحقق هدفاً", ipa: "/əˈtʃiːv/" },
+  { word: "Collaborate", arabic: "يتعاون كفريق", ipa: "/kəˈlæbəreɪt/" },
+  { word: "Coordinate", arabic: "ينسّق الأعمال", ipa: "/kəʊˈɔːdɪneɪt/" },
+  { word: "Contribute", arabic: "يساهم في", ipa: "/kənˈtrɪbjuːt/" },
+  { word: "Organize", arabic: "ينظّم ويرتّب", ipa: "/ˈɔːɡənaɪz/" },
+  { word: "Implement", arabic: "ينفّذ على أرض الواقع", ipa: "/ˈɪmplɪment/" },
+  { word: "Establish", arabic: "يؤسّس ويبني", ipa: "/ɪˈstæblɪʃ/" },
+  { word: "Maintain", arabic: "يحافظ على", ipa: "/meɪnˈteɪn/" },
+  { word: "Improve", arabic: "يحسّن ويطوّر", ipa: "/ɪmˈpruːv/" },
+  { word: "Commit", arabic: "يلتزم بـ", ipa: "/kəˈmɪt/" },
+  { word: "Demonstrate", arabic: "يُثبت ويوضّح عملياً", ipa: "/ˈdemənstreɪt/" },
+  { word: "Delegate", arabic: "يفوّض المهام", ipa: "/ˈdelɪɡeɪt/" },
+  { word: "Manage", arabic: "يدير بفاعلية", ipa: "/ˈmænɪdʒ/" },
+  { word: "Resolve", arabic: "يحلّ مشكلة جذرياً", ipa: "/rɪˈzɒlv/" },
+  { word: "Deliver", arabic: "يسلّم بالوقت المحدد", ipa: "/dɪˈlɪvə/" },
+  { word: "Expand", arabic: "يوسّع النطاق", ipa: "/ɪkˈspænd/" },
+  { word: "Strengthen", arabic: "يقوّي ويعزّز", ipa: "/ˈstreŋθən/" },
+  { word: "Simplify", arabic: "يبسّط الأمور", ipa: "/ˈsɪmplɪfaɪ/" },
+  { word: "Verify", arabic: "يتحقّق من الصحة", ipa: "/ˈverɪfaɪ/" },
+  { word: "Momentum", arabic: "زخم ودافع مستمر", ipa: "/məˈmentəm/" },
+  { word: "Breakthrough", arabic: "إنجاز نوعي", ipa: "/ˈbreɪkθruː/" },
+  { word: "Opportunity", arabic: "فرصة ثمينة", ipa: "/ˌɒpəˈtjuːnəti/" },
+  { word: "Challenge", arabic: "تحدٍّ", ipa: "/ˈtʃælɪndʒ/" },
+  { word: "Responsibility", arabic: "مسؤولية", ipa: "/rɪˌspɒnsəˈbɪləti/" },
+  { word: "Commitment", arabic: "التزام ثابت", ipa: "/kəˈmɪtmənt/" },
+  { word: "Initiative", arabic: "مبادرة", ipa: "/ɪˈnɪʃətɪv/" },
+  { word: "Leadership", arabic: "قيادة", ipa: "/ˈliːdəʃɪp/" },
+  { word: "Efficiency", arabic: "كفاءة في الأداء", ipa: "/ɪˈfɪʃənsi/" },
+  { word: "Quality", arabic: "جودة عالية", ipa: "/ˈkwɒləti/" },
+  { word: "Precision", arabic: "دقة متناهية", ipa: "/prɪˈsɪʒən/" },
+  { word: "Outcome", arabic: "نتيجة نهائية", ipa: "/ˈaʊtkʌm/" },
+  { word: "Impact", arabic: "أثر ملموس", ipa: "/ˈɪmpækt/" },
+  { word: "Contribution", arabic: "مساهمة قيّمة", ipa: "/ˌkɒntrɪˈbjuːʃən/" },
+  { word: "Deadline", arabic: "موعد نهائي", ipa: "/ˈdedlaɪn/" },
+  { word: "Schedule", arabic: "جدول زمني", ipa: "/ˈʃedjuːl/" },
+  { word: "Budget", arabic: "ميزانية", ipa: "/ˈbʌdʒɪt/" },
+  { word: "Agreement", arabic: "اتفاق", ipa: "/əˈɡriːmənt/" },
+  { word: "Decision", arabic: "قرار", ipa: "/dɪˈsɪʒən/" },
+  { word: "Project", arabic: "مشروع", ipa: "/ˈprɒdʒekt/" },
+  { word: "Resource", arabic: "مَورد متاح", ipa: "/rɪˈzɔːs/" },
+  { word: "Milestone", arabic: "محطة إنجاز مهمة", ipa: "/ˈmaɪlstəʊn/" },
+  { word: "Career", arabic: "مسيرة مهنية", ipa: "/kəˈrɪə/" },
+  { word: "Success", arabic: "نجاح", ipa: "/səkˈses/" },
+  { word: "Effort", arabic: "جهد ومثابرة", ipa: "/ˈefət/" },
 
-  // Mood, Craft & Aesthetic (20)
-  { word: "Serenity", arabic: "سكينة وصفاء", ipa: "/səˈrenəti/" },
-  { word: "Tranquility", arabic: "هدوء عميق", ipa: "/træŋˈkwɪləti/" },
-  { word: "Poise", arabic: "اتزان وأناقة", ipa: "/pɔɪz/" },
-  { word: "Elegance", arabic: "رُقي بصري", ipa: "/ˈelɪɡəns/" },
-  { word: "Subtlety", arabic: "دقّة ورهافة", ipa: "/ˈsʌtəlti/" },
-  { word: "Grace", arabic: "رشاقة فنية", ipa: "/ɡreɪs/" },
-  { word: "Solitude", arabic: "عزلة هادئة", ipa: "/ˈsɒlɪtjuːd/" },
-  { word: "Nostalgia", arabic: "حنين للماضي", ipa: "/nɒˈstældʒə/" },
-  { word: "Timeless", arabic: "خالد عبر الزمن", ipa: "/ˈtaɪmləs/" },
-  { word: "Vivid", arabic: "حيوي ومشرق", ipa: "/ˈvɪvɪd/" },
-  { word: "Muted", arabic: "هادئ ومنخفض الحدة", ipa: "/ˈmjuːtɪd/" },
-  { word: "Delicate", arabic: "رقيق ودقيق", ipa: "/ˈdelɪkət/" },
-  { word: "Expressive", arabic: "تعبيري", ipa: "/ɪkˈspresɪv/" },
-  { word: "Refined", arabic: "مُتقن وراقٍ", ipa: "/rɪˈfaɪnd/" },
-  { word: "Organic", arabic: "طبيعي وعضوي", ipa: "/ɔːˈɡænɪk/" },
-  { word: "Fluidity", arabic: "انسيابية الحركة", ipa: "/fluːˈɪdəti/" },
-  { word: "Rhythm", arabic: "إيقاع بصري", ipa: "/ˈrɪðəm/" },
-  { word: "Impression", arabic: "انطباع فني", ipa: "/ɪmˈpreʃən/" },
-  { word: "Resonance", arabic: "صدى شعوري", ipa: "/ˈrezənəns/" },
-  { word: "Craftsmanship", arabic: "حرفية متقنة", ipa: "/ˈkrɑːftsmənʃɪp/" },
+  // Everyday High-Value Nouns & Concepts (50)
+  { word: "Balance", arabic: "توازن", ipa: "/ˈbæləns/" },
+  { word: "Freedom", arabic: "حرية", ipa: "/ˈfriːdəm/" },
+  { word: "Security", arabic: "أمان واستقرار", ipa: "/sɪˈkjʊərəti/" },
+  { word: "Community", arabic: "مجتمع مترابط", ipa: "/kəˈmjuːnəti/" },
+  { word: "Friendship", arabic: "صداقة حقيقية", ipa: "/ˈfrendʃɪp/" },
+  { word: "Support", arabic: "دعم ومساندة", ipa: "/səˈpɔːt/" },
+  { word: "Influence", arabic: "تأثير", ipa: "/ˈɪnfluəns/" },
+  { word: "Reputation", arabic: "سمعة طيبة", ipa: "/ˌrepjʊˈteɪʃən/" },
+  { word: "Tradition", arabic: "تقاليد متوارثة", ipa: "/trəˈdɪʃən/" },
+  { word: "Culture", arabic: "ثقافة", ipa: "/ˈkʌltʃə/" },
+  { word: "Heritage", arabic: "تراث", ipa: "/ˈherɪtɪdʒ/" },
+  { word: "Environment", arabic: "بيئة محيطة", ipa: "/ɪnˈvaɪrənmənt/" },
+  { word: "Journey", arabic: "رحلة", ipa: "/ˈdʒɜːni/" },
+  { word: "Destination", arabic: "وجهة مقصودة", ipa: "/ˌdestɪˈneɪʃən/" },
+  { word: "Adventure", arabic: "مغامرة", ipa: "/ədˈventʃə/" },
+  { word: "Direction", arabic: "اتجاه", ipa: "/daɪˈrekʃən/" },
+  { word: "Horizon", arabic: "أفق واسع", ipa: "/həˈraɪzən/" },
+  { word: "Shelter", arabic: "مأوى آمن", ipa: "/ˈʃeltə/" },
+  { word: "Comfort", arabic: "راحة واطمئنان", ipa: "/ˈkʌmfət/" },
+  { word: "Health", arabic: "صحة وعافية", ipa: "/helθ/" },
+  { word: "Energy", arabic: "طاقة وحيوية", ipa: "/ˈenədʒi/" },
+  { word: "Strength", arabic: "قوة", ipa: "/streŋθ/" },
+  { word: "Silence", arabic: "صمت هادئ", ipa: "/ˈsaɪləns/" },
+  { word: "Harmony", arabic: "انسجام", ipa: "/ˈhɑːməni/" },
+  { word: "Justice", arabic: "عدل وإنصاف", ipa: "/ˈdʒʌstɪs/" },
+  { word: "Truth", arabic: "حقيقة", ipa: "/truːθ/" },
+  { word: "Value", arabic: "قيمة حقيقية", ipa: "/ˈvæljuː/" },
+  { word: "Choice", arabic: "اختيار", ipa: "/tʃɔɪs/" },
+  { word: "Reason", arabic: "سبب منطقي", ipa: "/ˈriːzən/" },
+  { word: "Benefit", arabic: "فائدة ومنفعة", ipa: "/ˈbenɪfɪt/" },
+  { word: "Advantage", arabic: "ميزة", ipa: "/ədˈvɑːntɪdʒ/" },
+  { word: "Barrier", arabic: "عائق أو حاجز", ipa: "/ˈbæriə/" },
+  { word: "Lesson", arabic: "درس وعبرة", ipa: "/ˈlesən/" },
+  { word: "Difference", arabic: "اختلاف", ipa: "/ˈdɪfərəns/" },
+  { word: "Connection", arabic: "صلة وترابط", ipa: "/kəˈnekʃən/" },
+  { word: "Safety", arabic: "سلامة", ipa: "/ˈseɪfti/" },
+  { word: "Weather", arabic: "طقس", ipa: "/ˈweðə/" },
+  { word: "Season", arabic: "موسم / فصل", ipa: "/ˈsiːzən/" },
+  { word: "Future", arabic: "مستقبل", ipa: "/ˈfjuːtʃə/" },
+  { word: "History", arabic: "تاريخ", ipa: "/ˈhɪstəri/" },
+  { word: "Moment", arabic: "لحظة", ipa: "/ˈməʊmənt/" },
+  { word: "Century", arabic: "قرن (100 عام)", ipa: "/ˈsentʃəri/" },
+  { word: "Neighbor", arabic: "جار", ipa: "/ˈneɪbə/" },
+  { word: "Citizen", arabic: "مواطن", ipa: "/ˈsɪtɪzən/" },
+  { word: "Visitor", arabic: "زائر", ipa: "/ˈvɪzɪtə/" },
+  { word: "Library", arabic: "مكتبة", ipa: "/ˈlaɪbrəri/" },
+  { word: "Bridge", arabic: "جسر يربط ضفتين", ipa: "/brɪdʒ/" },
+  { word: "Harbor", arabic: "ميناء آمن", ipa: "/ˈhɑːbə/" },
+  { word: "Village", arabic: "قرية", ipa: "/ˈvɪlɪdʒ/" },
+  { word: "Valley", arabic: "وادي", ipa: "/ˈvæli/" },
+
+  // Strong, Practical Adjectives (50)
+  { word: "Essential", arabic: "أساسي وضروري", ipa: "/ɪˈsenʃəl/" },
+  { word: "Crucial", arabic: "حاسم ومهم جداً", ipa: "/ˈkruːʃəl/" },
+  { word: "Practical", arabic: "عملي وواقعي", ipa: "/ˈpræktɪkəl/" },
+  { word: "Effective", arabic: "فعّال ومؤثر", ipa: "/ɪˈfektɪv/" },
+  { word: "Valuable", arabic: "قيّم وثمين", ipa: "/ˈvæljʊəbəl/" },
+  { word: "Significant", arabic: "مهم وبارز", ipa: "/sɪɡˈnɪfɪkənt/" },
+  { word: "Accurate", arabic: "دقيق وصحيح", ipa: "/ˈækjʊrət/" },
+  { word: "Relevant", arabic: "ذو صلة بالموضوع", ipa: "/ˈreləvənt/" },
+  { word: "Genuine", arabic: "صادق وأصيل", ipa: "/ˈdʒenjuɪn/" },
+  { word: "Memorable", arabic: "لا يُنسى", ipa: "/ˈmemərəbəl/" },
+  { word: "Remarkable", arabic: "لافت واستثنائي", ipa: "/rɪˈmɑːkəbəl/" },
+  { word: "Extraordinary", arabic: "فوق العادة", ipa: "/ɪkˈstrɔːdɪnəri/" },
+  { word: "Capable", arabic: "قادر ومتمكّن", ipa: "/ˈkeɪpəbəl/" },
+  { word: "Independent", arabic: "مستقل بذاته", ipa: "/ˌɪndɪˈpendənt/" },
+  { word: "Flexible", arabic: "مرن وسهل التكيّف", ipa: "/ˈfleksəbəl/" },
+  { word: "Responsible", arabic: "مسؤول", ipa: "/rɪˈspɒnsəbəl/" },
+  { word: "Grateful", arabic: "ممتنّ وشاكر", ipa: "/ˈɡreɪtfəl/" },
+  { word: "Polite", arabic: "مهذّب ولطيف", ipa: "/pəˈlaɪt/" },
+  { word: "Considerate", arabic: "مراعٍ لمشاعر الآخرين", ipa: "/kənˈsɪdərət/" },
+  { word: "Courteous", arabic: "لبق ومحترم", ipa: "/ˈkɜːtiəs/" },
+  { word: "Reasonable", arabic: "معقول ومنطقي", ipa: "/ˈriːzənəbəl/" },
+  { word: "Available", arabic: "متاح", ipa: "/əˈveɪləbəl/" },
+  { word: "Convenient", arabic: "مناسب ومريح", ipa: "/kənˈviːniənt/" },
+  { word: "Necessary", arabic: "لازم وضروري", ipa: "/ˈnesəsəri/" },
+  { word: "Urgent", arabic: "عاجل", ipa: "/ˈɜːdʒənt/" },
+  { word: "Temporary", arabic: "مؤقّت", ipa: "/ˈtempərəri/" },
+  { word: "Permanent", arabic: "دائم", ipa: "/ˈpɜːmənənt/" },
+  { word: "Ancient", arabic: "قديم جداً / عريق", ipa: "/ˈeɪnʃənt/" },
+  { word: "Modern", arabic: "حديث وعصري", ipa: "/ˈmɒdən/" },
+  { word: "Peaceful", arabic: "سلمي وهادئ", ipa: "/ˈpiːsfəl/" },
+  { word: "Quiet", arabic: "ساكن وهادئ", ipa: "/ˈkwaɪət/" },
+  { word: "Simple", arabic: "بسيط وواضح", ipa: "/ˈsɪmpəl/" },
+  { word: "Complex", arabic: "معقّد ومتشابك", ipa: "/ˈkɒmpleks/" },
+  { word: "Familiar", arabic: "مألوف", ipa: "/fəˈmɪliə/" },
+  { word: "Unique", arabic: "فريد من نوعه", ipa: "/juːˈniːk/" },
+  { word: "Common", arabic: "شائع ومنتشر", ipa: "/ˈkɒmən/" },
+  { word: "Rare", arabic: "نادر", ipa: "/reə/" },
+  { word: "Serious", arabic: "جادّ", ipa: "/ˈsɪəriəs/" },
+  { word: "Fair", arabic: "عادل ومنصف", ipa: "/feə/" },
+  { word: "Clear", arabic: "واضح", ipa: "/klɪə/" },
+  { word: "Brave", arabic: "شجاع ومقدام", ipa: "/breɪv/" },
+  { word: "Calm", arabic: "هادئ الأعصاب", ipa: "/kɑːm/" },
+  { word: "Wise", arabic: "حكيم", ipa: "/waɪz/" },
+  { word: "Eager", arabic: "متحمّس ومشتاق", ipa: "/ˈiːɡə/" },
+  { word: "Proud", arabic: "فخور", ipa: "/praʊd/" },
+  { word: "Loyal", arabic: "وفيّ ومخلص", ipa: "/ˈlɔɪəl/" },
+  { word: "Safe", arabic: "آمن", ipa: "/seɪf/" },
+  { word: "Healthy", arabic: "صحّي", ipa: "/ˈhelθi/" },
+  { word: "Balanced", arabic: "متوازن", ipa: "/ˈbælənst/" },
+  { word: "Worthy", arabic: "جدير ومستحق", ipa: "/ˈwɜːði/" },
 ];
 
-/** Concise IPA map for the 150 hand-verified object words on Stages 1–10 */
+/** Concise IPA map for the 150 hand-verified landmark words on Stages 1–10 */
 const HOTSPOT_IPA: Record<string, string> = {
   "Crescent Moon": "/ˈkresənt muːn/",
   "Cypress Tree": "/ˈsaɪprəs triː/",
@@ -300,9 +453,11 @@ function seededShuffle<T>(arr: readonly T[], seed: number): T[] {
 }
 
 /**
- * Builds an exact 100-item mapping for a 10x10 jigsaw stage.
- * - On Stages 1–10, any cell containing a hand-verified (x, y) hotspot uses THAT true visible object!
- * - All remaining cells receive a UNIQUE word from the 100-word Fine-Art Vocabulary Bank.
+ * Assigns 100 unique, high-value, real-world English words to every 10x10 jigsaw stage.
+ * - On Stages 1–10, all 15 hand-verified real landmark words sit on their exact true cells.
+ * - All remaining cells draw uniquely from our 260-word practical English vocabulary bank
+ *   rotated by stageNumber so consecutive paintings always teach fresh, meaningful words.
+ * - Zero color names, zero filler words, zero duplicates.
  */
 export function buildStagePieceWordMap(
   stage: MuseumStageDef
@@ -311,25 +466,23 @@ export function buildStagePieceWordMap(
   const result: Array<PieceLearningEntry | null> = new Array(total).fill(null);
   const usedWords = new Set<string>();
 
-  // 1) Pin every hand-verified object directly onto the jigsaw cell that contains its exact (x, y)
   if (stage.hotspots && stage.hotspots.length > 0) {
-    const pickBestIndex = (hs: VerifiedHotspot): number => {
-      const targetCol = Math.min(stage.cols - 1, Math.max(0, Math.floor((hs.x / 100) * stage.cols)));
-      const targetRow = Math.min(stage.rows - 1, Math.max(0, Math.floor((hs.y / 100) * stage.rows)));
-      const direct = targetRow * stage.cols + targetCol;
-      if (!result[direct]) return direct;
+    const pickCell = (hs: VerifiedHotspot): number => {
+      const col = Math.min(stage.cols - 1, Math.max(0, Math.floor((hs.x / 100) * stage.cols)));
+      const row = Math.min(stage.rows - 1, Math.max(0, Math.floor((hs.y / 100) * stage.rows)));
+      const idx = row * stage.cols + col;
+      if (!result[idx]) return idx;
 
-      // Nearest unoccupied cell (e.g. two features slightly close together)
-      let bestIdx = direct;
+      let bestIdx = idx;
       let bestDist = Infinity;
       for (let r = 0; r < stage.rows; r++) {
         for (let c = 0; c < stage.cols; c++) {
-          const idx = r * stage.cols + c;
-          if (result[idx]) continue;
-          const dist = Math.hypot(c - targetCol, r - targetRow);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestIdx = idx;
+          const cand = r * stage.cols + c;
+          if (result[cand]) continue;
+          const d = Math.hypot(c - col, r - row);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = cand;
           }
         }
       }
@@ -337,7 +490,7 @@ export function buildStagePieceWordMap(
     };
 
     for (const hs of stage.hotspots) {
-      const idx = pickBestIndex(hs);
+      const idx = pickCell(hs);
       if (!result[idx] && !usedWords.has(hs.word.toLowerCase())) {
         usedWords.add(hs.word.toLowerCase());
         result[idx] = {
@@ -350,14 +503,16 @@ export function buildStagePieceWordMap(
     }
   }
 
-  // 2) Fill remaining tiles uniquely from the 100-word Fine-Art vocabulary bank
-  const shuffledBank = seededShuffle(ART_VOCAB_BANK_100, stage.stageNumber * 41 + 19).filter(
+  // Rotate starting window by stageNumber so each painting introduces a fresh set of real words
+  const pool = seededShuffle(REAL_VOCAB_BANK, stage.stageNumber * 53 + 17).filter(
     (item) => !usedWords.has(item.word.toLowerCase())
   );
+  const offset = (stage.stageNumber * 29) % pool.length;
+
   let cursor = 0;
   for (let i = 0; i < total; i++) {
     if (result[i]) continue;
-    const item = shuffledBank[cursor % shuffledBank.length];
+    const item = pool[(offset + cursor) % pool.length];
     cursor += 1;
     result[i] = {
       word: item.word,
@@ -368,154 +523,4 @@ export function buildStagePieceWordMap(
   }
 
   return result as PieceLearningEntry[];
-}
-
-// ================= ON-DEVICE CANVAS PIGMENT SAMPLER =================
-
-function rgbToHex(r: number, g: number, b: number): string {
-  const toH = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
-  return `#${toH(r)}${toH(g)}${toH(b)}`;
-}
-
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const l = (max + min) / 2;
-  if (max === min) return [0, 0, l];
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h = 0;
-  if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
-  else if (max === gn) h = (bn - rn) / d + 2;
-  else h = (rn - gn) / d + 4;
-  return [h * 60, s, l];
-}
-
-function describePigment(r: number, g: number, b: number): PigmentTone {
-  const [h, s, l] = rgbToHsl(r, g, b);
-  const hex = rgbToHex(r, g, b);
-
-  // Neutral / low saturation tones
-  if (s < 0.13) {
-    if (l < 0.16) return { nameEn: "Obsidian Shadow", nameAr: "ظل أسود عميق", ipa: "/əbˈsɪdiən/", hex };
-    if (l < 0.34) return { nameEn: "Charcoal Gray", nameAr: "رمادي فحمي", ipa: "/ˈtʃɑːkəʊl/", hex };
-    if (l < 0.62) return { nameEn: "Stone Gray", nameAr: "رمادي حجري", ipa: "/stəʊn ɡreɪ/", hex };
-    if (l < 0.84) return { nameEn: "Warm Linen", nameAr: "كتّاني دافئ", ipa: "/wɔːm ˈlɪnɪn/", hex };
-    return { nameEn: "Soft Ivory", nameAr: "عاجي ناعم", ipa: "/sɒft ˈaɪvəri/", hex };
-  }
-
-  // Chromatic museum pigments
-  if (h < 18 || h >= 342) {
-    if (l < 0.36) return { nameEn: "Deep Crimson", nameAr: "قرمزي عميق", ipa: "/diːp ˈkrɪmzən/", hex };
-    if (s > 0.42) return { nameEn: "Terracotta Red", nameAr: "أحمر طيني دافئ", ipa: "/ˌterəˈkɒtə/", hex };
-    return { nameEn: "Muted Rose", nameAr: "وردي هادئ", ipa: "/ˈmjuːtɪd rəʊz/", hex };
-  }
-  if (h < 42) {
-    if (l < 0.32) return { nameEn: "Dark Umber", nameAr: "بنّي أرضي داكن", ipa: "/dɑːk ˈʌmbə/", hex };
-    if (l < 0.56) return { nameEn: "Burnt Sienna", nameAr: "سيينا محروقة", ipa: "/bɜːnt siˈenə/", hex };
-    return { nameEn: "Warm Amber", nameAr: "عنبري دافئ", ipa: "/wɔːm ˈæmbə/", hex };
-  }
-  if (h < 68) {
-    if (l < 0.42) return { nameEn: "Antique Olive", nameAr: "زيتوني عتيق", ipa: "/ænˈtiːk ˈɒlɪv/", hex };
-    if (l > 0.72) return { nameEn: "Cream Gold", nameAr: "ذهبي كريمي", ipa: "/kriːm ɡəʊld/", hex };
-    return { nameEn: "Warm Ochre", nameAr: "مغرة ذهبية دافئة", ipa: "/wɔːm ˈəʊkə/", hex };
-  }
-  if (h < 158) {
-    if (l < 0.28) return { nameEn: "Forest Pine", nameAr: "أخضر غابات داكن", ipa: "/ˈfɒrɪst paɪn/", hex };
-    if (s < 0.32) return { nameEn: "Muted Sage", nameAr: "مريمي هادئ", ipa: "/ˈmjuːtɪd seɪdʒ/", hex };
-    return { nameEn: "Meadow Green", nameAr: "أخضر المرج", ipa: "/ˈmedəʊ ɡriːn/", hex };
-  }
-  if (h < 205) {
-    if (l < 0.34) return { nameEn: "Deep Teal", nameAr: "فيروزي عميق", ipa: "/diːp tiːl/", hex };
-    return { nameEn: "Soft Cerulean", nameAr: "أزرق سماوي ناعم", ipa: "/sɒft səˈruːliən/", hex };
-  }
-  if (h < 252) {
-    if (l < 0.28) return { nameEn: "Prussian Blue", nameAr: "أزرق بروسي داكن", ipa: "/ˈprʌʃən bluː/", hex };
-    if (l > 0.66) return { nameEn: "Pale Sky", nameAr: "سماوي فاتح", ipa: "/peɪl skaɪ/", hex };
-    return { nameEn: "Deep Cobalt", nameAr: "أزرق كوبالت عميق", ipa: "/diːp ˈkəʊbɒlt/", hex };
-  }
-  if (h < 295) {
-    return { nameEn: "Twilight Indigo", nameAr: "نيلي الشفق", ipa: "/ˈtwaɪlaɪt ˈɪndɪɡəʊ/", hex };
-  }
-  return { nameEn: "Dusty Plum", nameAr: "أرجواني هادئ", ipa: "/ˈdʌsti plʌm/", hex };
-}
-
-const sampledCache = new Map<string, ImageData | null>();
-let lastCacheUrl = "";
-
-/**
- * Safely samples the real average RGB/HSL pigment of a single tile on a museum painting.
- * Gracefully returns null if CORS prevents reading pixels on an external host.
- */
-export async function sampleTilePigment(
-  imageUrl: string,
-  col: number,
-  row: number,
-  cols: number,
-  rows: number
-): Promise<PigmentTone | null> {
-  if (typeof window === "undefined") return null;
-  try {
-    let imgData = sampledCache.get(imageUrl);
-    if (imgData === undefined) {
-      if (lastCacheUrl && lastCacheUrl !== imageUrl) {
-        sampledCache.delete(lastCacheUrl);
-      }
-      lastCacheUrl = imageUrl;
-
-      imgData = await new Promise<ImageData | null>((resolve) => {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.referrerPolicy = "no-referrer";
-        img.onload = () => {
-          try {
-            const w = 100;
-            const h = 100;
-            const canvas = document.createElement("canvas");
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext("2d", { willReadFrequently: true });
-            if (!ctx) return resolve(null);
-            ctx.drawImage(img, 0, 0, w, h);
-            resolve(ctx.getImageData(0, 0, w, h));
-          } catch {
-            resolve(null);
-          }
-        };
-        img.onerror = () => resolve(null);
-        img.src = imageUrl;
-      });
-      sampledCache.set(imageUrl, imgData);
-    }
-
-    if (!imgData) return null;
-    const w = imgData.width;
-    const h = imgData.height;
-    const x0 = Math.floor((col / cols) * w);
-    const x1 = Math.max(x0 + 1, Math.floor(((col + 1) / cols) * w));
-    const y0 = Math.floor((row / rows) * h);
-    const y1 = Math.max(y0 + 1, Math.floor(((row + 1) / rows) * h));
-
-    let rSum = 0;
-    let gSum = 0;
-    let bSum = 0;
-    let count = 0;
-    const d = imgData.data;
-    for (let y = y0; y < y1; y++) {
-      for (let x = x0; x < x1; x++) {
-        const i = (y * w + x) * 4;
-        rSum += d[i];
-        gSum += d[i + 1];
-        bSum += d[i + 2];
-        count += 1;
-      }
-    }
-    if (count === 0) return null;
-    return describePigment(rSum / count, gSum / count, bSum / count);
-  } catch {
-    return null;
-  }
 }

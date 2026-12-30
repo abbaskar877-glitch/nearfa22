@@ -20,8 +20,6 @@ import {
 import { PuzzleAudioBar } from "../components/room-builder/PuzzleAudioBar";
 import {
   buildStagePieceWordMap,
-  sampleTilePigment,
-  type PigmentTone,
   type PieceLearningEntry,
 } from "../data/artVocabularyBank";
 import {
@@ -53,7 +51,6 @@ interface RevealedPieceRecord {
   arabic: string;
   ipa: string;
   isVerifiedObject: boolean;
-  pigment: PigmentTone | null;
   revealedAt: number;
 }
 
@@ -260,26 +257,11 @@ function UnifiedJigsawPlayer({
         arabic: entry.arabic,
         ipa: entry.ipa,
         isVerifiedObject: entry.isVerifiedObject,
-        pigment: null,
         revealedAt: Date.now(),
       };
       setRevealedList((prev) => [record, ...prev.filter((r) => r.pieceIndex !== piece.index)]);
-
-      // Read authentic RGB/HSL pigment tone directly from this tile's real painting pixels
-      void sampleTilePigment(
-        stage.image,
-        piece.col,
-        piece.row,
-        stage.cols,
-        stage.rows
-      ).then((pigment) => {
-        if (!pigment) return;
-        setRevealedList((prev) =>
-          prev.map((r) => (r.pieceIndex === piece.index ? { ...r, pigment } : r))
-        );
-      });
     },
-    [pieceWords, stage.cols, stage.image, stage.rows]
+    [pieceWords]
   );
 
   const handleSpeak = useCallback((word: string) => {
@@ -699,28 +681,19 @@ function UnifiedJigsawPlayer({
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="mb-1 flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-[#8C725D]">
-                    <span className="inline-flex items-center gap-1">
-                      <span
-                        className={`size-1.5 rounded-full ${
-                          latestRevealed.isVerifiedObject
-                            ? "bg-[#7E9176]"
-                            : "bg-[#C5A26E]"
-                        }`}
-                      />
+                  <div className="mb-1 flex items-center gap-1.5 text-[10.5px] font-bold text-[#8C725D]">
+                    <span
+                      className={`size-1.5 rounded-full ${
+                        latestRevealed.isVerifiedObject
+                          ? "bg-[#7E9176]"
+                          : "bg-[#C5A26E]"
+                      }`}
+                    />
+                    <span>
                       {latestRevealed.isVerifiedObject
                         ? "معلم موثّق في اللوحة"
-                        : "مفردة فنية"}
+                        : "مفردة مهمّة"}
                     </span>
-                    {latestRevealed.pigment && (
-                      <span className="inline-flex items-center gap-1.5 text-[#7A624E]">
-                        <span
-                          className="size-2.5 rounded-full border border-black/15"
-                          style={{ backgroundColor: latestRevealed.pigment.hex }}
-                        />
-                        <span>{latestRevealed.pigment.nameAr}</span>
-                      </span>
-                    )}
                   </div>
 
                   <div className="flex flex-wrap items-baseline gap-2" dir="ltr">
@@ -816,10 +789,9 @@ function UnifiedJigsawPlayer({
                       className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
                     >
                       <span
-                        className="size-3 shrink-0 rounded-full border border-black/15"
-                        style={{
-                          backgroundColor: item.pigment?.hex ?? (item.isVerifiedObject ? "#7E9176" : "#C5A26E"),
-                        }}
+                        className={`size-2 shrink-0 rounded-full ${
+                          item.isVerifiedObject ? "bg-[#7E9176]" : "bg-[#C5A26E]"
+                        }`}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline gap-1.5" dir="ltr">
@@ -834,7 +806,6 @@ function UnifiedJigsawPlayer({
                         </div>
                         <p className="truncate text-[11.5px] font-semibold text-[#6F5744]">
                           {item.arabic}
-                          {item.pigment ? ` · ${item.pigment.nameAr}` : ""}
                         </p>
                       </div>
                     </button>

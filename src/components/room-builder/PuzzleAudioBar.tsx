@@ -1,19 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  AudioLines,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  CircleDot,
+  CloudDrizzle,
+  CloudLightning,
   CloudRain,
+  Coffee,
+  Disc3,
+  Droplets,
+  Flame,
   Headphones,
   LoaderCircle,
+  Moon,
+  Mountain,
   Pause,
+  Plane,
   Play,
+  Radio,
+  Search,
+  SkipBack,
+  SkipForward,
+  Sparkles,
   Square,
+  Sun,
   Timer,
+  TrainFront,
+  Trees,
   Volume2,
+  Waves,
+  Wind,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { AudioCover } from "../AudioCover";
 import {
   formatPodcastTime,
+  PODCAST_LEVEL_META,
   type PodcastEpisodeFull,
   type PodcastEpisodeSummary,
 } from "../../lib/podcasts";
@@ -35,6 +62,29 @@ const TIMER_OPTIONS: Array<{ value: FocusTimerMinutes; label: string }> = [
   { value: 60, label: "ساعة" },
   { value: 0, label: "مفتوح" },
 ];
+
+const SOUND_ICON_MAP: Record<string, LucideIcon> = {
+  "soft-rain": CloudDrizzle,
+  "heavy-rain": CloudRain,
+  "distant-thunder": CloudLightning,
+  "ocean-waves": Waves,
+  "mountain-wind": Wind,
+  "forest-breeze": Trees,
+  "river-stream": Droplets,
+  waterfall: Mountain,
+  campfire: Flame,
+  "night-crickets": Moon,
+  "coffee-shop": Coffee,
+  "library-hush": BookOpen,
+  "night-train": TrainFront,
+  "airplane-cabin": Plane,
+  "brown-noise": AudioLines,
+  "pink-noise": Radio,
+  "white-noise": CircleDot,
+  "desert-wind": Sun,
+  "vinyl-crackle": Disc3,
+  "zen-drone": Sparkles,
+};
 
 export function PuzzleAudioBar() {
   const [prefs] = usePrefs();
@@ -104,15 +154,20 @@ export function PuzzleAudioBar() {
     focusSoundEngine.setVolume(next);
   };
 
-  // ---------- Background Podcast Player state ----------
+  // ---------- Enhanced Podcast Listening Studio state ----------
+  const [podLevel, setPodLevel] = useState<number>(-1);
+  const [podSearch, setPodSearch] = useState("");
+  const [podPage, setPodPage] = useState(0);
   const [selectedEpId, setSelectedEpId] = useState<string | null>(null);
   const [podPlaying, setPodPlaying] = useState(false);
   const [podLineIdx, setPodLineIdx] = useState(0);
   const podPlayingRef = useRef(false);
   const podEpisodeRef = useRef<PodcastEpisodeFull | null>(null);
+  const podRunTokenRef = useRef(0);
 
+  const trimmedSearch = podSearch.trim();
   const listQuery = useQuery({
-    ...podcastsListQuery(-1, "", 0, 20, lang, uiLang),
+    ...podcastsListQuery(podLevel, trimmedSearch, trimmedSearch ? 0 : podPage, 12, lang, uiLang),
     enabled: sheet === "podcast",
     staleTime: 60_000,
   });
@@ -132,14 +187,15 @@ export function PuzzleAudioBar() {
   }, [podPlaying]);
 
   const stopPodcastPlayback = useCallback(() => {
+    podRunTokenRef.current += 1;
     podPlayingRef.current = false;
     setPodPlaying(false);
     stopAllSpeech();
   }, []);
 
   const speakPodcastLine = useCallback(
-    async (episode: PodcastEpisodeFull, idx: number) => {
-      if (!podPlayingRef.current) return;
+    async (episode: PodcastEpisodeFull, idx: number, runToken: number) => {
+      if (!podPlayingRef.current || podRunTokenRef.current !== runToken) return;
       const line = episode.lines[idx];
       if (!line) {
         podPlayingRef.current = false;
@@ -153,11 +209,15 @@ export function PuzzleAudioBar() {
           key: `rb-pod-${episode.id}-${idx}`,
         });
       } catch {
-        // continue silently
+        // continue gracefully
       }
-      if (podPlayingRef.current && podEpisodeRef.current?.id === episode.id) {
+      if (
+        podPlayingRef.current &&
+        podRunTokenRef.current === runToken &&
+        podEpisodeRef.current?.id === episode.id
+      ) {
         if (idx + 1 < episode.lines.length) {
-          void speakPodcastLine(episode, idx + 1);
+          void speakPodcastLine(episode, idx + 1, runToken);
         } else {
           podPlayingRef.current = false;
           setPodPlaying(false);
@@ -167,21 +227,34 @@ export function PuzzleAudioBar() {
     [lang]
   );
 
-  // Start playing automatically once a chosen episode finishes loading
+  const startFromLine = useCallback(
+    (episode: PodcastEpisodeFull, idx: number) => {
+      const clamped = Math.max(0, Math.min(episode.lines.length - 1, idx));
+      const token = ++podRunTokenRef.current;
+      stopAllSpeech();
+      podEpisodeRef.current = episode;
+      podPlayingRef.current = true;
+      setPodPlaying(true);
+      setPodLineIdx(clamped);
+      void speakPodcastLine(episode, clamped, token);
+    },
+    [speakPodcastLine]
+  );
+
+  // Auto-start when a newly picked episode finishes loading
+  const autoStartedIdRef = useRef<string | null>(null);
   useEffect(() => {
     const ep = epQuery.data;
     if (!ep || !selectedEpId || ep.id !== selectedEpId) return;
-    if (podPlayingRef.current) return;
-    podEpisodeRef.current = ep;
-    podPlayingRef.current = true;
-    setPodPlaying(true);
-    setPodLineIdx(0);
-    void speakPodcastLine(ep, 0);
-  }, [epQuery.data, selectedEpId, speakPodcastLine]);
+    if (autoStartedIdRef.current === ep.id) return;
+    autoStartedIdRef.current = ep.id;
+    startFromLine(ep, 0);
+  }, [epQuery.data, selectedEpId, startFromLine]);
 
-  // Playback lifecycle is owned by RoomBuilderPage so switching paintings keeps audio running seamlessly.
+  // Playback lifecycle is owned by RoomBuilderPage so switching paintings keeps audio running.
   useEffect(() => {
     return () => {
+      podRunTokenRef.current += 1;
       podPlayingRef.current = false;
     };
   }, []);
@@ -191,24 +264,31 @@ export function PuzzleAudioBar() {
       if (podPlaying) {
         stopPodcastPlayback();
       } else if (epQuery.data) {
-        podPlayingRef.current = true;
-        setPodPlaying(true);
-        void speakPodcastLine(epQuery.data, podLineIdx);
+        startFromLine(epQuery.data, podLineIdx);
       }
       return;
     }
     stopAllSpeech();
+    podRunTokenRef.current += 1;
     podPlayingRef.current = false;
     setPodPlaying(false);
     setPodLineIdx(0);
+    autoStartedIdRef.current = null;
     setSelectedEpId(ep.id);
   };
 
   const currentEpisode = epQuery.data ?? null;
+  const activeLine = currentEpisode?.lines[podLineIdx] ?? null;
+  const podProgressPct = currentEpisode?.lines.length
+    ? Math.round(((podLineIdx + 1) / currentEpisode.lines.length) * 100)
+    : 0;
+  const totalPages = listQuery.data
+    ? Math.max(1, Math.ceil(listQuery.data.total / listQuery.data.pageSize))
+    : 1;
 
   return (
     <>
-      {/* Ultra-clean top bar strip: Podcast + Focus Sounds */}
+      {/* Clean top bar strip: Podcast + Focus Sounds */}
       <div className="flex w-full items-center justify-center gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1">
         <button
           type="button"
@@ -234,9 +314,7 @@ export function PuzzleAudioBar() {
           }`}
         >
           <CloudRain className="size-3.5" strokeWidth={2.2} />
-          <span>
-            {activeSound ? activeSound.nameAr : "أصوات تركيز"}
-          </span>
+          <span>{activeSound ? activeSound.nameAr : "أصوات تركيز"}</span>
           {remainingSec !== null && activeSound && (
             <span dir="ltr" className="text-[10px] opacity-85 tabular-nums">
               {formatPodcastTime(remainingSec)}
@@ -262,7 +340,7 @@ export function PuzzleAudioBar() {
         )}
       </div>
 
-      {/* Focus Sounds Sheet (20 real ambient soundscapes, 15m/30m/60m/endless) */}
+      {/* Focus Sounds Sheet (20 real continuous ambient soundscapes — ZERO emojis!) */}
       {sheet === "focus" && (
         <div
           dir="rtl"
@@ -271,15 +349,15 @@ export function PuzzleAudioBar() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-[#C8B79E] bg-[#FAF5EB] text-[#3A2618] shadow-[0_-18px_50px_-20px_rgba(40,24,10,0.38)]"
+            className="flex max-h-[84dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-[#C8B79E] bg-[#FAF5EB] text-[#3A2618] shadow-[0_-18px_50px_-20px_rgba(40,24,10,0.38)]"
           >
             <div className="flex items-center justify-between border-b border-[#E4D8C4] px-5 py-3.5">
               <div>
                 <h2 className="font-display text-[16px] font-black">
-                  أصوات التركيز والاسترخاء
+                  أصوات التركيز
                 </h2>
                 <p className="text-[11px] font-semibold text-[#8C725D]">
-                  20 صوتاً مستمراً حتى ساعة كاملة أثناء البازل
+                  20 صوتاً هادئاً ومستمراً حتى ساعة كاملة
                 </p>
               </div>
               <button
@@ -292,7 +370,6 @@ export function PuzzleAudioBar() {
               </button>
             </div>
 
-            {/* Timer + Volume controls */}
             <div className="flex flex-col gap-3 border-b border-[#E4D8C4] bg-[#F5EFE4]/70 px-5 py-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#6B523E]">
@@ -335,7 +412,6 @@ export function PuzzleAudioBar() {
               </div>
             </div>
 
-            {/* Category filter pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto px-5 pt-3 pb-1">
               {(
                 [
@@ -361,34 +437,42 @@ export function PuzzleAudioBar() {
               ))}
             </div>
 
-            {/* 20 Focus Sounds Grid */}
+            {/* Clean monochrome-icon 20-sound grid (zero emojis) */}
             <div className="grid min-h-0 flex-1 grid-cols-2 gap-2.5 overflow-y-auto px-5 pt-2 pb-[max(1.2rem,env(safe-area-inset-bottom))]">
               {filteredSounds.map((sound) => {
                 const isActive = activeSoundId === sound.id;
+                const Icon = SOUND_ICON_MAP[sound.id] ?? AudioLines;
                 return (
                   <button
                     key={sound.id}
                     type="button"
                     onClick={() => toggleFocusSound(sound.id)}
-                    className={`flex items-start gap-2.5 rounded-[16px] border p-3 text-start transition active:scale-[0.98] ${
+                    className={`flex items-center gap-2.5 rounded-[16px] border p-2.5 text-start transition active:scale-[0.98] ${
                       isActive
                         ? "border-[#3A2618] bg-[#3A2618] text-[#FAF5EB]"
                         : "border-[#D7C9B3] bg-[#FFFDF8] text-[#3A2618]"
                     }`}
                   >
-                    <span className="text-[20px] leading-none">{sound.emoji}</span>
+                    <span
+                      className={`grid size-9 shrink-0 place-items-center rounded-full ${
+                        isActive
+                          ? "bg-white/15 text-[#FAF5EB]"
+                          : "bg-[#F3EBDD] text-[#5E4634]"
+                      }`}
+                    >
+                      {isActive ? (
+                        <Pause className="size-4 fill-current" />
+                      ) : (
+                        <Icon className="size-4" strokeWidth={1.9} />
+                      )}
+                    </span>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="truncate text-[12px] font-extrabold">
-                          {sound.nameAr}
-                        </span>
-                        {isActive && (
-                          <Pause className="size-3 shrink-0 fill-current" />
-                        )}
-                      </div>
+                      <span className="block truncate text-[12px] font-extrabold leading-tight">
+                        {sound.nameAr}
+                      </span>
                       <p
                         className={`mt-0.5 line-clamp-1 text-[10px] font-medium ${
-                          isActive ? "text-[#FAF5EB]/78" : "text-[#8C725D]"
+                          isActive ? "text-[#FAF5EB]/76" : "text-[#8C725D]"
                         }`}
                       >
                         {sound.descriptionAr}
@@ -402,7 +486,7 @@ export function PuzzleAudioBar() {
         </div>
       )}
 
-      {/* Podcast Sheet (real app podcast episodes playing right behind the puzzle) */}
+      {/* Refined Podcast Listening Sheet */}
       {sheet === "podcast" && (
         <div
           dir="rtl"
@@ -411,15 +495,16 @@ export function PuzzleAudioBar() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-[#C8B79E] bg-[#FAF5EB] text-[#3A2618] shadow-[0_-18px_50px_-20px_rgba(40,24,10,0.38)]"
+            className="flex max-h-[86dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-[#C8B79E] bg-[#FAF5EB] text-[#3A2618] shadow-[0_-18px_50px_-20px_rgba(40,24,10,0.38)]"
           >
+            {/* Header */}
             <div className="flex items-center justify-between border-b border-[#E4D8C4] px-5 py-3.5">
               <div>
                 <h2 className="font-display text-[16px] font-black">
-                  استماع لبودكاست أثناء اللعب
+                  قائمة البودكاست
                 </h2>
                 <p className="text-[11px] font-semibold text-[#8C725D]">
-                  شغّل أي حلقة وأغلق النافذة لتكمل البازل بصوتها
+                  اختر حلقة واستمع لها أثناء ترتيب اللوحة
                 </p>
               </div>
               <button
@@ -432,111 +517,281 @@ export function PuzzleAudioBar() {
               </button>
             </div>
 
+            {/* Active Mini Player Card with Progress + Line Navigation */}
             {currentEpisode && (
-              <div className="flex items-center justify-between gap-3 border-b border-[#E4D8C4] bg-[#EFE5D5]/65 px-5 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-extrabold">
-                    {currentEpisode.arabicTitle}
-                  </p>
-                  <p className="truncate text-[10.5px] font-semibold text-[#7A624E]">
-                    {podPlaying ? "يعمل الآن في الخلفية" : "متوقف مؤقتاً"} · سطر{" "}
-                    {podLineIdx + 1} / {currentEpisode.lines.length}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (podPlaying) stopPodcastPlayback();
-                      else {
-                        podPlayingRef.current = true;
-                        setPodPlaying(true);
-                        void speakPodcastLine(currentEpisode, podLineIdx);
-                      }
-                    }}
-                    className="grid size-9 place-items-center rounded-full bg-[#3A2618] text-[#FAF5EB]"
-                  >
-                    {podPlaying ? (
-                      <Pause className="size-4" />
+              <div className="border-b border-[#E4D8C4] bg-[#F2E9DA]/80 px-5 py-3">
+                <div className="flex items-center gap-3">
+                  <div className="size-11 shrink-0 overflow-hidden rounded-[12px] border border-[#C8B79E]">
+                    <AudioCover
+                      id={currentEpisode.id}
+                      title={currentEpisode.title}
+                      arabicTitle={currentEpisode.arabicTitle}
+                      cefrCode={currentEpisode.cefrCode}
+                      episodeNumber={currentEpisode.episodeNumber}
+                      variant="compact"
+                      size="sm"
+                      isPlaying={podPlaying}
+                      uiLang={uiLang}
+                      className="size-full"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-full bg-[#3A2618] px-1.5 py-0.5 text-[9px] font-extrabold text-[#FAF5EB]">
+                        {currentEpisode.cefrCode}
+                      </span>
+                      <p className="truncate text-[12.5px] font-extrabold text-[#3A2618]">
+                        {currentEpisode.arabicTitle}
+                      </p>
+                    </div>
+                    {activeLine ? (
+                      <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#6B523E]" dir="ltr">
+                        {activeLine.text}
+                      </p>
                     ) : (
-                      <Play className="size-4" />
+                      <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#7A624E]">
+                        {podPlaying ? "يعمل الآن" : "متوقف مؤقتاً"}
+                      </p>
                     )}
-                  </button>
+                  </div>
+
                   <Link
                     to={`/podcasts/${currentEpisode.id}`}
-                    className="rounded-full border border-[#C8B79E] bg-[#FFFDF8] px-2.5 py-1.5 text-[10.5px] font-bold text-[#3A2618]"
+                    className="shrink-0 rounded-full border border-[#C8B79E] bg-[#FFFDF8] px-2.5 py-1 text-[10px] font-bold text-[#3A2618]"
                   >
                     المشغّل
                   </Link>
                 </div>
+
+                {/* Progress bar + controls */}
+                <div className="mt-2.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => startFromLine(currentEpisode, Math.max(0, podLineIdx - 1))}
+                    aria-label="السطر السابق"
+                    className="grid size-8 place-items-center rounded-full border border-[#C8B79E] bg-[#FFFDF8] text-[#3A2618] active:scale-95"
+                  >
+                    <SkipForward className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (podPlaying) stopPodcastPlayback();
+                      else startFromLine(currentEpisode, podLineIdx);
+                    }}
+                    aria-label={podPlaying ? "إيقاف مؤقت" : "تشغيل"}
+                    className="grid size-8 place-items-center rounded-full bg-[#3A2618] text-[#FAF5EB] active:scale-95"
+                  >
+                    {podPlaying ? (
+                      <Pause className="size-3.5 fill-current" />
+                    ) : (
+                      <Play className="size-3.5 fill-current" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      startFromLine(
+                        currentEpisode,
+                        Math.min(currentEpisode.lines.length - 1, podLineIdx + 1)
+                      )
+                    }
+                    aria-label="السطر التالي"
+                    className="grid size-8 place-items-center rounded-full border border-[#C8B79E] bg-[#FFFDF8] text-[#3A2618] active:scale-95"
+                  >
+                    <SkipBack className="size-3.5" />
+                  </button>
+
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#DFD3BF]">
+                    <div
+                      className="h-full rounded-full bg-[#7E9176] transition-all duration-300"
+                      style={{ width: `${podProgressPct}%` }}
+                    />
+                  </div>
+                  <span className="shrink-0 text-[10px] font-bold text-[#6B523E] tabular-nums" dir="ltr">
+                    {podLineIdx + 1}/{currentEpisode.lines.length}
+                  </span>
+                </div>
               </div>
             )}
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 pb-[max(1.2rem,env(safe-area-inset-bottom))]">
+            {/* Search + Level Filter Chips */}
+            <div className="flex flex-col gap-2.5 border-b border-[#E4D8C4] px-5 py-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 text-[#8C725D]" />
+                <input
+                  type="text"
+                  value={podSearch}
+                  onChange={(e) => {
+                    setPodSearch(e.target.value);
+                    setPodPage(0);
+                  }}
+                  placeholder="ابحث عن حلقة أو موضوع..."
+                  className="h-9 w-full rounded-full border border-[#C8B79E]/85 bg-[#FFFDF8] pe-8 ps-8 text-[12px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
+                />
+                {podSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setPodSearch("")}
+                    aria-label="مسح البحث"
+                    className="absolute left-2 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded-full text-[#8C725D]"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPodLevel(-1);
+                    setPodPage(0);
+                  }}
+                  className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                    podLevel === -1
+                      ? "bg-[#3A2618] text-[#FAF5EB]"
+                      : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+                  }`}
+                >
+                  الكل
+                </button>
+                {PODCAST_LEVEL_META.map((lv) => (
+                  <button
+                    key={lv.level}
+                    type="button"
+                    onClick={() => {
+                      setPodLevel(lv.level);
+                      setPodPage(0);
+                    }}
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                      podLevel === lv.level
+                        ? "bg-[#3A2618] text-[#FAF5EB]"
+                        : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+                    }`}
+                  >
+                    {lv.code} · {lv.nameAr}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Clean Episode List */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 pb-[max(1.1rem,env(safe-area-inset-bottom))]">
               {listQuery.isLoading ? (
-                <div className="flex items-center justify-center gap-2 py-10 text-[12.5px] font-semibold text-[#8C725D]">
+                <div className="flex items-center justify-center gap-2 py-12 text-[12.5px] font-semibold text-[#8C725D]">
                   <LoaderCircle className="size-4 animate-spin" />
-                  <span>جارٍ تحميل حلقات البودكاست...</span>
+                  <span>جارٍ تحميل الحلقات...</span>
                 </div>
               ) : listQuery.isError || !(listQuery.data?.items?.length) ? (
                 <div className="py-10 text-center">
                   <p className="text-[12.5px] font-semibold text-[#8C725D]">
-                    تعذّر تحميل القائمة الآن
+                    {trimmedSearch
+                      ? "لا توجد حلقات مطابقة لبحثك"
+                      : "تعذّر تحميل القائمة الآن"}
                   </p>
-                  <Link
-                    to="/podcasts"
-                    className="mt-3 inline-flex rounded-full bg-[#3A2618] px-4 py-2 text-[12px] font-bold text-[#FAF5EB]"
-                  >
-                    فتح صفحة البودكاست
-                  </Link>
+                  {!trimmedSearch && (
+                    <Link
+                      to="/podcasts"
+                      className="mt-3 inline-flex rounded-full bg-[#3A2618] px-4 py-2 text-[12px] font-bold text-[#FAF5EB]"
+                    >
+                      فتح صفحة البودكاست
+                    </Link>
+                  )}
                 </div>
               ) : (
-                <div className="divide-y divide-[#E4D8C4] overflow-hidden rounded-[18px] border border-[#D7C9B3] bg-[#FFFDF8]">
-                  {listQuery.data.items.map((ep) => {
-                    const isSelected = selectedEpId === ep.id;
-                    const isLoadingThis = isSelected && epQuery.isFetching;
-                    return (
-                      <button
-                        key={ep.id}
-                        type="button"
-                        onClick={() => handleSelectEpisode(ep)}
-                        className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-start transition ${
-                          isSelected ? "bg-[#F3EBDD]" : "hover:bg-[#FAF5EB]"
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="rounded-full bg-[#3A2618]/10 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#5E4634]">
-                              {ep.cefrCode}
-                            </span>
-                            <span className="truncate text-[12.5px] font-extrabold text-[#3A2618]">
-                              {ep.arabicTitle}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#8C725D]" dir="ltr">
-                            {ep.title} · {formatPodcastTime(ep.durationSec)}
-                          </p>
-                        </div>
-
-                        <span
-                          className={`grid size-8 shrink-0 place-items-center rounded-full ${
-                            isSelected && podPlaying
-                              ? "bg-[#7E9176] text-white"
-                              : "bg-[#EFE5D5] text-[#3A2618]"
+                <>
+                  <div className="flex flex-col gap-2">
+                    {listQuery.data.items.map((ep) => {
+                      const isSelected = selectedEpId === ep.id;
+                      const isLoadingThis = isSelected && epQuery.isFetching;
+                      return (
+                        <button
+                          key={ep.id}
+                          type="button"
+                          onClick={() => handleSelectEpisode(ep)}
+                          className={`flex w-full items-center gap-3 rounded-[16px] border p-2.5 text-start transition active:scale-[0.985] ${
+                            isSelected
+                              ? "border-[#7E9176] bg-[#EEF2EA]"
+                              : "border-[#DDD0BC] bg-[#FFFDF8]"
                           }`}
                         >
-                          {isLoadingThis ? (
-                            <LoaderCircle className="size-3.5 animate-spin" />
-                          ) : isSelected && podPlaying ? (
-                            <Pause className="size-3.5" />
-                          ) : (
-                            <Play className="size-3.5" />
-                          )}
-                        </span>
+                          <div className="size-11 shrink-0 overflow-hidden rounded-[11px] border border-[#C8B79E]/70">
+                            <AudioCover
+                              id={ep.id}
+                              title={ep.title}
+                              arabicTitle={ep.arabicTitle}
+                              cefrCode={ep.cefrCode}
+                              episodeNumber={ep.episodeNumber}
+                              variant="compact"
+                              size="sm"
+                              isPlaying={isSelected && podPlaying}
+                              uiLang={uiLang}
+                              className="size-full"
+                            />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded-full bg-[#3A2618]/10 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#5E4634]">
+                                {ep.cefrCode}
+                              </span>
+                              <span className="truncate text-[12.5px] font-extrabold text-[#3A2618]">
+                                {ep.arabicTitle}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#8C725D]" dir="ltr">
+                              {ep.title} · {formatPodcastTime(ep.durationSec)}
+                            </p>
+                          </div>
+
+                          <span
+                            className={`grid size-8 shrink-0 place-items-center rounded-full ${
+                              isSelected && podPlaying
+                                ? "bg-[#7E9176] text-white"
+                                : "bg-[#EFE5D5] text-[#3A2618]"
+                            }`}
+                          >
+                            {isLoadingThis ? (
+                              <LoaderCircle className="size-3.5 animate-spin" />
+                            ) : isSelected && podPlaying ? (
+                              <Pause className="size-3.5 fill-current" />
+                            ) : (
+                              <Play className="size-3.5 fill-current" />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Pagination */}
+                  {!trimmedSearch && totalPages > 1 && (
+                    <div className="mt-3 flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={podPage === 0}
+                        onClick={() => setPodPage((p) => Math.max(0, p - 1))}
+                        className="inline-flex h-8 items-center gap-1 rounded-full border border-[#C8B79E] bg-[#FFFDF8] px-3 text-[11px] font-bold text-[#3A2618] disabled:opacity-40"
+                      >
+                        <ChevronRight className="size-3.5" />
+                        <span>السابقة</span>
                       </button>
-                    );
-                  })}
-                </div>
+                      <span className="text-[11px] font-bold text-[#8C725D] tabular-nums" dir="ltr">
+                        {podPage + 1} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={podPage + 1 >= totalPages}
+                        onClick={() => setPodPage((p) => Math.min(totalPages - 1, p + 1))}
+                        className="inline-flex h-8 items-center gap-1 rounded-full border border-[#C8B79E] bg-[#FFFDF8] px-3 text-[11px] font-bold text-[#3A2618] disabled:opacity-40"
+                      >
+                        <span>التالية</span>
+                        <ChevronLeft className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
