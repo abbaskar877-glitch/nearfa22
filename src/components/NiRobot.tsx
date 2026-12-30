@@ -42,7 +42,7 @@ interface NiRobotProps {
   /** Optional custom AI/developer cosmetic items override for previews */
   customItemsOverride?: CustomCompanionItem[];
   /** Explicit static gesture pose rendered directly via SVG transform attributes (clean in PNG exports!) */
-  staticPose?: "point-right" | "point-left" | "wave" | "cheer" | "think" | "present";
+  staticPose?: "point-right" | "point-left" | "wave" | "cheer" | "think" | "present" | "hold-up";
   /** Disable CSS keyframe animations (e.g. for crisp static snapshot & PNG export) */
   disableCssAnimations?: boolean;
   /** Optional ref to front SVG node for high-DPI rasterization */
@@ -379,6 +379,15 @@ export const NiRobot = React.memo(function NiRobot({
           armR: "rotate(-66 89 84)",
           legL: undefined,
           legR: undefined,
+        };
+      case "hold-up":
+        return {
+          root: "translate(0 3)",
+          head: "rotate(0 62 58)",
+          armL: "rotate(142 35 84)",
+          armR: "rotate(-142 89 84)",
+          legL: "rotate(4 50 114)",
+          legR: "rotate(-4 74 114)",
         };
     }
   }, [staticPose]);

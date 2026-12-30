@@ -14,6 +14,7 @@ import {
   Stethoscope,
   Trash2,
   Volume2,
+  Wand2,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MarkDifficultButton } from "../components/MarkDifficultButton";
@@ -24,7 +25,10 @@ import {
   VocabSearchHeader,
   VocabWordRow,
 } from "../components/VocabWordRow";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { useCustomVocab } from "../lib/customVocab";
+import { openDevPosterStudio } from "../lib/devPosterBridge";
 import { useLearnedItems } from "../lib/niCompanion";
 import { oxfordWordsCatalogQuery, type OxfordCatalogWord } from "../lib/oxfordData";
 import {
@@ -72,6 +76,8 @@ export function WordsPage() {
 
   const [tab, setTab] = useState<VocabTab>(() => resolveTabFromParams(searchParams.get("tab")));
 
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const [prefs] = usePrefs();
   const lang = prefs.active || "en";
   const uiLang = prefs.uiLang || "ar";
@@ -998,6 +1004,24 @@ export function WordsPage() {
                           </span>
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
+                          {isDev && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDevPosterStudio({
+                                  text: item.target,
+                                  meaning: item.meaning,
+                                  pronunciation: item.pron || undefined,
+                                  lang,
+                                })
+                              }
+                              aria-label={`تحويل لصورة: ${item.target}`}
+                              title="تعديل وسحب كصورة"
+                              className="grid size-9 shrink-0 place-items-center rounded-full border border-[#9E6E46]/35 bg-[#F3E6CE] text-[#6E4427] transition hover:bg-[#E7D4B3] active:scale-90"
+                            >
+                              <Wand2 className="size-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => toggleLearned(item.key)}
@@ -1045,7 +1069,25 @@ export function WordsPage() {
                       </div>
 
                       <div className="min-w-0 space-y-1">
-                        <p dir="auto" className="break-words text-[15.5px] font-semibold leading-relaxed text-foreground">
+                        <p
+                          dir="auto"
+                          onClick={
+                            isDev
+                              ? () =>
+                                  openDevPosterStudio({
+                                    text: item.target,
+                                    meaning: item.meaning,
+                                    pronunciation: item.pron || undefined,
+                                    lang,
+                                  })
+                              : undefined
+                          }
+                          title={isDev ? "اضغط لتعديل الجملة وسحبها كصورة" : undefined}
+                          className={cn(
+                            "break-words text-[15.5px] font-semibold leading-relaxed text-foreground",
+                            isDev && "cursor-pointer hover:text-primary hover:underline decoration-primary/40 underline-offset-4",
+                          )}
+                        >
                           <HighlightedText text={item.target} query={deferredSearch} />
                         </p>
                         {item.pron && (
@@ -1152,6 +1194,25 @@ export function WordsPage() {
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5">
+                        {isDev && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDevPosterStudio({
+                                text: item.target,
+                                meaning: item.meaningAr,
+                                pronunciation: item.pron,
+                                lang: item.lang || lang,
+                                focusWord: item.kind === "word" ? item.target : undefined,
+                              })
+                            }
+                            aria-label={`تحويل لصورة: ${item.target}`}
+                            title="تعديل وسحب كصورة"
+                            className="grid size-9 shrink-0 place-items-center rounded-full border border-[#9E6E46]/35 bg-[#F3E6CE] text-[#6E4427] transition hover:bg-[#E7D4B3] active:scale-90"
+                          >
+                            <Wand2 className="size-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => removeReviewItem(item.id)}
@@ -1190,7 +1251,26 @@ export function WordsPage() {
                     </div>
 
                     <div className="min-w-0 space-y-1">
-                      <p dir="auto" className="break-words text-[15.5px] font-semibold leading-relaxed text-foreground">
+                      <p
+                        dir="auto"
+                        onClick={
+                          isDev
+                            ? () =>
+                                openDevPosterStudio({
+                                  text: item.target,
+                                  meaning: item.meaningAr,
+                                  pronunciation: item.pron,
+                                  lang: item.lang || lang,
+                                  focusWord: item.kind === "word" ? item.target : undefined,
+                                })
+                            : undefined
+                        }
+                        title={isDev ? "اضغط لتعديل النص وسحبه كصورة" : undefined}
+                        className={cn(
+                          "break-words text-[15.5px] font-semibold leading-relaxed text-foreground",
+                          isDev && "cursor-pointer hover:text-primary hover:underline decoration-primary/40 underline-offset-4",
+                        )}
+                      >
                         <HighlightedText text={item.target} query={deferredSearch} />
                       </p>
                       {item.pron && (

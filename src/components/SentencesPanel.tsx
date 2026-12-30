@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Check, LoaderCircle, Plus, Square, Trash2, Volume2, X } from "lucide-react";
+import { Check, LoaderCircle, Plus, Square, Trash2, Volume2, Wand2, X } from "lucide-react";
 import { MarkDifficultButton } from "./MarkDifficultButton";
 import { Button } from "./ui/button";
 import {
@@ -8,7 +8,10 @@ import {
   HighlightedText,
   VocabSearchHeader,
 } from "./VocabWordRow";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { useCustomVocab } from "../lib/customVocab";
+import { openDevPosterStudio } from "../lib/devPosterBridge";
 import { useLearnedItems } from "../lib/niCompanion";
 import { playAudio, stopAllSpeech, usePrefs, useSpeechPlayback } from "../lib/prefs";
 import { sentencesQuery, wordLookupQuery } from "../lib/queries";
@@ -84,6 +87,8 @@ export function SentencesPanel({
   showSavedToggle = false,
   onTotalCountChange,
 }: SentencesPanelProps) {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const [prefs] = usePrefs();
   const isTablet = prefs.deviceMode === "tablet";
   const uiLang = prefs.uiLang || "ar";
@@ -333,6 +338,24 @@ export function SentencesPanel({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {isDev && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDevPosterStudio({
+                            text: item.target,
+                            meaning: item.meaning,
+                            pronunciation: item.pron,
+                            lang: prefs.active === "ar" ? "en" : prefs.active,
+                          })
+                        }
+                        aria-label="تعديل وسحب الجملة كصورة"
+                        title="تعديل وسحب كصورة"
+                        className="grid size-9 shrink-0 place-items-center rounded-full border border-[#9E6E46]/35 bg-[#F3E6CE] text-[#6E4427] transition hover:bg-[#E7D4B3] active:scale-90"
+                      >
+                        <Wand2 className="size-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => removeItem(item.id)}
@@ -425,7 +448,25 @@ export function SentencesPanel({
                       <HighlightedText text={item.pron} query={deferredSearch} />
                     </p>
                   )}
-                  <p dir="auto" className="break-words text-[13px] leading-relaxed text-foreground/85">
+                  <p
+                    dir="auto"
+                    onClick={
+                      isDev
+                        ? () =>
+                            openDevPosterStudio({
+                              text: item.target,
+                              meaning: item.meaning,
+                              pronunciation: item.pron,
+                              lang: prefs.active === "ar" ? "en" : prefs.active,
+                            })
+                        : undefined
+                    }
+                    title={isDev ? "اضغط لتعديل الجملة وسحبها كصورة" : undefined}
+                    className={cn(
+                      "break-words text-[13px] leading-relaxed text-foreground/85",
+                      isDev && "cursor-pointer hover:text-primary hover:underline decoration-primary/40 underline-offset-4",
+                    )}
+                  >
                     <HighlightedText text={item.meaning} query={deferredSearch} />
                   </p>
                 </div>
@@ -461,6 +502,24 @@ export function SentencesPanel({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {isDev && display && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDevPosterStudio({
+                            text: display,
+                            meaning: prefs.active === "ar" ? item.text : item.meaning,
+                            pronunciation: pron ?? undefined,
+                            lang: prefs.active === "ar" ? "en" : prefs.active,
+                          })
+                        }
+                        aria-label={`تعديل وسحب الجملة ${item.id} كصورة`}
+                        title="تعديل وسحب كصورة"
+                        className="grid size-9 shrink-0 place-items-center rounded-full border border-[#9E6E46]/35 bg-[#F3E6CE] text-[#6E4427] transition hover:bg-[#E7D4B3] active:scale-90"
+                      >
+                        <Wand2 className="size-3.5" />
+                      </button>
+                    )}
                     {display && (
                       <>
                         <button
@@ -554,7 +613,25 @@ export function SentencesPanel({
                     </p>
                   )}
                   {prefs.active !== "ar" && (
-                    <p dir="auto" className="break-words text-[13px] leading-relaxed text-foreground/85">
+                    <p
+                      dir="auto"
+                      onClick={
+                        isDev && display
+                          ? () =>
+                              openDevPosterStudio({
+                                text: display,
+                                meaning: item.meaning,
+                                pronunciation: pron ?? undefined,
+                                lang: prefs.active,
+                              })
+                          : undefined
+                      }
+                      title={isDev ? "اضغط لتعديل الجملة وسحبها كصورة" : undefined}
+                      className={cn(
+                        "break-words text-[13px] leading-relaxed text-foreground/85",
+                        isDev && "cursor-pointer hover:text-primary hover:underline decoration-primary/40 underline-offset-4",
+                      )}
+                    >
                       <HighlightedText text={item.meaning} query={deferredSearch} />
                     </p>
                   )}
@@ -681,6 +758,25 @@ export function SentencesPanel({
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
+                {isDev && (
+                  <button
+                    type="button"
+                    title="تعديل وسحب الكلمة كصورة"
+                    aria-label="تعديل وسحب الكلمة كصورة"
+                    onClick={() =>
+                      openDevPosterStudio({
+                        text: selectedWord.word,
+                        meaning: wordLookup.data?.meaning ?? "",
+                        pronunciation: wordLookup.data?.pron,
+                        lang: selectedWord.lang,
+                        focusWord: selectedWord.word,
+                      })
+                    }
+                    className="grid size-8 place-items-center rounded-full border border-[#9E6E46]/35 bg-[#F3E6CE] text-[#6E4427] transition hover:bg-[#E7D4B3] active:scale-95"
+                  >
+                    <Wand2 className="size-3.5" />
+                  </button>
+                )}
                 {wordLookup.data && (
                   <MarkDifficultButton
                     size="sm"

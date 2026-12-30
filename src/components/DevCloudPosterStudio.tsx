@@ -1,21 +1,28 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  Cloud,
   Download,
+  Move,
   RefreshCw,
+  RotateCcw,
   Share2,
   Sparkles,
-  Wand2,
   Type,
-  Maximize2,
-  Cloud,
-  CloudOff,
+  Upload,
+  UserRound,
   Volume2,
-  Move,
+  Wand2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { MascotBallSvg, type MascotExpression } from "./MascotBall";
 import { NiRobot } from "./NiRobot";
+import {
+  consumePendingDevPosterPayload,
+  OPEN_DEV_POSTER_EVENT,
+  type DevPosterPayload,
+} from "../lib/devPosterBridge";
 import { LANGUAGES } from "../lib/prefs";
 import type { NiMood } from "../lib/niCompanion";
 import type { SentencesResponse, WordTuple } from "../lib/queries";
@@ -23,14 +30,67 @@ import { playAudio } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
 type StudioActorId = "none" | "ni" | "na" | "cat-white" | "cat-navy";
-type StudioPoseId = "point" | "wave" | "cheer" | "present" | "think" | "happy";
+type StudioPoseId = "hold" | "point" | "wave" | "cheer" | "present" | "think";
 type StudioBgId = "transparent" | "cream" | "white" | "dark";
-type ActorSide = "right" | "left" | "top" | "bottom";
+type StudioFrameStyle = "sign" | "cloud" | "banner" | "none";
 type AspectRatioId = "16:9" | "9:16" | "1:1";
+type StudioTabId = "content" | "type" | "scene";
+
+interface FontPreset {
+  id: string;
+  label: string;
+  family: string;
+  googleName?: string;
+}
+
+const FONT_PRESETS: FontPreset[] = [
+  { id: "cairo", label: "Cairo", family: '"Cairo", sans-serif', googleName: "Cairo:wght@600;700;800;900" },
+  { id: "tajawal", label: "Tajawal", family: '"Tajawal", sans-serif', googleName: "Tajawal:wght@500;700;800;900" },
+  { id: "alexandria", label: "Alexandria", family: '"Alexandria", sans-serif', googleName: "Alexandria:wght@600;700;800;900" },
+  { id: "readex", label: "Readex Pro", family: '"Readex Pro", sans-serif', googleName: "Readex+Pro:wght@500;600;700" },
+  { id: "amiri", label: "Amiri نسخ", family: '"Amiri", serif', googleName: "Amiri:wght@400;700" },
+  { id: "ruqaa", label: "Aref Ruqaa رقعة", family: '"Aref Ruqaa", serif', googleName: "Aref+Ruqaa:wght@400;700" },
+  { id: "kufi", label: "Noto Kufi كوفي", family: '"Noto Kufi Arabic", sans-serif', googleName: "Noto+Kufi+Arabic:wght@600;700;800" },
+  { id: "changa", label: "Changa", family: '"Changa", sans-serif', googleName: "Changa:wght@600;700;800" },
+  { id: "almarai", label: "Almarai", family: '"Almarai", sans-serif', googleName: "Almarai:wght@700;800" },
+  { id: "messiri", label: "El Messiri", family: '"El Messiri", sans-serif', googleName: "El+Messiri:wght@600;700" },
+  { id: "lalezar", label: "Lalezar عريض", family: '"Lalezar", cursive', googleName: "Lalezar" },
+  { id: "jakarta", label: "Jakarta", family: '"Plus Jakarta Sans", sans-serif', googleName: "Plus+Jakarta+Sans:wght@600;700;800" },
+  { id: "cormorant", label: "Cormorant", family: '"Cormorant Garamond", serif', googleName: "Cormorant+Garamond:ital,wght@0,600;0,700;1,700" },
+  { id: "playfair", label: "Playfair", family: '"Playfair Display", serif', googleName: "Playfair+Display:wght@700;800;900" },
+  { id: "montserrat", label: "Montserrat", family: '"Montserrat", sans-serif', googleName: "Montserrat:wght@600;700;800;900" },
+  { id: "poppins", label: "Poppins", family: '"Poppins", sans-serif', googleName: "Poppins:wght@600;700;800" },
+  { id: "mono", label: "JetBrains Mono", family: '"JetBrains Mono", monospace', googleName: "JetBrains+Mono:wght@600;700" },
+];
+
+const loadedGoogleFonts = new Set<string>();
+
+async function ensureGoogleFontLoaded(googleSpec: string) {
+  if (typeof document === "undefined" || !googleSpec.trim()) return;
+  const clean = googleSpec.trim();
+  if (!loadedGoogleFonts.has(clean)) {
+    loadedGoogleFonts.add(clean);
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = `https://fonts.googleapis.com/css2?family=${clean.replace(/\s+/g, "+")}&display=swap`;
+    document.head.appendChild(link);
+    await new Promise<void>((resolve) => {
+      link.onload = () => resolve();
+      link.onerror = () => resolve();
+      window.setTimeout(resolve, 1400);
+    });
+  }
+  try {
+    if ("fonts" in document) {
+      await document.fonts.ready;
+    }
+  } catch {
+    // ignore font readiness error
+  }
+}
 
 interface DidYouKnowPreset {
   lang: string;
-  header: string;
   text: string;
   focusWord: string;
   meaning: string;
@@ -40,43 +100,38 @@ interface DidYouKnowPreset {
 const DID_YOU_KNOW_BANK: DidYouKnowPreset[] = [
   {
     lang: "en",
-    header: "هل تعلم؟",
-    text: "كلمة Serendipity تعني الصدفة السعيدة التي تقودك لاكتشاف جميل لم تكن تبحث عنه",
+    text: "Serendipity",
     focusWord: "Serendipity",
     meaning: "الصدفة الجميلة أو التوفيق غير المتوقع",
     pronunciation: "/ˌserənˈdɪpəti/",
   },
   {
     lang: "en",
-    header: "هل تعلم؟",
-    text: "في الإنجليزية كلمة Queue تحتفظ بنطق حرف Q فقط مع أربعة أحرف صامتة بعدها",
-    focusWord: "Queue",
-    meaning: "طابور أو صف انتظار",
-    pronunciation: "/kjuː/",
-  },
-  {
-    lang: "en",
-    header: "تعلّم بأن:",
     text: "Every small step forward builds lasting fluency.",
     focusWord: "fluency",
-    meaning: "كل خطوة صغيرة للأمام تبني طلاقة راسخة في اللغة.",
+    meaning: "كل خطوة صغيرة للأمام تبني طلاقة راسخة في اللغة",
     pronunciation: "/ˈfluːənsi/",
   },
   {
+    lang: "en",
+    text: "Resilience",
+    focusWord: "Resilience",
+    meaning: "المرونة والقدرة على النهوض بعد الصعاب",
+    pronunciation: "/rɪˈzɪliəns/",
+  },
+  {
     lang: "ja",
-    header: "هل تعلم؟",
-    text: "كلمة Komorebi اليابانية تصف أشعة الشمس المتسللة برفق بين أوراق الشجر",
+    text: "木漏れ日 (Komorebi)",
     focusWord: "Komorebi",
-    meaning: "ضوء الشمس المتخلل لأوراق الأشجار (木漏れ日)",
+    meaning: "أشعة الشمس المتسللة بين أوراق الشجر",
     pronunciation: "[komoɾebi]",
   },
   {
     lang: "fr",
-    header: "معنى الكلمة",
-    text: "L'apprentissage est un trésor qui suit son propriétaire partout.",
-    focusWord: "trésor",
-    meaning: "التعلّم كنز يتبع صاحبه أينما ذهب.",
-    pronunciation: "/tʁe.zoʁ/",
+    text: "Épanouissement",
+    focusWord: "Épanouissement",
+    meaning: "الازدهار والتطوّر الشخصي",
+    pronunciation: "/e.pa.nwi.sə.mɑ̃/",
   },
 ];
 
@@ -85,7 +140,7 @@ const FALLBACK_WORDS_BY_LANG: Record<string, Array<[string, string, string?]>> =
     ["Resilience", "المرونة والقدرة على النهوض بعد الصعاب", "/rɪˈzɪliəns/"],
     ["Eloquent", "فصيح اللسان وبليغ التعبير", "/ˈeləkwənt/"],
     ["Milestone", "نقطة تحوّل أو إنجاز مهم", "/ˈmaɪlstoʊn/"],
-    ["Breakthrough", "اختراق أو قفزة نوعية للأمام", "/ˈbreɪkθruː/"],
+    ["Breakthrough", "قفزة نوعية للأمام", "/ˈbreɪkθruː/"],
     ["Perspective", "زاوية نظر أو منظور مختلف", "/pərˈspektɪv/"],
   ],
   fr: [
@@ -107,60 +162,61 @@ const FALLBACK_WORDS_BY_LANG: Record<string, Array<[string, string, string?]>> =
   ],
 };
 
-const FALLBACK_SENTENCES_BY_LANG: Record<string, Array<{ text: string; meaning: string; focus?: string; pronunciation?: string }>> = {
+const FALLBACK_SENTENCES_BY_LANG: Record<
+  string,
+  Array<{ text: string; meaning: string; focus?: string; pronunciation?: string }>
+> = {
   en: [
     {
       text: "Consistent daily practice turns difficult words into second nature.",
       meaning: "الممارسة اليومية المنتظمة تحوّل الكلمات الصعبة إلى عادة طبيعية.",
       focus: "Consistent",
-      pronunciation: "/kənˈsɪstənt ˈdeɪli ˈpræktɪs/",
+      pronunciation: "/kənˈsɪstənt/",
     },
     {
       text: "Curiosity is the strongest engine behind every new language you master.",
       meaning: "الفضول هو المحرّك الأقوى وراء كل لغة جديدة تتقنها.",
       focus: "Curiosity",
-      pronunciation: "/ˌkjʊəriˈɒsəti ɪz ði ˈstrɒŋɡɪst ˈɛndʒɪn/",
+      pronunciation: "/ˌkjʊəriˈɒsəti/",
     },
   ],
 };
 
-const HEADER_PRESETS = [
-  "هل تعلم؟",
-  "تعلّم بأن:",
-  "معنى الكلمة",
-  "جملة مفيدة",
-  "قاعدة سريعة",
-  "",
-] as const;
-
 const ACTOR_OPTIONS: Array<{ id: StudioActorId; label: string }> = [
-  { id: "none", label: "بدون شخصية" },
   { id: "ni", label: "ني (Ni)" },
   { id: "na", label: "نا (Na)" },
-  { id: "cat-white", label: "البزونة البيضاء" },
-  { id: "cat-navy", label: "البزونة السوداء" },
+  { id: "cat-white", label: "البيضاء" },
+  { id: "cat-navy", label: "السوداء" },
+  { id: "none", label: "بدون" },
 ];
 
 const POSE_OPTIONS: Array<{ id: StudioPoseId; label: string }> = [
+  { id: "hold", label: "يحمل اللافتة" },
   { id: "point", label: "تأشير" },
   { id: "wave", label: "تلويح" },
   { id: "cheer", label: "حماس" },
   { id: "present", label: "عرض" },
   { id: "think", label: "تفكير" },
-  { id: "happy", label: "سعادة" },
+];
+
+const FRAME_OPTIONS: Array<{ id: StudioFrameStyle; label: string }> = [
+  { id: "sign", label: "لافتة" },
+  { id: "cloud", label: "غيمة" },
+  { id: "banner", label: "بطاقة لطيفة" },
+  { id: "none", label: "بدون إطار" },
 ];
 
 const BG_OPTIONS: Array<{ id: StudioBgId; label: string }> = [
   { id: "transparent", label: "شفاف PNG" },
-  { id: "cream", label: "كريمي دافئ" },
-  { id: "white", label: "أبيض نقي" },
-  { id: "dark", label: "أسود فحمي" },
+  { id: "cream", label: "كريمي" },
+  { id: "white", label: "أبيض" },
+  { id: "dark", label: "داكن" },
 ];
 
 const ASPECT_RATIO_OPTIONS: Array<{ id: AspectRatioId; label: string; width: number; height: number }> = [
-  { id: "16:9", label: "أفقي 16:9 (2400×1350)", width: 2400, height: 1350 },
-  { id: "9:16", label: "طولي 9:16 ستوري (1350×2400)", width: 1350, height: 2400 },
-  { id: "1:1", label: "مربع 1:1 (1800×1800)", width: 1800, height: 1800 },
+  { id: "16:9", label: "16:9", width: 2400, height: 1350 },
+  { id: "9:16", label: "9:16", width: 1350, height: 2400 },
+  { id: "1:1", label: "1:1", width: 1800, height: 1800 },
 ];
 
 const CLOUD_PATH_D =
@@ -197,26 +253,32 @@ function speakText(text: string, lang = "en") {
             ? "en-gb"
             : "en";
   playAudio(clean, { lang: resolvedLang, key: `poster-studio-${resolvedLang}-${clean}` });
-  toast.success(`جارٍ نطق: ${clean}`);
 }
 
 function mapStudioPoseToNi(
   pose: StudioPoseId,
-  actorSide: ActorSide,
+  actorOnLeft: boolean,
 ): {
   mood: NiMood;
-  staticPose: "point-right" | "point-left" | "wave" | "cheer" | "think" | "present";
+  staticPose: "point-right" | "point-left" | "wave" | "cheer" | "think" | "present" | "hold-up";
   facing: 1 | -1;
   lookX: number;
   lookY: number;
 } {
-  const towardCloudRight = actorSide === "left";
-  const facing: 1 | -1 = towardCloudRight ? 1 : -1;
-  const lookX = towardCloudRight ? 0.55 : -0.55;
+  const facing: 1 | -1 = pose === "hold" ? 1 : actorOnLeft ? 1 : -1;
+  const lookX = pose === "hold" ? 0 : actorOnLeft ? 0.55 : -0.55;
 
   switch (pose) {
+    case "hold":
+      return { mood: "happy", staticPose: "hold-up", facing: 1, lookX: 0, lookY: -0.45 };
     case "point":
-      return { mood: "happy", staticPose: towardCloudRight ? "point-right" : "point-left", facing, lookX, lookY: -0.25 };
+      return {
+        mood: "happy",
+        staticPose: actorOnLeft ? "point-right" : "point-left",
+        facing,
+        lookX,
+        lookY: -0.25,
+      };
     case "wave":
       return { mood: "wave", staticPose: "wave", facing, lookX: lookX * 0.6, lookY: -0.1 };
     case "cheer":
@@ -224,15 +286,19 @@ function mapStudioPoseToNi(
     case "present":
       return { mood: "happy", staticPose: "present", facing, lookX, lookY: -0.15 };
     case "think":
-      return { mood: "think", staticPose: "think", facing, lookX: towardCloudRight ? 0.7 : -0.7, lookY: -0.4 };
-    case "happy":
-      return { mood: "laugh", staticPose: towardCloudRight ? "point-right" : "point-left", facing, lookX: lookX * 0.4, lookY: -0.1 };
+      return {
+        mood: "think",
+        staticPose: "think",
+        facing,
+        lookX: actorOnLeft ? 0.7 : -0.7,
+        lookY: -0.4,
+      };
   }
 }
 
 function mapStudioPoseToCat(
   pose: StudioPoseId,
-  actorSide: ActorSide,
+  actorOnLeft: boolean,
 ): {
   expression: MascotExpression;
   gazeX: number;
@@ -241,23 +307,119 @@ function mapStudioPoseToCat(
   rightArmDeg: number;
   tiltDeg: number;
 } {
-  const towardCloudRight = actorSide === "left";
-  const gazeX = towardCloudRight ? 2.6 : -2.6;
+  const gazeX = pose === "hold" ? 0 : actorOnLeft ? 2.6 : -2.6;
 
   switch (pose) {
+    case "hold":
+      return {
+        expression: "happy_wink",
+        gazeX: 0,
+        gazeY: -1.6,
+        leftArmDeg: 108,
+        rightArmDeg: -108,
+        tiltDeg: 0,
+      };
     case "point":
-      return { expression: "normal", gazeX, gazeY: -0.7, leftArmDeg: towardCloudRight ? 10 : 54, rightArmDeg: towardCloudRight ? -54 : -10, tiltDeg: towardCloudRight ? 4 : -4 };
+      return {
+        expression: "normal",
+        gazeX,
+        gazeY: -0.7,
+        leftArmDeg: actorOnLeft ? 10 : 54,
+        rightArmDeg: actorOnLeft ? -54 : -10,
+        tiltDeg: actorOnLeft ? 4 : -4,
+      };
     case "wave":
-      return { expression: "happy_wink", gazeX: gazeX * 0.6, gazeY: -0.5, leftArmDeg: towardCloudRight ? 12 : 66, rightArmDeg: towardCloudRight ? -66 : -12, tiltDeg: towardCloudRight ? -4 : 4 };
+      return {
+        expression: "happy_wink",
+        gazeX: gazeX * 0.6,
+        gazeY: -0.5,
+        leftArmDeg: actorOnLeft ? 12 : 66,
+        rightArmDeg: actorOnLeft ? -66 : -12,
+        tiltDeg: actorOnLeft ? -4 : 4,
+      };
     case "cheer":
       return { expression: "happy_arcs", gazeX: 0, gazeY: -0.8, leftArmDeg: 62, rightArmDeg: -62, tiltDeg: 0 };
     case "present":
-      return { expression: "surprised", gazeX, gazeY: -0.6, leftArmDeg: 44, rightArmDeg: -44, tiltDeg: towardCloudRight ? 3 : -3 };
+      return {
+        expression: "surprised",
+        gazeX,
+        gazeY: -0.6,
+        leftArmDeg: 44,
+        rightArmDeg: -44,
+        tiltDeg: actorOnLeft ? 3 : -3,
+      };
     case "think":
-      return { expression: "squint", gazeX: gazeX * 0.9, gazeY: -1.4, leftArmDeg: towardCloudRight ? 14 : 38, rightArmDeg: towardCloudRight ? -38 : -14, tiltDeg: -6 };
-    case "happy":
-      return { expression: "happy_wink", gazeX: gazeX * 0.5, gazeY: -0.4, leftArmDeg: 48, rightArmDeg: -48, tiltDeg: towardCloudRight ? 5 : -5 };
+      return {
+        expression: "squint",
+        gazeX: gazeX * 0.9,
+        gazeY: -1.4,
+        leftArmDeg: actorOnLeft ? 14 : 38,
+        rightArmDeg: actorOnLeft ? -38 : -14,
+        tiltDeg: -6,
+      };
   }
+}
+
+function getDefaultCoords(opts: {
+  aspectRatio: AspectRatioId;
+  hasActor: boolean;
+  pose: StudioPoseId;
+  frameStyle: StudioFrameStyle;
+  widthScale: number;
+}): {
+  frameCenterX: number;
+  frameCenterY: number;
+  frameW: number;
+  charCenterX: number;
+  charCenterY: number;
+  charSize: number;
+} {
+  const isPortrait = opts.aspectRatio === "9:16";
+  const isSquare = opts.aspectRatio === "1:1";
+  const baseFrameW = isPortrait ? 0.86 : isSquare ? 0.78 : 0.68;
+  const frameW = Math.min(0.94, Math.max(0.36, baseFrameW * opts.widthScale));
+
+  if (!opts.hasActor) {
+    return {
+      frameCenterX: 0.5,
+      frameCenterY: 0.5,
+      frameW,
+      charCenterX: 0.5,
+      charCenterY: 0.82,
+      charSize: 0.24,
+    };
+  }
+
+  if (opts.pose === "hold") {
+    return {
+      frameCenterX: 0.5,
+      frameCenterY: isPortrait ? 0.39 : 0.37,
+      frameW: Math.min(0.92, Math.max(0.4, (isPortrait ? 0.86 : 0.74) * opts.widthScale)),
+      charCenterX: 0.5,
+      charCenterY: isPortrait ? 0.77 : 0.76,
+      charSize: isPortrait ? 0.24 : isSquare ? 0.25 : 0.23,
+    };
+  }
+
+  if (isPortrait) {
+    return {
+      frameCenterX: 0.5,
+      frameCenterY: 0.38,
+      frameW,
+      charCenterX: 0.5,
+      charCenterY: 0.78,
+      charSize: 0.24,
+    };
+  }
+
+  return {
+    frameCenterX: 0.38,
+    frameCenterY: 0.5,
+    frameW: Math.min(0.68, Math.max(0.34, 0.58 * opts.widthScale)),
+    charCenterX: 0.8,
+    charCenterY: 0.54,
+    charSize: isSquare ? 0.27 : 0.24,
+  };
 }
 
 function wrapTextLines(
@@ -290,6 +452,7 @@ function drawHighlightedLine(
   centerX: number,
   baselineY: number,
   font: string,
+  fontSize: number,
   textColor: string,
   focusWord: string,
   highlightFill: string,
@@ -354,20 +517,20 @@ function drawHighlightedLine(
     const isMatch = stripped.length > 0 && stripped === cleanFocus;
 
     if (isMatch) {
-      const padX = 14;
-      const pillTop = baselineY - 48;
-      const pillH = 62;
-      const rx = 18;
+      const padX = Math.max(12, Math.round(fontSize * 0.14));
+      const pillTop = baselineY - fontSize * 0.86;
+      const pillH = fontSize * 1.12;
+      const rx = Math.max(14, Math.round(fontSize * 0.18));
       ctx.save();
       ctx.fillStyle = highlightFill;
       ctx.beginPath();
       ctx.roundRect(cursorX - padX, pillTop, w + padX * 2, pillH, rx);
       ctx.fill();
       ctx.strokeStyle = highlightStroke;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = Math.max(3, Math.round(fontSize * 0.04));
       ctx.beginPath();
-      ctx.moveTo(cursorX - 4, baselineY + 12);
-      ctx.lineTo(cursorX + w + 4, baselineY + 12);
+      ctx.moveTo(cursorX - 4, baselineY + fontSize * 0.16);
+      ctx.lineTo(cursorX + w + 4, baselineY + fontSize * 0.16);
       ctx.stroke();
       ctx.restore();
     }
@@ -409,29 +572,35 @@ async function svgElementToHighResImage(
 async function buildPosterPngBlob(opts: {
   svgEl: SVGSVGElement | null;
   actor: StudioActorId;
-  actorSide: ActorSide;
+  pose: StudioPoseId;
   bg: StudioBgId;
-  headerText: string;
+  frameStyle: StudioFrameStyle;
   mainText: string;
   meaningText: string;
   pronunciationText: string;
   focusWord: string;
   showMeaning: boolean;
-  showCloud: boolean;
   aspectRatio: AspectRatioId;
   fontScale: number;
+  widthScale: number;
+  fontFamily: string;
+  frameOffsetX: number;
+  frameOffsetY: number;
+  charOffsetX: number;
+  charOffsetY: number;
 }): Promise<Blob> {
   if (typeof document !== "undefined" && "fonts" in document) {
     try {
       await document.fonts.ready;
     } catch {
-      // continue cleanly
+      // ignore
     }
   }
 
   const spec = ASPECT_RATIO_OPTIONS.find((a) => a.id === opts.aspectRatio) || ASPECT_RATIO_OPTIONS[0];
   const W = spec.width;
   const H = spec.height;
+  const minDim = Math.min(W, H);
 
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -454,174 +623,259 @@ async function buildPosterPngBlob(opts: {
   }
 
   const hasActor = opts.actor !== "none" && Boolean(opts.svgEl);
-  const isPortrait = opts.aspectRatio === "9:16";
   const isCat = opts.actor === "cat-white" || opts.actor === "cat-navy";
+  const coords = getDefaultCoords({
+    aspectRatio: opts.aspectRatio,
+    hasActor,
+    pose: opts.pose,
+    frameStyle: opts.frameStyle,
+    widthScale: opts.widthScale,
+  });
 
-  let cloudX = 150, cloudY = 150, cloudW = W - 300, cloudH = H - 300;
-  let charW = isCat ? 700 : 660;
-  let charH = isCat ? 700 : Math.round(660 * (150 / 124));
-  let charX = W / 2 - charW / 2;
-  let charY = H - charH - 80;
+  const frameCenterX = Math.max(0.15, Math.min(0.85, coords.frameCenterX + opts.frameOffsetX)) * W;
+  const frameCenterY = Math.max(0.15, Math.min(0.85, coords.frameCenterY + opts.frameOffsetY)) * H;
+  const frameW = Math.round(coords.frameW * W);
 
-  if (opts.showCloud) {
-    if (!hasActor) {
-      cloudW = isPortrait ? 1180 : opts.aspectRatio === "1:1" ? 1560 : 1960;
-      cloudH = isPortrait ? 1260 : opts.aspectRatio === "1:1" ? 1060 : 1040;
-      cloudX = (W - cloudW) / 2;
-      cloudY = (H - cloudH) / 2;
-    } else if (isPortrait) {
-      cloudW = 1180;
-      cloudH = 1200;
-      cloudX = (W - cloudW) / 2;
-      cloudY = 320;
-      charW = isCat ? 560 : 520;
-      charH = isCat ? 560 : Math.round(520 * (150 / 124));
-      charX = opts.actorSide === "left" ? 60 : W - charW - 60;
-      charY = 80;
-    } else if (opts.aspectRatio === "1:1") {
-      cloudW = 1520;
-      cloudH = 960;
-      cloudX = (W - cloudW) / 2;
-      cloudY = 240;
-      charW = isCat ? 560 : 520;
-      charH = isCat ? 560 : Math.round(520 * (150 / 124));
-      charX = opts.actorSide === "left" ? cloudX - charW + 60 : cloudX + cloudW - 60;
-      charY = H / 2 - charH / 2 + 40;
-    } else {
-      cloudW = 1560;
-      cloudH = 1020;
-      cloudX = opts.actorSide === "left" ? 750 : 90;
-      cloudY = 120;
-      charW = isCat ? 700 : 660;
-      charH = isCat ? 700 : Math.round(660 * (150 / 124));
-      charX = opts.actorSide === "left" ? cloudX - charW + 70 : cloudX + cloudW - 70;
-      charY = H / 2 - charH / 2 + 30;
-    }
+  const charW = Math.round(coords.charSize * minDim * (isCat ? 1.05 : 1));
+  const charH = isCat ? charW : Math.round(charW * (150 / 124));
+  const charCenterX = Math.max(0.1, Math.min(0.9, coords.charCenterX + opts.charOffsetX)) * W;
+  const charCenterY = Math.max(0.12, Math.min(0.9, coords.charCenterY + opts.charOffsetY)) * H;
+  const charX = Math.round(charCenterX - charW / 2);
+  const charY = Math.round(charCenterY - charH / 2);
 
-    // Draw Cloud Vector
-    ctx.save();
-    ctx.translate(cloudX, cloudY);
-    ctx.scale(cloudW / 440, cloudH / 164);
-    const outerCloud = new Path2D(CLOUD_PATH_D);
-
-    ctx.save();
-    ctx.shadowColor = opts.bg === "dark" ? "rgba(0,0,0,0.48)" : "rgba(59,37,24,0.16)";
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 10;
-    ctx.fillStyle = "#FAF6EE";
-    ctx.fill(outerCloud);
-    ctx.restore();
-
-    ctx.strokeStyle = "#3B2518";
-    ctx.lineWidth = 3.2;
-    ctx.lineJoin = "round";
-    ctx.stroke(outerCloud);
-    ctx.restore();
-  } else {
-    // Without Cloud: character position based on actorSide
-    if (opts.actorSide === "left") {
-      charX = 120;
-      charY = H / 2 - charH / 2;
-    } else if (opts.actorSide === "right") {
-      charX = W - charW - 120;
-      charY = H / 2 - charH / 2;
-    } else if (opts.actorSide === "top") {
-      charX = W / 2 - charW / 2;
-      charY = 100;
-    } else {
-      charX = W / 2 - charW / 2;
-      charY = H - charH - 120;
-    }
-  }
-
-  // Typography Center
-  const centerX = opts.showCloud ? cloudX + cloudW / 2 : W / 2;
-  const centerY = opts.showCloud ? cloudY + cloudH / 2 - 8 : H / 2;
-  const maxTextW = opts.showCloud ? cloudW - 280 : W - 240;
-
-  const fontStack = 'Cairo, Tajawal, "IBM Plex Sans Arabic", "Plus Jakarta Sans", system-ui, sans-serif';
-  const mainLen = opts.mainText.trim().length;
-  const baseMainSize = mainLen > 120 ? 42 : mainLen > 75 ? 50 : mainLen > 38 ? 58 : 68;
-  const mainFontSize = Math.round(baseMainSize * opts.fontScale);
-  const mainFont = `800 ${mainFontSize}px ${fontStack}`;
-  const mainLineHeight = Math.round(mainFontSize * 1.45);
-
-  const headerClean = opts.headerText.trim();
-  const headerFontSize = Math.round(42 * opts.fontScale);
-  const headerFont = `900 ${headerFontSize}px ${fontStack}`;
-
-  const pronClean = opts.pronunciationText.trim();
-  const pronFontSize = Math.round(38 * opts.fontScale);
-  const pronFontStack = hasArabicOrRtl(pronClean)
-    ? '"Amiri", "Readex Pro", Georgia, serif'
-    : '"Cormorant Garamond", "Plus Jakarta Sans", Georgia, serif';
-  const pronFont = hasArabicOrRtl(pronClean)
-    ? `700 ${pronFontSize}px ${pronFontStack}`
-    : `600 italic ${pronFontSize}px ${pronFontStack}`;
+  // Compute genuinely large proportional typography!
+  const mainClean = opts.mainText.trim();
+  const mainLen = mainClean.length;
+  const baseMainSize =
+    mainLen <= 14 ? 148 : mainLen <= 28 ? 116 : mainLen <= 68 ? 88 : 70;
+  const mainFontSize = Math.round(baseMainSize * opts.fontScale * (W / 2400));
+  const mainFont = `900 ${mainFontSize}px ${opts.fontFamily}`;
+  const mainLineHeight = Math.round(mainFontSize * 1.28);
 
   const meaningClean = opts.showMeaning ? opts.meaningText.trim() : "";
-  const meaningFontSize = Math.round(36 * opts.fontScale);
-  const meaningFont = `700 ${meaningFontSize}px ${fontStack}`;
-  const meaningLineHeight = Math.round(meaningFontSize * 1.5);
+  const meaningFontSize = Math.round(62 * opts.fontScale * (W / 2400));
+  const meaningFont = `700 ${meaningFontSize}px ${opts.fontFamily}`;
+  const meaningLineHeight = Math.round(meaningFontSize * 1.38);
 
-  const mainLines = wrapTextLines(ctx, opts.mainText, maxTextW, mainFont);
-  const meaningLines = meaningClean ? wrapTextLines(ctx, meaningClean, maxTextW - 40, meaningFont) : [];
+  const pronClean = opts.pronunciationText.trim();
+  const pronFontSize = Math.round(54 * opts.fontScale * (W / 2400));
+  const pronFontStack = hasArabicOrRtl(pronClean)
+    ? `${opts.fontFamily}, "Amiri", serif`
+    : `"Cormorant Garamond", ${opts.fontFamily}, Georgia, serif`;
+  const pronFont = hasArabicOrRtl(pronClean)
+    ? `700 ${pronFontSize}px ${pronFontStack}`
+    : `700 italic ${pronFontSize}px ${pronFontStack}`;
+  const pronLineHeight = Math.round(pronFontSize * 1.38);
 
-  const headerHeight = headerClean ? headerFontSize + 26 : 0;
-  const pronHeight = pronClean ? pronFontSize + 20 : 0;
-  const mainBlockHeight = mainLines.length * mainLineHeight;
-  const meaningGap = meaningLines.length > 0 ? 28 : 0;
-  const meaningBlockHeight = meaningLines.length * meaningLineHeight;
-  const totalBlockH = headerHeight + pronHeight + mainBlockHeight + meaningGap + meaningBlockHeight;
+  const sidePad = opts.frameStyle === "cloud" ? Math.round(frameW * 0.14) : Math.round(frameW * 0.08);
+  const maxTextW = Math.max(240, frameW - sidePad * 2);
 
-  let curY = centerY - totalBlockH / 2 + 36;
+  const mainLines = wrapTextLines(ctx, mainClean, maxTextW, mainFont);
+  const mainBlockH = Math.max(mainLineHeight, mainLines.length * mainLineHeight);
 
-  if (headerClean) {
-    ctx.font = headerFont;
-    ctx.direction = hasArabicOrRtl(headerClean) ? "rtl" : "ltr";
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#9E6E46";
-    ctx.fillText(headerClean, centerX, curY);
-    curY += headerHeight;
+  // Measure side-by-side Meaning + Pronunciation below mainText (guaranteed ZERO overlap!)
+  ctx.font = meaningFont;
+  const meaningSingleW = meaningClean ? ctx.measureText(meaningClean).width : 0;
+  ctx.font = pronFont;
+  const pronSingleW = pronClean ? ctx.measureText(pronClean).width : 0;
+  const sideGap = Math.max(40, Math.round(meaningFontSize * 0.85));
+
+  const canFitSideBySide =
+    Boolean(meaningClean && pronClean) &&
+    meaningSingleW + sideGap + pronSingleW <= maxTextW;
+
+  const meaningLines =
+    meaningClean && !canFitSideBySide
+      ? wrapTextLines(ctx, meaningClean, maxTextW, meaningFont)
+      : meaningClean
+        ? [meaningClean]
+        : [];
+
+  const subGapFromMain =
+    meaningClean || pronClean ? Math.max(28, Math.round(mainFontSize * 0.24)) : 0;
+
+  let subBlockH = 0;
+  if (canFitSideBySide) {
+    subBlockH = Math.max(meaningLineHeight, pronLineHeight);
+  } else {
+    if (meaningLines.length > 0) subBlockH += meaningLines.length * meaningLineHeight;
+    if (meaningLines.length > 0 && pronClean) subBlockH += Math.max(14, Math.round(pronFontSize * 0.28));
+    if (pronClean) subBlockH += pronLineHeight;
   }
 
-  if (pronClean) {
-    ctx.font = pronFont;
-    ctx.direction = "ltr";
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#B5763D";
-    ctx.fillText(pronClean, centerX, curY);
-    curY += pronHeight;
-  }
+  const totalTextH = mainBlockH + subGapFromMain + subBlockH;
+  const vertPad = opts.frameStyle === "cloud" ? 130 : 96;
+  const minFrameH = opts.frameStyle === "cloud" ? 460 : 340;
+  const frameH = Math.max(minFrameH, totalTextH + vertPad * 2);
+  const frameX = Math.round(frameCenterX - frameW / 2);
+  const frameY = Math.round(frameCenterY - frameH / 2);
+
+  // Draw character first (or after frame? In hold pose, frame sits slightly above hands OR character hands grip frame bottom)
+  // Actually drawing frame first then hands/character on bottom edge looks awesome if character is behind or overlapping bottom!
+  // Let's draw character behind frame for 'hold', or character front in 'point'? Wait: if character is behind frame bottom edge with hands raised, the raised arms touch the bottom of the sign naturally!
+  // Let's draw character BEFORE frame when pose === "hold" or AFTER frame when not "hold" — wait: if frame has fill and covers hands, arms wouldn't show gripping it. If we draw character AFTER frame and position frame bottom right at the top of raised hands, both the face AND the raised hands holding the bottom rim look crystal clear!
+  const drawFrame = () => {
+    if (opts.frameStyle === "none") return;
+
+    if (opts.frameStyle === "cloud") {
+      ctx.save();
+      ctx.translate(frameX, frameY);
+      ctx.scale(frameW / 440, frameH / 164);
+      const outerCloud = new Path2D(CLOUD_PATH_D);
+
+      ctx.save();
+      ctx.shadowColor = opts.bg === "dark" ? "rgba(0,0,0,0.48)" : "rgba(59,37,24,0.16)";
+      ctx.shadowBlur = 24;
+      ctx.shadowOffsetY = 10;
+      ctx.fillStyle = "#FAF6EE";
+      ctx.fill(outerCloud);
+      ctx.restore();
+
+      ctx.strokeStyle = "#3B2518";
+      ctx.lineWidth = 3.2;
+      ctx.lineJoin = "round";
+      ctx.stroke(outerCloud);
+      ctx.restore();
+      return;
+    }
+
+    if (opts.frameStyle === "sign") {
+      ctx.save();
+      ctx.shadowColor = opts.bg === "dark" ? "rgba(0,0,0,0.52)" : "rgba(59,37,24,0.22)";
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 12;
+      ctx.fillStyle = "#FAF5E8";
+      ctx.beginPath();
+      ctx.roundRect(frameX, frameY, frameW, frameH, 54);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = "#4A3222";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.roundRect(frameX, frameY, frameW, frameH, 54);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#C99B63";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(frameX + 20, frameY + 20, frameW - 40, frameH - 40, 38);
+      ctx.stroke();
+
+      // Cute wooden signboard corner pins
+      ctx.fillStyle = "#9E6E46";
+      for (const [px, py] of [
+        [frameX + 48, frameY + 48],
+        [frameX + frameW - 48, frameY + 48],
+        [frameX + 48, frameY + frameH - 48],
+        [frameX + frameW - 48, frameY + frameH - 48],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(px, py, 9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Banner (cute card)
+    ctx.save();
+    ctx.shadowColor = opts.bg === "dark" ? "rgba(0,0,0,0.48)" : "rgba(59,37,24,0.18)";
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.roundRect(frameX, frameY, frameW, frameH, 48);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "#9E6E46";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(frameX, frameY, frameW, frameH, 48);
+    ctx.stroke();
+
+    // Cute top header ribbon accent
+    ctx.fillStyle = "#F7B986";
+    ctx.beginPath();
+    ctx.roundRect(frameCenterX - 90, frameY - 12, 180, 24, 12);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawFrame();
+
+  // Draw Typography centered inside frameCenterX / frameCenterY (ZERO overlap)
+  const mainColor = opts.frameStyle === "none" && opts.bg === "dark" ? "#FAF6EE" : "#2D1B10";
+  const meaningColor = opts.frameStyle === "none" && opts.bg === "dark" ? "#E8DAC4" : "#5D4230";
+  const pronColor = opts.frameStyle === "none" && opts.bg === "dark" ? "#F7B986" : "#A6632D";
+
+  let curY = frameCenterY - totalTextH / 2 + mainFontSize * 0.85;
 
   for (const line of mainLines) {
     drawHighlightedLine(
       ctx,
       line,
-      centerX,
+      frameCenterX,
       curY,
       mainFont,
-      "#2D1B10",
+      mainFontSize,
+      mainColor,
       opts.focusWord,
-      "rgba(247, 185, 134, 0.55)",
+      "rgba(247, 185, 134, 0.52)",
       "#B5763D",
     );
     curY += mainLineHeight;
   }
 
-  if (meaningLines.length > 0) {
-    curY += meaningGap;
-    ctx.font = meaningFont;
-    ctx.fillStyle = "#6E523F";
-    ctx.textAlign = "center";
-    for (const mLine of meaningLines) {
-      ctx.direction = hasArabicOrRtl(mLine) ? "rtl" : "ltr";
-      ctx.fillText(mLine, centerX, curY);
-      curY += meaningLineHeight;
+  if (meaningClean || pronClean) {
+    curY += subGapFromMain - (mainLineHeight - mainFontSize * 0.85) + Math.max(meaningFontSize, pronFontSize) * 0.35;
+
+    if (canFitSideBySide) {
+      const totalRowW = meaningSingleW + sideGap + pronSingleW;
+      // Right-to-left visual comfort: Meaning on right, Pronunciation beside it on left
+      const startLeft = frameCenterX - totalRowW / 2;
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "left";
+      ctx.direction = "ltr";
+
+      // Draw pronunciation on left, meaning on right
+      ctx.font = pronFont;
+      ctx.fillStyle = pronColor;
+      ctx.fillText(pronClean, startLeft, curY);
+
+      ctx.font = meaningFont;
+      ctx.fillStyle = meaningColor;
+      ctx.direction = hasArabicOrRtl(meaningClean) ? "rtl" : "ltr";
+      ctx.textAlign = "right";
+      ctx.fillText(meaningClean, startLeft + totalRowW, curY);
+    } else {
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "center";
+      if (meaningLines.length > 0) {
+        ctx.font = meaningFont;
+        ctx.fillStyle = meaningColor;
+        for (const mLine of meaningLines) {
+          ctx.direction = hasArabicOrRtl(mLine) ? "rtl" : "ltr";
+          ctx.fillText(mLine, frameCenterX, curY);
+          curY += meaningLineHeight;
+        }
+      }
+      if (pronClean) {
+        if (meaningLines.length > 0) {
+          curY += Math.max(10, Math.round(pronFontSize * 0.22));
+        }
+        ctx.font = pronFont;
+        ctx.fillStyle = pronColor;
+        ctx.direction = hasArabicOrRtl(pronClean) ? "rtl" : "ltr";
+        ctx.fillText(pronClean, frameCenterX, curY);
+      }
     }
   }
 
-  // Composite Character (only when an actor is selected)
+  // Draw character on top of frame edge so hands appear gripping the bottom of the sign/cloud
   if (hasActor && opts.svgEl) {
     const charImg = await svgElementToHighResImage(opts.svgEl, charW * 2, charH * 2);
     ctx.drawImage(charImg, charX, charY, charW, charH);
@@ -639,42 +893,204 @@ async function buildPosterPngBlob(opts: {
   });
 }
 
-export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: string }) {
+export function DevCloudPosterStudio({
+  defaultLang = "en",
+  initialPayload,
+}: {
+  defaultLang?: string;
+  initialPayload?: DevPosterPayload | null;
+}) {
   const [actor, setActor] = useState<StudioActorId>("ni");
-  const [pose, setPose] = useState<StudioPoseId>("point");
-  const [actorSide, setActorSide] = useState<ActorSide>("right");
+  const [pose, setPose] = useState<StudioPoseId>("hold");
+  const [frameStyle, setFrameStyle] = useState<StudioFrameStyle>("sign");
   const [bg, setBg] = useState<StudioBgId>("transparent");
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>("16:9");
-  const [fontScale, setFontScale] = useState<number>(1.0);
-  const [showCloud, setShowCloud] = useState<boolean>(true);
 
-  const [genLang, setGenLang] = useState<string>(defaultLang || "en");
-  const [headerText, setHeaderText] = useState<string>("هل تعلم؟");
+  const [fontScale, setFontScale] = useState<number>(1.25);
+  const [widthScale, setWidthScale] = useState<number>(1.0);
+  const [fontPresetId, setFontPresetId] = useState<string>("cairo");
+  const [customFontInput, setCustomFontInput] = useState<string>("");
+  const [activeFontFamily, setActiveFontFamily] = useState<string>('"Cairo", sans-serif');
+  const [uploadedFontName, setUploadedFontName] = useState<string>("");
+
+  const [genLang, setGenLang] = useState<string>(initialPayload?.lang || defaultLang || "en");
   const [mainText, setMainText] = useState<string>(
-    "Every small step forward builds lasting fluency.",
+    initialPayload?.text || "Serendipity",
   );
-  const [focusWord, setFocusWord] = useState<string>("fluency");
-  const [pronunciationText, setPronunciationText] = useState<string>("/ˈfluːənsi/");
+  const [focusWord, setFocusWord] = useState<string>(
+    initialPayload?.focusWord || "Serendipity",
+  );
+  const [pronunciationText, setPronunciationText] = useState<string>(
+    initialPayload?.pronunciation ?? "/ˌserənˈdɪpəti/",
+  );
   const [meaningText, setMeaningText] = useState<string>(
-    "كل خطوة صغيرة للأمام تبني طلاقة راسخة في اللغة.",
+    initialPayload?.meaning ?? "الصدفة الجميلة أو التوفيق غير المتوقع",
   );
   const [showMeaning, setShowMeaning] = useState<boolean>(true);
+
+  const [activeTab, setActiveTab] = useState<StudioTabId>("content");
+  const [inlineEditField, setInlineEditField] = useState<null | "main" | "meaning" | "pron">(null);
+
+  // Free drag offsets (normalized stage ratios -0.4..+0.4)
+  const [frameOffset, setFrameOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [charOffset, setCharOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const [busyGen, setBusyGen] = useState<null | "sentence" | "word" | "lookup">(null);
   const [exporting, setExporting] = useState<boolean>(false);
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageDims, setStageDims] = useState<{ w: number; h: number }>({ w: 560, h: 315 });
+
   const actorSvgRef = useRef<SVGSVGElement | null>(null);
+  const fontFileInputRef = useRef<HTMLInputElement | null>(null);
   const cachedWordsRef = useRef<Record<string, WordTuple[]>>({});
   const cachedSentencesRef = useRef<Record<string, SentencesResponse["items"]>>({});
 
-  const tokens = useMemo(() => tokenizeDisplayWords(mainText), [mainText]);
+  // Sync incoming payload whenever parent updates initialPayload
+  useEffect(() => {
+    if (!initialPayload) return;
+    setMainText(initialPayload.text || "");
+    setMeaningText(initialPayload.meaning ?? "");
+    setPronunciationText(initialPayload.pronunciation ?? "");
+    setShowMeaning(Boolean(initialPayload.meaning));
+    if (initialPayload.lang) setGenLang(initialPayload.lang);
+    const words = tokenizeDisplayWords(initialPayload.text || "");
+    setFocusWord(
+      initialPayload.focusWord ??
+        (words.length === 1 ? stripTokenPunctuation(words[0]) : ""),
+    );
+    setInlineEditField(null);
+  }, [initialPayload]);
 
-  const niPoseCfg = useMemo(() => mapStudioPoseToNi(pose, actorSide === "top" || actorSide === "bottom" ? "right" : actorSide), [pose, actorSide]);
-  const catPoseCfg = useMemo(() => mapStudioPoseToCat(pose, actorSide === "top" || actorSide === "bottom" ? "right" : actorSide), [pose, actorSide]);
+  // Observe live preview container dimensions so preview font size matches canvas ratio accurately
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const rect = entry.contentRect;
+        if (rect.width > 0 && rect.height > 0) {
+          setStageDims({ w: rect.width, h: rect.height });
+        }
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [aspectRatio]);
+
+  // Ensure preset Google Font is loaded whenever changed
+  const selectPresetFont = useCallback(async (preset: FontPreset) => {
+    setFontPresetId(preset.id);
+    setUploadedFontName("");
+    setActiveFontFamily(preset.family);
+    if (preset.googleName) {
+      await ensureGoogleFontLoaded(preset.googleName);
+    }
+  }, []);
+
+  const applyCustomGoogleFont = useCallback(async () => {
+    const name = customFontInput.trim();
+    if (!name) return;
+    setFontPresetId("custom");
+    setUploadedFontName("");
+    setActiveFontFamily(`"${name}", "Cairo", sans-serif`);
+    await ensureGoogleFontLoaded(`${name}:wght@400;600;700;800;900`);
+    toast.success(`تم تطبيق خط «${name}»`);
+  }, [customFontInput]);
+
+  const handleUploadFontFile = useCallback(async (file: File) => {
+    try {
+      const buf = await file.arrayBuffer();
+      const fontName = `NearfaCustomFont_${Date.now()}`;
+      const face = new FontFace(fontName, buf);
+      const loaded = await face.load();
+      document.fonts.add(loaded);
+      await document.fonts.ready;
+      setFontPresetId("uploaded");
+      setUploadedFontName(file.name);
+      setActiveFontFamily(`"${fontName}", "Cairo", sans-serif`);
+      toast.success(`تم تحميل خط «${file.name}» بنجاح`);
+    } catch {
+      toast.error("تعذّر قراءة ملف الخط، تأكد أنه بصيغة ttf / otf / woff2");
+    }
+  }, []);
+
+  // Pointer drag handler for both frame & character directly on preview stage
+  const dragStateRef = useRef<{
+    target: "frame" | "char";
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const startDrag = useCallback(
+    (target: "frame" | "char", e: React.PointerEvent) => {
+      // Do not steal clicks from interactive inline inputs/buttons
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, button, [data-no-drag='true']")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      dragStateRef.current = {
+        target,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: target === "frame" ? frameOffset.x : charOffset.x,
+        origY: target === "frame" ? frameOffset.y : charOffset.y,
+        moved: false,
+      };
+    },
+    [charOffset.x, charOffset.y, frameOffset.x, frameOffset.y],
+  );
+
+  const moveDrag = useCallback((e: React.PointerEvent) => {
+    const st = dragStateRef.current;
+    const stage = stageRef.current;
+    if (!st || !stage) return;
+    const dxPx = e.clientX - st.startX;
+    const dyPx = e.clientY - st.startY;
+    if (Math.abs(dxPx) > 4 || Math.abs(dyPx) > 4) {
+      st.moved = true;
+    }
+    const rect = stage.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nextX = Math.max(-0.42, Math.min(0.42, st.origX + dxPx / rect.width));
+    const nextY = Math.max(-0.42, Math.min(0.42, st.origY + dyPx / rect.height));
+    if (st.target === "frame") setFrameOffset({ x: nextX, y: nextY });
+    else setCharOffset({ x: nextX, y: nextY });
+  }, []);
+
+  const endDrag = useCallback((e: React.PointerEvent) => {
+    if (dragStateRef.current) {
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      dragStateRef.current = null;
+    }
+  }, []);
+
+  const tokens = useMemo(() => tokenizeDisplayWords(mainText), [mainText]);
+  const coords = useMemo(
+    () =>
+      getDefaultCoords({
+        aspectRatio,
+        hasActor: actor !== "none",
+        pose,
+        frameStyle,
+        widthScale,
+      }),
+    [actor, aspectRatio, frameStyle, pose, widthScale],
+  );
+
+  const niPoseCfg = useMemo(() => mapStudioPoseToNi(pose, false), [pose]);
+  const catPoseCfg = useMemo(() => mapStudioPoseToCat(pose, false), [pose]);
 
   const handleRandomFact = useCallback(() => {
     const pick = DID_YOU_KNOW_BANK[Math.floor(Math.random() * DID_YOU_KNOW_BANK.length)];
-    setHeaderText(pick.header);
     setMainText(pick.text);
     setFocusWord(pick.focusWord);
     setPronunciationText(pick.pronunciation || "");
@@ -703,7 +1119,6 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
         const picked = pool[Math.floor(Math.random() * pool.length)];
         const words = tokenizeDisplayWords(picked.text).map(stripTokenPunctuation).filter((w) => w.length >= 4);
         const highlight = words.length > 0 ? words[Math.floor(Math.random() * words.length)] : "";
-        setHeaderText("جملة مفيدة");
         setMainText(picked.text);
         setMeaningText(picked.meaning || "");
         setPronunciationText("");
@@ -712,7 +1127,6 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
       } else {
         const fbList = FALLBACK_SENTENCES_BY_LANG[genLang] ?? FALLBACK_SENTENCES_BY_LANG.en;
         const picked = fbList[Math.floor(Math.random() * fbList.length)];
-        setHeaderText("جملة مفيدة");
         setMainText(picked.text);
         setMeaningText(picked.meaning);
         setPronunciationText(picked.pronunciation || "");
@@ -722,7 +1136,6 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
     } catch {
       const fbList = FALLBACK_SENTENCES_BY_LANG[genLang] ?? FALLBACK_SENTENCES_BY_LANG.en;
       const picked = fbList[Math.floor(Math.random() * fbList.length)];
-      setHeaderText("جملة مفيدة");
       setMainText(picked.text);
       setMeaningText(picked.meaning);
       setPronunciationText(picked.pronunciation || "");
@@ -752,7 +1165,6 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
         const word = String(picked[0] ?? "").trim();
         const pron = String(picked[1] ?? "").trim();
         const meaning = String(picked[2] ?? "").trim();
-        setHeaderText("معنى الكلمة");
         setMainText(word);
         setFocusWord(stripTokenPunctuation(word));
         setPronunciationText(pron);
@@ -761,7 +1173,6 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
       } else {
         const fbList = FALLBACK_WORDS_BY_LANG[genLang] ?? FALLBACK_WORDS_BY_LANG.en;
         const picked = fbList[Math.floor(Math.random() * fbList.length)];
-        setHeaderText("معنى الكلمة");
         setMainText(picked[0]);
         setFocusWord(stripTokenPunctuation(picked[0]));
         setPronunciationText(picked[2] || "");
@@ -771,7 +1182,6 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
     } catch {
       const fbList = FALLBACK_WORDS_BY_LANG[genLang] ?? FALLBACK_WORDS_BY_LANG.en;
       const picked = fbList[Math.floor(Math.random() * fbList.length)];
-      setHeaderText("معنى الكلمة");
       setMainText(picked[0]);
       setFocusWord(stripTokenPunctuation(picked[0]));
       setPronunciationText(picked[2] || "");
@@ -782,38 +1192,39 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
     }
   }, [genLang]);
 
-  const handleLookupFocusedWord = useCallback(async () => {
-    const clean = stripTokenPunctuation(focusWord).trim();
-    if (!clean) {
-      toast.info("حدّد كلمة أولاً من الشريط بالأسفل");
-      return;
-    }
-    setBusyGen("lookup");
-    try {
-      const qs = new URLSearchParams({
-        lang: genLang,
-        word: clean,
-        uiLang: "ar",
-        context: mainText.slice(0, 180),
-      });
-      const res = await fetch(`/api/word-lookup?${qs.toString()}`);
-      if (res.ok) {
-        const data = (await res.json()) as { meaning?: string; pronunciation?: string };
-        if (data?.meaning) {
-          setMeaningText(`${clean} = ${data.meaning}`);
-          if (data.pronunciation) setPronunciationText(data.pronunciation);
-          setShowMeaning(true);
-          toast.success(`تم جلب معنى ونطق «${clean}»`);
-          return;
+  const handleLookupFocusedWord = useCallback(
+    async (wordOverride?: string) => {
+      const clean = stripTokenPunctuation(wordOverride ?? (focusWord || mainText)).trim();
+      if (!clean) return;
+      setBusyGen("lookup");
+      try {
+        const qs = new URLSearchParams({
+          lang: genLang,
+          word: clean,
+          uiLang: "ar",
+          context: mainText.slice(0, 180),
+        });
+        const res = await fetch(`/api/word-lookup?${qs.toString()}`);
+        if (res.ok) {
+          const data = (await res.json()) as { meaning?: string; pronunciation?: string; pron?: string };
+          if (data?.meaning) {
+            setMeaningText(data.meaning);
+            const p = data.pronunciation || data.pron;
+            if (p) setPronunciationText(p);
+            setShowMeaning(true);
+            toast.success(`تم جلب معنى ونطق «${clean}»`);
+            return;
+          }
         }
+        toast.info("يمكنك تعديل المعنى والنطق مباشرة بالضغط عليهما");
+      } catch {
+        toast.error("تعذّر جلب المعنى الآن");
+      } finally {
+        setBusyGen(null);
       }
-      toast.info("لم يُعثر على معلومات إضافية تلقائية، يمكنك كتابتها مباشرة");
-    } catch {
-      toast.error("تعذّر جلب البيانات الآن");
-    } finally {
-      setBusyGen(null);
-    }
-  }, [focusWord, genLang, mainText]);
+    },
+    [focusWord, genLang, mainText],
+  );
 
   const triggerDownloadOrShare = useCallback(
     async (mode: "download" | "share") => {
@@ -826,17 +1237,22 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
         const blob = await buildPosterPngBlob({
           svgEl: actor === "none" ? null : actorSvgRef.current,
           actor,
-          actorSide,
+          pose,
           bg,
-          headerText,
+          frameStyle,
           mainText,
           meaningText,
           pronunciationText,
           focusWord,
           showMeaning,
-          showCloud,
           aspectRatio,
           fontScale,
+          widthScale,
+          fontFamily: activeFontFamily,
+          frameOffsetX: frameOffset.x,
+          frameOffsetY: frameOffset.y,
+          charOffsetX: charOffset.x,
+          charOffsetY: charOffset.y,
         });
         const spec = ASPECT_RATIO_OPTIONS.find((a) => a.id === aspectRatio) || ASPECT_RATIO_OPTIONS[0];
         const filename = `nearfa-${actor}-${aspectRatio.replace(":", "-")}-${Date.now()}.png`;
@@ -851,9 +1267,9 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
         ) {
           await navigator.share({
             files: [file],
-            title: headerText || "نيرفا",
+            title: mainText.slice(0, 40) || "nearfa",
           });
-          toast.success("تم فتح قائمة الحفظ والمشاركة بالهاتف");
+          toast.success("تم فتح قائمة الحفظ والمشاركة");
           return;
         }
 
@@ -874,7 +1290,25 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
         setExporting(false);
       }
     },
-    [actor, actorSide, bg, aspectRatio, fontScale, focusWord, headerText, mainText, meaningText, pronunciationText, showMeaning, showCloud],
+    [
+      activeFontFamily,
+      actor,
+      aspectRatio,
+      bg,
+      charOffset.x,
+      charOffset.y,
+      focusWord,
+      fontScale,
+      frameOffset.x,
+      frameOffset.y,
+      frameStyle,
+      mainText,
+      meaningText,
+      pose,
+      pronunciationText,
+      showMeaning,
+      widthScale,
+    ],
   );
 
   const previewBgStyle = useMemo<React.CSSProperties>(() => {
@@ -889,156 +1323,172 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
     };
   }, [bg]);
 
-  const cleanFocusLower = stripTokenPunctuation(focusWord).toLowerCase();
   const currentSpec = ASPECT_RATIO_OPTIONS.find((a) => a.id === aspectRatio) || ASPECT_RATIO_OPTIONS[0];
+  const previewRatio = stageDims.w / currentSpec.width;
+  const mainLen = mainText.trim().length;
+  const exportBaseMain = mainLen <= 14 ? 148 : mainLen <= 28 ? 116 : mainLen <= 68 ? 88 : 70;
+  const previewMainPx = Math.max(18, Math.round(exportBaseMain * fontScale * previewRatio));
+  const previewMeaningPx = Math.max(12, Math.round(62 * fontScale * previewRatio));
+  const previewPronPx = Math.max(11, Math.round(54 * fontScale * previewRatio));
+
+  const frameLeftPct = Math.max(15, Math.min(85, (coords.frameCenterX + frameOffset.x) * 100));
+  const frameTopPct = Math.max(15, Math.min(85, (coords.frameCenterY + frameOffset.y) * 100));
+  const frameWidthPct = Math.round(coords.frameW * 100);
+
+  const charLeftPct = Math.max(10, Math.min(90, (coords.charCenterX + charOffset.x) * 100));
+  const charTopPct = Math.max(12, Math.min(90, (coords.charCenterY + charOffset.y) * 100));
+  const previewCharPx = Math.max(64, Math.round(coords.charSize * Math.min(stageDims.w, stageDims.h)));
+
+  const cleanFocusLower = stripTokenPunctuation(focusWord).toLowerCase();
+  const textInkMain = frameStyle === "none" && bg === "dark" ? "#FAF6EE" : "#2D1B10";
+  const textInkMeaning = frameStyle === "none" && bg === "dark" ? "#E8DAC4" : "#5D4230";
+  const textInkPron = frameStyle === "none" && bg === "dark" ? "#F7B986" : "#A6632D";
 
   return (
     <section
-      aria-label="استوديو صور الغيمة للمطوّر"
-      className="mt-8 space-y-4 border-t border-[#9E6E46]/30 pt-6"
+      aria-label="استوديو سحب الصور"
+      className="mt-6 space-y-3 border-t border-[#9E6E46]/25 pt-5"
     >
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-xl bg-[#4A3222] text-[#FAF6EE]">
+      {/* Compact Header */}
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#4A3222] text-[#FAF6EE]">
             <Wand2 className="size-4" />
           </span>
-          <div>
-            <h2 className="font-display text-[15px] font-black text-[#3B2518]">
-              استوديو صور الغيمة والشخصيات (مطور)
+          <div className="min-w-0">
+            <h2 className="truncate font-display text-[14.5px] font-black text-[#3B2518]">
+              صانع الصور والملصقات
             </h2>
-            <p className="text-[11px] font-semibold text-[#755B4A]">
-              تحكم بحجم الخط، مكان الشخصية، الغيمة، النطق، وتوليد الصور لأي كلمة بنقرة واحدة
+            <p className="truncate text-[10.5px] font-semibold text-[#755B4A]">
+              اسحب الشخصية أو اللوحة بيدك، واضغط على أي نص لتعديله فوراً
             </p>
           </div>
         </div>
-        <span className="rounded-full border border-[#9E6E46]/40 bg-[#9E6E46]/12 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#4A3222] whitespace-nowrap shrink-0">
-          {currentSpec.width}×{currentSpec.height} HD
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {(frameOffset.x !== 0 || frameOffset.y !== 0 || charOffset.x !== 0 || charOffset.y !== 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFrameOffset({ x: 0, y: 0 });
+                setCharOffset({ x: 0, y: 0 });
+              }}
+              title="إعادة ضبط المواقع"
+              className="inline-flex h-7 items-center gap-1 rounded-full border border-[#9E6E46]/40 bg-[#FAF6EE] px-2 text-[10px] font-bold text-[#4A3222]"
+            >
+              <RotateCcw className="size-3" />
+              <span>توسيط</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => speakText(focusWord || mainText, genLang)}
+            title="استماع النطق"
+            className="grid size-8 place-items-center rounded-full border border-[#9E6E46]/40 bg-[#FAF6EE] text-[#4A3222] hover:bg-[#EFE5D2]"
+          >
+            <Volume2 className="size-4" />
+          </button>
+        </div>
       </div>
 
-      {/* Live Frameless Stage Preview */}
+      {/* Live Interactive Drag & Inline-Edit Stage */}
       <div
+        ref={stageRef}
         dir="ltr"
-        style={previewBgStyle}
+        style={{
+          ...previewBgStyle,
+          aspectRatio:
+            aspectRatio === "9:16" ? "9 / 16" : aspectRatio === "1:1" ? "1 / 1" : "16 / 9",
+        }}
         className={cn(
-          "relative flex w-full items-center justify-center overflow-hidden rounded-2xl px-2 py-4",
-          aspectRatio === "9:16" ? "min-h-[380px]" : "min-h-[210px] sm:min-h-[250px]",
+          "relative mx-auto w-full touch-none select-none overflow-hidden rounded-2xl border border-[#9E6E46]/35 shadow-inner",
+          aspectRatio === "9:16" ? "max-w-[330px]" : aspectRatio === "1:1" ? "max-w-[440px]" : "w-full",
         )}
       >
+        {/* Draggable Frame + Word (Top) + Meaning & Pronunciation Side-by-Side (Bottom) */}
         <div
+          dir="rtl"
+          onPointerDown={(e) => startDrag("frame", e)}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          style={{
+            left: `${frameLeftPct}%`,
+            top: `${frameTopPct}%`,
+            width: `${frameWidthPct}%`,
+            transform: "translate(-50%, -50%)",
+          }}
           className={cn(
-            "flex w-full max-w-[620px] items-center justify-center",
-            !showCloud
-              ? "flex-col gap-4"
-              : aspectRatio === "9:16"
-              ? "flex-col gap-3"
-              : actorSide === "left"
-              ? "flex-row"
-              : "flex-row-reverse",
+            "absolute z-10 cursor-grab active:cursor-grabbing",
+            frameStyle === "cloud" && "px-6 py-5 sm:px-9 sm:py-7",
+            frameStyle === "sign" &&
+              "rounded-[22px] border-[3px] border-[#4A3222] bg-[#FAF5E8] px-5 py-4 shadow-[0_10px_24px_-10px_rgba(59,37,24,0.28)]",
+            frameStyle === "banner" &&
+              "rounded-[20px] border-2 border-[#9E6E46] bg-white px-5 py-4 shadow-[0_10px_24px_-10px_rgba(59,37,24,0.22)]",
+            frameStyle === "none" && "px-3 py-2",
           )}
         >
-          {/* Character SVG (hidden when actor === "none") */}
-          {actor !== "none" && (
-            <div className="relative z-10 flex shrink-0 items-center justify-center">
-              {actor === "ni" || actor === "na" ? (
-                <NiRobot
-                  character={actor}
-                  size={aspectRatio === "9:16" ? 96 : 112}
-                  mood={niPoseCfg.mood}
-                  facing={niPoseCfg.facing}
-                  lookX={niPoseCfg.lookX}
-                  lookY={niPoseCfg.lookY}
-                  staticPose={niPoseCfg.staticPose}
-                  disableCssAnimations
-                  staticSvgRef={actorSvgRef}
-                />
-              ) : (
-                <div
-                  className={
-                    aspectRatio === "9:16"
-                      ? "h-[96px] w-[96px]"
-                      : "h-[108px] w-[108px] sm:h-[126px] sm:w-[126px]"
-                  }
-                  style={{ transform: `rotate(${catPoseCfg.tiltDeg}deg)` }}
-                >
-                  <MascotBallSvg
-                    variant={actor === "cat-white" ? "white" : "navy"}
-                    expression={catPoseCfg.expression}
-                    gazeX={catPoseCfg.gazeX}
-                    gazeY={catPoseCfg.gazeY}
-                    leftArmDeg={catPoseCfg.leftArmDeg}
-                    rightArmDeg={catPoseCfg.rightArmDeg}
-                    svgRef={actorSvgRef}
-                  />
-                </div>
-              )}
-            </div>
+          {frameStyle === "cloud" && (
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 440 164"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 size-full overflow-visible drop-shadow-[0_10px_18px_rgba(59,37,24,0.16)]"
+            >
+              <path
+                d={CLOUD_PATH_D}
+                fill="#FAF6EE"
+                stroke="#3B2518"
+                strokeWidth="3"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+          {frameStyle === "sign" && (
+            <>
+              <span className="pointer-events-none absolute inset-[6px] rounded-[15px] border border-[#C99B63]/75" />
+              <span className="pointer-events-none absolute right-3 top-3 size-1.5 rounded-full bg-[#9E6E46]" />
+              <span className="pointer-events-none absolute left-3 top-3 size-1.5 rounded-full bg-[#9E6E46]" />
+              <span className="pointer-events-none absolute bottom-3 right-3 size-1.5 rounded-full bg-[#9E6E46]" />
+              <span className="pointer-events-none absolute bottom-3 left-3 size-1.5 rounded-full bg-[#9E6E46]" />
+            </>
+          )}
+          {frameStyle === "banner" && (
+            <span className="pointer-events-none absolute -top-1.5 left-1/2 h-3 w-16 -translate-x-1/2 rounded-full bg-[#F7B986]" />
           )}
 
-          {/* Clean Scalloped Speech Cloud or Box */}
-          {showCloud ? (
-            <div
-              dir="rtl"
-              className="relative z-0 flex min-h-[146px] min-w-0 flex-1 items-center justify-center px-6 py-6 text-center sm:min-h-[182px] sm:px-10"
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 440 164"
-                preserveAspectRatio="none"
-                className="pointer-events-none absolute inset-0 size-full overflow-visible drop-shadow-[0_10px_18px_rgba(59,37,24,0.14)]"
+          {/* Typography Block: 1. Word/Sentence TOP, 2. Meaning + Pronunciation beside each other BELOW (ZERO overlap) */}
+          <div className="relative z-10 flex flex-col items-center text-center">
+            {/* TOP: Main Word or Sentence */}
+            {inlineEditField === "main" ? (
+              <textarea
+                data-no-drag="true"
+                autoFocus
+                rows={2}
+                value={mainText}
+                onChange={(e) => setMainText(e.target.value)}
+                onBlur={() => setInlineEditField(null)}
+                dir="auto"
+                className="w-full resize-none rounded-xl border border-[#9E6E46] bg-white/95 px-2.5 py-1.5 text-center text-[15px] font-bold text-[#2D1B10] outline-none"
+              />
+            ) : (
+              <button
+                type="button"
+                data-no-drag="true"
+                onClick={() => setInlineEditField("main")}
+                dir={hasArabicOrRtl(mainText) ? "rtl" : "ltr"}
+                style={{
+                  fontSize: `${previewMainPx}px`,
+                  fontFamily: activeFontFamily,
+                  lineHeight: 1.28,
+                  color: textInkMain,
+                }}
+                title="اضغط لتعديل الكلمة أو الجملة"
+                className="max-w-full cursor-text break-words font-black transition hover:opacity-85"
               >
-                <path
-                  d={CLOUD_PATH_D}
-                  fill="#FAF6EE"
-                  stroke="#3B2518"
-                  strokeWidth="3"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d={CLOUD_PATH_D}
-                  transform="translate(220 80) scale(0.955 0.90) translate(-220 -80)"
-                  fill="none"
-                  stroke="#9E6E46"
-                  strokeOpacity="0.58"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                />
-              </svg>
-
-              <div className="relative z-10 max-w-full space-y-1.5">
-                {headerText.trim() && (
-                  <p
-                    style={{ fontSize: `${Math.max(10, Math.round(13 * fontScale))}px` }}
-                    className="font-display font-black text-[#9E6E46]"
-                  >
-                    {headerText}
-                  </p>
-                )}
-                {pronunciationText.trim() && (
-                  <p
-                    dir={hasArabicOrRtl(pronunciationText) ? "rtl" : "ltr"}
-                    style={{
-                      fontSize: `${Math.max(11, Math.round(14 * fontScale))}px`,
-                      fontFamily: hasArabicOrRtl(pronunciationText)
-                        ? "'Amiri', 'Readex Pro', Georgia, serif"
-                        : "'Cormorant Garamond', 'Plus Jakarta Sans', Georgia, serif",
-                      letterSpacing: hasArabicOrRtl(pronunciationText) ? "0" : "0.03em",
-                    }}
-                    className={cn(
-                      "font-semibold text-[#A46731]",
-                      !hasArabicOrRtl(pronunciationText) && "italic",
-                    )}
-                  >
-                    {pronunciationText}
-                  </p>
-                )}
-                <p
-                  dir={hasArabicOrRtl(mainText) ? "rtl" : "ltr"}
-                  style={{ fontSize: `${Math.max(12, Math.round(16 * fontScale))}px` }}
-                  className="font-display font-extrabold leading-relaxed text-[#2D1B10]"
-                >
-                  {tokens.map((tok, i) => {
+                {tokens.length === 0 ? (
+                  <span className="opacity-45">اضغط للكتابة...</span>
+                ) : (
+                  tokens.map((tok, i) => {
                     const isFocus =
                       cleanFocusLower.length > 0 &&
                       stripTokenPunctuation(tok).toLowerCase() === cleanFocusLower;
@@ -1055,455 +1505,620 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
                         {i < tokens.length - 1 ? " " : ""}
                       </React.Fragment>
                     );
-                  })}
-                </p>
-                {showMeaning && meaningText.trim() && (
-                  <p
-                    dir={hasArabicOrRtl(meaningText) ? "rtl" : "ltr"}
-                    style={{ fontSize: `${Math.max(10, Math.round(12 * fontScale))}px` }}
-                    className="pt-0.5 font-bold leading-snug text-[#6E523F]"
-                  >
-                    {meaningText}
-                  </p>
+                  })
+                )}
+              </button>
+            )}
+
+            {/* BELOW: Meaning + Pronunciation side-by-side (wraps cleanly with zero overlap at any size!) */}
+            {((showMeaning && meaningText.trim()) || pronunciationText.trim() || inlineEditField === "meaning" || inlineEditField === "pron") && (
+              <div
+                dir="rtl"
+                style={{
+                  marginTop: `${Math.max(8, Math.round(previewMainPx * 0.22))}px`,
+                }}
+                className="flex w-full flex-wrap items-baseline justify-center gap-x-4 gap-y-1.5"
+              >
+                {/* Meaning */}
+                {inlineEditField === "meaning" ? (
+                  <input
+                    data-no-drag="true"
+                    autoFocus
+                    type="text"
+                    value={meaningText}
+                    onChange={(e) => setMeaningText(e.target.value)}
+                    onBlur={() => setInlineEditField(null)}
+                    dir="auto"
+                    placeholder="المعنى..."
+                    className="min-w-[120px] flex-1 rounded-lg border border-[#9E6E46] bg-white/95 px-2 py-1 text-center text-[12px] font-bold text-[#2D1B10] outline-none"
+                  />
+                ) : (
+                  showMeaning &&
+                  meaningText.trim() && (
+                    <button
+                      type="button"
+                      data-no-drag="true"
+                      onClick={() => setInlineEditField("meaning")}
+                      dir={hasArabicOrRtl(meaningText) ? "rtl" : "ltr"}
+                      style={{
+                        fontSize: `${previewMeaningPx}px`,
+                        fontFamily: activeFontFamily,
+                        lineHeight: 1.38,
+                        color: textInkMeaning,
+                      }}
+                      title="اضغط لتعديل المعنى"
+                      className="max-w-full cursor-text break-words font-bold hover:opacity-80"
+                    >
+                      {meaningText}
+                    </button>
+                  )
+                )}
+
+                {/* Pronunciation right beside Meaning */}
+                {inlineEditField === "pron" ? (
+                  <input
+                    data-no-drag="true"
+                    autoFocus
+                    type="text"
+                    value={pronunciationText}
+                    onChange={(e) => setPronunciationText(e.target.value)}
+                    onBlur={() => setInlineEditField(null)}
+                    dir="auto"
+                    placeholder="النطق..."
+                    className="min-w-[100px] rounded-lg border border-[#9E6E46] bg-white/95 px-2 py-1 text-center text-[12px] font-semibold text-[#A46731] outline-none"
+                  />
+                ) : (
+                  pronunciationText.trim() && (
+                    <button
+                      type="button"
+                      data-no-drag="true"
+                      onClick={() => setInlineEditField("pron")}
+                      dir={hasArabicOrRtl(pronunciationText) ? "rtl" : "ltr"}
+                      style={{
+                        fontSize: `${previewPronPx}px`,
+                        fontFamily: hasArabicOrRtl(pronunciationText)
+                          ? activeFontFamily
+                          : `"Cormorant Garamond", ${activeFontFamily}, Georgia, serif`,
+                        lineHeight: 1.38,
+                        color: textInkPron,
+                      }}
+                      title="اضغط لتعديل النطق"
+                      className={cn(
+                        "max-w-full shrink-0 cursor-text break-words font-bold hover:opacity-80",
+                        !hasArabicOrRtl(pronunciationText) && "italic",
+                      )}
+                    >
+                      {pronunciationText}
+                    </button>
+                  )
                 )}
               </div>
-            </div>
-          ) : (
-            <div dir="rtl" className="relative z-0 space-y-1.5 text-center">
-              {headerText.trim() && (
-                <p style={{ fontSize: `${Math.round(14 * fontScale)}px` }} className="font-display font-black text-[#9E6E46]">
-                  {headerText}
-                </p>
-              )}
-              {pronunciationText.trim() && (
-                <p
-                  dir={hasArabicOrRtl(pronunciationText) ? "rtl" : "ltr"}
-                  style={{
-                    fontSize: `${Math.round(15 * fontScale)}px`,
-                    fontFamily: hasArabicOrRtl(pronunciationText)
-                      ? "'Amiri', 'Readex Pro', Georgia, serif"
-                      : "'Cormorant Garamond', 'Plus Jakarta Sans', Georgia, serif",
-                    letterSpacing: hasArabicOrRtl(pronunciationText) ? "0" : "0.03em",
-                  }}
-                  className={cn(
-                    "font-semibold text-[#A46731]",
-                    !hasArabicOrRtl(pronunciationText) && "italic",
-                  )}
-                >
-                  {pronunciationText}
-                </p>
-              )}
-              <p
-                dir={hasArabicOrRtl(mainText) ? "rtl" : "ltr"}
-                style={{ fontSize: `${Math.round(18 * fontScale)}px` }}
-                className="font-display font-extrabold text-[#2D1B10]"
-              >
-                {mainText}
-              </p>
-              {showMeaning && meaningText.trim() && (
-                <p
-                  dir={hasArabicOrRtl(meaningText) ? "rtl" : "ltr"}
-                  style={{ fontSize: `${Math.round(12.5 * fontScale)}px` }}
-                  className="pt-0.5 font-bold leading-snug text-[#6E523F]"
-                >
-                  {meaningText}
-                </p>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
+
+        {/* Draggable Character */}
+        {actor !== "none" && (
+          <div
+            onPointerDown={(e) => startDrag("char", e)}
+            onPointerMove={moveDrag}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            style={{
+              left: `${charLeftPct}%`,
+              top: `${charTopPct}%`,
+              transform: "translate(-50%, -50%)",
+            }}
+            className="absolute z-20 cursor-grab active:cursor-grabbing"
+          >
+            {actor === "ni" || actor === "na" ? (
+              <NiRobot
+                character={actor}
+                size={previewCharPx}
+                mood={niPoseCfg.mood}
+                facing={niPoseCfg.facing}
+                lookX={niPoseCfg.lookX}
+                lookY={niPoseCfg.lookY}
+                staticPose={niPoseCfg.staticPose}
+                disableCssAnimations
+                staticSvgRef={actorSvgRef}
+              />
+            ) : (
+              <div
+                style={{
+                  width: `${previewCharPx}px`,
+                  height: `${previewCharPx}px`,
+                  transform: `rotate(${catPoseCfg.tiltDeg}deg)`,
+                }}
+              >
+                <MascotBallSvg
+                  variant={actor === "cat-white" ? "white" : "navy"}
+                  expression={catPoseCfg.expression}
+                  gazeX={catPoseCfg.gazeX}
+                  gazeY={catPoseCfg.gazeY}
+                  leftArmDeg={catPoseCfg.leftArmDeg}
+                  rightArmDeg={catPoseCfg.rightArmDeg}
+                  svgRef={actorSvgRef}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Controls Panel */}
-      <div className="space-y-3.5 rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3]/90 p-3.5 text-[#3B2518]">
-        {/* Row 0: Aspect Ratio, Cloud Toggle & Font Scale */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {/* Aspect Ratio Selector */}
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-[#4A3222]">
-              <Maximize2 className="size-3.5" />
-              <span>أبعاد التصدير</span>
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {ASPECT_RATIO_OPTIONS.map((item) => {
-                const active = aspectRatio === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setAspectRatio(item.id)}
-                    className={cn(
-                      "h-8 rounded-xl border px-1 text-[10px] font-extrabold transition whitespace-nowrap",
-                      active
-                        ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                        : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
-                    )}
-                  >
-                    {item.id}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Cloud Toggle */}
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-[#4A3222]">
-              {showCloud ? <Cloud className="size-3.5" /> : <CloudOff className="size-3.5" />}
-              <span>شكل الغيمة</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1">
+      {/* Simple 3-Tab Studio Switcher (Zero Clutter) */}
+      <div className="rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3]/92 p-3 text-[#3B2518]">
+        <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-xl bg-[#EFE5D2]/85 p-1">
+          {(
+            [
+              { id: "content", label: "الكلمة والنص", Icon: Wand2 },
+              { id: "type", label: "الخط والعرض", Icon: Type },
+              { id: "scene", label: "الشخصية واللافتة", Icon: UserRound },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
               <button
+                key={id}
                 type="button"
-                onClick={() => setShowCloud(true)}
+                onClick={() => setActiveTab(id)}
                 className={cn(
-                  "h-8 rounded-xl border px-2 text-[10.5px] font-extrabold transition",
-                  showCloud
-                    ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                    : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
+                  "flex h-9 items-center justify-center gap-1.5 rounded-lg text-[11px] font-extrabold transition whitespace-nowrap",
+                  active ? "bg-[#4A3222] text-[#FAF6EE] shadow-xs" : "text-[#5C4537] hover:bg-[#FAF6EE]/60",
                 )}
               >
-                بغيمة
+                <Icon className="size-3.5 shrink-0" />
+                <span>{label}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setShowCloud(false)}
-                className={cn(
-                  "h-8 rounded-xl border px-2 text-[10.5px] font-extrabold transition",
-                  !showCloud
-                    ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                    : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
-                )}
-              >
-                بدون غيمة
-              </button>
-            </div>
-          </div>
+            );
+          })}
+        </div>
 
-          {/* Font Scaling Slider */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[11.5px] font-extrabold text-[#4A3222]">
+        {/* Tab 1: Content */}
+        {activeTab === "content" && (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <select
+                aria-label="لغة الكلمات"
+                value={genLang}
+                onChange={(e) => setGenLang(e.target.value)}
+                className="h-8 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[11px] font-bold text-[#3B2518]"
+              >
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.flag} {l.name}
+                  </option>
+                ))}
+              </select>
               <div className="flex items-center gap-1.5">
-                <Type className="size-3.5" />
-                <span>حجم الخط</span>
+                <button
+                  type="button"
+                  disabled={busyGen !== null}
+                  onClick={handleRandomWord}
+                  className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[11px] font-extrabold hover:bg-[#EFE5D2]"
+                >
+                  <Sparkles className="size-3 text-[#9E6E46]" />
+                  <span>كلمة</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyGen !== null}
+                  onClick={handleRandomSentence}
+                  className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[11px] font-extrabold hover:bg-[#EFE5D2]"
+                >
+                  <RefreshCw className={cn("size-3", busyGen === "sentence" && "animate-spin")} />
+                  <span>جملة</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyGen !== null}
+                  onClick={handleRandomFact}
+                  className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[11px] font-extrabold hover:bg-[#EFE5D2]"
+                >
+                  <span>جاهز</span>
+                </button>
               </div>
-              <span className="rounded-full bg-[#FAF6EE] px-2 py-0.5 text-[10px] font-black text-[#4A3222]">
-                {Math.round(fontScale * 100)}%
-              </span>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="range"
-                min="0.7"
-                max="2.5"
-                step="0.1"
-                value={fontScale}
-                onChange={(e) => setFontScale(parseFloat(e.target.value))}
-                className="h-2 flex-1 cursor-pointer accent-[#4A3222]"
-              />
-              <button
-                type="button"
-                onClick={() => setFontScale(1.0)}
-                className="rounded-lg border border-[#9E6E46]/40 bg-[#FAF6EE] px-2 py-1 text-[10px] font-bold text-[#4A3222]"
-              >
-                ضبط
-              </button>
-            </div>
-          </div>
-        </div>
 
-        {/* Row 1: Character Placement & Side */}
-        <div className="space-y-1.5 border-t border-[#9E6E46]/20 pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-[#4A3222]">
-              <Move className="size-3.5" />
-              <span>مكان الشخصية والجهة</span>
-            </div>
-            <div className="flex items-center gap-1">
-              {(["right", "left", "top", "bottom"] as ActorSide[]).map((side) => {
-                const active = actorSide === side;
-                const labels: Record<ActorSide, string> = {
-                  right: "يمين",
-                  left: "يسار",
-                  top: "أعلى",
-                  bottom: "أسفل",
-                };
-                return (
-                  <button
-                    key={side}
-                    type="button"
-                    onClick={() => setActorSide(side)}
-                    className={cn(
-                      "h-7 rounded-lg border px-2.5 text-[10.5px] font-bold transition",
-                      active
-                        ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                        : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
-                    )}
-                  >
-                    {labels[side]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-            {ACTOR_OPTIONS.map((item) => {
-              const active = actor === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActor(item.id)}
-                  className={cn(
-                    "h-9 rounded-xl border px-2 text-[11.5px] font-extrabold transition whitespace-nowrap",
-                    active
-                      ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                      : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518] hover:border-[#4A3222]/60",
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Row 2: Character Pose */}
-        <div className="space-y-1.5">
-          <span className="block text-[11.5px] font-extrabold text-[#4A3222]">حركة وإشارة الشخصية</span>
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            {POSE_OPTIONS.map((item) => {
-              const active = pose === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setPose(item.id)}
-                  className={cn(
-                    "h-8 shrink-0 rounded-xl border px-3 text-[11px] font-bold transition whitespace-nowrap",
-                    active
-                      ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                      : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Row 3: Quick Generators */}
-        <div className="space-y-2 border-t border-[#9E6E46]/20 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11.5px] font-extrabold text-[#4A3222]">توليد ونطق فوري</span>
-            <select
-              aria-label="لغة الجمل والكلمات"
-              value={genLang}
-              onChange={(e) => setGenLang(e.target.value)}
-              className="h-8 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[11px] font-bold text-[#3B2518]"
-            >
-              {LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.flag} {l.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              disabled={busyGen !== null}
-              onClick={handleRandomSentence}
-              className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2 text-[11px] font-extrabold text-[#3B2518] hover:bg-[#EFE5D2]"
-            >
-              <RefreshCw className={cn("size-3.5", busyGen === "sentence" && "animate-spin")} />
-              <span>جملة عشوائية</span>
-            </button>
-            <button
-              type="button"
-              disabled={busyGen !== null}
-              onClick={handleRandomWord}
-              className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2 text-[11px] font-extrabold text-[#3B2518] hover:bg-[#EFE5D2]"
-            >
-              <Sparkles className="size-3.5 text-[#9E6E46]" />
-              <span>كلمة عشوائية</span>
-            </button>
-            <button
-              type="button"
-              disabled={busyGen !== null}
-              onClick={handleRandomFact}
-              className="inline-flex h-9 items-center justify-center gap-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2 text-[11px] font-extrabold text-[#3B2518] hover:bg-[#EFE5D2]"
-            >
-              <Wand2 className="size-3.5 text-[#9E6E46]" />
-              <span>هل تعلم جاهزة</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Row 4: Text Inputs & Pronunciation & Word Click Snapshot */}
-        <div className="space-y-2.5 border-t border-[#9E6E46]/20 pt-3">
-          <input
-            type="text"
-            value={headerText}
-            onChange={(e) => setHeaderText(e.target.value)}
-            placeholder="عنوان الغيمة (مثال: هل تعلم؟)"
-            className="h-9 w-full rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[12px] font-bold text-[#3B2518]"
-          />
-
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={pronunciationText}
-              onChange={(e) => setPronunciationText(e.target.value)}
-              placeholder="كتابة النطق أو الرمز الصوتي (مثال: /ˈfluːənsi/)..."
-              style={{
-                fontFamily: hasArabicOrRtl(pronunciationText)
-                  ? "'Amiri', 'Readex Pro', Georgia, serif"
-                  : "'Cormorant Garamond', 'Plus Jakarta Sans', Georgia, serif",
-              }}
-              className="h-9 flex-1 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[13.5px] font-semibold italic text-[#A46731]"
+            <textarea
+              rows={2}
+              value={mainText}
+              onChange={(e) => setMainText(e.target.value)}
+              dir="auto"
+              placeholder="الكلمة أو الجملة (تظهر في الأعلى)..."
+              className="w-full resize-none rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 py-2 text-[13px] font-bold text-[#3B2518] outline-none focus:border-[#4A3222]"
             />
-            <button
-              type="button"
-              onClick={() => speakText(focusWord || mainText, genLang)}
-              className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-3 text-[11px] font-extrabold text-[#4A3222] hover:bg-[#EFE5D2]"
-            >
-              <Volume2 className="size-4" />
-              <span>استماع النطق</span>
-            </button>
-          </div>
 
-          <textarea
-            rows={2}
-            value={mainText}
-            onChange={(e) => setMainText(e.target.value)}
-            dir="auto"
-            placeholder="اكتب الجملة أو الكلمة..."
-            className="w-full resize-none rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 py-2 text-[12.5px] font-bold text-[#3B2518]"
-          />
-
-          {/* Interactive Word Focus & Click to Snapshot */}
-          {tokens.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold text-[#4A3222]">
-                  اضغط على أي كلمة أدناه لتحديدها وتوليد صورتها فوراً:
-                </span>
-                {focusWord && (
-                  <button
-                    type="button"
-                    onClick={() => setFocusWord("")}
-                    className="text-[10px] font-bold text-[#755B4A]"
-                  >
-                    إلغاء التحديد
-                  </button>
-                )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={meaningText}
+                  onChange={(e) => setMeaningText(e.target.value)}
+                  disabled={!showMeaning}
+                  dir="auto"
+                  placeholder="المعنى بالعربي..."
+                  className="h-9 min-w-0 flex-1 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[12px] font-semibold text-[#3B2518] outline-none disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowMeaning((v) => !v)}
+                  className={cn(
+                    "h-9 shrink-0 rounded-xl border px-2.5 text-[10.5px] font-extrabold whitespace-nowrap",
+                    showMeaning
+                      ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                      : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#755B4A]",
+                  )}
+                >
+                  {showMeaning ? "ظاهر" : "مخفي"}
+                </button>
               </div>
-              <div className="no-scrollbar flex flex-wrap gap-1.5">
-                {tokens.slice(0, 32).map((tok, i) => {
-                  const cleanTok = stripTokenPunctuation(tok);
-                  if (!cleanTok) return null;
-                  const active = cleanFocusLower === cleanTok.toLowerCase();
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={pronunciationText}
+                  onChange={(e) => setPronunciationText(e.target.value)}
+                  dir="auto"
+                  placeholder="النطق (بجانب المعنى)..."
+                  className="h-9 min-w-0 flex-1 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[12.5px] font-semibold text-[#A46731] outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={busyGen !== null}
+                  onClick={() => handleLookupFocusedWord()}
+                  title="جلب المعنى والنطق تلقائياً"
+                  className="h-9 shrink-0 rounded-xl border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[10.5px] font-extrabold text-[#4A3222] hover:bg-[#EFE5D2] whitespace-nowrap"
+                >
+                  {busyGen === "lookup" ? "..." : "جلب تلقائي"}
+                </button>
+              </div>
+            </div>
+
+            {tokens.length > 1 && (
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <span className="shrink-0 text-[10.5px] font-extrabold text-[#755B4A]">
+                  تمييز كلمة:
+                </span>
+                {tokens.slice(0, 24).map((tok, i) => {
+                  const clean = stripTokenPunctuation(tok);
+                  if (!clean) return null;
+                  const active = cleanFocusLower === clean.toLowerCase();
                   return (
                     <button
-                      key={`${cleanTok}-${i}`}
+                      key={`${clean}-${i}`}
                       type="button"
                       onClick={() => {
-                        setFocusWord(active ? "" : cleanTok);
-                        setMainText(cleanTok);
-                        setHeaderText("كلمة مميزة");
-                        speakText(cleanTok, genLang);
-                        toast.success(`تم اختيار كلمة «${cleanTok}» ونطقها وتجهيزها للتصدير`);
+                        setFocusWord(active ? "" : clean);
+                        if (!active) speakText(clean, genLang);
                       }}
-                      dir="auto"
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition",
+                        "inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-bold transition",
                         active
                           ? "border-[#4A3222] bg-[#F7B986] text-[#3B2518]"
-                          : "border-[#9E6E46]/30 bg-[#FAF6EE] text-[#5C4537] hover:border-[#4A3222]",
+                          : "border-[#9E6E46]/30 bg-[#FAF6EE] text-[#5C4537]",
                       )}
                     >
                       {active && <Check className="size-3" strokeWidth={3} />}
-                      <span>{cleanTok}</span>
+                      <span>{clean}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 2: Fonts, Size & Width (No Limits!) */}
+        {activeTab === "type" && (
+          <div className="space-y-3">
+            {/* Font Size + Width Sliders */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-extrabold text-[#4A3222]">
+                  <span>حجم الخط</span>
+                  <span className="rounded-full bg-[#FAF6EE] px-2 py-0.5 text-[10px] tabular-nums">
+                    {Math.round(fontScale * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.55"
+                  max="3.2"
+                  step="0.05"
+                  value={fontScale}
+                  onChange={(e) => setFontScale(parseFloat(e.target.value))}
+                  className="h-2 w-full cursor-pointer accent-[#4A3222]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-extrabold text-[#4A3222]">
+                  <span>عرض اللوحة والنص</span>
+                  <span className="rounded-full bg-[#FAF6EE] px-2 py-0.5 text-[10px] tabular-nums">
+                    {Math.round(widthScale * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.55"
+                  max="1.4"
+                  step="0.05"
+                  value={widthScale}
+                  onChange={(e) => setWidthScale(parseFloat(e.target.value))}
+                  className="h-2 w-full cursor-pointer accent-[#4A3222]"
+                />
+              </div>
+            </div>
+
+            {/* Free Font Presets */}
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-extrabold text-[#4A3222]">
+                اختر أي خط:
+              </span>
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
+                {FONT_PRESETS.map((preset) => {
+                  const active = fontPresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => selectPresetFont(preset)}
+                      style={{ fontFamily: preset.family }}
+                      className={cn(
+                        "h-8 shrink-0 rounded-xl border px-3 text-[11.5px] font-bold transition whitespace-nowrap",
+                        active
+                          ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                          : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518] hover:border-[#4A3222]/60",
+                      )}
+                    >
+                      {preset.label}
                     </button>
                   );
                 })}
               </div>
             </div>
-          )}
 
-          {/* Meaning Input */}
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={meaningText}
-              onChange={(e) => setMeaningText(e.target.value)}
-              disabled={!showMeaning}
-              dir="auto"
-              placeholder="المعنى بالعربي..."
-              className="h-9 flex-1 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[12px] font-semibold text-[#3B2518] disabled:opacity-50"
-            />
-            <button
-              type="button"
-              onClick={() => setShowMeaning((v) => !v)}
-              className={cn(
-                "h-9 shrink-0 rounded-xl border px-3 text-[11px] font-extrabold transition whitespace-nowrap",
-                showMeaning
-                  ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                  : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#755B4A]",
-              )}
-            >
-              {showMeaning ? "المعنى ظاهر" : "مخفي"}
-            </button>
+            {/* Unlimited Custom Google Font or Local Font File Upload */}
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={customFontInput}
+                onChange={(e) => setCustomFontInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    applyCustomGoogleFont();
+                  }
+                }}
+                placeholder="اكتب اسم أي خط (مثال: Harmattan, Rubik, Lora)..."
+                className="h-9 min-w-[160px] flex-1 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[11.5px] font-bold text-[#3B2518] outline-none"
+              />
+              <button
+                type="button"
+                onClick={applyCustomGoogleFont}
+                className="h-9 shrink-0 rounded-xl bg-[#4A3222] px-3 text-[11px] font-extrabold text-[#FAF6EE]"
+              >
+                تطبيق الخط
+              </button>
+              <input
+                ref={fontFileInputRef}
+                type="file"
+                accept=".ttf,.otf,.woff,.woff2"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleUploadFontFile(file);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fontFileInputRef.current?.click()}
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[#9E6E46]/45 bg-[#FAF6EE] px-3 text-[11px] font-extrabold text-[#4A3222] hover:bg-[#EFE5D2]"
+              >
+                <Upload className="size-3.5" />
+                <span>{uploadedFontName ? "تغيير ملف الخط" : "رفع ملف خط"}</span>
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Row 5: Export Background & Buttons */}
-        <div className="space-y-2.5 border-t border-[#9E6E46]/20 pt-3">
-          <div className="grid grid-cols-4 gap-1.5">
-            {BG_OPTIONS.map((item) => {
-              const active = bg === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setBg(item.id)}
-                  className={cn(
-                    "h-8 rounded-xl border px-1.5 text-[10.5px] font-extrabold transition whitespace-nowrap",
-                    active
-                      ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                      : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
-                  )}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+        {/* Tab 3: Character, Holding Pose, Sign Frame, Aspect & Background */}
+        {activeTab === "scene" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-5 gap-1.5">
+              {ACTOR_OPTIONS.map((item) => {
+                const active = actor === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActor(item.id)}
+                    className={cn(
+                      "h-8 rounded-xl border px-1 text-[10.5px] font-extrabold transition whitespace-nowrap",
+                      active
+                        ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                        : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={() => triggerDownloadOrShare("download")}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-4 text-[12.5px] font-black text-[#FAF6EE] shadow-sm transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-60 whitespace-nowrap"
-            >
-              <Download className="size-4 shrink-0" />
-              <span>{exporting ? "جارٍ تجهيز الصورة..." : "سحب وتنزيل الصورة للهاتف"}</span>
-            </button>
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={() => triggerDownloadOrShare("share")}
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-[#4A3222]/40 bg-[#FAF6EE] px-4 text-[12.5px] font-black text-[#3B2518] transition hover:bg-[#EFE5D2] active:scale-[0.985] disabled:opacity-60 whitespace-nowrap"
-            >
-              <Share2 className="size-4 shrink-0" />
-              <span>حفظ بالمعرض / مشاركة</span>
-            </button>
+            {actor !== "none" && (
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-extrabold text-[#755B4A]">
+                  <Move className="size-3" />
+                  الوضعية:
+                </span>
+                {POSE_OPTIONS.map((item) => {
+                  const active = pose === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setPose(item.id);
+                        setFrameOffset({ x: 0, y: 0 });
+                        setCharOffset({ x: 0, y: 0 });
+                      }}
+                      className={cn(
+                        "h-8 shrink-0 rounded-xl border px-3 text-[11px] font-bold transition whitespace-nowrap",
+                        active
+                          ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                          : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {FRAME_OPTIONS.map((item) => {
+                const active = frameStyle === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setFrameStyle(item.id)}
+                    className={cn(
+                      "inline-flex h-8 items-center justify-center gap-1 rounded-xl border px-1.5 text-[10.5px] font-extrabold transition whitespace-nowrap",
+                      active
+                        ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                        : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
+                    )}
+                  >
+                    {item.id === "cloud" && <Cloud className="size-3" />}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                {ASPECT_RATIO_OPTIONS.map((item) => {
+                  const active = aspectRatio === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setAspectRatio(item.id)}
+                      className={cn(
+                        "h-8 rounded-xl border px-2.5 text-[10.5px] font-extrabold transition",
+                        active
+                          ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                          : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-1">
+                {BG_OPTIONS.map((item) => {
+                  const active = bg === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setBg(item.id)}
+                      className={cn(
+                        "h-8 rounded-xl border px-2.5 text-[10.5px] font-extrabold transition",
+                        active
+                          ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                          : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#3B2518]",
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
+        )}
+
+        {/* Prominent 1-Tap Export & Share */}
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#9E6E46]/20 pt-3 sm:grid-cols-2">
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => triggerDownloadOrShare("download")}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-[#4A3222] px-4 text-[12.5px] font-black text-[#FAF6EE] shadow-sm transition hover:bg-[#3B2518] active:scale-[0.985] disabled:opacity-60 whitespace-nowrap"
+          >
+            <Download className="size-4 shrink-0" />
+            <span>{exporting ? "جارٍ التصدير..." : "تحويل وسحب الصورة PNG"}</span>
+          </button>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => triggerDownloadOrShare("share")}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border border-[#4A3222]/40 bg-[#FAF6EE] px-4 text-[12.5px] font-black text-[#3B2518] transition hover:bg-[#EFE5D2] active:scale-[0.985] disabled:opacity-60 whitespace-nowrap"
+          >
+            <Share2 className="size-4 shrink-0" />
+            <span>حفظ / مشاركة بالهاتف</span>
+          </button>
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Global Developer Modal allowing instant 1-tap poster creation & direct editing
+ * from any word or sentence inside the app when in Developer Mode.
+ */
+export function DevCloudPosterModal() {
+  const [payload, setPayload] = useState<DevPosterPayload | null>(() =>
+    consumePendingDevPosterPayload(),
+  );
+
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<DevPosterPayload>).detail;
+      if (detail) setPayload(detail);
+    };
+    window.addEventListener(OPEN_DEV_POSTER_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DEV_POSTER_EVENT, onOpen);
+  }, []);
+
+  if (!payload) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="تحويل الكلمة أو الجملة إلى صورة"
+      className="fixed inset-0 z-[140] flex items-end justify-center bg-[#2A1B12]/45 p-2 sm:items-center sm:p-4"
+      onClick={() => setPayload(null)}
+    >
+      <div
+        dir="rtl"
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-[28px] border border-[#C99B63]/65 bg-[#FAF6EE] p-4 text-[#3B2518] shadow-2xl"
+      >
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="text-[12px] font-black text-[#755B4A]">
+            وضع المطوّر · تعديل وسحب فوري
+          </span>
+          <button
+            type="button"
+            onClick={() => setPayload(null)}
+            aria-label="إغلاق"
+            className="grid size-8 place-items-center rounded-full border border-[#9E6E46]/35 bg-white text-[#3B2518] hover:bg-[#EFE5D2]"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+        <DevCloudPosterStudio defaultLang={payload.lang || "en"} initialPayload={payload} />
+      </div>
+    </div>
   );
 }

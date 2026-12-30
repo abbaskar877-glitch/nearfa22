@@ -1202,6 +1202,8 @@ export function RoomBuilderPage() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!allowed) return;
@@ -1252,6 +1254,20 @@ export function RoomBuilderPage() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, [activeStageNumber]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (drawerRef.current?.contains(target) || menuBtnRef.current?.contains(target)) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [menuOpen]);
 
   const filteredStages = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1447,144 +1463,144 @@ export function RoomBuilderPage() {
       </div>
 
       {/* Pinned top-left three-lines menu button visible while scrolled */}
-      {isScrolled && !menuOpen && (
-        <button
-          type="button"
-          onClick={() => setMenuOpen(true)}
-          aria-label="إظهار قائمة المتحف والبحث"
-          className="fixed left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 grid size-10 place-items-center rounded-full border border-[#C8B79E]/85 bg-[#FFFDF8]/92 text-[#3A2618] shadow-[0_8px_22px_-10px_rgba(48,30,14,0.42)] backdrop-blur-md transition active:scale-95 animate-in fade-in zoom-in-95 duration-200"
-        >
-          <Menu className="size-5" strokeWidth={2.2} />
-        </button>
-      )}
+      <button
+        ref={menuBtnRef}
+        type="button"
+        onClick={() => setMenuOpen(true)}
+        aria-label="إظهار قائمة المتحف والبحث"
+        aria-expanded={menuOpen}
+        className={`fixed left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 grid size-10 place-items-center rounded-full border border-[#C8B79E]/85 bg-[#FFFDF8]/95 text-[#3A2618] shadow-[0_8px_22px_-10px_rgba(48,30,14,0.42)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95 ${
+          isScrolled && !menuOpen
+            ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
+            : "pointer-events-none -translate-x-4 scale-90 opacity-0"
+        }`}
+      >
+        <Menu className="size-5" strokeWidth={2.2} />
+      </button>
 
-      {/* Rightward-expanding museum drawer anchored at top-left */}
-      {menuOpen && (
-        <>
-          <button
-            type="button"
-            aria-label="إغلاق القائمة"
-            onClick={() => setMenuOpen(false)}
-            className="fixed inset-0 z-40 bg-[#2D1F14]/25 backdrop-blur-[1.5px] animate-in fade-in duration-150"
-          />
-          <div
-            dir="rtl"
-            className="fixed left-3 right-3 top-[max(0.65rem,env(safe-area-inset-top))] z-50 mx-auto max-w-2xl origin-top-left rounded-[24px] border border-[#C8B79E]/85 bg-[#F8F3E9]/98 p-3 shadow-[0_20px_50px_-18px_rgba(40,24,10,0.42)] backdrop-blur-xl animate-in fade-in slide-in-from-left-6 duration-200"
-          >
-            <div className="flex items-center justify-between gap-2 pb-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => goSmartBack(navigate, "/room-builder", "/")}
-                  aria-label="رجوع"
-                  className="grid size-9 shrink-0 place-items-center rounded-full border border-[#8C725D]/25 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
-                >
-                  <ArrowRight className="size-4" strokeWidth={2} />
-                </button>
-                <div className="min-w-0">
-                  <h2 className="truncate font-display text-[15.5px] font-black leading-tight text-[#3A2618]">
-                    متحف البازل
-                  </h2>
-                  <p className="truncate text-[10.5px] font-semibold text-[#8C725D]">
-                    {totals.totalStages.toLocaleString("en-US")} لوحة · {activeLangInfo.native}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                <div
-                  dir="ltr"
-                  className="flex items-center gap-1 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-2.5 py-1 text-[11.5px] font-extrabold text-[#3A2618] tabular-nums"
-                >
-                  <Star className="size-3.5 fill-[#D4A455] text-[#B88435]" />
-                  <span>{totals.totalStars.toLocaleString("en-US")}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMenuOpen(false)}
-                  aria-label="إغلاق"
-                  className="grid size-9 place-items-center rounded-full border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
-                >
-                  <X className="size-4" strokeWidth={2.2} />
-                </button>
-              </div>
-            </div>
-
-            <div className="-mx-1 mb-2">
-              <PuzzleAudioBar />
-            </div>
-
-            <div className="relative mb-2.5">
-              <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#8C725D]" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="ابحث باسم اللوحة أو الفنان أو الرقم..."
-                className="h-10 w-full rounded-full border border-[#C8B79E]/80 bg-[#FFFDF8] pe-9 ps-9 text-[12.5px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
-              />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  aria-label="مسح البحث"
-                  className="absolute left-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-[#8C725D] hover:bg-[#EFE5D5]"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setFilter("all");
-                  setMenuOpen(false);
-                }}
-                className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
-                  filter === "all"
-                    ? "bg-[#3A2618] text-[#FAF5EB]"
-                    : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
-                }`}
-              >
-                الكل · {(isLoadingCatalog ? totals.totalStages : allStages.length).toLocaleString("en-US")}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  handleResumeLast();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#C58A2C]/85 bg-[#FBF0D9] px-3.5 py-1.5 text-[11.5px] font-extrabold text-[#6B440A] transition active:scale-95"
-              >
-                <Play className="size-3 fill-[#B87C22] text-[#B87C22]" />
-                <span>
-                  {lastInfo && lastInfo.pct > 0 && lastInfo.pct < 100
-                    ? `أكمل آخر لوحة · ${lastInfo.pct}%`
-                    : "أكمل آخر لوحة"}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setFilter("completed");
-                  setMenuOpen(false);
-                }}
-                className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
-                  filter === "completed"
-                    ? "bg-[#3A2618] text-[#FAF5EB]"
-                    : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
-                }`}
-              >
-                المكتملة · {totals.completedStages}
-              </button>
+      {/* Smooth left-to-right floating drawer — ZERO dimming over the gallery */}
+      <div
+        ref={drawerRef}
+        dir="rtl"
+        aria-hidden={!menuOpen}
+        className={`fixed left-3 top-[max(0.65rem,env(safe-area-inset-top))] z-50 w-[min(calc(100vw-1.5rem),34rem)] origin-left rounded-[24px] border border-[#C8B79E]/85 bg-[#F8F3E9]/98 p-3 shadow-[0_20px_48px_-18px_rgba(40,24,10,0.32)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          menuOpen
+            ? "pointer-events-auto translate-x-0 scale-100 opacity-100"
+            : "pointer-events-none -translate-x-[110%] scale-[0.98] opacity-0"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 pb-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => goSmartBack(navigate, "/room-builder", "/")}
+              aria-label="رجوع"
+              className="grid size-9 shrink-0 place-items-center rounded-full border border-[#8C725D]/25 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
+            >
+              <ArrowRight className="size-4" strokeWidth={2} />
+            </button>
+            <div className="min-w-0">
+              <h2 className="truncate font-display text-[15.5px] font-black leading-tight text-[#3A2618]">
+                متحف البازل
+              </h2>
+              <p className="truncate text-[10.5px] font-semibold text-[#8C725D]">
+                {totals.totalStages.toLocaleString("en-US")} لوحة · {activeLangInfo.native}
+              </p>
             </div>
           </div>
-        </>
-      )}
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div
+              dir="ltr"
+              className="flex items-center gap-1 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-2.5 py-1 text-[11.5px] font-extrabold text-[#3A2618] tabular-nums"
+            >
+              <Star className="size-3.5 fill-[#D4A455] text-[#B88435]" />
+              <span>{totals.totalStars.toLocaleString("en-US")}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(false)}
+              aria-label="إغلاق"
+              className="grid size-9 place-items-center rounded-full border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
+            >
+              <X className="size-4" strokeWidth={2.2} />
+            </button>
+          </div>
+        </div>
+
+        <div className="-mx-1 mb-2">
+          <PuzzleAudioBar />
+        </div>
+
+        <div className="relative mb-2.5">
+          <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#8C725D]" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="ابحث باسم اللوحة أو الفنان أو الرقم..."
+            className="h-10 w-full rounded-full border border-[#C8B79E]/80 bg-[#FFFDF8] pe-9 ps-9 text-[12.5px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="مسح البحث"
+              className="absolute left-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-[#8C725D] hover:bg-[#EFE5D5]"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setFilter("all");
+              setMenuOpen(false);
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
+              filter === "all"
+                ? "bg-[#3A2618] text-[#FAF5EB]"
+                : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+            }`}
+          >
+            الكل · {(isLoadingCatalog ? totals.totalStages : allStages.length).toLocaleString("en-US")}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMenuOpen(false);
+              handleResumeLast();
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#C58A2C]/85 bg-[#FBF0D9] px-3.5 py-1.5 text-[11.5px] font-extrabold text-[#6B440A] transition active:scale-95"
+          >
+            <Play className="size-3 fill-[#B87C22] text-[#B87C22]" />
+            <span>
+              {lastInfo && lastInfo.pct > 0 && lastInfo.pct < 100
+                ? `أكمل آخر لوحة · ${lastInfo.pct}%`
+                : "أكمل آخر لوحة"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilter("completed");
+              setMenuOpen(false);
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
+              filter === "completed"
+                ? "bg-[#3A2618] text-[#FAF5EB]"
+                : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+            }`}
+          >
+            المكتملة · {totals.completedStages}
+          </button>
+        </div>
+      </div>
 
       <div className="mx-auto max-w-5xl px-4 pt-3.5">
         {/* Minimal calm museum gallery grid */}

@@ -12,6 +12,7 @@ import {
   Camera,
   ChevronLeft,
   Compass,
+  CreditCard,
   Crown,
   Film,
   Flame,
@@ -1843,7 +1844,13 @@ export function HomePage() {
           <TopLeaderboardHomeCard />
         </div>
 
-        {/* 11. Coming Soon Features at the Very Bottom (unlocked exclusively in Developer Mode) */}
+        {isDev && (
+          <Suspense fallback={null}>
+            <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
+          </Suspense>
+        )}
+
+        {/* 11. Coming Soon Features & Payments at the Very Bottom */}
         <section
           aria-label={isDev ? "مختبرات التطوير المفتوحة للمطوّر" : "قريباً"}
           style={{ "--stagger-idx": 10 } as React.CSSProperties}
@@ -1997,13 +2004,31 @@ export function HomePage() {
               ))}
             </div>
           )}
-        </section>
 
-        {isDev && (
-          <Suspense fallback={null}>
-            <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
-          </Suspense>
-        )}
+          {/* Batches / Payments — Always at the very bottom */}
+          <button
+            type="button"
+            onClick={() => toast.info("الدفعات ستتوفر قريباً")}
+            className="flex min-h-[68px] w-full items-center gap-3 rounded-2xl border border-[#9E6E46]/35 bg-[#F7F1E3] px-3.5 py-2.5 text-start shadow-[0_6px_16px_-14px_rgba(59,37,24,0.25)] transition hover:border-[#9E6E46]/60 active:scale-[0.985]"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#9E6E46]/30 bg-[#FAF6EE] text-[#4A3222]">
+              <CreditCard className="size-5" strokeWidth={1.9} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center justify-between gap-2">
+                <span className="truncate text-[13px] font-extrabold text-[#3B2518]">
+                  الدفعات
+                </span>
+                <span className="shrink-0 rounded-full border border-[#9E6E46]/35 bg-[#FAF6EE] px-2.5 py-0.5 text-[10px] font-extrabold text-[#9E6E46]">
+                  قريباً
+                </span>
+              </span>
+              <span className="mt-0.5 block truncate text-[10.5px] text-[#755B4A]">
+                الاشتراكات وطرق الدفع ستتوفر قريباً
+              </span>
+            </span>
+          </button>
+        </section>
 
         <AppDirectoryDrawer open={appMenuOpen} onClose={() => setAppMenuOpen(false)} />
 
@@ -2628,7 +2653,13 @@ export function HomePage() {
           </div>
         )}
 
-        {/* Coming Soon Features at the Very Bottom */}
+        {isDev && (
+          <Suspense fallback={null}>
+            <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
+          </Suspense>
+        )}
+
+        {/* Coming Soon Features & Payments at the Very Bottom */}
         <section
           aria-label={isDev ? "أقسام قيد التطوير المفتوحة للمطوّر" : "قريباً"}
           style={{ "--stagger-idx": 7 } as React.CSSProperties}
@@ -2715,7 +2746,8 @@ export function HomePage() {
               <Link
                 to="/duel"
                 onMouseEnter={() => prefetchRoute("/duel")}
-                className="flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-start transition hover:bg-secondary/45 active:bg-secondary/70"
+                className="flex min-h-[60px] w-full items-center gap-3 border-b px-3.5 py-2.5 text-start transition hover:bg-secondary/45 active:bg-secondary/70"
+                style={{ borderColor: "var(--list-divider)" }}
               >
                 <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-foreground">
                   <Swords className="size-[18px]" strokeWidth={1.9} />
@@ -2728,6 +2760,24 @@ export function HomePage() {
                 </span>
                 <ArrowLeft className="size-4 shrink-0 text-muted-foreground" />
               </Link>
+              <button
+                type="button"
+                onClick={() => toast.info("الدفعات ستتوفر قريباً")}
+                className="flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-start opacity-85 transition hover:bg-secondary/45 active:bg-secondary/70"
+              >
+                <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-muted-foreground">
+                  <CreditCard className="size-[18px]" strokeWidth={1.9} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-extrabold text-foreground">الدفعات</span>
+                  <span className="mt-0.5 block truncate text-[11.5px] font-medium text-muted-foreground">
+                    الاشتراكات وطرق الدفع ستتوفر قريباً
+                  </span>
+                </span>
+                <span className="shrink-0 rounded-full border border-foreground bg-secondary px-2.5 py-0.5 text-[11px] font-extrabold text-foreground">
+                  قريباً
+                </span>
+              </button>
             </div>
           ) : (
             <div className="surface divide-y overflow-hidden rounded-[26px]" style={{ borderColor: "var(--list-divider)" }}>
@@ -2756,6 +2806,12 @@ export function HomePage() {
                   sub: "حوار صوتي مباشر مع Ni و NA",
                   icon: Headphones,
                 },
+                {
+                  id: "payments",
+                  title: "الدفعات",
+                  sub: "الاشتراكات وطرق الدفع",
+                  icon: CreditCard,
+                },
               ].map((item, idx) => {
                 const Icon = item.icon;
                 return (
@@ -2765,9 +2821,9 @@ export function HomePage() {
                     onClick={() => toast.info(`${item.title} ستتوفر قريباً`)}
                     className={cn(
                       "flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-start opacity-85 transition hover:bg-secondary/45 active:bg-secondary/70",
-                      idx < 3 && "border-b",
+                      idx < 4 && "border-b",
                     )}
-                    style={idx < 3 ? { borderColor: "var(--list-divider)" } : undefined}
+                    style={idx < 4 ? { borderColor: "var(--list-divider)" } : undefined}
                   >
                     <span className="grid size-10 shrink-0 place-items-center rounded-[13px] border-[1.5px] border-foreground bg-muted text-muted-foreground">
                       <Icon className="size-[18px]" strokeWidth={1.9} />
@@ -2789,12 +2845,6 @@ export function HomePage() {
             </div>
           )}
         </section>
-
-        {isDev && (
-          <Suspense fallback={null}>
-            <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
-          </Suspense>
-        )}
 
         {isDev && customizeOpen && (
           <Suspense fallback={null}>
@@ -3796,7 +3846,13 @@ export function HomePage() {
         </div>
       )}
 
-      {/* Coming Soon Features at the Very Bottom */}
+      {isDev && (
+        <Suspense fallback={null}>
+          <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
+        </Suspense>
+      )}
+
+      {/* Coming Soon Features & Payments at the Very Bottom */}
       <section aria-label={isDev ? "أقسام قيد التطوير المفتوحة للمطوّر" : "قريباً"} className="mt-8 border-t border-border/70 pt-5">
         <div className="mb-2.5 flex items-center justify-between px-0.5">
           <h2 className="text-sm font-bold text-foreground">
@@ -3838,6 +3894,13 @@ export function HomePage() {
               title="مبارزة اللغة (١ ضد ١)"
               sub="تحدّيات مباشرة ضد البوت أو الأصدقاء"
             />
+            <SectionRow
+              icon={CreditCard}
+              title="الدفعات"
+              sub="الاشتراكات وطرق الدفع"
+              comingSoon
+              onPress={() => toast.info("الدفعات ستتوفر قريباً")}
+            />
           </div>
         ) : (
           <div className="surface divide-y divide-border overflow-hidden rounded-2xl">
@@ -3869,16 +3932,16 @@ export function HomePage() {
               comingSoon
               onPress={() => toast.info("المكالمة الصوتية ستتوفر قريباً")}
             />
+            <SectionRow
+              icon={CreditCard}
+              title="الدفعات"
+              sub="الاشتراكات وطرق الدفع"
+              comingSoon
+              onPress={() => toast.info("الدفعات ستتوفر قريباً")}
+            />
           </div>
         )}
       </section>
-
-
-      {isDev && (
-        <Suspense fallback={null}>
-          <LazyDevCloudPosterStudio defaultLang={prefs.active || "en"} />
-        </Suspense>
-      )}
 
       {isDev && customizeOpen && (
         <Suspense fallback={null}>

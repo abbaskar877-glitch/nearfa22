@@ -1,7 +1,10 @@
 import { type ReactNode, useState } from "react";
-import { Check, LoaderCircle, Plus, RotateCcw, Search, Square, Trash2, Volume2, X } from "lucide-react";
+import { Check, LoaderCircle, Plus, RotateCcw, Search, Square, Trash2, Volume2, Wand2, X } from "lucide-react";
 import { MarkDifficultButton } from "./MarkDifficultButton";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import type { CustomVocabKind } from "../lib/customVocab";
+import { openDevPosterStudio } from "../lib/devPosterBridge";
 import { playAudio, replaySpeech, stopAllSpeech, useSpeechPlayback } from "../lib/prefs";
 import type { ReviewItemDraft } from "../lib/reviewStore";
 import { buildHighlightSegments } from "../lib/smartSearch";
@@ -342,8 +345,19 @@ export function VocabWordRow({
   reviewItem,
   cardMode = false,
 }: VocabWordRowProps) {
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const speech = useSpeechPlayback();
   const isSpeakingThis = speech.isPlaying && speech.activeKey === speechKey;
+
+  const openWordPoster = () =>
+    openDevPosterStudio({
+      text: target,
+      meaning: meaningAr,
+      pronunciation: pronAr,
+      lang,
+      focusWord: target,
+    });
 
   const metaParts: string[] = [];
   if (isCustom) metaParts.push("مضافة");
@@ -382,9 +396,12 @@ export function VocabWordRow({
 
         <p
           dir={isRtlTarget ? "rtl" : "ltr"}
+          onClick={isDev ? openWordPoster : undefined}
+          title={isDev ? "اضغط لتعديل الكلمة وسحبها كصورة" : undefined}
           className={cn(
             "break-words font-display text-[17px] font-bold leading-snug text-foreground",
             isRtlTarget ? "text-right" : "text-left",
+            isDev && "cursor-pointer transition hover:text-primary hover:underline decoration-primary/45 underline-offset-4",
           )}
         >
           <HighlightedText text={target} query={highlightQuery} />
@@ -417,6 +434,17 @@ export function VocabWordRow({
       </div>
 
       <div className="mt-2 flex shrink-0 items-center gap-1.5">
+        {isDev && (
+          <button
+            type="button"
+            onClick={openWordPoster}
+            aria-label={`تحويل لصورة: ${target}`}
+            title="تعديل وسحب كصورة"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-[#9E6E46]/35 bg-[#F3E6CE] text-[#6E4427] transition hover:bg-[#E7D4B3] active:scale-90 sm:size-10"
+          >
+            <Wand2 className="size-3.5" />
+          </button>
+        )}
         {onDelete && (
           <button
             type="button"

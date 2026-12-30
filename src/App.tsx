@@ -67,6 +67,9 @@ const LazyLocationPermissionPrompt = lazyWithRetry(() =>
 const LazyNiCompanion = lazyWithRetry(() =>
   import("./components/NiCompanion").then((m) => ({ default: m.NiCompanion })),
 );
+const LazyDevCloudPosterModal = lazyWithRetry(() =>
+  import("./components/DevCloudPosterStudio").then((m) => ({ default: m.DevCloudPosterModal })),
+);
 
 function hasCompletedOnboardingFast(uid: string): boolean {
   if (uid === "guest") return true;
@@ -937,6 +940,11 @@ function AppShell() {
       )}
       <GiftClaimModal blocked={showSplash || Boolean(compGift) || launchNoticeOpen} />
       <SupportLiveAlertBanner blocked={showSplash} />
+      {isDevUser && (
+        <Suspense fallback={null}>
+          <LazyDevCloudPosterModal />
+        </Suspense>
+      )}
       <Toaster position="top-center" />
     </>
   );
