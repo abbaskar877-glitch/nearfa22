@@ -2,17 +2,27 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
   LayoutGrid,
   Lightbulb,
   RotateCcw,
+  Search,
   Star,
   Volume2,
+  X,
 } from "lucide-react";
 import { Navigate, useNavigate } from "react-router-dom";
 import {
   buildJigsawGrid,
   type JigsawPieceGeometry,
 } from "../components/room-builder/jigsawPaths";
+import {
+  buildStagePieceWordMap,
+  sampleTilePigment,
+  type PigmentTone,
+  type PieceLearningEntry,
+} from "../data/artVocabularyBank";
 import {
   PUZZLE_STAGES,
   canAccessRoomBuilder,
@@ -21,14 +31,28 @@ import {
   savePuzzleStageComplete,
   type MuseumStageDef,
   type PuzzleProgressMap,
-  type VerifiedHotspot,
 } from "../data/roomBuilderData";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
+import {
+  addOrUpdateReviewItem,
+  loadReviewItems,
+  makeReviewKey,
+} from "../lib/reviewStore";
 import { goSmartBack } from "../lib/routeHistory";
 import { playAudio } from "../utils/audioEngine";
 
-type GalleryFilter = "all" | "verified" | "30" | "60" | "100";
+type GalleryFilter = "all" | "verified" | "completed";
+
+interface RevealedPieceRecord {
+  pieceIndex: number;
+  word: string;
+  arabic: string;
+  ipa: string;
+  isVerifiedObject: boolean;
+  pigment: PigmentTone | null;
+  revealedAt: number;
+}
 
 function deterministicShuffle<T>(items: T[], seed: number): T[] {
   const arr = [...items];
@@ -90,426 +114,18 @@ function playPuzzleSound(kind: "snap" | "miss" | "complete") {
   }
 }
 
-/**
- * STAGE MODE A (Stages 1–10):
- * Hand-verified Pin-Match Spot-the-Object puzzle with crystal-clear shading!
- * Every single word maps directly to the true visible feature in the painting.
- */
-function VerifiedHotspotPlayer({
-  stage,
-  onBackToGallery,
-  onSelectNextStage,
-  onProgressUpdated,
-}: {
-  stage: MuseumStageDef;
-  onBackToGallery: () => void;
-  onSelectNextStage: () => void;
-  onProgressUpdated: (next: PuzzleProgressMap) => void;
-}) {
-  const hotspots = stage.hotspots ?? [];
-  const shuffled = useMemo(
-    () => deterministicShuffle(hotspots, stage.stageNumber * 37 + 11),
-    [hotspots, stage.stageNumber]
-  );
-
-  const [placedIds, setPlacedIds] = useState<Set<string>>(() => new Set());
-  const [mistakes, setMistakes] = useState(0);
-  const [hintId, setHintId] = useState<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [snappedId, setSnappedId] = useState<string | null>(null);
-  const [floatingLabel, setFloatingLabel] = useState<{
-    id: number;
-    word: string;
-    arabic: string;
-    x: number;
-    y: number;
-  } | null>(null);
-  const [showComplete, setShowComplete] = useState(false);
-  const [speakingId, setSpeakingId] = useState<string | null>(null);
-
-  const boardRef = useRef<HTMLDivElement | null>(null);
-  const ghostRef = useRef<HTMLDivElement | null>(null);
-  const ghostTextRef = useRef<HTMLSpanElement | null>(null);
-  const dragRef = useRef<{
-    hs: VerifiedHotspot;
-    pointerId: number;
-    sourceEl: HTMLDivElement;
-    originX: number;
-    originY: number;
-    startX: number;
-    startY: number;
-    moved: boolean;
-    snapped: boolean;
-  } | null>(null);
-  const labelCounter = useRef(0);
-  const labelTimer = useRef<number | null>(null);
-  const hintTimer = useRef<number | null>(null);
-  const savedRef = useRef(false);
-
-  const total = hotspots.length;
-  const isComplete = placedIds.size >= total;
-  const dockItems = useMemo(
-    () => shuffled.filter((h) => !placedIds.has(h.id)).slice(0, 3),
-    [placedIds, shuffled]
-  );
-  const stars: 1 | 2 | 3 = mistakes <= 1 ? 3 : mistakes <= 5 ? 2 : 1;
-
-  useEffect(() => {
-    return () => {
-      if (labelTimer.current) window.clearTimeout(labelTimer.current);
-      if (hintTimer.current) window.clearTimeout(hintTimer.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isComplete || savedRef.current) return;
-    savedRef.current = true;
-    onProgressUpdated(savePuzzleStageComplete(stage.id, mistakes));
-    playPuzzleSound("complete");
-    const t = window.setTimeout(() => setShowComplete(true), 850);
-    return () => window.clearTimeout(t);
-  }, [isComplete, mistakes, onProgressUpdated, stage.id]);
-
-  useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      const drag = dragRef.current;
-      const ghost = ghostRef.current;
-      const board = boardRef.current;
-      if (!drag || !ghost || !board || e.pointerId !== drag.pointerId) return;
-
-      if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 4) {
-        drag.moved = true;
-      }
-
-      const liftY = e.pointerType === "touch" ? 44 : 12;
-      const gx = e.clientX;
-      const gy = e.clientY - liftY;
-      ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) translate(-50%, -50%) scale(1.06)`;
-
-      const rect = board.getBoundingClientRect();
-      const px = ((gx - rect.left) / rect.width) * 100;
-      const py = ((gy - rect.top) / rect.height) * 100;
-      const dist = Math.hypot(px - drag.hs.x, py - drag.hs.y);
-      const isNear = dist <= 13;
-      if (isNear !== drag.snapped) {
-        drag.snapped = isNear;
-        setSnappedId(isNear ? drag.hs.id : null);
-        ghost.style.borderColor = isNear ? "#C5A26E" : "rgba(140,114,93,0.28)";
-        ghost.style.boxShadow = isNear
-          ? "0 12px 28px -10px rgba(48,30,14,0.36), 0 0 0 3px rgba(212,164,85,0.42)"
-          : "0 12px 24px -10px rgba(48,30,14,0.26)";
-      }
-    };
-
-    const onEnd = (e: PointerEvent) => {
-      const drag = dragRef.current;
-      const ghost = ghostRef.current;
-      if (!drag || !ghost || e.pointerId !== drag.pointerId) return;
-      dragRef.current = null;
-      setDraggingId(null);
-      setSnappedId(null);
-
-      if (drag.snapped && drag.moved) {
-        ghost.style.opacity = "0";
-        ghost.style.transform = "translate3d(-999px, -999px, 0)";
-        drag.sourceEl.style.opacity = "1";
-        playPuzzleSound("snap");
-        navigator.vibrate?.(18);
-        setHintId((prev) => (prev === drag.hs.id ? null : prev));
-        setPlacedIds((prev) => {
-          const next = new Set(prev);
-          next.add(drag.hs.id);
-          return next;
-        });
-        const id = ++labelCounter.current;
-        setFloatingLabel({
-          id,
-          word: drag.hs.word,
-          arabic: drag.hs.arabic,
-          x: Math.min(82, Math.max(18, drag.hs.x)),
-          y: Math.min(86, Math.max(14, drag.hs.y - 8)),
-        });
-        if (labelTimer.current) window.clearTimeout(labelTimer.current);
-        labelTimer.current = window.setTimeout(
-          () => setFloatingLabel((p) => (p?.id === id ? null : p)),
-          1450
-        );
-      } else if (drag.moved) {
-        setMistakes((m) => m + 1);
-        playPuzzleSound("miss");
-        const fromT = ghost.style.transform;
-        const toT = `translate3d(${drag.originX}px, ${drag.originY}px, 0) translate(-50%, -50%) scale(0.96)`;
-        const anim = ghost.animate?.(
-          [
-            { transform: fromT, opacity: 1 },
-            { transform: toT, opacity: 0.65 },
-          ],
-          { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
-        );
-        const finish = () => {
-          ghost.style.opacity = "0";
-          ghost.style.transform = "translate3d(-999px, -999px, 0)";
-          drag.sourceEl.style.opacity = "1";
-          drag.sourceEl.animate?.(
-            [
-              { transform: "translateX(0px)" },
-              { transform: "translateX(-6px)" },
-              { transform: "translateX(6px)" },
-              { transform: "translateX(0px)" },
-            ],
-            { duration: 220 }
-          );
-        };
-        if (anim) anim.onfinish = finish;
-        else finish();
-      } else {
-        ghost.style.opacity = "0";
-        ghost.style.transform = "translate3d(-999px, -999px, 0)";
-        drag.sourceEl.style.opacity = "1";
-        void playAudio(drag.hs.word, { lang: "en", key: `hs-${drag.hs.id}` });
-      }
-    };
-
-    window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerup", onEnd);
-    window.addEventListener("pointercancel", onEnd);
-    return () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onEnd);
-      window.removeEventListener("pointercancel", onEnd);
-    };
-  }, []);
-
-  const startDrag = (e: React.PointerEvent<HTMLDivElement>, hs: VerifiedHotspot) => {
-    if ((e.target as HTMLElement).closest("[data-rb-speaker]")) return;
-    if (dragRef.current || !ghostRef.current || !ghostTextRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const liftY = e.pointerType === "touch" ? 44 : 12;
-    ghostTextRef.current.textContent = hs.word;
-    const ghost = ghostRef.current;
-    ghost.style.borderColor = "rgba(140,114,93,0.28)";
-    ghost.style.boxShadow = "0 12px 24px -10px rgba(48,30,14,0.26)";
-    ghost.style.opacity = "1";
-    ghost.style.transform = `translate3d(${e.clientX}px, ${e.clientY - liftY}px, 0) translate(-50%, -50%) scale(1.06)`;
-    e.currentTarget.style.opacity = "0.26";
-    setDraggingId(hs.id);
-    dragRef.current = {
-      hs,
-      pointerId: e.pointerId,
-      sourceEl: e.currentTarget,
-      originX: rect.left + rect.width / 2,
-      originY: rect.top + rect.height / 2,
-      startX: e.clientX,
-      startY: e.clientY,
-      moved: false,
-      snapped: false,
-    };
-  };
-
-  const handleHint = () => {
-    if (!dockItems[0]) return;
-    setHintId(dockItems[0].id);
-    setMistakes((m) => m + 1);
-    if (hintTimer.current) window.clearTimeout(hintTimer.current);
-    hintTimer.current = window.setTimeout(() => setHintId(null), 2400);
-  };
-
-  const handleReplay = () => {
-    setPlacedIds(new Set());
-    setMistakes(0);
-    setHintId(null);
-    setDraggingId(null);
-    setSnappedId(null);
-    setFloatingLabel(null);
-    setShowComplete(false);
-    savedRef.current = false;
-  };
-
-  return (
-    <main
-      dir="ltr"
-      className="fixed inset-0 z-30 flex h-[100dvh] w-[100vw] flex-col overflow-hidden bg-[#F5EFE4] text-[#3A2618] select-none touch-none"
-    >
-      <header
-        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4 pt-[max(0.9rem,env(safe-area-inset-top))] transition-opacity duration-500 ${
-          isComplete ? "opacity-0" : "opacity-100"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={onBackToGallery}
-          aria-label="Gallery"
-          className="pointer-events-auto grid size-10 place-items-center rounded-full border border-[#8C725D]/22 bg-[#FFFDF8]/90 text-[#3A2618] backdrop-blur-md transition active:scale-95"
-        >
-          <ArrowLeft className="size-4.5" strokeWidth={2} />
-        </button>
-
-        <div className="pointer-events-auto hidden items-center gap-1.5 rounded-full border border-[#8C725D]/18 bg-[#FFFDF8]/86 px-3.5 py-1 text-[12px] font-semibold text-[#4A3728] backdrop-blur-md sm:flex">
-          <span className="tabular-nums text-[#9B7A4A]">
-            {String(stage.stageNumber).padStart(2, "0")}
-          </span>
-          <span className="text-[#8C725D]/50">·</span>
-          <span>{stage.titleEn}</span>
-        </div>
-
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleHint}
-            aria-label="Hint"
-            className="grid size-9 place-items-center rounded-full border border-[#C5A26E]/50 bg-[#FFFDF8]/90 text-[#9B7A4A] backdrop-blur-md transition active:scale-95"
-          >
-            <Lightbulb className="size-4" strokeWidth={2} />
-          </button>
-          <div className="rounded-full border border-[#8C725D]/20 bg-[#FFFDF8]/90 px-3.5 py-1.5 text-[13px] font-bold tracking-tight text-[#3A2618] tabular-nums backdrop-blur-md">
-            {placedIds.size} / {total}
-          </div>
-        </div>
-      </header>
-
-      <div className="relative flex min-h-0 flex-1 items-center justify-center px-3 pt-16 pb-28 sm:px-6 sm:pt-18 sm:pb-32">
-        <div
-          ref={boardRef}
-          className="relative w-full max-w-[min(94vw,680px)] rounded-[20px] border border-[#C8B79E] bg-[#FFFDF9] p-2 shadow-[0_24px_60px_-28px_rgba(48,30,14,0.42)] sm:rounded-[26px] sm:p-2.5"
-          style={{
-            aspectRatio: `${stage.width} / ${stage.height}`,
-            maxHeight: "calc(100dvh - 178px)",
-          }}
-        >
-          <div className="relative size-full overflow-hidden rounded-[14px] bg-[#2D2117] sm:rounded-[18px]">
-            {/* Crisp, CLEAR painting base — only gently dimmed so every detail stays unmistakably readable! */}
-            <img
-              src={stage.image}
-              alt={stage.titleEn}
-              draggable={false}
-              className={`pointer-events-none absolute inset-0 size-full object-cover transition-all duration-700 ${
-                isComplete
-                  ? "brightness-100 saturate-100"
-                  : "brightness-[0.82] saturate-[0.78]"
-              }`}
-            />
-
-            {/* Exact real-object spotlight pins */}
-            {!isComplete &&
-              hotspots.map((h) => {
-                const done = placedIds.has(h.id);
-                const isHint = hintId === h.id;
-                const isDragTarget = draggingId === h.id;
-                const isSnap = snappedId === h.id;
-                return (
-                  <div
-                    key={h.id}
-                    style={{ left: `${h.x}%`, top: `${h.y}%` }}
-                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-                  >
-                    {done ? (
-                      <div className="size-3 rounded-full border-2 border-white bg-[#D4A455] shadow-[0_0_0_4px_rgba(212,164,85,0.28)]" />
-                    ) : (
-                      <div
-                        className={`rounded-full border-2 transition-all duration-150 ${
-                          isSnap
-                            ? "size-11 border-[#F2C978] bg-[#E5B965]/30 shadow-[0_0_22px_rgba(229,185,101,0.75)] scale-110"
-                            : isHint
-                              ? "size-10 border-[#F2C978] bg-[#E5B965]/28 shadow-[0_0_18px_rgba(229,185,101,0.65)] animate-pulse"
-                              : isDragTarget
-                                ? "size-8 border-white/95 bg-white/18 shadow-[0_0_14px_rgba(255,255,255,0.6)]"
-                                : "size-5 border-white/75 bg-black/20 shadow-[0_1px_6px_rgba(0,0,0,0.45)]"
-                        }`}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-
-            {floatingLabel && (
-              <div
-                key={floatingLabel.id}
-                dir="auto"
-                style={{ left: `${floatingLabel.x}%`, top: `${floatingLabel.y}%` }}
-                className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-full border border-[#C5A26E]/65 bg-[#FFFDF8]/95 px-3.5 py-1 text-[12px] font-bold text-[#3A2618] shadow-md backdrop-blur-md animate-in fade-in zoom-in-95 duration-200"
-              >
-                <span>{floatingLabel.word}</span>
-                <span className="mx-1.5 text-[#C5A26E]">·</span>
-                <span className="font-medium text-[#6B523E]">{floatingLabel.arabic}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Slim Bottom Floating Dock (1 to 3 verified vocabulary words) */}
-      {!isComplete && dockItems.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-3">
-          <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-[#8C725D]/20 bg-[#FFFDF8]/88 px-2.5 py-2 shadow-[0_14px_34px_-16px_rgba(48,30,14,0.34)] backdrop-blur-xl">
-            {dockItems.map((h) => (
-              <div
-                key={h.id}
-                onPointerDown={(e) => startDrag(e, h)}
-                role="button"
-                tabIndex={0}
-                className="flex cursor-grab touch-none items-center gap-2 rounded-full border border-[#C8B79E]/75 bg-white py-2 ps-4 pe-2 text-[#3A2618] transition-transform duration-150 active:cursor-grabbing active:scale-[0.97]"
-              >
-                <span className="whitespace-nowrap text-[13.5px] font-semibold tracking-tight sm:text-[14px]">
-                  {h.word}
-                </span>
-                <button
-                  type="button"
-                  data-rb-speaker="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSpeakingId(h.id);
-                    void Promise.resolve(
-                      playAudio(h.word, { lang: "en", key: `hs-${h.id}` })
-                    ).finally(() => setSpeakingId((p) => (p === h.id ? null : p)));
-                    window.setTimeout(
-                      () => setSpeakingId((p) => (p === h.id ? null : p)),
-                      1600
-                    );
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className={`grid size-7 shrink-0 place-items-center rounded-full transition ${
-                    speakingId === h.id
-                      ? "bg-[#7E9176] text-white"
-                      : "bg-[#F0E8DA] text-[#6B523E]"
-                  }`}
-                >
-                  <Volume2 className="size-3.5" strokeWidth={2.2} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {isComplete && showComplete && (
-        <CompletionPlaque
-          stage={stage}
-          stars={stars}
-          onReplay={handleReplay}
-          onGallery={onBackToGallery}
-          onNext={onSelectNextStage}
-        />
-      )}
-
-      <div
-        ref={ghostRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 z-50 rounded-full border border-[#8C725D]/28 bg-[#FFFDF9] px-5 py-2.5 text-[15px] font-semibold text-[#3A2618] will-change-transform"
-        style={{ opacity: 0, transform: "translate3d(-999px, -999px, 0)" }}
-      >
-        <span ref={ghostTextRef} />
-      </div>
-    </main>
-  );
+function getReviewKeyForWord(word: string): string {
+  return makeReviewKey({ kind: "word", lang: "en", target: word });
 }
 
 /**
- * STAGE MODE B (Stages 11–150):
- * Real cropped interlocking HD jigsaw puzzle (30, 60, or 100 pieces).
- * Crystal-clear soft museum base + real zoomed piece previews in bottom dock.
- * Zero fake/misaligned text labels!
+ * Unified 10x10 (100-piece) interlocking museum jigsaw puzzle player used across ALL 500 stages.
+ * - Stages 1–10 reveal exact hand-verified visible object names when those tiles snap in.
+ * - All remaining tiles teach unique curated Fine-Art vocabulary paired with real sampled RGB/HSL pigment tones.
+ * - Supports instant English audio playback, IPA pronunciation, Save-to-Review SRS integration,
+ *   and a calm scrollable history of discovered words below the frame.
  */
-function VisualJigsawPlayer({
+function UnifiedJigsawPlayer({
   stage,
   onBackToGallery,
   onSelectNextStage,
@@ -532,18 +148,33 @@ function VisualJigsawPlayer({
     [stage.cols, stage.height, stage.rows, stage.stageNumber, stage.width]
   );
 
+  const pieceWords = useMemo<PieceLearningEntry[]>(
+    () => buildStagePieceWordMap(stage),
+    [stage]
+  );
+
   const shuffled = useMemo(
     () => deterministicShuffle(pieces, stage.stageNumber * 29 + 5),
     [pieces, stage.stageNumber]
   );
 
   const [placedSet, setPlacedSet] = useState<Set<number>>(() => new Set());
+  const [revealedList, setRevealedList] = useState<RevealedPieceRecord[]>([]);
+  const [savedKeys, setSavedKeys] = useState<Set<string>>(() => {
+    try {
+      const items = loadReviewItems();
+      return new Set(items.map((it) => it.id));
+    } catch {
+      return new Set();
+    }
+  });
   const [mistakes, setMistakes] = useState(0);
   const [hintIdx, setHintIdx] = useState<number | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [seamsGone, setSeamsGone] = useState(false);
   const [showComplete, setShowComplete] = useState(false);
   const [recentIdx, setRecentIdx] = useState<number | null>(null);
+  const [speakingWord, setSpeakingWord] = useState<string | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
@@ -562,7 +193,7 @@ function VisualJigsawPlayer({
   const slotPathRefs = useRef<Map<number, SVGPathElement>>(new Map());
   const placedGroupRefs = useRef<Map<number, SVGGElement>>(new Map());
   const hintTimer = useRef<number | null>(null);
-  const savedRef = useRef(false);
+  const savedStageRef = useRef(false);
 
   const total = pieces.length;
   const isComplete = placedSet.size >= total;
@@ -570,6 +201,7 @@ function VisualJigsawPlayer({
     () => shuffled.filter((p) => !placedSet.has(p.index)).slice(0, 3),
     [placedSet, shuffled]
   );
+  const latestRevealed = revealedList[0] ?? null;
   const stars: 1 | 2 | 3 = mistakes <= 2 ? 3 : mistakes <= 7 ? 2 : 1;
 
   useEffect(() => {
@@ -584,7 +216,7 @@ function VisualJigsawPlayer({
     node?.animate?.(
       [
         { opacity: 0.45, transform: "scale(0.95)" },
-        { opacity: 1, transform: "scale(1.03)", offset: 0.6 },
+        { opacity: 1, transform: "scale(1.04)", offset: 0.6 },
         { opacity: 1, transform: "scale(1)" },
       ],
       { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
@@ -592,12 +224,12 @@ function VisualJigsawPlayer({
   }, [recentIdx]);
 
   useEffect(() => {
-    if (!isComplete || savedRef.current) return;
-    savedRef.current = true;
+    if (!isComplete || savedStageRef.current) return;
+    savedStageRef.current = true;
     onProgressUpdated(savePuzzleStageComplete(stage.id, mistakes));
     playPuzzleSound("complete");
     const t1 = window.setTimeout(() => setSeamsGone(true), 260);
-    const t2 = window.setTimeout(() => setShowComplete(true), 950);
+    const t2 = window.setTimeout(() => setShowComplete(true), 900);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -615,6 +247,69 @@ function VisualJigsawPlayer({
     return pt.matrixTransform(ctm.inverse());
   }, []);
 
+  const revealPieceWord = useCallback(
+    (piece: JigsawPieceGeometry) => {
+      const entry = pieceWords[piece.index];
+      if (!entry) return;
+      const record: RevealedPieceRecord = {
+        pieceIndex: piece.index,
+        word: entry.word,
+        arabic: entry.arabic,
+        ipa: entry.ipa,
+        isVerifiedObject: entry.isVerifiedObject,
+        pigment: null,
+        revealedAt: Date.now(),
+      };
+      setRevealedList((prev) => [record, ...prev.filter((r) => r.pieceIndex !== piece.index)]);
+
+      // Read authentic RGB/HSL pigment tone directly from this tile's real painting pixels
+      void sampleTilePigment(
+        stage.image,
+        piece.col,
+        piece.row,
+        stage.cols,
+        stage.rows
+      ).then((pigment) => {
+        if (!pigment) return;
+        setRevealedList((prev) =>
+          prev.map((r) => (r.pieceIndex === piece.index ? { ...r, pigment } : r))
+        );
+      });
+    },
+    [pieceWords, stage.cols, stage.image, stage.rows]
+  );
+
+  const handleSpeak = useCallback((word: string) => {
+    setSpeakingWord(word);
+    void Promise.resolve(playAudio(word, { lang: "en", key: `rb-${word}` })).finally(
+      () => setSpeakingWord((p) => (p === word ? null : p))
+    );
+    window.setTimeout(() => setSpeakingWord((p) => (p === word ? null : p)), 1500);
+  }, []);
+
+  const handleSaveToReview = useCallback((item: RevealedPieceRecord) => {
+    const key = getReviewKeyForWord(item.word);
+    addOrUpdateReviewItem(
+      {
+        kind: "word",
+        target: item.word,
+        meaningAr: item.arabic,
+        pron: item.ipa || undefined,
+        lang: "en",
+        sourceType: "dictionary",
+        sourceLabelAr: "متحف البازل",
+        sourceUrl: "/room-builder",
+      },
+      { asManual: true }
+    );
+    setSavedKeys((prev) => {
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+    navigator.vibrate?.(12);
+  }, []);
+
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const drag = dragRef.current;
@@ -623,7 +318,7 @@ function VisualJigsawPlayer({
       if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 4) {
         drag.moved = true;
       }
-      const liftY = e.pointerType === "touch" ? 44 : 10;
+      const liftY = e.pointerType === "touch" ? 46 : 10;
       const gx = e.clientX;
       const gy = e.clientY - liftY;
       ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) translate(-50%, -50%) scale(1.12)`;
@@ -631,13 +326,13 @@ function VisualJigsawPlayer({
       const svgPt = toSvg(gx, gy);
       if (svgPt) {
         const dist = Math.hypot(svgPt.x - drag.piece.cx, svgPt.y - drag.piece.cy);
-        const snapR = Math.max(drag.piece.w, drag.piece.h) * (stage.count >= 100 ? 0.92 : 0.78);
+        const snapR = Math.max(drag.piece.w, drag.piece.h) * 0.94;
         const isNear = dist <= snapR;
         if (isNear !== drag.snapped) {
           drag.snapped = isNear;
           const slotEl = slotPathRefs.current.get(drag.piece.index);
           if (slotEl) {
-            slotEl.style.fill = isNear ? "rgba(212,164,85,0.34)" : "rgba(32,22,14,0.22)";
+            slotEl.style.fill = isNear ? "rgba(212,164,85,0.34)" : "rgba(32,22,14,0.20)";
             slotEl.style.stroke = isNear ? "#F2C978" : "rgba(255,250,240,0.48)";
             slotEl.style.strokeWidth = isNear ? "3.2" : "1.1";
           }
@@ -654,7 +349,7 @@ function VisualJigsawPlayer({
 
       const slotEl = slotPathRefs.current.get(drag.piece.index);
       if (slotEl) {
-        slotEl.style.fill = "rgba(32,22,14,0.22)";
+        slotEl.style.fill = "rgba(32,22,14,0.20)";
         slotEl.style.stroke = "rgba(255,250,240,0.48)";
         slotEl.style.strokeWidth = "1.1";
       }
@@ -672,6 +367,7 @@ function VisualJigsawPlayer({
           next.add(drag.piece.index);
           return next;
         });
+        revealPieceWord(drag.piece);
       } else if (drag.moved) {
         setMistakes((m) => m + 1);
         playPuzzleSound("miss");
@@ -706,7 +402,7 @@ function VisualJigsawPlayer({
       window.removeEventListener("pointerup", onEnd);
       window.removeEventListener("pointercancel", onEnd);
     };
-  }, [stage.count, toSvg]);
+  }, [revealPieceWord, toSvg]);
 
   const startPieceDrag = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -714,9 +410,8 @@ function VisualJigsawPlayer({
   ) => {
     if (dragRef.current || !ghostRef.current || !ghostImgRef.current) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    const liftY = e.pointerType === "touch" ? 44 : 10;
+    const liftY = e.pointerType === "touch" ? 46 : 10;
 
-    // Position the cropped painting inside the floating drag preview
     const ghostImg = ghostImgRef.current;
     ghostImg.style.width = `${stage.cols * 100}%`;
     ghostImg.style.height = `${stage.rows * 100}%`;
@@ -752,72 +447,91 @@ function VisualJigsawPlayer({
 
   const handleReplay = () => {
     setPlacedSet(new Set());
+    setRevealedList([]);
     setMistakes(0);
     setHintIdx(null);
     setDraggingIdx(null);
     setSeamsGone(false);
     setShowComplete(false);
-    savedRef.current = false;
+    setRecentIdx(null);
+    savedStageRef.current = false;
   };
 
   return (
     <main
-      dir="ltr"
-      className="fixed inset-0 z-30 flex h-[100dvh] w-[100vw] flex-col overflow-hidden bg-[#F5EFE4] text-[#3A2618] select-none touch-none"
+      dir="rtl"
+      className="min-h-[100dvh] w-full overflow-x-hidden overflow-y-auto bg-[#F5EFE4] pb-16 text-[#3A2618] select-none"
     >
-      <header
-        className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4 pt-[max(0.9rem,env(safe-area-inset-top))] transition-opacity duration-500 ${
-          isComplete ? "opacity-0" : "opacity-100"
-        }`}
-      >
+      {/* Minimal Floating Top Bar */}
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 bg-[#F5EFE4]/92 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 backdrop-blur-md">
         <button
           type="button"
           onClick={onBackToGallery}
-          aria-label="Gallery"
-          className="pointer-events-auto grid size-10 place-items-center rounded-full border border-[#8C725D]/22 bg-[#FFFDF8]/90 text-[#3A2618] backdrop-blur-md transition active:scale-95"
+          aria-label="العودة للمعرض"
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-[#8C725D]/22 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
         >
-          <ArrowLeft className="size-4.5" strokeWidth={2} />
+          <ArrowRight className="size-4.5" strokeWidth={2} />
         </button>
 
-        <div className="pointer-events-auto hidden items-center gap-1.5 rounded-full border border-[#8C725D]/18 bg-[#FFFDF8]/86 px-3.5 py-1 text-[12px] font-semibold text-[#4A3728] backdrop-blur-md sm:flex">
-          <span className="tabular-nums text-[#9B7A4A]">
-            {String(stage.stageNumber).padStart(3, "0")}
-          </span>
-          <span className="text-[#8C725D]/50">·</span>
-          <span className="max-w-[200px] truncate">{stage.titleEn}</span>
+        <div className="min-w-0 flex-1 text-center">
+          <p
+            dir="ltr"
+            className="truncate text-[12px] font-bold tracking-tight text-[#4A3728]"
+          >
+            <span className="tabular-nums text-[#9B7A4A]">
+              {String(stage.stageNumber).padStart(3, "0")}
+            </span>
+            <span className="mx-1.5 text-[#C8B79E]">·</span>
+            <span>{stage.titleEn}</span>
+          </p>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleHint}
-            aria-label="Hint"
-            className="grid size-9 place-items-center rounded-full border border-[#C5A26E]/50 bg-[#FFFDF8]/90 text-[#9B7A4A] backdrop-blur-md transition active:scale-95"
-          >
-            <Lightbulb className="size-4" strokeWidth={2} />
-          </button>
-          <div className="rounded-full border border-[#8C725D]/20 bg-[#FFFDF8]/90 px-3.5 py-1.5 text-[13px] font-bold tracking-tight text-[#3A2618] tabular-nums backdrop-blur-md">
+        <div className="flex shrink-0 items-center gap-1.5" dir="ltr">
+          {!isComplete && (
+            <button
+              type="button"
+              onClick={handleHint}
+              aria-label="تلميح"
+              className="grid size-9 place-items-center rounded-full border border-[#C5A26E]/50 bg-[#FFFDF8] text-[#9B7A4A] transition active:scale-95"
+            >
+              <Lightbulb className="size-4" strokeWidth={2} />
+            </button>
+          )}
+          <div className="rounded-full border border-[#8C725D]/20 bg-[#FFFDF8] px-3 py-1.5 text-[12.5px] font-bold tracking-tight text-[#3A2618] tabular-nums">
             {placedSet.size} / {total}
           </div>
         </div>
       </header>
 
-      <div className="relative flex min-h-0 flex-1 items-center justify-center px-3 pt-16 pb-28 sm:px-6 sm:pt-18 sm:pb-32">
+      <div className="mx-auto flex w-full max-w-[680px] flex-col items-center px-3 pt-1 sm:px-5">
+        {/* Clean single-line instruction right above the painting */}
+        {!isComplete && (
+          <p className="mb-2.5 text-center text-[12px] font-semibold text-[#7A624E]">
+            اسحب القطعة إلى مكانها لتتعلم الكلمة والنطق
+          </p>
+        )}
+
+        {/* Centerpiece 10x10 Interlocking Jigsaw Frame */}
         <div
-          className="relative w-full max-w-[min(94vw,680px)] rounded-[20px] border border-[#C8B79E] bg-[#FFFDF9] p-2 shadow-[0_24px_60px_-28px_rgba(48,30,14,0.42)] sm:rounded-[26px] sm:p-2.5"
+          dir="ltr"
+          className="relative w-full rounded-[20px] border border-[#C8B79E] bg-[#FFFDF9] p-2 shadow-[0_22px_54px_-28px_rgba(48,30,14,0.40)] sm:rounded-[24px] sm:p-2.5"
           style={{
             aspectRatio: `${stage.width} / ${stage.height}`,
-            maxHeight: "calc(100dvh - 186px)",
+            maxHeight: "58dvh",
           }}
         >
-          <div className="relative size-full overflow-hidden rounded-[14px] bg-[#2D2117] sm:rounded-[18px]">
-            {/* CLEAR soft-shaded base artwork (dramatically clearer than before!) */}
+          <div className="relative size-full overflow-hidden rounded-[13px] bg-[#2D2117] sm:rounded-[16px]">
+            {/* Clear soft-shaded base artwork so every detail stays unmistakable */}
             <img
               src={stage.image}
               alt={stage.titleEn}
               draggable={false}
               referrerPolicy="no-referrer"
-              className="pointer-events-none absolute inset-0 size-full object-cover opacity-86 brightness-[0.80] saturate-[0.65] blur-[0.8px]"
+              className={`pointer-events-none absolute inset-0 size-full object-cover transition-all duration-700 ${
+                isComplete
+                  ? "opacity-100 brightness-100 saturate-100"
+                  : "opacity-90 brightness-[0.84] saturate-[0.76] blur-[0.5px]"
+              }`}
             />
 
             <svg
@@ -828,7 +542,10 @@ function VisualJigsawPlayer({
             >
               <defs>
                 {pieces.map((p) => (
-                  <clipPath key={`cp-${stage.id}-${p.index}`} id={`cp-${stage.id}-${p.index}`}>
+                  <clipPath
+                    key={`cp-${stage.id}-${p.index}`}
+                    id={`cp-${stage.id}-${p.index}`}
+                  >
                     <path d={p.path} />
                   </clipPath>
                 ))}
@@ -889,7 +606,7 @@ function VisualJigsawPlayer({
                           ? "rgba(229,185,101,0.36)"
                           : isTarget
                             ? "rgba(255,250,240,0.18)"
-                            : "rgba(32,22,14,0.22)"
+                            : "rgba(32,22,14,0.20)"
                       }
                       stroke={
                         isHint
@@ -898,7 +615,7 @@ function VisualJigsawPlayer({
                             ? "rgba(255,248,225,0.95)"
                             : "rgba(255,250,240,0.48)"
                       }
-                      strokeWidth={isHint ? 3.5 : isTarget ? 2.4 : 1.1}
+                      strokeWidth={isHint ? 3.4 : isTarget ? 2.4 : 1.05}
                       className={isHint ? "animate-pulse" : ""}
                     />
                   );
@@ -906,39 +623,225 @@ function VisualJigsawPlayer({
             </svg>
           </div>
         </div>
-      </div>
 
-      {/* Slim Bottom Floating Dock showing 3 REAL cropped HD jigsaw piece tiles */}
-      {!isComplete && dockPieces.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.95rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-3">
-          <div className="pointer-events-auto flex items-center gap-3 rounded-[24px] border border-[#8C725D]/22 bg-[#FFFDF8]/90 px-3.5 py-2.5 shadow-[0_14px_34px_-16px_rgba(48,30,14,0.36)] backdrop-blur-xl">
-            {dockPieces.map((piece) => (
-              <div
-                key={`dk-${piece.index}`}
-                onPointerDown={(e) => startPieceDrag(e, piece)}
-                role="button"
-                tabIndex={0}
-                aria-label={`Drag piece ${piece.index + 1}`}
-                className="relative size-[68px] shrink-0 cursor-grab touch-none overflow-hidden rounded-[12px] border-2 border-[#C8B79E] bg-[#2D2117] shadow-sm transition-transform duration-150 active:cursor-grabbing active:scale-95 sm:size-[74px]"
-              >
-                <img
-                  src={stage.image}
-                  alt=""
-                  draggable={false}
-                  referrerPolicy="no-referrer"
-                  className="pointer-events-none absolute max-w-none select-none"
-                  style={{
-                    width: `${stage.cols * 100}%`,
-                    height: `${stage.rows * 100}%`,
-                    left: `${-piece.col * 100}%`,
-                    top: `${-piece.row * 100}%`,
-                  }}
-                />
-              </div>
-            ))}
+        {/* Slim 3-Tile Cropped HD Dock */}
+        {!isComplete && dockPieces.length > 0 && (
+          <div className="mt-4 flex justify-center">
+            <div className="flex items-center gap-3 rounded-[24px] border border-[#C8B79E]/75 bg-[#FFFDF8] px-3.5 py-2.5 shadow-[0_12px_28px_-16px_rgba(48,30,14,0.30)]">
+              {dockPieces.map((piece) => (
+                <div
+                  key={`dk-${piece.index}`}
+                  onPointerDown={(e) => startPieceDrag(e, piece)}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`اسحب القطعة ${piece.index + 1}`}
+                  className="relative size-[66px] shrink-0 cursor-grab touch-none overflow-hidden rounded-[12px] border-2 border-[#C8B79E] bg-[#2D2117] shadow-sm transition-transform duration-150 active:cursor-grabbing active:scale-95 sm:size-[74px]"
+                >
+                  <img
+                    src={stage.image}
+                    alt=""
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute max-w-none select-none"
+                    style={{
+                      width: `${stage.cols * 100}%`,
+                      height: `${stage.rows * 100}%`,
+                      left: `${-piece.col * 100}%`,
+                      top: `${-piece.row * 100}%`,
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Active Revealed Word Learning Card directly below the dock */}
+        <section className="mt-5 w-full">
+          {latestRevealed ? (
+            <div
+              key={latestRevealed.pieceIndex}
+              className="rounded-[22px] border border-[#C8B79E]/80 bg-[#FFFDF8] p-4 shadow-[0_12px_28px_-20px_rgba(48,30,14,0.28)] animate-in fade-in slide-in-from-bottom-2 duration-250"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-[#8C725D]">
+                    <span className="inline-flex items-center gap-1">
+                      <span
+                        className={`size-1.5 rounded-full ${
+                          latestRevealed.isVerifiedObject
+                            ? "bg-[#7E9176]"
+                            : "bg-[#C5A26E]"
+                        }`}
+                      />
+                      {latestRevealed.isVerifiedObject
+                        ? "معلم موثّق في اللوحة"
+                        : "مفردة فنية"}
+                    </span>
+                    {latestRevealed.pigment && (
+                      <span className="inline-flex items-center gap-1.5 text-[#7A624E]">
+                        <span
+                          className="size-2.5 rounded-full border border-black/15"
+                          style={{ backgroundColor: latestRevealed.pigment.hex }}
+                        />
+                        <span>{latestRevealed.pigment.nameAr}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-baseline gap-2" dir="ltr">
+                    <h2 className="font-display text-[22px] font-black leading-tight text-[#3A2618]">
+                      {latestRevealed.word}
+                    </h2>
+                    {latestRevealed.ipa && (
+                      <span className="font-serif text-[13.5px] italic text-[#8C725D]">
+                        {latestRevealed.ipa}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="mt-1 text-[14.5px] font-bold text-[#5E4634]">
+                    {latestRevealed.arabic}
+                  </p>
+                </div>
+
+                {/* Audio + Save to Review controls */}
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSpeak(latestRevealed.word)}
+                    aria-label="استماع للنطق"
+                    className={`grid size-10 place-items-center rounded-full border transition active:scale-95 ${
+                      speakingWord === latestRevealed.word
+                        ? "border-[#7E9176] bg-[#7E9176] text-white"
+                        : "border-[#C8B79E] bg-[#F5EFE4] text-[#3A2618]"
+                    }`}
+                  >
+                    <Volume2 className="size-4.5" strokeWidth={2.1} />
+                  </button>
+                  {(() => {
+                    const saved = savedKeys.has(getReviewKeyForWord(latestRevealed.word));
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleSaveToReview(latestRevealed)}
+                        className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-bold transition active:scale-95 ${
+                          saved
+                            ? "border-[#7E9176] bg-[#7E9176] text-white"
+                            : "border-[#3A2618] bg-[#3A2618] text-[#FAF5EB]"
+                        }`}
+                      >
+                        {saved ? (
+                          <>
+                            <BookmarkCheck className="size-3.5" strokeWidth={2.2} />
+                            <span>تم الحفظ</span>
+                          </>
+                        ) : (
+                          <>
+                            <Bookmark className="size-3.5" strokeWidth={2.2} />
+                            <span>حفظ</span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })()}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
+              ضع أول قطعة ليظهر اسمها ومعناها ونطقها هنا
+            </div>
+          )}
+        </section>
+
+        {/* Scrollable Discovered Words List */}
+        {revealedList.length > 0 && (
+          <section className="mt-5 w-full pb-8">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <h3 className="text-[12.5px] font-extrabold text-[#5E4634]">
+                الكلمات المكتشفة
+              </h3>
+              <span className="text-[11px] font-bold text-[#8C725D] tabular-nums">
+                {revealedList.length} / {total}
+              </span>
+            </div>
+
+            <div className="divide-y divide-[#E4D8C4] overflow-hidden rounded-[20px] border border-[#D7C9B3] bg-[#FFFDF8]">
+              {revealedList.map((item) => {
+                const isSaved = savedKeys.has(getReviewKeyForWord(item.word));
+                const isSpeaking = speakingWord === item.word;
+                return (
+                  <div
+                    key={item.pieceIndex}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSpeak(item.word)}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
+                    >
+                      <span
+                        className="size-3 shrink-0 rounded-full border border-black/15"
+                        style={{
+                          backgroundColor: item.pigment?.hex ?? (item.isVerifiedObject ? "#7E9176" : "#C5A26E"),
+                        }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-1.5" dir="ltr">
+                          <span className="truncate text-[13.5px] font-extrabold text-[#3A2618]">
+                            {item.word}
+                          </span>
+                          {item.ipa && (
+                            <span className="hidden truncate font-serif text-[11px] italic text-[#8C725D] sm:inline">
+                              {item.ipa}
+                            </span>
+                          )}
+                        </div>
+                        <p className="truncate text-[11.5px] font-semibold text-[#6F5744]">
+                          {item.arabic}
+                          {item.pigment ? ` · ${item.pigment.nameAr}` : ""}
+                        </p>
+                      </div>
+                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSpeak(item.word)}
+                        aria-label="نطق الكلمة"
+                        className={`grid size-8 place-items-center rounded-full transition active:scale-95 ${
+                          isSpeaking
+                            ? "bg-[#7E9176] text-white"
+                            : "bg-[#F3EBDD] text-[#6B523E]"
+                        }`}
+                      >
+                        <Volume2 className="size-3.5" strokeWidth={2.1} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveToReview(item)}
+                        aria-label="حفظ للمراجعة"
+                        className={`grid size-8 place-items-center rounded-full transition active:scale-95 ${
+                          isSaved
+                            ? "bg-[#7E9176] text-white"
+                            : "bg-[#F3EBDD] text-[#3A2618]"
+                        }`}
+                      >
+                        {isSaved ? (
+                          <BookmarkCheck className="size-3.5" strokeWidth={2.2} />
+                        ) : (
+                          <Bookmark className="size-3.5" strokeWidth={2.1} />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </div>
 
       {isComplete && showComplete && (
         <CompletionPlaque
@@ -1034,13 +937,15 @@ function CompletionPlaque({
             className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#3A2618] text-[12px] font-bold text-[#FAF5EB] transition active:scale-95"
           >
             <span>{hasNext ? "التالية" : "الأولى"}</span>
-            <ArrowRight className="size-3.5 rotate-180" strokeWidth={2.2} />
+            <ArrowLeft className="size-3.5" strokeWidth={2.2} />
           </button>
         </div>
       </div>
     </div>
   );
 }
+
+const GALLERY_BATCH_SIZE = 48;
 
 export function RoomBuilderPage() {
   const navigate = useNavigate();
@@ -1053,16 +958,55 @@ export function RoomBuilderPage() {
   );
   const [activeStageNumber, setActiveStageNumber] = useState<number | null>(null);
   const [filter, setFilter] = useState<GalleryFilter>("all");
+  const [search, setSearch] = useState("");
+  const [visibleCount, setVisibleCount] = useState(GALLERY_BATCH_SIZE);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const totals = useMemo(() => getPuzzleTotals(progress), [progress]);
 
   const filteredStages = useMemo(() => {
-    if (filter === "verified") return PUZZLE_STAGES.filter((s) => s.mode === "hotspot");
-    if (filter === "30") return PUZZLE_STAGES.filter((s) => s.count === 30);
-    if (filter === "60") return PUZZLE_STAGES.filter((s) => s.count === 60);
-    if (filter === "100") return PUZZLE_STAGES.filter((s) => s.count === 100);
-    return PUZZLE_STAGES;
-  }, [filter]);
+    const q = search.trim().toLowerCase();
+    return PUZZLE_STAGES.filter((s) => {
+      if (filter === "verified" && !s.hasVerifiedObjects) return false;
+      if (filter === "completed" && !progress.completed[s.id]) return false;
+      if (!q) return true;
+      return (
+        s.titleEn.toLowerCase().includes(q) ||
+        s.titleAr.toLowerCase().includes(q) ||
+        s.artistEn.toLowerCase().includes(q) ||
+        s.artistAr.toLowerCase().includes(q) ||
+        String(s.stageNumber).includes(q)
+      );
+    });
+  }, [filter, progress.completed, search]);
+
+  useEffect(() => {
+    setVisibleCount(GALLERY_BATCH_SIZE);
+  }, [filter, search]);
+
+  useEffect(() => {
+    if (activeStageNumber !== null) return;
+    const node = sentinelRef.current;
+    if (!node) return;
+    if (visibleCount >= filteredStages.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((prev) =>
+            Math.min(filteredStages.length, prev + GALLERY_BATCH_SIZE)
+          );
+        }
+      },
+      { rootMargin: "320px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [activeStageNumber, filteredStages.length, visibleCount]);
+
+  const visibleStages = useMemo(
+    () => filteredStages.slice(0, visibleCount),
+    [filteredStages, visibleCount]
+  );
 
   const activeStage = useMemo(() => {
     if (activeStageNumber === null) return null;
@@ -1074,22 +1018,20 @@ export function RoomBuilderPage() {
   }
 
   if (activeStage) {
-    const common = {
-      stage: activeStage,
-      onBackToGallery: () => setActiveStageNumber(null),
-      onSelectNextStage: () => {
-        const nextNum =
-          activeStage.stageNumber < PUZZLE_STAGES.length
-            ? activeStage.stageNumber + 1
-            : 1;
-        setActiveStageNumber(nextNum);
-      },
-      onProgressUpdated: setProgress,
-    };
-    return activeStage.mode === "hotspot" ? (
-      <VerifiedHotspotPlayer key={activeStage.id} {...common} />
-    ) : (
-      <VisualJigsawPlayer key={activeStage.id} {...common} />
+    return (
+      <UnifiedJigsawPlayer
+        key={activeStage.id}
+        stage={activeStage}
+        onBackToGallery={() => setActiveStageNumber(null)}
+        onSelectNextStage={() => {
+          const nextNum =
+            activeStage.stageNumber < PUZZLE_STAGES.length
+              ? activeStage.stageNumber + 1
+              : 1;
+          setActiveStageNumber(nextNum);
+        }}
+        onProgressUpdated={setProgress}
+      />
     );
   }
 
@@ -1114,7 +1056,7 @@ export function RoomBuilderPage() {
                 متحف البازل
               </h1>
               <p className="text-[11px] font-semibold text-[#8C725D]">
-                150 لوحة عالمية حقيقية
+                {totals.totalStages} لوحة عالمية · 100 كلمة لكل لوحة
               </p>
             </div>
           </div>
@@ -1132,94 +1074,138 @@ export function RoomBuilderPage() {
       </header>
 
       <div className="mx-auto max-w-5xl px-4 pt-4">
-        {/* Clean Minimal Filter Pills */}
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: "all", label: "الكل · 150" },
-              { id: "verified", label: "1–10 · مفردات حقيقية (15)" },
-              { id: "30", label: "11–30 · بازل 30" },
-              { id: "60", label: "31–100 · بازل 60" },
-              { id: "100", label: "101–150 · بازل 100" },
-            ] as const
-          ).map((tab) => {
-            const active = filter === tab.id;
-            return (
+        {/* Compact search + calm filter row */}
+        <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#8C725D]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ابحث باسم اللوحة أو الفنان..."
+              className="h-10 w-full rounded-full border border-[#C8B79E]/80 bg-[#FFFDF8] pe-9 ps-9 text-[12.5px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
+            />
+            {search && (
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setFilter(tab.id)}
-                className={`rounded-full px-3 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
-                  active
-                    ? "bg-[#3A2618] text-[#FAF5EB]"
-                    : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
-                }`}
+                onClick={() => setSearch("")}
+                aria-label="مسح البحث"
+                className="absolute left-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-[#8C725D] hover:bg-[#EFE5D5]"
               >
-                {tab.label}
+                <X className="size-3.5" />
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "all", label: `الكل · ${PUZZLE_STAGES.length}` },
+                { id: "verified", label: "الموثّقة · 1–10" },
+                { id: "completed", label: `المكتملة · ${totals.completedStages}` },
+              ] as const
+            ).map((tab) => {
+              const active = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
+                    active
+                      ? "bg-[#3A2618] text-[#FAF5EB]"
+                      : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Fast virtualized 150-painting museum gallery */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {filteredStages.map((stage) => {
-            const rec = progress.completed[stage.id];
-            return (
-              <button
-                key={stage.id}
-                type="button"
-                onClick={() => setActiveStageNumber(stage.stageNumber)}
-                className="group flex flex-col overflow-hidden rounded-[18px] border border-[#D4C5AE] bg-[#FFFDF8] p-1.5 text-start transition-transform duration-150 active:scale-[0.98] [content-visibility:auto] [contain-intrinsic-size:190px]"
-              >
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[13px] bg-[#E8DEC9]">
-                  <img
-                    src={stage.image}
-                    alt={stage.titleAr}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
-                  <span
-                    dir="ltr"
-                    className="absolute right-1.5 top-1.5 rounded-full bg-[#3A2618]/85 px-2 py-0.5 text-[9.5px] font-extrabold text-[#FAF5EB] tabular-nums"
-                  >
-                    {String(stage.stageNumber).padStart(3, "0")}
-                  </span>
-                  <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#FFFDF8]/92 px-2 py-0.5 text-[9.5px] font-bold text-[#3A2618]">
-                    {stage.mode === "hotspot" ? "15 مفردة دقيقة" : `${stage.count} قطعة`}
-                  </span>
-                </div>
-
-                <div className="px-1 pb-1 pt-2">
-                  <div className="flex items-start justify-between gap-1">
-                    <h2 className="truncate font-display text-[12px] font-extrabold text-[#3A2618]">
-                      {stage.titleAr}
-                    </h2>
-                    {rec && (
-                      <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
-                        {[1, 2, 3].map((s) => (
-                          <Star
-                            key={s}
-                            className={`size-2.5 ${
-                              s <= rec.stars
-                                ? "fill-[#D4A455] text-[#B88435]"
-                                : "fill-[#E8DEC9] text-[#CBBAA3]"
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    )}
+        {/* Fast infinite-batched 500-painting museum gallery */}
+        {visibleStages.length === 0 ? (
+          <div className="mt-10 rounded-[22px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/70 p-8 text-center text-[13px] font-semibold text-[#8C725D]">
+            لا توجد لوحات مطابقة لبحثك
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {visibleStages.map((stage) => {
+              const rec = progress.completed[stage.id];
+              return (
+                <button
+                  key={stage.id}
+                  type="button"
+                  onClick={() => setActiveStageNumber(stage.stageNumber)}
+                  className="group flex flex-col overflow-hidden rounded-[18px] border border-[#D4C5AE] bg-[#FFFDF8] p-1.5 text-start transition-transform duration-150 active:scale-[0.98] [content-visibility:auto] [contain-intrinsic-size:190px]"
+                >
+                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[13px] bg-[#E8DEC9]">
+                    <img
+                      src={stage.image}
+                      alt={stage.titleAr}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                    <span
+                      dir="ltr"
+                      className="absolute right-1.5 top-1.5 rounded-full bg-[#3A2618]/85 px-2 py-0.5 text-[9.5px] font-extrabold text-[#FAF5EB] tabular-nums"
+                    >
+                      {String(stage.stageNumber).padStart(3, "0")}
+                    </span>
+                    <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#FFFDF8]/92 px-2 py-0.5 text-[9.5px] font-bold text-[#3A2618]">
+                      {stage.hasVerifiedObjects ? "100 · معالم موثّقة" : "100 قطعة"}
+                    </span>
                   </div>
-                  <p className="mt-0.5 truncate text-[10px] font-medium text-[#8C725D]" dir="ltr">
-                    {stage.artistEn}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+
+                  <div className="px-1.5 pt-2 pb-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <h2 className="truncate text-[12px] font-extrabold text-[#3A2618]">
+                        {stage.titleAr}
+                      </h2>
+                      {rec && (
+                        <span className="flex shrink-0 items-center gap-0.5">
+                          {[1, 2, 3].map((n) => (
+                            <Star
+                              key={n}
+                              className={`size-2.5 ${
+                                n <= rec.stars
+                                  ? "fill-[#D4A455] text-[#B88435]"
+                                  : "fill-[#EAE0CF] text-[#CBBAA3]"
+                              }`}
+                            />
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#8C725D]">
+                      {stage.artistAr}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Automatic infinite-scroll sentinel for smooth 500-painting browsing */}
+        {visibleCount < filteredStages.length && (
+          <div ref={sentinelRef} className="mt-8 flex justify-center">
+            <button
+              type="button"
+              onClick={() =>
+                setVisibleCount((prev) =>
+                  Math.min(filteredStages.length, prev + GALLERY_BATCH_SIZE)
+                )
+              }
+              className="rounded-full border border-[#C8B79E] bg-[#FFFDF8] px-5 py-2 text-[12px] font-bold text-[#5E4634] transition active:scale-95"
+            >
+              عرض المزيد ({filteredStages.length - visibleCount})
+            </button>
+          </div>
+        )}
       </div>
     </main>
   );

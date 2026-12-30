@@ -1,4 +1,4 @@
-import { EXTRA_MUSEUM_STAGES } from "./museumCatalogExtra";
+import { EXTRA_MUSEUM_TUPLES } from "./museumCatalogExtra";
 
 export interface VerifiedHotspot {
   id: string;
@@ -13,7 +13,8 @@ export interface VerifiedHotspot {
 export interface MuseumStageDef {
   stageNumber: number;
   id: string;
-  mode: "hotspot" | "jigsaw";
+  /** True when the painting includes hand-verified real object coordinates */
+  hasVerifiedObjects: boolean;
   titleEn: string;
   titleAr: string;
   artistEn: string;
@@ -24,7 +25,7 @@ export interface MuseumStageDef {
   height: number;
   cols: number;
   rows: number;
-  count: 15 | 30 | 60 | 100;
+  count: number;
   hotspots?: VerifiedHotspot[];
 }
 
@@ -62,7 +63,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 1,
     id: "starry-night",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "The Starry Night",
     titleAr: "ليلة النجوم",
     artistEn: "Vincent van Gogh",
@@ -95,7 +96,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 2,
     id: "great-wave",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "The Great Wave",
     titleAr: "الموجة الكبرى",
     artistEn: "Katsushika Hokusai",
@@ -128,7 +129,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 3,
     id: "pearl-earring",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "Girl with a Pearl Earring",
     titleAr: "الفتاة ذات القرط اللؤلؤي",
     artistEn: "Johannes Vermeer",
@@ -161,7 +162,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 4,
     id: "sunflowers",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "Sunflowers",
     titleAr: "دوار الشمس",
     artistEn: "Vincent van Gogh",
@@ -194,7 +195,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 5,
     id: "the-scream",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "The Scream",
     titleAr: "الصرخة",
     artistEn: "Edvard Munch",
@@ -227,7 +228,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 6,
     id: "cafe-terrace",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "Café Terrace at Night",
     titleAr: "شرفة المقهى ليلاً",
     artistEn: "Vincent van Gogh",
@@ -260,7 +261,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 7,
     id: "the-kiss",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "The Kiss",
     titleAr: "القبلة",
     artistEn: "Gustav Klimt",
@@ -293,7 +294,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 8,
     id: "water-lilies",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "Water Lilies & Bridge",
     titleAr: "جسر زنابق الماء",
     artistEn: "Claude Monet",
@@ -326,7 +327,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 9,
     id: "bedroom-arles",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "Bedroom in Arles",
     titleAr: "غرفة النوم في آرل",
     artistEn: "Vincent van Gogh",
@@ -359,7 +360,7 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
   {
     stageNumber: 10,
     id: "mona-lisa",
-    mode: "hotspot",
+    hasVerifiedObjects: true,
     titleEn: "Mona Lisa",
     titleAr: "الموناليزا",
     artistEn: "Leonardo da Vinci",
@@ -396,46 +397,64 @@ const VERIFIED_HOTSPOT_STAGES: MuseumStageDef[] = [
  * (zero fabricated object labels).
  */
 const LOCAL_JIGSAW_STAGES: MuseumStageDef[] = [
-  { stageNumber: 11, id: "grande-jatte", mode: "jigsaw", titleEn: "La Grande Jatte", titleAr: "أحد في لا غراند جات", artistEn: "Georges Seurat", artistAr: "جورج سورا", year: "1886", image: "/assets/masterworks/11-grande-jatte.webp", width: 720, height: 479, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 12, id: "night-watch", mode: "jigsaw", titleEn: "The Night Watch", titleAr: "دورية الليل", artistEn: "Rembrandt", artistAr: "رامبرانت", year: "1642", image: "/assets/masterworks/12-night-watch.webp", width: 720, height: 603, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 13, id: "school-of-athens", mode: "jigsaw", titleEn: "The School of Athens", titleAr: "مدرسة أثينا", artistEn: "Raphael", artistAr: "رافائيل", year: "1511", image: "/assets/masterworks/13-school-of-athens.webp", width: 720, height: 559, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 14, id: "birth-of-venus", mode: "jigsaw", titleEn: "The Birth of Venus", titleAr: "ولادة فينوس", artistEn: "Sandro Botticelli", artistAr: "بوتيتشيلي", year: "1485", image: "/assets/masterworks/14-birth-of-venus.webp", width: 720, height: 452, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 15, id: "impression-sunrise", mode: "jigsaw", titleEn: "Impression, Sunrise", titleAr: "انطباع، شروق الشمس", artistEn: "Claude Monet", artistAr: "كلود مونيه", year: "1872", image: "/assets/masterworks/15-impression-sunrise.webp", width: 720, height: 559, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 16, id: "sea-of-fog", mode: "jigsaw", titleEn: "Wanderer above the Sea of Fog", titleAr: "الهائم فوق بحر الضباب", artistEn: "Caspar David Friedrich", artistAr: "فريدريش", year: "1818", image: "/assets/masterworks/16-sea-of-fog.webp", width: 562, height: 720, cols: 5, rows: 6, count: 30 },
-  { stageNumber: 17, id: "arnolfini", mode: "jigsaw", titleEn: "The Arnolfini Portrait", titleAr: "بورتريه أرنولفيني", artistEn: "Jan van Eyck", artistAr: "يان فان آيك", year: "1434", image: "/assets/masterworks/17-arnolfini.webp", width: 526, height: 720, cols: 5, rows: 6, count: 30 },
-  { stageNumber: 18, id: "the-swing", mode: "jigsaw", titleEn: "The Swing", titleAr: "الأرجوحة", artistEn: "Jean-Honoré Fragonard", artistAr: "فراغونار", year: "1767", image: "/assets/masterworks/18-the-swing.webp", width: 574, height: 720, cols: 5, rows: 6, count: 30 },
-  { stageNumber: 19, id: "milkmaid", mode: "jigsaw", titleEn: "The Milkmaid", titleAr: "خادمة الحليب", artistEn: "Johannes Vermeer", artistAr: "يوهانس فيرمير", year: "1658", image: "/assets/masterworks/19-milkmaid.webp", width: 642, height: 720, cols: 5, rows: 6, count: 30 },
-  { stageNumber: 20, id: "american-gothic", mode: "jigsaw", titleEn: "American Gothic", titleAr: "القوطية الأمريكية", artistEn: "Grant Wood", artistAr: "غرانت وود", year: "1930", image: "/assets/masterworks/20-american-gothic.webp", width: 597, height: 720, cols: 5, rows: 6, count: 30 },
-  { stageNumber: 21, id: "las-meninas", mode: "jigsaw", titleEn: "Las Meninas", titleAr: "الوصيفات", artistEn: "Diego Velázquez", artistAr: "فيلاثكيث", year: "1656", image: "/assets/masterworks/21-las-meninas.webp", width: 626, height: 720, cols: 5, rows: 6, count: 30 },
-  { stageNumber: 22, id: "tower-of-babel", mode: "jigsaw", titleEn: "The Tower of Babel", titleAr: "برج بابل", artistEn: "Pieter Bruegel", artistAr: "بيتر بروغل", year: "1563", image: "/assets/masterworks/22-tower-of-babel.webp", width: 720, height: 527, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 23, id: "liberty", mode: "jigsaw", titleEn: "Liberty Leading the People", titleAr: "الحرية تقود الشعب", artistEn: "Eugène Delacroix", artistAr: "ديلاكروا", year: "1830", image: "/assets/masterworks/23-liberty.webp", width: 720, height: 610, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 24, id: "temeraire", mode: "jigsaw", titleEn: "The Fighting Temeraire", titleAr: "تيميرير المقاتلة", artistEn: "J. M. W. Turner", artistAr: "تيرنر", year: "1839", image: "/assets/masterworks/24-temeraire.webp", width: 720, height: 535, cols: 6, rows: 5, count: 30 },
-  { stageNumber: 25, id: "harvesters", mode: "jigsaw", titleEn: "The Harvesters", titleAr: "الحصادون", artistEn: "Pieter Bruegel", artistAr: "بيتر بروغل", year: "1565", image: "/assets/masterworks/25-harvesters.webp", width: 600, height: 442, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 11, id: "grande-jatte", hasVerifiedObjects: false, titleEn: "La Grande Jatte", titleAr: "أحد في لا غراند جات", artistEn: "Georges Seurat", artistAr: "جورج سورا", year: "1886", image: "/assets/masterworks/11-grande-jatte.webp", width: 720, height: 479, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 12, id: "night-watch", hasVerifiedObjects: false, titleEn: "The Night Watch", titleAr: "دورية الليل", artistEn: "Rembrandt", artistAr: "رامبرانت", year: "1642", image: "/assets/masterworks/12-night-watch.webp", width: 720, height: 603, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 13, id: "school-of-athens", hasVerifiedObjects: false, titleEn: "The School of Athens", titleAr: "مدرسة أثينا", artistEn: "Raphael", artistAr: "رافائيل", year: "1511", image: "/assets/masterworks/13-school-of-athens.webp", width: 720, height: 559, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 14, id: "birth-of-venus", hasVerifiedObjects: false, titleEn: "The Birth of Venus", titleAr: "ولادة فينوس", artistEn: "Sandro Botticelli", artistAr: "بوتيتشيلي", year: "1485", image: "/assets/masterworks/14-birth-of-venus.webp", width: 720, height: 452, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 15, id: "impression-sunrise", hasVerifiedObjects: false, titleEn: "Impression, Sunrise", titleAr: "انطباع، شروق الشمس", artistEn: "Claude Monet", artistAr: "كلود مونيه", year: "1872", image: "/assets/masterworks/15-impression-sunrise.webp", width: 720, height: 559, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 16, id: "sea-of-fog", hasVerifiedObjects: false, titleEn: "Wanderer above the Sea of Fog", titleAr: "الهائم فوق بحر الضباب", artistEn: "Caspar David Friedrich", artistAr: "فريدريش", year: "1818", image: "/assets/masterworks/16-sea-of-fog.webp", width: 562, height: 720, cols: 5, rows: 6, count: 30 },
+  { stageNumber: 17, id: "arnolfini", hasVerifiedObjects: false, titleEn: "The Arnolfini Portrait", titleAr: "بورتريه أرنولفيني", artistEn: "Jan van Eyck", artistAr: "يان فان آيك", year: "1434", image: "/assets/masterworks/17-arnolfini.webp", width: 526, height: 720, cols: 5, rows: 6, count: 30 },
+  { stageNumber: 18, id: "the-swing", hasVerifiedObjects: false, titleEn: "The Swing", titleAr: "الأرجوحة", artistEn: "Jean-Honoré Fragonard", artistAr: "فراغونار", year: "1767", image: "/assets/masterworks/18-the-swing.webp", width: 574, height: 720, cols: 5, rows: 6, count: 30 },
+  { stageNumber: 19, id: "milkmaid", hasVerifiedObjects: false, titleEn: "The Milkmaid", titleAr: "خادمة الحليب", artistEn: "Johannes Vermeer", artistAr: "يوهانس فيرمير", year: "1658", image: "/assets/masterworks/19-milkmaid.webp", width: 642, height: 720, cols: 5, rows: 6, count: 30 },
+  { stageNumber: 20, id: "american-gothic", hasVerifiedObjects: false, titleEn: "American Gothic", titleAr: "القوطية الأمريكية", artistEn: "Grant Wood", artistAr: "غرانت وود", year: "1930", image: "/assets/masterworks/20-american-gothic.webp", width: 597, height: 720, cols: 5, rows: 6, count: 30 },
+  { stageNumber: 21, id: "las-meninas", hasVerifiedObjects: false, titleEn: "Las Meninas", titleAr: "الوصيفات", artistEn: "Diego Velázquez", artistAr: "فيلاثكيث", year: "1656", image: "/assets/masterworks/21-las-meninas.webp", width: 626, height: 720, cols: 5, rows: 6, count: 30 },
+  { stageNumber: 22, id: "tower-of-babel", hasVerifiedObjects: false, titleEn: "The Tower of Babel", titleAr: "برج بابل", artistEn: "Pieter Bruegel", artistAr: "بيتر بروغل", year: "1563", image: "/assets/masterworks/22-tower-of-babel.webp", width: 720, height: 527, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 23, id: "liberty", hasVerifiedObjects: false, titleEn: "Liberty Leading the People", titleAr: "الحرية تقود الشعب", artistEn: "Eugène Delacroix", artistAr: "ديلاكروا", year: "1830", image: "/assets/masterworks/23-liberty.webp", width: 720, height: 610, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 24, id: "temeraire", hasVerifiedObjects: false, titleEn: "The Fighting Temeraire", titleAr: "تيميرير المقاتلة", artistEn: "J. M. W. Turner", artistAr: "تيرنر", year: "1839", image: "/assets/masterworks/24-temeraire.webp", width: 720, height: 535, cols: 6, rows: 5, count: 30 },
+  { stageNumber: 25, id: "harvesters", hasVerifiedObjects: false, titleEn: "The Harvesters", titleAr: "الحصادون", artistEn: "Pieter Bruegel", artistAr: "بيتر بروغل", year: "1565", image: "/assets/masterworks/25-harvesters.webp", width: 600, height: 442, cols: 6, rows: 5, count: 30 },
 ];
 
-/** Stages 26–150: 125 real museum masterworks (30 / 60 / 100 interlocking pieces) */
-const EXTRA_JIGSAW_STAGES: MuseumStageDef[] = EXTRA_MUSEUM_STAGES.map((m) => ({
-  stageNumber: m.stageNumber,
-  id: m.id,
-  mode: "jigsaw",
-  titleEn: m.titleEn,
-  titleAr: m.titleEn,
-  artistEn: m.artistEn,
-  artistAr: m.artistEn,
-  year: "",
-  image: m.image,
-  width: m.width,
-  height: m.height,
-  cols: m.cols,
-  rows: m.rows,
-  count: m.pieceCount,
-}));
+function prettifyTitle(raw: string): string {
+  return raw
+    .replace(/\s*[-–]\s*(?:DM|NG|SK|RM|W|F|JH|MS)[-\s]?\d+[-\w]*\s*/gi, " ")
+    .replace(/\s*[-–]\s*(?:Dordrechts|Rijksmuseum|Hermitage|Louvre|National|Metropolitan|Kunsthaus|Musée)\s*(?:Museum|Gallery)?\s*$/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Stages 26–500: 475 real public-domain museum masterworks (100 interlocking pieces each) */
+const EXTRA_JIGSAW_STAGES: MuseumStageDef[] = EXTRA_MUSEUM_TUPLES.map(
+  ([stageNumber, titleEn, artistEn, image, width, height]) => {
+    const clean = prettifyTitle(titleEn) || titleEn;
+    return {
+      stageNumber,
+      id: `museum-${String(stageNumber).padStart(3, "0")}`,
+      hasVerifiedObjects: false,
+      titleEn: clean,
+      titleAr: clean,
+      artistEn,
+      artistAr: artistEn,
+      year: "",
+      image,
+      width,
+      height,
+      cols: 10,
+      rows: 10,
+      count: 100,
+    };
+  }
+);
 
 export const PUZZLE_STAGES: MuseumStageDef[] = [
   ...VERIFIED_HOTSPOT_STAGES,
   ...LOCAL_JIGSAW_STAGES,
   ...EXTRA_JIGSAW_STAGES,
-];
+].map((stage) => ({
+  ...stage,
+  cols: 10,
+  rows: 10,
+  count: 100,
+}));
 
 // ================= LOCAL PROGRESS STORAGE =================
 
