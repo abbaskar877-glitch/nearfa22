@@ -125,7 +125,7 @@ export function ReadingListeningShowcase({
             </h3>
             <span
               dir="ltr"
-              className="rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 py-0.5 font-display text-[10px] font-bold tracking-wide text-[#4A3222]"
+              className="glass-pill rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2 py-0.5 font-display text-[10px] font-bold tracking-wide text-[#4A3222] dark:text-[#FFF6E5]"
             >
               {levelInfo.code}
             </span>

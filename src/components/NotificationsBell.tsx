@@ -33,6 +33,7 @@ import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
 import { cn } from "../lib/utils";
 import { AppleEmojiText } from "./AppleEmojiText";
 import { DeveloperChatSheet } from "./DeveloperChatSheet";
+import { SEEN_BROADCASTS_EVENT } from "../lib/unreadBadge";
 
 const SEEN_BROADCASTS_KEY = "nearfa-seen-broadcasts-v1";
 
@@ -52,6 +53,7 @@ function readSeenBroadcastIds(): Set<string> {
 function saveSeenBroadcastIds(ids: Set<string>): void {
   try {
     localStorage.setItem(SEEN_BROADCASTS_KEY, JSON.stringify(Array.from(ids).slice(-200)));
+    window.dispatchEvent(new Event(SEEN_BROADCASTS_EVENT));
   } catch {
     // ignore storage quota errors
   }
@@ -75,15 +77,29 @@ export function NotificationsBell({
   uiLang = "ar",
   uiLangName = "العربية",
   variant = "cream",
+  hideTrigger = false,
+  externalOpen = false,
+  onExternalClose,
 }: {
   uiLang?: string;
   uiLangName?: string;
   variant?: "cream" | "glass";
+  hideTrigger?: boolean;
+  externalOpen?: boolean;
+  onExternalClose?: () => void;
 }) {
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
 
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = hideTrigger ? externalOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (hideTrigger) {
+      if (!next) onExternalClose?.();
+    } else {
+      setInternalOpen(next);
+    }
+  };
   const [chatOpen, setChatOpen] = useState(false);
   const [broadcasts, setBroadcasts] = useState<PublicBroadcastItem[]>(() =>
     getCachedActiveBroadcasts(true),
@@ -220,39 +236,41 @@ export function NotificationsBell({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={handleOpen}
-        aria-label={
-          badgeCount > 0 ? `الإشعارات (${badgeCount} جديد)` : "الإشعارات"
-        }
-        className={cn(
-          "relative inline-flex shrink-0 items-center justify-center rounded-full border transition active:scale-95",
-          variant === "glass"
-            ? "size-9 border-white/45 bg-white/18 text-white backdrop-blur-md shadow-[0_6px_16px_-8px_rgba(0,0,0,0.3)] hover:bg-white/28"
-            : cn(
-                "size-8 shadow-xs",
-                badgeCount > 0
-                  ? "border-[#B43B3B]/45 bg-[#FDF2F2] text-[#B43B3B]"
-                  : "border-[#9E6E46]/35 bg-[#F7F1E3]/95 text-[#3B2518] hover:border-[#9E6E46]/65",
-              ),
-        )}
-      >
-        <Bell
-          className={cn("size-4", badgeCount > 0 && "bell-shake")}
-          strokeWidth={2.2}
-        />
-        {badgeCount > 0 && (
-          <span
-            className={cn(
-              "absolute -left-1 -top-1 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#E53935] px-1 font-display text-[10px] font-black leading-none text-white ring-2",
-              variant === "glass" ? "ring-white/60" : "ring-[#FAF6EE]",
-            )}
-          >
-            {badgeCount > 99 ? "99+" : badgeCount}
-          </span>
-        )}
-      </button>
+      {!hideTrigger && (
+        <button
+          type="button"
+          onClick={handleOpen}
+          aria-label={
+            badgeCount > 0 ? `الإشعارات (${badgeCount} جديد)` : "الإشعارات"
+          }
+          className={cn(
+            "glass-pill relative inline-flex shrink-0 items-center justify-center rounded-full border transition active:scale-95",
+            variant === "glass"
+              ? "size-9 border-white/45 bg-white/18 text-white backdrop-blur-md shadow-[0_6px_16px_-8px_rgba(0,0,0,0.3)] hover:bg-white/28"
+              : cn(
+                  "size-8 shadow-xs",
+                  badgeCount > 0
+                    ? "border-[#B43B3B]/45 bg-[#FDF2F2] text-[#B43B3B]"
+                    : "border-[#9E6E46]/35 bg-[#F7F1E3]/95 text-[#3B2518] hover:border-[#9E6E46]/65",
+                ),
+          )}
+        >
+          <Bell
+            className={cn("size-4", badgeCount > 0 && "bell-shake")}
+            strokeWidth={2.2}
+          />
+          {badgeCount > 0 && (
+            <span
+              className={cn(
+                "absolute -left-1 -top-1 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#E53935] px-1 font-display text-[10px] font-black leading-none text-white ring-2",
+                variant === "glass" ? "ring-white/60" : "ring-[#FAF6EE]",
+              )}
+            >
+              {badgeCount > 99 ? "99+" : badgeCount}
+            </span>
+          )}
+        </button>
+      )}
 
       {open && (
         <div

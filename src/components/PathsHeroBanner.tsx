@@ -44,7 +44,7 @@ export function PathsHeroBanner({
     <section
       aria-label={isReading ? "ترحيب القراءة والاستماع" : "ترحيب المسارات"}
       className={cn(
-        "relative overflow-hidden rounded-[22px] border border-[#C99B63]/45 bg-[linear-gradient(135deg,#FFFCF6_0%,#F6EEE0_100%)] px-3 pb-2.5 pt-2.5 text-[#3B2518] shadow-[0_12px_26px_-18px_rgba(59,37,24,0.28)] sm:px-4 sm:pb-3 sm:pt-3",
+        "glass-panel relative overflow-hidden rounded-[22px] border border-[#C99B63]/45 bg-[linear-gradient(135deg,#FFFCF6_0%,#F6EEE0_100%)] px-3 pb-2.5 pt-2.5 text-[#3B2518] shadow-[0_12px_26px_-18px_rgba(59,37,24,0.28)] dark:text-[#FFF6E5] sm:px-4 sm:pb-3 sm:pt-3",
         className,
       )}
     >
@@ -80,7 +80,7 @@ export function PathsHeroBanner({
               <Crown className="size-2" strokeWidth={2.6} />
             </span>
           </span>
-          <span className="max-w-[125px] truncate text-[12.5px] font-black text-[#3B2518] group-hover:underline sm:max-w-[165px]">
+          <span className="max-w-[125px] truncate text-[12.5px] font-black text-[#3B2518] group-hover:underline dark:text-[#FFF6E5] sm:max-w-[165px]">
             {headerName}
           </span>
         </Link>
@@ -92,9 +92,9 @@ export function PathsHeroBanner({
               onMouseEnter={() => prefetchRoute("/store")}
               onTouchStart={() => prefetchRoute("/store")}
               aria-label="المتجر"
-              className="inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#C98A2E] active:scale-95 whitespace-nowrap"
+              className="glass-pill inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#C98A2E] active:scale-95 whitespace-nowrap dark:text-[#FFF6E5]"
             >
-              <ShoppingBag className="size-3.5 text-[#8D5B34]" strokeWidth={2.2} />
+              <ShoppingBag className="size-3.5 text-[#8D5B34] dark:text-[#F5D78E]" strokeWidth={2.2} />
               <span>المتجر</span>
             </Link>
           ) : (
@@ -102,9 +102,9 @@ export function PathsHeroBanner({
               type="button"
               onClick={() => toast.info("قريباً · سيتم إطلاق المتجر قريباً")}
               aria-label="المتجر (قريباً)"
-              className="inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#FAF6EE] px-2.5 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#C98A2E] active:scale-95 whitespace-nowrap"
+              className="glass-pill inline-flex h-8 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#FAF6EE] px-2.5 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#C98A2E] active:scale-95 whitespace-nowrap dark:text-[#FFF6E5]"
             >
-              <ShoppingBag className="size-3.5 text-[#8D5B34]" strokeWidth={2.2} />
+              <ShoppingBag className="size-3.5 text-[#8D5B34] dark:text-[#F5D78E]" strokeWidth={2.2} />
               <span>المتجر</span>
             </button>
           )}
@@ -131,27 +131,27 @@ export function PathsHeroBanner({
           {/* Speech bubble pointer toward the robot on the left */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -left-1.5 top-1/2 size-3 -translate-y-1/2 rotate-45 border-b border-l border-[#DFCEB1] bg-white/90"
+            className="pointer-events-none absolute -left-1.5 top-1/2 size-3 -translate-y-1/2 rotate-45 border-b border-l border-[#DFCEB1] bg-white/90 dark:border-white/20 dark:bg-white/10"
           />
 
-          <div className="relative rounded-[18px] border border-[#DFCEB1] bg-white/90 px-3 py-2 shadow-[0_6px_16px_-12px_rgba(59,37,24,0.22)] sm:px-3.5 sm:py-2.5">
+          <div className="glass-soft-panel relative rounded-[18px] border border-[#DFCEB1] bg-white/90 px-3 py-2 shadow-[0_6px_16px_-12px_rgba(59,37,24,0.22)] sm:px-3.5 sm:py-2.5">
             {isReading ? (
               <>
-                <h1 className="flex items-center gap-1 font-display text-[13.5px] font-black leading-snug text-[#3B2518] sm:text-[15px]">
+                <h1 className="flex items-center gap-1 font-display text-[13.5px] font-black leading-snug text-[#3B2518] dark:text-[#FFF6E5] sm:text-[15px]">
                   <span className="truncate">قراءة واستماع · {firstName}</span>
-                  <Heart className="size-3.5 shrink-0 fill-[#D99B26]/25 text-[#B97B1E]" />
+                  <Heart className="size-3.5 shrink-0 fill-[#D99B26]/25 text-[#B97B1E] dark:text-[#F5D78E]" />
                 </h1>
-                <p className="mt-0.5 line-clamp-2 text-[10.5px] font-semibold leading-relaxed text-[#6E533E] sm:text-[11.5px]">
+                <p className="mt-0.5 line-clamp-2 text-[10.5px] font-semibold leading-relaxed text-[#6E533E] dark:text-[#E5D7C1] sm:text-[11.5px]">
                   استمتع بالقصص والمقاطع والبودكاست وطوّر فهمك كل يوم!
                 </p>
               </>
             ) : (
               <>
-                <h1 className="flex items-center gap-1 font-display text-[14px] font-black leading-snug text-[#3B2518] sm:text-[15.5px]">
+                <h1 className="flex items-center gap-1 font-display text-[14px] font-black leading-snug text-[#3B2518] dark:text-[#FFF6E5] sm:text-[15.5px]">
                   <span className="truncate">مرحباً {firstName}</span>
-                  <Heart className="size-3.5 shrink-0 fill-[#D99B26]/25 text-[#B97B1E]" />
+                  <Heart className="size-3.5 shrink-0 fill-[#D99B26]/25 text-[#B97B1E] dark:text-[#F5D78E]" />
                 </h1>
-                <p className="mt-0.5 line-clamp-2 text-[10.5px] font-semibold leading-relaxed text-[#6E533E] sm:text-[11.5px]">
+                <p className="mt-0.5 line-clamp-2 text-[10.5px] font-semibold leading-relaxed text-[#6E533E] dark:text-[#E5D7C1] sm:text-[11.5px]">
                   كل يوم خطوة جديدة نحو إتقان اللغة!
                 </p>
               </>

@@ -73,7 +73,6 @@ import { BroadcastNoticeBanner } from "../components/BroadcastNoticeBanner";
 import { ChannelAdsCarousel } from "../components/ChannelAdsCarousel";
 import { EventsHomeCard } from "../components/EventsHomeCard";
 import { TopLeaderboardHomeCard } from "../components/TopLeaderboardHomeCard";
-import { NotificationsBell } from "../components/NotificationsBell";
 import { NovaMoreFeaturesShowcase } from "../components/NovaMoreFeaturesShowcase";
 import { PodcastCapsulePlayer } from "../components/PodcastCapsulePlayer";
 import { StoryCapsulePlayer } from "../components/StoryCapsulePlayer";
@@ -133,6 +132,7 @@ import {
 } from "../lib/realStudyTracker";
 import { useReviewStore, useTodayStudiedStore } from "../lib/reviewStore";
 import { prefetchRoute } from "../lib/routePrefetch";
+import { useInboxUnreadCount } from "../lib/unreadBadge";
 import { useActiveSpecialty } from "../lib/activeSpecialty";
 import { computeConsecutiveStreak, readActivityDays } from "../lib/studyActivity";
 import { getUiLangInfo } from "../lib/uiLanguages";
@@ -202,6 +202,9 @@ export function HomePage() {
   const [niHidden, setNiHidden] = useState(() => readNiHidden());
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [appMenuOpen, setAppMenuOpen] = useState(false);
+  const homeUiLang = prefs.uiLang || "ar";
+  const homeUiLangName = homeUiLang.split("-")[0] === "ar" ? "العربية" : "English";
+  const { totalUnread: homeUnreadCount } = useInboxUnreadCount(user, homeUiLang, homeUiLangName);
   const [nirComingSoonOpen, setNirComingSoonOpen] = useState(false);
   const [factIdx, setFactIdx] = useState(0);
   const [reduceMotion, setReduceMotion] = useState(() =>
@@ -1507,8 +1510,8 @@ export function HomePage() {
             </span>
           </Link>
 
-          {/* Compact Language + Dev/User Switcher + Vouchers & Gems */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Compact 3D Menu Trigger with Live Unread Count Badge */}
+          <div className="flex shrink-0 items-center gap-2">
             {!niHidden && (
               <div className="pointer-events-none hidden items-center gap-1 sm:flex">
                 <div data-na-home="true" aria-hidden="true" className="h-[26px] w-[34px]" />
@@ -1516,60 +1519,30 @@ export function HomePage() {
               </div>
             )}
 
-            {isRealDev && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = togglePreview();
-                  toast.success(next ? "تم التحويل إلى نسخة المستخدم" : "تم الرجوع إلى نسخة المطوّر");
-                }}
-                aria-label={previewingAsUser ? "الرجوع لوضع المطوّر" : "معاينة نسخة المستخدم"}
-                className={cn(
-                  "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-extrabold shadow-xs transition active:scale-95 whitespace-nowrap",
-                  previewingAsUser
-                    ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-                    : "border-[#9E6E46]/45 bg-[#FAF6EE] text-[#3B2518] hover:border-[#4A3222]",
-                )}
-              >
-                <UserRound className="size-3" />
-                <span>{previewingAsUser ? "للمطوّر" : "كمستخدم"}</span>
-              </button>
-            )}
-
-            {isDev ? (
-              <Link
-                to="/store"
-                onMouseEnter={() => prefetchRoute("/store")}
-                aria-label="المتجر (للمطوّر فقط)"
-                className="keep-cream-ink inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#9E6E46]/55 bg-[#F7F1E3] px-3 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#4A3222] active:scale-95 whitespace-nowrap"
-              >
-                <span aria-hidden="true" className="text-[12px] leading-none">
-                  🛍️
-                </span>
-                <span>المتجر</span>
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={() => toast.info("قريباً · سيتم إطلاق المتجر قريباً")}
-                aria-label="متجر قريباً"
-                className="keep-cream-ink inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3] px-3 text-[11px] font-extrabold text-[#3B2518] shadow-xs transition hover:border-[#9E6E46] active:scale-95 whitespace-nowrap"
-              >
-                <span aria-hidden="true" className="text-[12px] leading-none">
-                  🛍️
-                </span>
-                <span>متجر · قريباً</span>
-              </button>
-            )}
-            <NotificationsBell />
             <button
               type="button"
               onClick={() => setAppMenuOpen(true)}
-              aria-label="كل أقسام التطبيق"
+              aria-label={
+                homeUnreadCount > 0
+                  ? `كل أقسام التطبيق — ${homeUnreadCount} إشعارات أو رسائل جديدة`
+                  : "كل أقسام التطبيق"
+              }
               aria-expanded={appMenuOpen}
-              className="grid size-8 shrink-0 place-items-center rounded-full border border-white/90 bg-[radial-gradient(circle_at_30%_24%,#FFFFFF_0%,#F6F4EF_62%,#EAE4D9_100%)] text-[#3B2518] shadow-[-3px_5px_10px_-3px_rgba(45,30,18,0.22),inset_1px_1px_2px_rgba(255,255,255,0.95)] transition hover:-translate-y-0.5 active:translate-y-0.5 active:scale-95"
+              className="glass-3d-disc relative grid size-10 shrink-0 place-items-center rounded-full border border-white/95 bg-[radial-gradient(circle_at_30%_22%,#FFFFFF_0%,#F6F2EA_58%,#E5DDD0_100%)] text-[#3B2518] shadow-[0_5px_0_#CEC2B0,0_12px_20px_-6px_rgba(45,30,18,0.3),inset_0_2px_2px_rgba(255,255,255,0.96),inset_0_-2px_4px_rgba(120,90,62,0.12)] transition-all duration-150 hover:-translate-y-0.5 active:translate-y-[3px] active:shadow-[0_2px_0_#CEC2B0,0_6px_12px_-4px_rgba(45,30,18,0.28)] dark:border-white/25 dark:bg-[radial-gradient(circle_at_30%_22%,#3E5074_0%,#25314B_60%,#161E30_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#0D1320,0_12px_20px_-6px_rgba(0,0,0,0.6),inset_0_1.5px_2px_rgba(255,255,255,0.3)]"
             >
-              <Menu className="size-4" strokeWidth={2.1} />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-2 top-1 h-2 rounded-full bg-white/65 blur-[0.5px] dark:bg-white/20"
+              />
+              <Menu className="relative z-10 size-[19px]" strokeWidth={2.4} />
+              {homeUnreadCount > 0 && (
+                <span
+                  aria-live="polite"
+                  className="absolute -top-1.5 -start-1.5 z-20 flex h-[20px] min-w-[20px] items-center justify-center rounded-full border-[1.5px] border-white bg-[linear-gradient(180deg,#FF6B6B_0%,#DC2626_100%)] px-1 text-[10px] font-black leading-none text-white shadow-[0_3px_0_#991B1B,0_6px_12px_-2px_rgba(220,38,38,0.55),inset_0_1px_0_rgba(255,255,255,0.55)] dark:border-[#161E30]"
+                >
+                  {homeUnreadCount > 99 ? "99+" : homeUnreadCount}
+                </span>
+              )}
             </button>
           </div>
         </header>

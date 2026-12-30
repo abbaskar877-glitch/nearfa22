@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   AudioLines,
   Baby,
+  Bell,
   BookCopy,
   BookMarked,
   BookOpen,
@@ -24,11 +25,13 @@ import {
   ListChecks,
   Lock,
   MapPin,
+  MessageCircle,
   MessageSquareText,
   MessagesSquare,
   Mic,
   NotebookPen,
   Orbit,
+  Palette,
   PenTool,
   PhoneCall,
   Puzzle,
@@ -51,8 +54,13 @@ import {
   X,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
+import {
+  DEVELOPER_CHAT_PAUSED_FOR_USERS,
+  DEVELOPER_CHAT_PAUSED_MESSAGE,
+} from "../lib/developerChat";
 import { useLevelProgress } from "../lib/levelSystem";
 import {
   getFeatureRuleForPath,
@@ -62,7 +70,11 @@ import {
 } from "../lib/levelUnlocks";
 import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
+import { useInboxUnreadCount } from "../lib/unreadBadge";
 import { cn } from "../lib/utils";
+import { DeveloperChatSheet } from "./DeveloperChatSheet";
+import { NotificationsBell } from "./NotificationsBell";
+import { ThemePickerSheet } from "./ThemePickerSheet";
 
 interface DirectoryItem {
   to: string;
@@ -172,7 +184,7 @@ export interface AppDirectoryDrawerProps {
  */
 export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
   const { user } = useAuth();
-  const { isDev } = useDevUserPreview(user);
+  const { isRealDev, previewingAsUser, isDev, togglePreview } = useDevUserPreview(user);
   const { level } = useLevelProgress();
   const featureOverrides = useUserFeatureOverrides();
   const { visible: showNirPass } = useNirPassVisibility(user);
@@ -180,6 +192,16 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
   const isAr = (prefs.uiLang || "ar").split("-")[0] === "ar";
   const isEnglishLang = prefs.active === "en" || prefs.active.startsWith("en-");
   const [query, setQuery] = useState("");
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
+
+  const {
+    unseenBroadcastCount,
+    unreadDevCount,
+    markAllBroadcastsRead,
+    refresh: refreshInbox,
+  } = useInboxUnreadCount(user, prefs.uiLang || "ar", isAr ? "العربية" : "English");
 
   useEffect(() => {
     if (!open) {
@@ -216,7 +238,8 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
     }).filter((g) => g.items.length > 0);
   }, [isDev, isEnglishLang, query, showNirPass]);
 
-  if (!open) return null;
+  const hasAnyModalOpen = notificationsOpen || chatOpen || themeOpen;
+  if (!open && !hasAnyModalOpen) return null;
 
   const isLockedPath = (to: string) => {
     if (isDev) return false;
@@ -229,134 +252,277 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
     );
   };
 
+  const handleOpenNotifications = () => {
+    markAllBroadcastsRead();
+    setNotificationsOpen(true);
+  };
+
+  const handleOpenChat = () => {
+    if (!isDev && DEVELOPER_CHAT_PAUSED_FOR_USERS) {
+      toast(DEVELOPER_CHAT_PAUSED_MESSAGE);
+      return;
+    }
+    setChatOpen(true);
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-[120] flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isAr ? "كل أقسام التطبيق" : "All App Sections"}
-      dir={isAr ? "rtl" : "ltr"}
-    >
-      {/* Dimmed sculptural backdrop */}
-      <button
-        type="button"
-        aria-label={isAr ? "إغلاق القائمة" : "Close menu"}
-        onClick={onClose}
-        className="absolute inset-0 bg-[#1B1816]/45 backdrop-blur-[2px] transition-opacity"
-      />
-
-      {/* Sculptural Soft-Disc Drawer Surface matching the 3D disc reference */}
-      <aside className="relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-hidden bg-[linear-gradient(155deg,#EFEFED_0%,#E8E8E6_55%,#E2E2E0_100%)] text-[#2A2F38] shadow-[0_24px_60px_-12px_rgba(20,22,26,0.45)] animate-in slide-in-from-left duration-250">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
-          <div className="min-w-0">
-            <h2 className="font-display text-[19px] font-black tracking-tight text-[#252A33]">
-              {isAr ? "كل أقسام نيرفا" : "All Nearfa Sections"}
-            </h2>
-            <p className="mt-0.5 text-[11.5px] font-medium text-[#5E6570]">
-              {isAr
-                ? "اختر القسم للانتقال مباشرةً مع أيقونة مخصّصة لكل ميزة"
-                : "Jump straight into any feature"}
-            </p>
-          </div>
-
-          {/* 3D Soft Circular Close Disc */}
+    <>
+      {open && (
+        <div
+          className="fixed inset-0 z-[120] flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isAr ? "كل أقسام التطبيق" : "All App Sections"}
+          dir={isAr ? "rtl" : "ltr"}
+        >
+          {/* Dimmed sculptural backdrop */}
           <button
             type="button"
+            aria-label={isAr ? "إغلاق القائمة" : "Close menu"}
             onClick={onClose}
-            aria-label={isAr ? "إغلاق" : "Close"}
-            className="grid size-11 shrink-0 place-items-center rounded-full border border-white/95 bg-[radial-gradient(circle_at_30%_24%,#FFFFFF_0%,#F6F6F5_60%,#E9E9E7_100%)] text-[#2C313A] shadow-[8px_11px_18px_-5px_rgba(38,41,48,0.22),-3px_-3px_8px_rgba(255,255,255,0.85),inset_1.5px_1.5px_3px_rgba(255,255,255,0.95)] transition active:translate-y-0.5 active:scale-95"
-          >
-            <X className="size-5" strokeWidth={1.7} />
-          </button>
-        </div>
+            className="absolute inset-0 bg-[#1B1816]/45 backdrop-blur-[2px] transition-opacity"
+          />
 
-        {/* Soft recessed search bar */}
-        <div className="px-5 pb-4">
-          <div className="relative flex items-center">
-            <Search
-              className="pointer-events-none absolute start-3.5 size-4 text-[#6B7280]"
-              strokeWidth={1.7}
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={isAr ? "ابحث عن أي قسم..." : "Search any feature..."}
-              className="h-11 w-full rounded-2xl border border-white/80 bg-[#E3E3E0]/85 pe-4 ps-10 text-[13px] font-medium text-[#252A33] placeholder:text-[#727985] shadow-[inset_3px_3px_7px_rgba(38,41,48,0.09),inset_-2px_-2px_6px_rgba(255,255,255,0.85)] outline-none transition focus:border-[#9E6E46]/60 focus:ring-2 focus:ring-[#9E6E46]/15"
-            />
-          </div>
-        </div>
+          {/* Sculptural 3D Drawer Surface (adapts cleanly to Light, Dark & Liquid Glass Modes) */}
+          <aside className="glass-panel relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-hidden bg-[linear-gradient(155deg,#EFEFED_0%,#E8E8E6_55%,#E2E2E0_100%)] text-[#2A2F38] shadow-[0_24px_60px_-12px_rgba(20,22,26,0.45)] animate-in slide-in-from-left duration-250 dark:bg-[linear-gradient(160deg,#1B2336_0%,#111726_100%)] dark:text-[#FFF6E5]">
+            {/* Header */}
+            <div className="flex items-center justify-between gap-3 px-5 pb-2.5 pt-5">
+              <div className="min-w-0">
+                <h2 className="font-display text-[19px] font-black tracking-tight text-[#252A33] dark:text-[#FFF6E5]">
+                  {isAr ? "قائمة نيرفا" : "Nearfa Menu"}
+                </h2>
+                {isRealDev && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = togglePreview();
+                      toast.success(next ? "تم التحويل إلى نسخة المستخدم" : "تم الرجوع إلى نسخة المطوّر");
+                    }}
+                    className="glass-pill mt-1 inline-flex h-6 items-center gap-1 rounded-full border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[10px] font-extrabold text-[#3B2518] transition active:scale-95 dark:text-[#FDE8B0]"
+                  >
+                    <UserRound className="size-3" />
+                    <span>{previewingAsUser ? "الرجوع للمطوّر" : "معاينة كمستخدم"}</span>
+                  </button>
+                )}
+              </div>
 
-        {/* Scrollable 3D White Circular Disc Grid */}
-        <div className="flex-1 overflow-y-auto px-4 pb-10 pt-1 sm:px-5">
-          {filteredGroups.length === 0 ? (
-            <div className="py-16 text-center text-[13px] font-semibold text-[#5E6570]">
-              {isAr ? "لا توجد نتائج مطابقة" : "No matching sections"}
+              {/* 3D Soft Circular Close Disc */}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={isAr ? "إغلاق" : "Close"}
+                className="glass-3d-disc grid size-11 shrink-0 place-items-center rounded-full border border-white/95 bg-[radial-gradient(circle_at_30%_24%,#FFFFFF_0%,#F6F6F5_60%,#E9E9E7_100%)] text-[#2C313A] shadow-[0_6px_0_#CFCFCC,0_12px_20px_-6px_rgba(38,41,48,0.28),inset_1.5px_1.5px_3px_rgba(255,255,255,0.95)] transition active:translate-y-1 active:shadow-[0_2px_0_#CFCFCC] dark:border-white/25 dark:bg-[radial-gradient(circle_at_30%_24%,#3A4A6B_0%,#222C42_62%,#161D2E_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#0D121F,0_12px_20px_-6px_rgba(0,0,0,0.55),inset_1px_1px_2px_rgba(255,255,255,0.25)]"
+              >
+                <X className="size-5" strokeWidth={1.9} />
+              </button>
             </div>
-          ) : (
-            <div className="space-y-6">
-              {filteredGroups.map((group) => (
-                <section key={group.id} aria-label={isAr ? group.title : group.titleEn}>
-                  <div className="mb-3.5 flex items-center gap-2.5 px-1">
-                    <h3 className="font-display text-[13px] font-extrabold text-[#2F3540]">
-                      {isAr ? group.title : group.titleEn}
-                    </h3>
-                    <span className="h-px flex-1 bg-gradient-to-l from-transparent via-[#2F3540]/14 to-[#2F3540]/20" />
+
+            {/* VERY TOP 3D QUICK ACTION DOCK: Right = Notifications & Message Dev | Left = Colors & Store */}
+            <div className="px-4 pb-3 pt-1 sm:px-5">
+              <div className="glass-soft-panel rounded-[24px] border border-white/85 bg-white/55 p-3 shadow-[0_6px_0_rgba(180,174,165,0.45),0_14px_26px_-10px_rgba(30,32,38,0.22),inset_0_1.5px_0_rgba(255,255,255,0.9)] dark:border-white/15 dark:bg-white/[0.06] dark:shadow-[0_6px_0_rgba(8,12,22,0.7),0_14px_26px_-10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.18)]">
+                <div className="grid grid-cols-2 gap-3">
+                  {/* Start Side (Right in RTL): Notifications + Message Developer */}
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={handleOpenNotifications}
+                      className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                    >
+                      <span className="relative grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFE29E_0%,#E09B2D_100%)] text-[#3B2105] shadow-[0_3px_0_#A96D12,inset_0_1px_0_rgba(255,255,255,0.75)]">
+                        <Bell className={cn("size-4", unseenBroadcastCount > 0 && "bell-shake")} strokeWidth={2.3} />
+                        {unseenBroadcastCount > 0 && (
+                          <span className="absolute -end-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E53935] px-1 text-[9.5px] font-black text-white shadow-sm ring-2 ring-white">
+                            {unseenBroadcastCount > 99 ? "99+" : unseenBroadcastCount}
+                          </span>
+                        )}
+                      </span>
+                      <span className="truncate text-[12.5px] font-black">
+                        {isAr ? "الإشعارات" : "Alerts"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleOpenChat}
+                      className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                    >
+                      <span className="relative grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#86E6C6_0%,#1FA180_100%)] text-[#07382B] shadow-[0_3px_0_#116B54,inset_0_1px_0_rgba(255,255,255,0.7)]">
+                        <MessageCircle className="size-4" strokeWidth={2.3} />
+                        {unreadDevCount > 0 && (
+                          <span className="absolute -end-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E53935] px-1 text-[9.5px] font-black text-white shadow-sm ring-2 ring-white">
+                            {unreadDevCount}
+                          </span>
+                        )}
+                      </span>
+                      <span className="truncate text-[12.5px] font-black">
+                        {isAr ? "راسل المطور" : "Support"}
+                      </span>
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-x-2.5 gap-y-5">
-                    {group.items.map((item) => {
-                      const { Icon } = item;
-                      const locked = isLockedPath(item.to);
-                      const reqLv = getRequiredLevelForPath(item.to);
-                      return (
-                        <Link
-                          key={item.to}
-                          to={item.to}
-                          onClick={onClose}
-                          onMouseEnter={() => prefetchRoute(item.to)}
-                          onTouchStart={() => prefetchRoute(item.to)}
-                          className="group flex flex-col items-center gap-2 text-center focus-visible:outline-none"
-                        >
-                          {/* Sculptural 3D Soft-Neumorphic White Circular Disc */}
-                          <span
-                            className={cn(
-                              "relative grid size-[60px] place-items-center rounded-full border border-white/95 bg-[radial-gradient(circle_at_28%_22%,#FFFFFF_0%,#F7F7F6_56%,#EAEAE8_100%)] text-[#2D333D] transition-all duration-200 sm:size-[66px]",
-                              "shadow-[-9px_13px_20px_-5px_rgba(34,37,44,0.22),-3px_5px_9px_-2px_rgba(34,37,44,0.10),4px_-4px_10px_rgba(255,255,255,0.78),inset_2px_2px_4px_rgba(255,255,255,0.96),inset_-2px_-2px_5px_rgba(38,41,48,0.055)]",
-                              "group-hover:-translate-y-1 group-hover:shadow-[-11px_16px_24px_-6px_rgba(34,37,44,0.26),-4px_6px_11px_-2px_rgba(34,37,44,0.12),4px_-4px_12px_rgba(255,255,255,0.88),inset_2px_2px_4px_rgba(255,255,255,1)]",
-                              "group-active:translate-y-0.5 group-active:scale-[0.95] group-active:shadow-[-4px_6px_10px_-3px_rgba(34,37,44,0.18),inset_2px_2px_5px_rgba(38,41,48,0.08)]",
-                              "group-focus-visible:ring-2 group-focus-visible:ring-[#9E6E46]",
-                              locked && "opacity-75 text-[#68707D]",
-                            )}
-                          >
-                            <Icon
-                              className="size-[25px] transition-transform duration-200 group-hover:scale-105 sm:size-[27px]"
-                              strokeWidth={1.45}
-                            />
-                            {locked && (
+                  {/* Opposite Side (Left in RTL): Colors + Store */}
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setThemeOpen(true)}
+                      className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                    >
+                      <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#C8B5FF_0%,#7C5CE6_100%)] text-[#FFF9FF] shadow-[0_3px_0_#4F34AC,inset_0_1px_0_rgba(255,255,255,0.65)]">
+                        <Palette className="size-4" strokeWidth={2.3} />
+                      </span>
+                      <span className="truncate text-[12.5px] font-black">
+                        {isAr ? "الألوان" : "Colors"}
+                      </span>
+                    </button>
+
+                    {isDev ? (
+                      <Link
+                        to="/store"
+                        onClick={onClose}
+                        onMouseEnter={() => prefetchRoute("/store")}
+                        className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFD3BA_0%,#E37B54_100%)] text-[#4A1C0A] shadow-[0_3px_0_#A64B29,inset_0_1px_0_rgba(255,255,255,0.75)]">
+                          <ShoppingBag className="size-4" strokeWidth={2.3} />
+                        </span>
+                        <span className="truncate text-[12.5px] font-black">
+                          {isAr ? "المتجر" : "Store"}
+                        </span>
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toast.info("قريباً · سيتم إطلاق المتجر قريباً")}
+                        className="glass-3d-tile group relative flex h-[54px] w-full items-center gap-2.5 rounded-[18px] border border-white/90 bg-[linear-gradient(180deg,#FFFFFF_0%,#F2EFE9_100%)] px-3 text-start text-[#2A1D13] shadow-[0_5px_0_#D2C9BC,0_10px_18px_-8px_rgba(35,24,14,0.26),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D2C9BC] dark:border-white/25 dark:bg-[linear-gradient(180deg,rgba(72,92,132,0.72)_0%,rgba(34,46,72,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#101727,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.32)]"
+                      >
+                        <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFD3BA_0%,#E37B54_100%)] text-[#4A1C0A] shadow-[0_3px_0_#A64B29,inset_0_1px_0_rgba(255,255,255,0.75)]">
+                          <ShoppingBag className="size-4" strokeWidth={2.3} />
+                        </span>
+                        <span className="truncate text-[12.5px] font-black">
+                          {isAr ? "المتجر" : "Store"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Soft recessed search bar */}
+            <div className="px-4 pb-3 sm:px-5">
+              <div className="relative flex items-center">
+                <Search
+                  className="pointer-events-none absolute start-3.5 size-4 text-[#6B7280] dark:text-[#B9C4D8]"
+                  strokeWidth={1.8}
+                />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={isAr ? "ابحث في مميزات التطبيق..." : "Search any feature..."}
+                  className="h-10 w-full rounded-2xl border border-white/80 bg-[#E3E3E0]/85 pe-4 ps-10 text-[12.5px] font-medium text-[#252A33] placeholder:text-[#727985] shadow-[inset_3px_3px_7px_rgba(38,41,48,0.09),inset_-2px_-2px_6px_rgba(255,255,255,0.85)] outline-none transition focus:border-[#9E6E46]/60 focus:ring-2 focus:ring-[#9E6E46]/15 dark:border-white/15 dark:bg-black/30 dark:text-[#FFF6E5] dark:placeholder:text-[#98A6C2]"
+                />
+              </div>
+            </div>
+
+            {/* Scrollable 3D Circular Disc Grid (App Features) */}
+            <div className="flex-1 overflow-y-auto px-4 pb-10 pt-1 sm:px-5">
+              {filteredGroups.length === 0 ? (
+                <div className="py-16 text-center text-[13px] font-semibold text-[#5E6570] dark:text-[#B9C4D8]">
+                  {isAr ? "لا توجد نتائج مطابقة" : "No matching sections"}
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {filteredGroups.map((group) => (
+                    <section key={group.id} aria-label={isAr ? group.title : group.titleEn}>
+                      <div className="mb-3.5 flex items-center gap-2.5 px-1">
+                        <h3 className="font-display text-[13px] font-extrabold text-[#2F3540] dark:text-[#FDE8B0]">
+                          {isAr ? group.title : group.titleEn}
+                        </h3>
+                        <span className="h-px flex-1 bg-gradient-to-l from-transparent via-[#2F3540]/14 to-[#2F3540]/20 dark:via-white/15 dark:to-white/25" />
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-x-2.5 gap-y-5">
+                        {group.items.map((item) => {
+                          const { Icon } = item;
+                          const locked = isLockedPath(item.to);
+                          const reqLv = getRequiredLevelForPath(item.to);
+                          return (
+                            <Link
+                              key={item.to}
+                              to={item.to}
+                              onClick={onClose}
+                              onMouseEnter={() => prefetchRoute(item.to)}
+                              onTouchStart={() => prefetchRoute(item.to)}
+                              className="group flex flex-col items-center gap-2 text-center focus-visible:outline-none"
+                            >
+                              {/* Sculptural 3D Glass Circular Disc */}
                               <span
-                                aria-label={isAr ? `مستوى ${reqLv}` : `Level ${reqLv}`}
-                                className="absolute -bottom-0.5 -end-0.5 grid size-5 place-items-center rounded-full border border-white bg-[#4F5663] text-white shadow-sm"
+                                className={cn(
+                                  "glass-3d-disc relative grid size-[60px] place-items-center rounded-full border border-white/95 bg-[radial-gradient(circle_at_28%_22%,#FFFFFF_0%,#F5F3EE_56%,#E6E0D6_100%)] text-[#2D333D] transition-all duration-200 sm:size-[66px]",
+                                  "shadow-[0_6px_0_#CFC8BC,-7px_14px_20px_-6px_rgba(34,37,44,0.26),inset_2px_2px_4px_rgba(255,255,255,0.96),inset_-2px_-2px_5px_rgba(38,41,48,0.06)]",
+                                  "dark:border-white/28 dark:bg-[radial-gradient(circle_at_28%_22%,rgba(92,116,164,0.82)_0%,rgba(42,56,88,0.86)_58%,rgba(22,30,50,0.92)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_6px_0_#0D1322,0_14px_22px_-6px_rgba(0,0,0,0.6),inset_1.5px_1.5px_3px_rgba(255,255,255,0.34)]",
+                                  "group-hover:-translate-y-1",
+                                  "group-active:translate-y-1 group-active:scale-[0.95] group-active:shadow-[0_2px_0_#CFC8BC] dark:group-active:shadow-[0_2px_0_#0D1322]",
+                                  "group-focus-visible:ring-2 group-focus-visible:ring-[#9E6E46]",
+                                  locked && "opacity-75 text-[#68707D] dark:text-[#98A6C2]",
+                                )}
                               >
-                                <Lock className="size-2.5" strokeWidth={2.4} />
+                                <Icon
+                                  className="size-[25px] transition-transform duration-200 group-hover:scale-105 sm:size-[27px]"
+                                  strokeWidth={1.65}
+                                />
+                                {locked && (
+                                  <span
+                                    aria-label={isAr ? `مستوى ${reqLv}` : `Level ${reqLv}`}
+                                    className="absolute -bottom-0.5 -end-0.5 grid size-5 place-items-center rounded-full border border-white bg-[#4F5663] text-white shadow-sm"
+                                  >
+                                    <Lock className="size-2.5" strokeWidth={2.4} />
+                                  </span>
+                                )}
                               </span>
-                            )}
-                          </span>
 
-                          <span className="max-w-[76px] line-clamp-2 text-[10.5px] font-bold leading-tight text-[#2E3440] sm:text-[11px]">
-                            {isAr ? item.label : item.labelEn}
-                          </span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
+                              <span className="max-w-[76px] line-clamp-2 text-[10.5px] font-bold leading-tight text-[#2E3440] dark:text-[#EFE8DC] sm:text-[11px]">
+                                {isAr ? item.label : item.labelEn}
+                              </span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
+          </aside>
         </div>
-      </aside>
-    </div>
+      )}
+
+      {/* Real Notifications modal triggered from top-right 3D button */}
+      <NotificationsBell
+        hideTrigger
+        externalOpen={notificationsOpen}
+        onExternalClose={() => {
+          setNotificationsOpen(false);
+          void refreshInbox(false);
+        }}
+        uiLang={prefs.uiLang || "ar"}
+        uiLangName={isAr ? "العربية" : "English"}
+      />
+
+      {/* Real Developer Chat Sheet triggered from 3D button */}
+      {chatOpen && (
+        <DeveloperChatSheet
+          onClose={() => {
+            setChatOpen(false);
+            void refreshInbox(true);
+          }}
+          onStatusSync={() => void refreshInbox(true)}
+        />
+      )}
+
+      {/* Real Colors / Theme Picker Sheet triggered from 3D button */}
+      <ThemePickerSheet open={themeOpen} onClose={() => setThemeOpen(false)} />
+    </>
   );
 }
