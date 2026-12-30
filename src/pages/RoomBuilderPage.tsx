@@ -309,6 +309,8 @@ function UnifiedJigsawPlayer({
     placedSetRef.current = placedSet;
   }, [placedSet]);
 
+  const prevLangRef = useRef(activeLang);
+
   // If the user changes learning language while inside a stage, remap displayed words seamlessly
   useEffect(() => {
     setRevealedList((prev) =>
@@ -326,10 +328,13 @@ function UnifiedJigsawPlayer({
         })
         .filter((r): r is RevealedPieceRecord => r !== null)
     );
-    if (!isEnglishLang && wordMode === "image") {
-      setWordMode("all");
+    if (prevLangRef.current !== activeLang) {
+      prevLangRef.current = activeLang;
+      if (!isEnglishLang) {
+        setWordMode("all");
+      }
     }
-  }, [activeLang, isEnglishLang, pieceWords, wordMode]);
+  }, [activeLang, isEnglishLang, pieceWords]);
 
   const total = pieces.length;
   const totalVerifiedInStage = isEnglishLang ? (stage.hotspots?.length ?? 0) : 0;
@@ -842,11 +847,13 @@ function UnifiedJigsawPlayer({
               </div>
 
               {/* Left side (RTL end): Two stacked compact toggle buttons (full text clearly visible!) */}
-              <div className="flex w-[104px] shrink-0 flex-col gap-1.5 sm:w-[122px]">
+              <div className="relative z-10 flex w-[104px] shrink-0 flex-col gap-1.5 sm:w-[122px]">
                 <button
                   type="button"
+                  aria-pressed={wordMode === "image"}
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => setWordMode("image")}
-                  className={`flex min-h-[34px] w-full items-center justify-center rounded-[12px] border px-1.5 py-1 text-center text-[9.5px] font-extrabold leading-[1.22] transition active:scale-95 sm:text-[10.5px] ${
+                  className={`flex min-h-[34px] w-full cursor-pointer touch-manipulation select-none items-center justify-center rounded-[12px] border px-1.5 py-1 text-center text-[9.5px] font-extrabold leading-[1.22] transition active:scale-95 sm:text-[10.5px] ${
                     wordMode === "image"
                       ? "border-[#3A2618] bg-[#3A2618] text-[#FAF5EB] shadow-sm"
                       : "border-[#C8B79E] bg-[#FFFDF8] text-[#5E4634]"
@@ -856,8 +863,10 @@ function UnifiedJigsawPlayer({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={wordMode === "all"}
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => setWordMode("all")}
-                  className={`flex min-h-[34px] w-full items-center justify-center rounded-[12px] border px-1.5 py-1 text-center text-[9.5px] font-extrabold leading-[1.22] transition active:scale-95 sm:text-[10.5px] ${
+                  className={`flex min-h-[34px] w-full cursor-pointer touch-manipulation select-none items-center justify-center rounded-[12px] border px-1.5 py-1 text-center text-[9.5px] font-extrabold leading-[1.22] transition active:scale-95 sm:text-[10.5px] ${
                     wordMode === "all"
                       ? "border-[#7E9176] bg-[#7E9176] text-white shadow-sm"
                       : "border-[#C8B79E] bg-[#FFFDF8] text-[#5E4634]"
@@ -960,9 +969,13 @@ function UnifiedJigsawPlayer({
                 </div>
               </div>
             </div>
-          ) : wordMode === "image" && (!isEnglishLang || !stage.hasVerifiedObjects) ? (
+          ) : wordMode === "image" && !stage.hasVerifiedObjects ? (
             <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
-              اختر «عرض أي كلمة للتعلم» لعرض المفردات بلغتك المختارة
+              هذه اللوحة لا تحتوي على معالم محدّدة — اختر «عرض أي كلمة للتعلم» لمواصلة التعلّم
+            </div>
+          ) : wordMode === "image" && !isEnglishLang ? (
+            <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
+              كلمات معالم الصورة الموثّقة متاحة باللغة الإنجليزية — اختر «عرض أي كلمة للتعلم» للتعلّم بلغتك المختارة
             </div>
           ) : (
             <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
@@ -1179,7 +1192,7 @@ function CompletionPlaque({
   );
 }
 
-const GALLERY_BATCH_SIZE = 48;
+const GALLERY_BATCH_SIZE = 30;
 
 export function RoomBuilderPage() {
   const navigate = useNavigate();
@@ -1636,6 +1649,14 @@ export function RoomBuilderPage() {
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (img.dataset.retried) return;
+                        img.dataset.retried = "1";
+                        window.setTimeout(() => {
+                          img.src = stage.image;
+                        }, 1100);
+                      }}
                       className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                     <span

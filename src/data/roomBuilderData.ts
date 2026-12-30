@@ -11,6 +11,10 @@ interface CatalogManifest {
   chunkSize: number;
   thumbPrefix: string;
   uploadPrefix: string;
+  rawUploadPrefix?: string;
+  cmaPrefix?: string;
+  vaPrefix?: string;
+  vaSuffix?: string;
   chunks: Array<{
     file: string;
     count: number;
@@ -458,6 +462,25 @@ const progressiveListeners = new Set<(stages: MuseumStageDef[], done: boolean) =
 function expandCompactUrl(compact: string, manifest: CatalogManifest): string {
   if (compact.startsWith("T:")) return manifest.thumbPrefix + compact.slice(2);
   if (compact.startsWith("U:")) return manifest.uploadPrefix + compact.slice(2);
+  if (compact.startsWith("W:")) {
+    return (
+      (manifest.rawUploadPrefix ||
+        "https://upload.wikimedia.org/wikipedia/commons/") + compact.slice(2)
+    );
+  }
+  if (compact.startsWith("C:")) {
+    return (
+      (manifest.cmaPrefix || "https://openaccess-cdn.clevelandart.org/") +
+      compact.slice(2)
+    );
+  }
+  if (compact.startsWith("V:")) {
+    return (
+      (manifest.vaPrefix || "https://framemark.vam.ac.uk/collections/") +
+      compact.slice(2) +
+      (manifest.vaSuffix || "/full/!760,760/0/default.jpg")
+    );
+  }
   return compact;
 }
 
