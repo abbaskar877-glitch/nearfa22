@@ -592,7 +592,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const readyFallbackTimer = window.setTimeout(() => {
       setReady(true);
-    }, isStoredFirebaseAccount ? 1600 : 2200);
+    }, isStoredFirebaseAccount ? 900 : 1200);
 
     if (!auth) {
       setReady(true);
@@ -602,7 +602,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let cancelled = false;
-    let redirectDone = false;
+    let shouldCheckRedirect = false;
+    try {
+      shouldCheckRedirect = sessionStorage.getItem(REDIRECT_TRIED_SESSION_KEY) === "1";
+    } catch {
+      shouldCheckRedirect = false;
+    }
+    let redirectDone = !shouldCheckRedirect;
     let authSettled = false;
     let pendingUnsubscribe: (() => void) | null = null;
 
@@ -616,47 +622,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (cancelled) return;
 
-      try {
-        const res = await getRedirectResult(auth);
+      if (shouldCheckRedirect) {
         try {
-          sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
-        } catch {
-          // ignore
-        }
-        if (res?.user && !signingOutRef.current && !cancelled) {
+          const res = await getRedirectResult(auth);
           try {
-            sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
+            sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
           } catch {
             // ignore
           }
-          commitFirebaseUser(res.user);
-          void syncCloudProgressNow("google-signin").catch(() => false);
-        }
-      } catch (err) {
-        try {
-          sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
-        } catch {
-          // ignore
-        }
-        const code =
-          typeof err === "object" && err !== null && "code" in err
-            ? String((err as { code?: unknown }).code)
-            : "";
-        if (code && code !== "auth/no-auth-event") {
-          const conflictEmail = extractAuthErrorEmail(err);
-          dispatchPrefillEmail(conflictEmail);
-          const msg = mapGoogleAuthError(code, conflictEmail);
+          if (res?.user && !signingOutRef.current && !cancelled) {
+            try {
+              sessionStorage.removeItem(REDIRECT_ERROR_SESSION_KEY);
+            } catch {
+              // ignore
+            }
+            commitFirebaseUser(res.user);
+            void syncCloudProgressNow("google-signin").catch(() => false);
+          }
+        } catch (err) {
           try {
-            sessionStorage.setItem(REDIRECT_ERROR_SESSION_KEY, msg);
+            sessionStorage.removeItem(REDIRECT_TRIED_SESSION_KEY);
           } catch {
             // ignore
           }
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("nearfa-google-redirect-error", { detail: msg }));
+          const code =
+            typeof err === "object" && err !== null && "code" in err
+              ? String((err as { code?: unknown }).code)
+              : "";
+          if (code && code !== "auth/no-auth-event") {
+            const conflictEmail = extractAuthErrorEmail(err);
+            dispatchPrefillEmail(conflictEmail);
+            const msg = mapGoogleAuthError(code, conflictEmail);
+            try {
+              sessionStorage.setItem(REDIRECT_ERROR_SESSION_KEY, msg);
+            } catch {
+              // ignore
+            }
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("nearfa-google-redirect-error", { detail: msg }));
+            }
           }
+        } finally {
+          redirectDone = true;
         }
-      } finally {
-        redirectDone = true;
       }
 
       try {

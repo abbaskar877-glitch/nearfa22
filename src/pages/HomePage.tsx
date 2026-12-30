@@ -69,6 +69,7 @@ import { DailyStudyPlanCard } from "../components/DailyStudyPlanCard";
 import { GreetingsHeroCarousel } from "../components/GreetingsHeroCarousel";
 import { Icon3D, TileIcon3D } from "../components/Icon3D";
 import { AppDirectoryDrawer } from "../components/AppDirectoryDrawer";
+import { MasterworkPuzzleHomeCard } from "../components/MasterworkPuzzleHomeCard";
 import { BroadcastNoticeBanner } from "../components/BroadcastNoticeBanner";
 import { ChannelAdsCarousel } from "../components/ChannelAdsCarousel";
 import { EventsHomeCard } from "../components/EventsHomeCard";
@@ -1579,6 +1580,8 @@ export function HomePage() {
             reduceMotion={reduceMotion}
             showDailyCheckIn={true}
           />
+
+          <MasterworkPuzzleHomeCard uid={user?.id} isDev={isDev} />
 
           {!user && (
             <div className="glass-panel mt-3 flex items-center justify-between gap-2 rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3.5 py-2.5 shadow-[0_6px_18px_-14px_rgba(59,37,24,0.3)]">

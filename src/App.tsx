@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { HashRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { X } from "lucide-react";
 import { Toaster, toast } from "sonner";
 import { BottomNav, hasBottomNav } from "./components/BottomNav";
@@ -46,6 +46,13 @@ import {
   useTheme,
 } from "./lib/themes";
 import { HomePage } from "./pages/HomePage";
+import {
+  getPreviousRoute,
+  goSmartBack,
+  isInterceptableBackAnchor,
+  normalizeRouteKey,
+  recordRouteVisit,
+} from "./lib/routeHistory";
 import { stopAudio } from "./utils/audioEngine";
 
 // Heavy overlays & companion are strictly lazy-loaded so first paint is ultra-fast!
@@ -225,6 +232,42 @@ function ScrollToTop() {
     }, 300);
     return () => window.clearTimeout(t);
   }, [pathname]);
+  return null;
+}
+
+function SmartNavigationController() {
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const navType = useNavigationType();
+  const fullPath = normalizeRouteKey(pathname, search);
+
+  useEffect(() => {
+    recordRouteVisit(fullPath, navType);
+  }, [fullPath, navType]);
+
+  useEffect(() => {
+    const onCaptureClick = (ev: MouseEvent) => {
+      if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) {
+        return;
+      }
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const anchor = target.closest("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || !isInterceptableBackAnchor(anchor)) return;
+
+      const prev = getPreviousRoute(fullPath);
+      if (!prev) return;
+
+      const rawHref = anchor.getAttribute("href") || "/";
+      const fallback = rawHref.startsWith("#") ? rawHref.slice(1) || "/" : rawHref;
+      ev.preventDefault();
+      goSmartBack(navigate, fullPath, fallback);
+    };
+
+    window.addEventListener("click", onCaptureClick, true);
+    return () => window.removeEventListener("click", onCaptureClick, true);
+  }, [fullPath, navigate]);
+
   return null;
 }
 
@@ -523,10 +566,18 @@ function AppShell() {
     return (
       <div
         dir="rtl"
-        className="flex min-h-[100dvh] w-full flex-col items-center justify-center gap-3 bg-background text-foreground"
+        className="flex min-h-[100dvh] w-full flex-col items-center justify-center gap-4 bg-background text-foreground"
       >
-        <div className="size-10 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
-        <p className="text-xs font-bold text-muted-foreground">جارٍ تجهيز التطبيق...</p>
+        <div className="size-16 overflow-hidden rounded-full ring-2 ring-primary/25 shadow-md">
+          <img
+            src="./app-logo.webp"
+            alt="nearfa"
+            className="block size-full object-cover"
+          />
+        </div>
+        <div className="h-1 w-24 overflow-hidden rounded-full bg-primary/15">
+          <div className="h-full w-1/2 animate-pulse rounded-full bg-primary/70" />
+        </div>
       </div>
     );
   }
@@ -606,6 +657,7 @@ function AppShell() {
       <Suspense fallback={null}>
         <LazyLocationPermissionPrompt user={user} />
       </Suspense>
+      <SmartNavigationController />
       <ScrollToTop />
       {isDevIphonePreview && (
         <button
@@ -737,6 +789,7 @@ function AppShell() {
             <Route path="/store" element={<LazyPages.DevStorePage />} />
             <Route path="/ielts-mastery" element={<LazyPages.IeltsMasteryPage />} />
             <Route path="/ielts-mastery/:stageNumber" element={<LazyPages.IeltsStagePage />} />
+            <Route path="/room-builder" element={<LazyPages.RoomBuilderPage />} />
             <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </FeatureLockGate>

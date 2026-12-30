@@ -5429,6 +5429,64 @@ a:active {
   backface-visibility: hidden;
 }
 
+/* Fast frosted liquid-glass surface for scrollable drawers (zero scroll-time backdrop re-blur thrashing) */
+.glass-drawer-surface {
+  contain: layout style paint;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+:root[data-glass="true"] .glass-drawer-surface {
+  background:
+    linear-gradient(
+      148deg,
+      rgba(255, 255, 255, calc(0.46 + var(--glass-shine) * 0.24)) 0%,
+      rgba(244, 238, 228, calc(0.84 - var(--glass-clarity) * 0.14)) 55%,
+      rgba(235, 227, 214, calc(0.88 - var(--glass-clarity) * 0.12)) 100%
+    ) !important;
+  border-color: rgba(255, 255, 255, calc(0.5 + var(--glass-shine) * 0.35)) !important;
+  box-shadow: 0 18px 44px -16px rgba(24, 18, 12, 0.38) !important;
+}
+:root[data-glass="true"][data-color-mode="dark"] .glass-drawer-surface {
+  background:
+    linear-gradient(
+      152deg,
+      rgba(38, 52, 82, calc(0.86 - var(--glass-clarity) * 0.14)) 0%,
+      rgba(20, 28, 46, calc(0.92 - var(--glass-clarity) * 0.1)) 56%,
+      rgba(12, 17, 30, calc(0.95 - var(--glass-clarity) * 0.08)) 100%
+    ) !important;
+  border-color: rgba(255, 255, 255, calc(0.18 + var(--glass-shine) * 0.22)) !important;
+  box-shadow: 0 20px 48px -14px rgba(0, 0, 0, 0.65) !important;
+}
+
+/* Streamlined compositor-friendly shadows for 45+ discs inside the drawer */
+.glass-drawer-surface .glass-3d-disc {
+  box-shadow:
+    0 4px 0 #cfc8bc,
+    0 7px 12px -5px rgba(34, 37, 44, 0.22) !important;
+}
+:root[data-color-mode="dark"] .glass-drawer-surface .glass-3d-disc,
+:root[data-glass="true"][data-color-mode="dark"] .glass-drawer-surface .glass-3d-disc {
+  box-shadow:
+    0 4px 0 #0d1322,
+    0 8px 14px -5px rgba(0, 0, 0, 0.5) !important;
+}
+:root[data-glass="true"] .glass-drawer-surface .glass-3d-disc {
+  box-shadow:
+    0 4px 0 rgba(164, 152, 136, 0.42),
+    0 7px 12px -5px rgba(35, 24, 14, 0.22) !important;
+}
+.glass-drawer-surface .glass-3d-tile {
+  box-shadow:
+    0 4px 0 #d2c9bc,
+    0 7px 12px -6px rgba(35, 24, 14, 0.22) !important;
+}
+:root[data-glass="true"][data-color-mode="dark"] .glass-drawer-surface .glass-3d-tile {
+  box-shadow:
+    0 4px 0 rgba(8, 12, 22, 0.72),
+    0 7px 14px -6px rgba(0, 0, 0, 0.48) !important;
+}
+
 /* Live Glass Preview Card inside Settings */
 .glass-live-preview {
   position: relative;

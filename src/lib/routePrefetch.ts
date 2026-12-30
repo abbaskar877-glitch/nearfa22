@@ -143,6 +143,7 @@ export const ROUTE_LOADERS = {
   ),
   "/ielts-mastery": makeNamedLoader(() => import("../pages/IeltsMasteryPage"), "IeltsMasteryPage"),
   "/ielts-mastery/stage": makeNamedLoader(() => import("../pages/IeltsStagePage"), "IeltsStagePage"),
+  "/room-builder": makeNamedLoader(() => import("../pages/RoomBuilderPage"), "RoomBuilderPage"),
 } as const;
 
 export type PrefetchRouteKey = keyof typeof ROUTE_LOADERS;
@@ -223,6 +224,7 @@ export const LazyPages = {
   SpeakingVideoPlayerPage: lazyWithRetry(ROUTE_LOADERS["/speaking-videos/detail"]),
   IeltsMasteryPage: lazyWithRetry(ROUTE_LOADERS["/ielts-mastery"]),
   IeltsStagePage: lazyWithRetry(ROUTE_LOADERS["/ielts-mastery/stage"]),
+  RoomBuilderPage: lazyWithRetry(ROUTE_LOADERS["/room-builder"]),
 };
 
 function resolveLoaderKey(path: string): PrefetchRouteKey | null {

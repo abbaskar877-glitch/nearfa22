@@ -4369,7 +4369,15 @@ async function startServer() {
           : rawLang === "zh-cn" || rawLang === "zh-tw"
             ? rawLang
             : rawLang.split("-")[0] || "en";
-      const result = await synthesizeWithGoogleTranslateTts(text, normalizedLang);
+      const result =
+        normalizedLang === "en" || normalizedLang === "en-gb"
+          ? await synthesizeMaleSpeech({
+              text,
+              lang: normalizedLang,
+              rate: 0.94,
+              voice: "f1",
+            }).catch(() => synthesizeWithGoogleTranslateTts(text, normalizedLang))
+          : await synthesizeWithGoogleTranslateTts(text, normalizedLang);
       if (!result) {
         res.status(503).json({ error: "تعذر تحميل نطق الكلمة حالياً" });
         return;

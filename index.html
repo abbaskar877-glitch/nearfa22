@@ -96,17 +96,71 @@
         background-color: var(--background, #1E1E22);
         color: var(--foreground, #F5F5F7);
       }
+      #nf-instant-boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: radial-gradient(circle at 50% 42%, #FCF7EC 0%, #F2E6CD 55%, #E4D0AE 100%);
+      }
+      html[data-oled-dark="true"] #nf-instant-boot {
+        background: radial-gradient(circle at 50% 42%, #141418 0%, #050507 65%, #000000 100%);
+      }
+      html[data-color-mode="dark"]:not([data-oled-dark="true"]) #nf-instant-boot {
+        background: radial-gradient(circle at 50% 42%, #2A2622 0%, #1B1815 65%, #12100E 100%);
+      }
+      #nf-instant-boot img {
+        width: 84px;
+        height: 84px;
+        border-radius: 9999px;
+        object-fit: cover;
+        box-shadow: 0 18px 40px -16px rgba(58, 33, 17, 0.4);
+        border: 2px solid rgba(251, 245, 230, 0.9);
+      }
+      .nf-boot-bar {
+        width: 96px;
+        height: 3px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: rgba(141, 89, 47, 0.2);
+      }
+      .nf-boot-bar::after {
+        content: "";
+        display: block;
+        height: 100%;
+        width: 44%;
+        border-radius: 999px;
+        background: #8D592F;
+        animation: nfBootSlide 1.05s ease-in-out infinite;
+      }
+      @keyframes nfBootSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(260%); }
+      }
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="nf-instant-boot" aria-label="nearfa">
+        <img src="./app-logo.webp" alt="nearfa" width="84" height="84" />
+        <div class="nf-boot-bar" aria-hidden="true"></div>
+      </div>
+    </div>
     <script>
       (function () {
         var bootErr = "";
         var bootTimer = null;
+        function isStillBooting() {
+          var root = document.getElementById("root");
+          if (!root) return false;
+          return root.childElementCount === 0 || Boolean(document.getElementById("nf-instant-boot"));
+        }
         function renderBootFallback(msg) {
           var root = document.getElementById("root");
-          if (!root || root.childElementCount > 0) return;
+          if (!root || !isStillBooting()) return;
           var dark = document.documentElement.dataset.oledDark === "true" || document.documentElement.dataset.colorMode === "dark";
           root.innerHTML =
             '<div dir="rtl" style="min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:' +
@@ -133,15 +187,13 @@
           }
         }
         window.addEventListener("error", function (ev) {
-          var root = document.getElementById("root");
-          if (!root || root.childElementCount > 0) return;
+          if (!isStillBooting()) return;
           var target = ev && ev.target;
           if (target && target.tagName && target.tagName !== "SCRIPT") return;
           bootErr = (ev && ev.message) || "";
         }, true);
         bootTimer = setTimeout(function () {
-          var root = document.getElementById("root");
-          if (root && root.childElementCount === 0) {
+          if (isStillBooting()) {
             renderBootFallback(bootErr);
           }
         }, 16000);

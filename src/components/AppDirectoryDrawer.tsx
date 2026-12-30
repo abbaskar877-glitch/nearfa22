@@ -19,6 +19,7 @@ import {
   Headphones,
   HelpCircle,
   Keyboard,
+  LampDesk,
   Languages,
   Layers,
   ListChecks,
@@ -70,6 +71,7 @@ import {
 import { usePrefs } from "../lib/prefs";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { useInboxUnreadCount } from "../lib/unreadBadge";
+import { canAccessRoomBuilder } from "../data/roomBuilderData";
 import { cn } from "../lib/utils";
 import { DeveloperChatSheet } from "./DeveloperChatSheet";
 import { NotificationsBell } from "./NotificationsBell";
@@ -84,6 +86,7 @@ interface DirectoryItem {
   devOnly?: boolean;
   englishOnly?: boolean;
   nirPassOnly?: boolean;
+  roomBuilderOnly?: boolean;
 }
 
 interface DirectoryGroup {
@@ -137,6 +140,7 @@ const DIRECTORY_GROUPS: DirectoryGroup[] = [
       { to: "/grammar", label: "القواعد", labelEn: "Grammar", Icon: BookMarked, keywords: "grammar قواعد أزمنة" },
       { to: "/dictation", label: "إملاء الجمل", labelEn: "Dictation", Icon: AudioLines, keywords: "dictation إملاء جمل" },
       { to: "/sentence-builder", label: "مصنع الجمل", labelEn: "Builder", Icon: Puzzle, keywords: "builder مصنع جمل" },
+      { to: "/room-builder", label: "متحف البازل", labelEn: "Art Puzzle", Icon: LampDesk, keywords: "room builder بناء الغرفة متحف البازل لوحات puzzle", roomBuilderOnly: true },
       { to: "/spelling", label: "الإملاء", labelEn: "Spelling", Icon: SpellCheck, keywords: "spelling إملاء كتابة" },
       { to: "/tracing", label: "التتبع والخط", labelEn: "Tracing", Icon: PenTool, keywords: "tracing writing خط كتابة" },
       { to: "/roleplay", label: "المحادثة", labelEn: "Roleplay", Icon: MessagesSquare, keywords: "roleplay conversation محادثة مواقف" },
@@ -225,6 +229,7 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
         if (item.devOnly && !isDev) return false;
         if (item.englishOnly && !isEnglishLang) return false;
         if (item.nirPassOnly && !showNirPass) return false;
+        if (item.roomBuilderOnly && !canAccessRoomBuilder(user?.id, isDev)) return false;
         if (!q) return true;
         return (
           item.label.toLowerCase().includes(q) ||
@@ -234,7 +239,7 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
       });
       return { ...group, items };
     }).filter((g) => g.items.length > 0);
-  }, [isDev, isEnglishLang, query, showNirPass]);
+  }, [isDev, isEnglishLang, query, showNirPass, user?.id]);
 
   const hasAnyModalOpen = notificationsOpen || chatOpen || themeOpen;
   if (!open && !hasAnyModalOpen) return null;
@@ -280,16 +285,17 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
           aria-label={isAr ? "كل أقسام التطبيق" : "All App Sections"}
           dir={isAr ? "rtl" : "ltr"}
         >
-          {/* Dimmed sculptural backdrop */}
+          {/* Fast zero-blur dimmed backdrop scrim */}
           <button
             type="button"
             aria-label={isAr ? "إغلاق القائمة" : "Close menu"}
             onClick={onClose}
-            className="absolute inset-0 bg-[#1B1816]/45 backdrop-blur-[2px] transition-opacity"
+            className="absolute inset-0 bg-[#14100C]/58"
           />
 
-          {/* Sculptural 3D Drawer Surface (everything scrolls naturally upward together) */}
-          <aside className="glass-panel relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-y-auto overscroll-contain bg-[linear-gradient(155deg,#EFEFED_0%,#E8E8E6_55%,#E2E2E0_100%)] text-[#2A2F38] shadow-[0_24px_60px_-12px_rgba(20,22,26,0.45)] animate-in slide-in-from-left duration-250 dark:bg-[linear-gradient(160deg,#1B2336_0%,#111726_100%)] dark:text-[#FFF6E5]">
+          {/* Zero-lag GPU-composited drawer shell (scrolls inner content independently) */}
+          <aside className="glass-drawer-surface relative z-10 flex h-full w-full max-w-[440px] flex-col overflow-hidden bg-[linear-gradient(155deg,#EFEFED_0%,#E8E8E6_55%,#E2E2E0_100%)] text-[#2A2F38] shadow-[0_20px_50px_-14px_rgba(20,22,26,0.42)] animate-in slide-in-from-left duration-150 dark:bg-[linear-gradient(160deg,#1B2336_0%,#111726_100%)] dark:text-[#FFF6E5]">
+            <div className="flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
             {/* Header */}
             <div className="flex items-center justify-between gap-3 px-5 pb-2.5 pt-5">
               <div className="min-w-0">
@@ -443,7 +449,11 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
               ) : (
                 <div className="space-y-6">
                   {filteredGroups.map((group) => (
-                    <section key={group.id} aria-label={isAr ? group.title : group.titleEn}>
+                    <section
+                      key={group.id}
+                      aria-label={isAr ? group.title : group.titleEn}
+                      className="[content-visibility:auto] [contain-intrinsic-size:260px]"
+                    >
                       <div className="mb-3.5 flex items-center gap-2.5 px-1">
                         <h3 className="font-display text-[13px] font-extrabold text-[#2F3540] dark:text-[#FDE8B0]">
                           {isAr ? group.title : group.titleEn}
@@ -462,23 +472,20 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
                               to={item.to}
                               onClick={onClose}
                               onMouseEnter={() => prefetchRoute(item.to)}
-                              onTouchStart={() => prefetchRoute(item.to)}
                               className="group flex flex-col items-center gap-2 text-center focus-visible:outline-none"
                             >
-                              {/* Sculptural 3D Glass Circular Disc */}
+                              {/* Fast 3D Circular Disc */}
                               <span
                                 className={cn(
-                                  "glass-3d-disc relative grid size-[60px] place-items-center rounded-full border border-white/95 bg-[radial-gradient(circle_at_28%_22%,#FFFFFF_0%,#F5F3EE_56%,#E6E0D6_100%)] text-[#2D333D] transition-all duration-200 sm:size-[66px]",
-                                  "shadow-[0_6px_0_#CFC8BC,-7px_14px_20px_-6px_rgba(34,37,44,0.26),inset_2px_2px_4px_rgba(255,255,255,0.96),inset_-2px_-2px_5px_rgba(38,41,48,0.06)]",
-                                  "dark:border-white/28 dark:bg-[radial-gradient(circle_at_28%_22%,rgba(92,116,164,0.82)_0%,rgba(42,56,88,0.86)_58%,rgba(22,30,50,0.92)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_6px_0_#0D1322,0_14px_22px_-6px_rgba(0,0,0,0.6),inset_1.5px_1.5px_3px_rgba(255,255,255,0.34)]",
-                                  "group-hover:-translate-y-1",
-                                  "group-active:translate-y-1 group-active:scale-[0.95] group-active:shadow-[0_2px_0_#CFC8BC] dark:group-active:shadow-[0_2px_0_#0D1322]",
+                                  "glass-3d-disc relative grid size-[60px] place-items-center rounded-full border border-white/95 bg-[radial-gradient(circle_at_28%_22%,#FFFFFF_0%,#F5F3EE_56%,#E6E0D6_100%)] text-[#2D333D] transition-transform duration-150 sm:size-[66px]",
+                                  "dark:border-white/28 dark:bg-[radial-gradient(circle_at_28%_22%,rgba(92,116,164,0.82)_0%,rgba(42,56,88,0.86)_58%,rgba(22,30,50,0.92)_100%)] dark:text-[#FFF6E5]",
+                                  "group-active:translate-y-0.5 group-active:scale-[0.95]",
                                   "group-focus-visible:ring-2 group-focus-visible:ring-[#9E6E46]",
                                   locked && "opacity-75 text-[#68707D] dark:text-[#98A6C2]",
                                 )}
                               >
                                 <Icon
-                                  className="size-[25px] transition-transform duration-200 group-hover:scale-105 sm:size-[27px]"
+                                  className="size-[25px] sm:size-[27px]"
                                   strokeWidth={1.65}
                                 />
                                 {locked && (
@@ -502,6 +509,7 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
                   ))}
                 </div>
               )}
+            </div>
             </div>
           </aside>
         </div>

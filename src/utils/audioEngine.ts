@@ -590,7 +590,17 @@ function buildChunkAudioCandidateUrls(
     ? [googleApisUrl, googleUrl, ...(youdaoUrl ? [youdaoUrl] : [])]
     : [...(youdaoUrl ? [youdaoUrl] : []), googleApisUrl, googleUrl];
 
+  const baseLang = exactLang.toLowerCase().replace(/_/g, "-").split("-")[0] || "en";
+  const isEnglish = baseLang === "en";
+
   if (isStaticTtsHost()) {
+    if (isEnglish) {
+      return [
+        `${LIVE_AUDIO_API_ORIGIN}${buildServerTtsFallbackUrl(clean, googleLang, safeRate)}`,
+        `${LIVE_AUDIO_API_ORIGIN}${buildProxiedGoogleTtsUrl(clean, googleLang)}`,
+        ...directCandidates,
+      ];
+    }
     return [
       ...directCandidates,
       `${LIVE_AUDIO_API_ORIGIN}${buildProxiedGoogleTtsUrl(clean, googleLang)}`,
@@ -599,10 +609,25 @@ function buildChunkAudioCandidateUrls(
   }
 
   if (!isSameOriginTtsLikelyAvailable()) {
+    if (isEnglish) {
+      return [
+        buildServerTtsFallbackUrl(clean, googleLang, safeRate),
+        ...directCandidates,
+        buildProxiedGoogleTtsUrl(clean, googleLang),
+      ];
+    }
     return [
       ...directCandidates,
       buildProxiedGoogleTtsUrl(clean, googleLang),
       buildServerTtsFallbackUrl(clean, googleLang, safeRate),
+    ];
+  }
+
+  if (isEnglish) {
+    return [
+      buildServerTtsFallbackUrl(clean, googleLang, safeRate),
+      buildProxiedGoogleTtsUrl(clean, googleLang),
+      ...directCandidates,
     ];
   }
 
@@ -795,14 +820,27 @@ installAudioUnlockOnce();
 export function buildOnlineTtsUrl(
   text: string,
   lang: string,
-  _voice = "m1",
-  _style: "default" | "podcast" = "default",
+  voice = "m1",
+  style: "default" | "podcast" = "default",
 ): string {
   const sanitized = stripMixedArabicMeaning(text, lang);
   const effectiveLang = resolveEffectiveAudioLang(sanitized, lang);
   const gLang = normalizeGoogleTtsLang(effectiveLang);
+  const isEnglish = effectiveLang.toLowerCase().startsWith("en");
   const firstChunk =
     splitTextIntoAudioChunks(sanitized || text)[0] ?? (sanitized || text).slice(0, MAX_CHUNK_LENGTH);
+  if (isEnglish) {
+    const qs = new URLSearchParams({
+      tl: gLang,
+      q: firstChunk,
+      voice: voice || "m1",
+      style,
+      rate: style === "podcast" ? "1.0" : "0.94",
+    });
+    return isSameOriginTtsLikelyAvailable()
+      ? `/api/tts?${qs.toString()}`
+      : `${LIVE_AUDIO_API_ORIGIN}/api/tts?${qs.toString()}`;
+  }
   return isSameOriginTtsLikelyAvailable()
     ? buildProxiedGoogleTtsUrl(firstChunk, gLang)
     : buildDirectGoogleApisTtsUrl(firstChunk, gLang);
@@ -815,8 +853,8 @@ export function buildOnlineTtsUrl(
 export async function fetchAudioBlobUrl(
   text: string,
   lang: string,
-  _rate?: number,
-  _voice = "m1",
+  rate?: number,
+  voice = "m1",
   style: "default" | "podcast" = "default",
 ): Promise<string> {
   const maxLen = style === "podcast" ? 900 : 600;
@@ -826,7 +864,21 @@ export async function fetchAudioBlobUrl(
   const sanitized = stripMixedArabicMeaning(rawClean, lang) || rawClean;
   const effectiveLang = resolveEffectiveAudioLang(sanitized, lang);
   const gLang = normalizeGoogleTtsLang(effectiveLang);
+  const isEnglish = effectiveLang.toLowerCase().startsWith("en");
   const firstChunk = splitTextIntoAudioChunks(sanitized)[0] ?? sanitized.slice(0, MAX_CHUNK_LENGTH);
+  if (isEnglish) {
+    const safeRate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? (rate as number) : style === "podcast" ? 1.0 : 0.94));
+    const qs = new URLSearchParams({
+      tl: gLang,
+      q: firstChunk,
+      voice: voice || "m1",
+      style,
+      rate: String(safeRate),
+    });
+    return isSameOriginTtsLikelyAvailable()
+      ? `/api/tts?${qs.toString()}`
+      : `${LIVE_AUDIO_API_ORIGIN}/api/tts?${qs.toString()}`;
+  }
   return isSameOriginTtsLikelyAvailable()
     ? buildProxiedGoogleTtsUrl(firstChunk, gLang)
     : buildDirectGoogleApisTtsUrl(firstChunk, gLang);
@@ -947,12 +999,59 @@ function pickBestSpeechVoice(exactLang: string): SpeechSynthesisVoice | null {
     if (!voices.length) return null;
     const norm = exactLang.toLowerCase().replace(/_/g, "-");
     const base = norm.split("-")[0] || "en";
-    return (
-      voices.find((v) => v.lang.toLowerCase().replace(/_/g, "-") === norm) ??
-      voices.find((v) => v.lang.toLowerCase().replace(/_/g, "-").startsWith(`${base}-`)) ??
-      voices.find((v) => v.lang.toLowerCase() === base) ??
-      null
-    );
+
+    const matching = voices.filter((v) => {
+      const vl = v.lang.toLowerCase().replace(/_/g, "-");
+      return vl === norm || vl.startsWith(`${base}-`) || vl === base;
+    });
+    if (!matching.length) return null;
+
+    if (base !== "en") {
+      return (
+        matching.find((v) => v.lang.toLowerCase().replace(/_/g, "-") === norm) ??
+        matching[0]
+      );
+    }
+
+    const scoreVoice = (v: SpeechSynthesisVoice): number => {
+      const name = v.name.toLowerCase();
+      const vl = v.lang.toLowerCase().replace(/_/g, "-");
+      let score = 0;
+
+      // Exact region match (en-US vs en-GB)
+      if (vl === norm) score += 25;
+      else if (vl.startsWith("en-us") || vl.startsWith("en-gb")) score += 12;
+
+      // Strongly prefer high-clarity Neural / Natural / Enhanced / Studio voices
+      if (/(natural|neural|multilingual|online|studio)/i.test(name)) score += 90;
+      if (/(enhanced|premium|high quality|siri)/i.test(name)) score += 70;
+      if (/(ava|andrew|emma|brian|aria|jenny|sonia|oliver|ryan|libby)/i.test(name)) score += 55;
+      if (/(samantha|daniel|karen|moira|serena|allison|zoe|evan|nathan|alex)/i.test(name)) score += 40;
+      if (/google uk english (female|male)/i.test(name)) score += 38;
+      if (/google us english/i.test(name)) score += 15;
+      if (!v.localService) score += 10;
+
+      // Heavily penalize robotic, compact, novelty, or tiring legacy voices
+      if (/(espeak|festival|compact|sapi|robot|fred|albert|boing|bubbles|zarvox|whisper|trinoids|bad news|good news|organ|bells|cellos|deranged|hysterical|junior|kathy|princess|ralph|superstar|bahh|wobble)/i.test(name)) {
+        score -= 120;
+      }
+      if (/(david|zira|mark)\b/i.test(name) && !/natural|neural|online/i.test(name)) {
+        score -= 35;
+      }
+
+      return score;
+    };
+
+    let best = matching[0];
+    let bestScore = scoreVoice(best);
+    for (let i = 1; i < matching.length; i++) {
+      const s = scoreVoice(matching[i]);
+      if (s > bestScore) {
+        best = matching[i];
+        bestScore = s;
+      }
+    }
+    return best;
   } catch {
     return null;
   }

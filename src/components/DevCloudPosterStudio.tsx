@@ -19,9 +19,10 @@ import { NiRobot } from "./NiRobot";
 import { LANGUAGES } from "../lib/prefs";
 import type { NiMood } from "../lib/niCompanion";
 import type { SentencesResponse, WordTuple } from "../lib/queries";
+import { playAudio } from "../utils/audioEngine";
 import { cn } from "../lib/utils";
 
-type StudioActorId = "ni" | "na" | "cat-white" | "cat-navy";
+type StudioActorId = "none" | "ni" | "na" | "cat-white" | "cat-navy";
 type StudioPoseId = "point" | "wave" | "cheer" | "present" | "think" | "happy";
 type StudioBgId = "transparent" | "cream" | "white" | "dark";
 type ActorSide = "right" | "left" | "top" | "bottom";
@@ -71,7 +72,7 @@ const DID_YOU_KNOW_BANK: DidYouKnowPreset[] = [
   },
   {
     lang: "fr",
-    header: "كلمة اليوم",
+    header: "معنى الكلمة",
     text: "L'apprentissage est un trésor qui suit son propriétaire partout.",
     focusWord: "trésor",
     meaning: "التعلّم كنز يتبع صاحبه أينما ذهب.",
@@ -126,13 +127,14 @@ const FALLBACK_SENTENCES_BY_LANG: Record<string, Array<{ text: string; meaning: 
 const HEADER_PRESETS = [
   "هل تعلم؟",
   "تعلّم بأن:",
-  "كلمة اليوم",
+  "معنى الكلمة",
   "جملة مفيدة",
   "قاعدة سريعة",
   "",
 ] as const;
 
 const ACTOR_OPTIONS: Array<{ id: StudioActorId; label: string }> = [
+  { id: "none", label: "بدون شخصية" },
   { id: "ni", label: "ني (Ni)" },
   { id: "na", label: "نا (Na)" },
   { id: "cat-white", label: "البزونة البيضاء" },
@@ -181,15 +183,21 @@ function hasArabicOrRtl(text: string): boolean {
 }
 
 function speakText(text: string, lang = "en") {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    toast.info("النطق غير متوفر في هذا المتصفح");
-    return;
-  }
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = lang.startsWith("ja") ? "ja-JP" : lang.startsWith("fr") ? "fr-FR" : lang.startsWith("es") ? "es-ES" : lang.startsWith("de") ? "de-DE" : "en-US";
-  window.speechSynthesis.speak(utterance);
-  toast.success(`جارٍ نطق: ${text}`);
+  const clean = (text || "").trim();
+  if (!clean) return;
+  const resolvedLang = lang.startsWith("ja")
+    ? "ja"
+    : lang.startsWith("fr")
+      ? "fr"
+      : lang.startsWith("es")
+        ? "es"
+        : lang.startsWith("de")
+          ? "de"
+          : lang.startsWith("en-gb")
+            ? "en-gb"
+            : "en";
+  playAudio(clean, { lang: resolvedLang, key: `poster-studio-${resolvedLang}-${clean}` });
+  toast.success(`جارٍ نطق: ${clean}`);
 }
 
 function mapStudioPoseToNi(
@@ -399,7 +407,7 @@ async function svgElementToHighResImage(
 }
 
 async function buildPosterPngBlob(opts: {
-  svgEl: SVGSVGElement;
+  svgEl: SVGSVGElement | null;
   actor: StudioActorId;
   actorSide: ActorSide;
   bg: StudioBgId;
@@ -445,6 +453,7 @@ async function buildPosterPngBlob(opts: {
     ctx.clearRect(0, 0, W, H);
   }
 
+  const hasActor = opts.actor !== "none" && Boolean(opts.svgEl);
   const isPortrait = opts.aspectRatio === "9:16";
   const isCat = opts.actor === "cat-white" || opts.actor === "cat-navy";
 
@@ -455,7 +464,12 @@ async function buildPosterPngBlob(opts: {
   let charY = H - charH - 80;
 
   if (opts.showCloud) {
-    if (isPortrait) {
+    if (!hasActor) {
+      cloudW = isPortrait ? 1180 : opts.aspectRatio === "1:1" ? 1560 : 1960;
+      cloudH = isPortrait ? 1260 : opts.aspectRatio === "1:1" ? 1060 : 1040;
+      cloudX = (W - cloudW) / 2;
+      cloudY = (H - cloudH) / 2;
+    } else if (isPortrait) {
       cloudW = 1180;
       cloudH = 1200;
       cloudX = (W - cloudW) / 2;
@@ -537,8 +551,13 @@ async function buildPosterPngBlob(opts: {
   const headerFont = `900 ${headerFontSize}px ${fontStack}`;
 
   const pronClean = opts.pronunciationText.trim();
-  const pronFontSize = Math.round(32 * opts.fontScale);
-  const pronFont = `600 italic ${pronFontSize}px ${fontStack}`;
+  const pronFontSize = Math.round(38 * opts.fontScale);
+  const pronFontStack = hasArabicOrRtl(pronClean)
+    ? '"Amiri", "Readex Pro", Georgia, serif'
+    : '"Cormorant Garamond", "Plus Jakarta Sans", Georgia, serif';
+  const pronFont = hasArabicOrRtl(pronClean)
+    ? `700 ${pronFontSize}px ${pronFontStack}`
+    : `600 italic ${pronFontSize}px ${pronFontStack}`;
 
   const meaningClean = opts.showMeaning ? opts.meaningText.trim() : "";
   const meaningFontSize = Math.round(36 * opts.fontScale);
@@ -602,9 +621,11 @@ async function buildPosterPngBlob(opts: {
     }
   }
 
-  // Composite Character
-  const charImg = await svgElementToHighResImage(opts.svgEl, charW * 2, charH * 2);
-  ctx.drawImage(charImg, charX, charY, charW, charH);
+  // Composite Character (only when an actor is selected)
+  if (hasActor && opts.svgEl) {
+    const charImg = await svgElementToHighResImage(opts.svgEl, charW * 2, charH * 2);
+    ctx.drawImage(charImg, charX, charY, charW, charH);
+  }
 
   return await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -729,17 +750,18 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
       if (list && list.length > 0) {
         const picked = list[Math.floor(Math.random() * Math.min(list.length, 6000))];
         const word = String(picked[0] ?? "").trim();
-        const meaning = String(picked[1] ?? "").trim();
-        setHeaderText("كلمة اليوم");
+        const pron = String(picked[1] ?? "").trim();
+        const meaning = String(picked[2] ?? "").trim();
+        setHeaderText("معنى الكلمة");
         setMainText(word);
         setFocusWord(stripTokenPunctuation(word));
-        setPronunciationText("");
+        setPronunciationText(pron);
         setMeaningText(meaning);
         setShowMeaning(Boolean(meaning));
       } else {
         const fbList = FALLBACK_WORDS_BY_LANG[genLang] ?? FALLBACK_WORDS_BY_LANG.en;
         const picked = fbList[Math.floor(Math.random() * fbList.length)];
-        setHeaderText("كلمة اليوم");
+        setHeaderText("معنى الكلمة");
         setMainText(picked[0]);
         setFocusWord(stripTokenPunctuation(picked[0]));
         setPronunciationText(picked[2] || "");
@@ -749,7 +771,7 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
     } catch {
       const fbList = FALLBACK_WORDS_BY_LANG[genLang] ?? FALLBACK_WORDS_BY_LANG.en;
       const picked = fbList[Math.floor(Math.random() * fbList.length)];
-      setHeaderText("كلمة اليوم");
+      setHeaderText("معنى الكلمة");
       setMainText(picked[0]);
       setFocusWord(stripTokenPunctuation(picked[0]));
       setPronunciationText(picked[2] || "");
@@ -795,14 +817,14 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
 
   const triggerDownloadOrShare = useCallback(
     async (mode: "download" | "share") => {
-      if (!actorSvgRef.current) {
+      if (actor !== "none" && !actorSvgRef.current) {
         toast.error("يرجى الانتظار لحين تجهيز الشخصية");
         return;
       }
       setExporting(true);
       try {
         const blob = await buildPosterPngBlob({
-          svgEl: actorSvgRef.current,
+          svgEl: actor === "none" ? null : actorSvgRef.current,
           actor,
           actorSide,
           bg,
@@ -916,41 +938,43 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
               : "flex-row-reverse",
           )}
         >
-          {/* Character SVG */}
-          <div className="relative z-10 flex shrink-0 items-center justify-center">
-            {actor === "ni" || actor === "na" ? (
-              <NiRobot
-                character={actor}
-                size={aspectRatio === "9:16" ? 96 : 112}
-                mood={niPoseCfg.mood}
-                facing={niPoseCfg.facing}
-                lookX={niPoseCfg.lookX}
-                lookY={niPoseCfg.lookY}
-                staticPose={niPoseCfg.staticPose}
-                disableCssAnimations
-                staticSvgRef={actorSvgRef}
-              />
-            ) : (
-              <div
-                className={
-                  aspectRatio === "9:16"
-                    ? "h-[96px] w-[96px]"
-                    : "h-[108px] w-[108px] sm:h-[126px] sm:w-[126px]"
-                }
-                style={{ transform: `rotate(${catPoseCfg.tiltDeg}deg)` }}
-              >
-                <MascotBallSvg
-                  variant={actor === "cat-white" ? "white" : "navy"}
-                  expression={catPoseCfg.expression}
-                  gazeX={catPoseCfg.gazeX}
-                  gazeY={catPoseCfg.gazeY}
-                  leftArmDeg={catPoseCfg.leftArmDeg}
-                  rightArmDeg={catPoseCfg.rightArmDeg}
-                  svgRef={actorSvgRef}
+          {/* Character SVG (hidden when actor === "none") */}
+          {actor !== "none" && (
+            <div className="relative z-10 flex shrink-0 items-center justify-center">
+              {actor === "ni" || actor === "na" ? (
+                <NiRobot
+                  character={actor}
+                  size={aspectRatio === "9:16" ? 96 : 112}
+                  mood={niPoseCfg.mood}
+                  facing={niPoseCfg.facing}
+                  lookX={niPoseCfg.lookX}
+                  lookY={niPoseCfg.lookY}
+                  staticPose={niPoseCfg.staticPose}
+                  disableCssAnimations
+                  staticSvgRef={actorSvgRef}
                 />
-              </div>
-            )}
-          </div>
+              ) : (
+                <div
+                  className={
+                    aspectRatio === "9:16"
+                      ? "h-[96px] w-[96px]"
+                      : "h-[108px] w-[108px] sm:h-[126px] sm:w-[126px]"
+                  }
+                  style={{ transform: `rotate(${catPoseCfg.tiltDeg}deg)` }}
+                >
+                  <MascotBallSvg
+                    variant={actor === "cat-white" ? "white" : "navy"}
+                    expression={catPoseCfg.expression}
+                    gazeX={catPoseCfg.gazeX}
+                    gazeY={catPoseCfg.gazeY}
+                    leftArmDeg={catPoseCfg.leftArmDeg}
+                    rightArmDeg={catPoseCfg.rightArmDeg}
+                    svgRef={actorSvgRef}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Clean Scalloped Speech Cloud or Box */}
           {showCloud ? (
@@ -993,9 +1017,18 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
                 )}
                 {pronunciationText.trim() && (
                   <p
-                    dir="ltr"
-                    style={{ fontSize: `${Math.max(9, Math.round(11 * fontScale))}px` }}
-                    className="font-mono font-bold italic text-[#B5763D]"
+                    dir={hasArabicOrRtl(pronunciationText) ? "rtl" : "ltr"}
+                    style={{
+                      fontSize: `${Math.max(11, Math.round(14 * fontScale))}px`,
+                      fontFamily: hasArabicOrRtl(pronunciationText)
+                        ? "'Amiri', 'Readex Pro', Georgia, serif"
+                        : "'Cormorant Garamond', 'Plus Jakarta Sans', Georgia, serif",
+                      letterSpacing: hasArabicOrRtl(pronunciationText) ? "0" : "0.03em",
+                    }}
+                    className={cn(
+                      "font-semibold text-[#A46731]",
+                      !hasArabicOrRtl(pronunciationText) && "italic",
+                    )}
                   >
                     {pronunciationText}
                   </p>
@@ -1043,7 +1076,20 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
                 </p>
               )}
               {pronunciationText.trim() && (
-                <p dir="ltr" style={{ fontSize: `${Math.round(12 * fontScale)}px` }} className="font-mono font-bold italic text-[#B5763D]">
+                <p
+                  dir={hasArabicOrRtl(pronunciationText) ? "rtl" : "ltr"}
+                  style={{
+                    fontSize: `${Math.round(15 * fontScale)}px`,
+                    fontFamily: hasArabicOrRtl(pronunciationText)
+                      ? "'Amiri', 'Readex Pro', Georgia, serif"
+                      : "'Cormorant Garamond', 'Plus Jakarta Sans', Georgia, serif",
+                    letterSpacing: hasArabicOrRtl(pronunciationText) ? "0" : "0.03em",
+                  }}
+                  className={cn(
+                    "font-semibold text-[#A46731]",
+                    !hasArabicOrRtl(pronunciationText) && "italic",
+                  )}
+                >
                   {pronunciationText}
                 </p>
               )}
@@ -1054,6 +1100,15 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
               >
                 {mainText}
               </p>
+              {showMeaning && meaningText.trim() && (
+                <p
+                  dir={hasArabicOrRtl(meaningText) ? "rtl" : "ltr"}
+                  style={{ fontSize: `${Math.round(12.5 * fontScale)}px` }}
+                  className="pt-0.5 font-bold leading-snug text-[#6E523F]"
+                >
+                  {meaningText}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -1191,7 +1246,7 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
               })}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
             {ACTOR_OPTIONS.map((item) => {
               const active = actor === item.id;
               return (
@@ -1302,7 +1357,12 @@ export function DevCloudPosterStudio({ defaultLang = "en" }: { defaultLang?: str
               value={pronunciationText}
               onChange={(e) => setPronunciationText(e.target.value)}
               placeholder="كتابة النطق أو الرمز الصوتي (مثال: /ˈfluːənsi/)..."
-              className="h-9 flex-1 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[12px] font-mono font-bold text-[#B5763D]"
+              style={{
+                fontFamily: hasArabicOrRtl(pronunciationText)
+                  ? "'Amiri', 'Readex Pro', Georgia, serif"
+                  : "'Cormorant Garamond', 'Plus Jakarta Sans', Georgia, serif",
+              }}
+              className="h-9 flex-1 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[13.5px] font-semibold italic text-[#A46731]"
             />
             <button
               type="button"

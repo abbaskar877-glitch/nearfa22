@@ -1196,8 +1196,11 @@ export async function synthesizeMaleSpeech(opts: {
         );
       });
 
-    // 1. Short vocabulary words: fast Google Translate TTS first (~94ms vs 4.5s Edge cold start)
-    if (isShortWordItem) {
+    const isEnglish = langCode === "en" || langCode === "en-gb";
+
+    // 1. Short vocabulary words: keep fast Google Translate TTS ONLY for non-English languages.
+    //    For English, ALWAYS prefer studio-grade Neural Edge / Gemini voices so learners never hear robotic TTS.
+    if (isShortWordItem && !isEnglish) {
       const fastWordResult = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
       if (fastWordResult) {
         setCachedAudio(cacheKey, fastWordResult);
@@ -1205,8 +1208,8 @@ export async function synthesizeMaleSpeech(opts: {
       }
     }
 
-    // 2. Neural Edge TTS (fast timeout so sentences/stories never stall waiting on Edge)
-    const edgeTimeoutMs = podcastMode ? 3800 : 2800;
+    // 2. Neural Edge TTS (generous timeout for English to guarantee crisp studio clarity)
+    const edgeTimeoutMs = isEnglish ? (podcastMode ? 6500 : 4800) : podcastMode ? 3800 : 2800;
     try {
       const result = await withTimeout(
         synthesizeWithEdge(ttsInputText, primarySpec.voice, ratePercent, primarySpec.pitch),
@@ -1215,8 +1218,8 @@ export async function synthesizeMaleSpeech(opts: {
       setCachedAudio(cacheKey, result);
       return result;
     } catch {
-      // Immediately try crisp, ultra-fast Google Translate TTS before slow secondary providers
-      if (!isShortWordItem) {
+      // Non-English fast fallback to Google Translate TTS
+      if (!isEnglish && !isShortWordItem) {
         const googleFast = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
         if (googleFast) {
           setCachedAudio(cacheKey, googleFast);
@@ -1232,55 +1235,79 @@ export async function synthesizeMaleSpeech(opts: {
             : voiceId === "f1"
               ? langVoices.f2
               : langVoices.f1;
-      const englishCandidates =
-        langCode === "en" || langCode === "en-gb"
-          ? ["en-US-AndrewMultilingualNeural", "en-US-BrianMultilingualNeural", "en-GB-OliverNeural"]
-          : [];
-      const fastFallback = Array.from(
+      const englishCandidates = isEnglish
+        ? [
+            "en-US-AvaMultilingualNeural",
+            "en-US-AndrewMultilingualNeural",
+            "en-US-BrianMultilingualNeural",
+            "en-GB-SoniaNeural",
+            "en-GB-OliverNeural",
+          ]
+        : [];
+      const fallbackList = Array.from(
         new Set(
           [
             sameGenderFallback.voice !== primarySpec.voice ? sameGenderFallback.voice : null,
             ...englishCandidates,
           ].filter((v): v is string => Boolean(v)),
         ),
-      )[0];
+      );
+      const fastFallback = fallbackList[0];
 
       if (fastFallback) {
         try {
           const backup = await withTimeout(
             synthesizeWithEdge(ttsInputText, fastFallback, ratePercent, "+0Hz"),
-            3500,
+            isEnglish ? 4500 : 3500,
           );
           setCachedAudio(cacheKey, backup);
           return backup;
         } catch {
-          // continue to Gemini fallback below
+          // continue to Gemini / Google fallback below
         }
       }
     }
 
-    // 3. Fallback: Google Translate TTS audio stream (if not already tried)
+    // 3. For English, try lifelike Gemini studio TTS BEFORE Google Translate TTS!
+    if (isEnglish) {
+      const geminiEn = await synthesizeWithGemini(
+        ttsInputText,
+        speedTier,
+        isShortWordItem,
+        langCode,
+        voiceId,
+        podcastMode,
+      );
+      if (geminiEn) {
+        setCachedAudio(cacheKey, geminiEn);
+        return geminiEn;
+      }
+    }
+
+    // 4. Fallback: Google Translate TTS audio stream (if not already tried)
     const googleResult = await synthesizeWithGoogleTranslateTts(ttsInputText, langCode);
     if (googleResult) {
       setCachedAudio(cacheKey, googleResult);
       return googleResult;
     }
 
-    // 4. Fallback: Gemini studio TTS if both Edge & Google TTS are unavailable
-    const geminiResult = await synthesizeWithGemini(
-      ttsInputText,
-      speedTier,
-      isShortWordItem,
-      langCode,
-      voiceId,
-      podcastMode,
-    );
-    if (geminiResult) {
-      setCachedAudio(cacheKey, geminiResult);
-      return geminiResult;
+    // 5. Fallback: Gemini studio TTS for non-English if both Edge & Google TTS are unavailable
+    if (!isEnglish) {
+      const geminiResult = await synthesizeWithGemini(
+        ttsInputText,
+        speedTier,
+        isShortWordItem,
+        langCode,
+        voiceId,
+        podcastMode,
+      );
+      if (geminiResult) {
+        setCachedAudio(cacheKey, geminiResult);
+        return geminiResult;
+      }
     }
 
-    // 5. Final opposite-gender Edge Neural voice fallback in target language
+    // 6. Final opposite-gender Edge Neural voice fallback in target language
     const oppositeDefault = voiceId.startsWith("f") ? langVoices.m1 : langVoices.f1;
     if (oppositeDefault.voice !== primarySpec.voice) {
       try {

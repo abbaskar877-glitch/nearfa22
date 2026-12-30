@@ -4,7 +4,6 @@ import {
   Brain,
   Camera,
   Check,
-  ChevronLeft,
   ChevronRight,
   Flag,
   LoaderCircle,
@@ -27,7 +26,7 @@ import {
 } from "../components/VocabWordRow";
 import { useCustomVocab } from "../lib/customVocab";
 import { useLearnedItems } from "../lib/niCompanion";
-import { oxfordWordsCatalogQuery } from "../lib/oxfordData";
+import { oxfordWordsCatalogQuery, type OxfordCatalogWord } from "../lib/oxfordData";
 import {
   getLangInfo,
   getLocalizedLangName,
@@ -146,9 +145,13 @@ export function WordsPage() {
     return () => window.clearTimeout(timer);
   }, [lang, allWords, wordsRes]);
 
-  // Oxford 5,000 Vocabulary state
+  // Oxford 5,000 Vocabulary state (auto-appended infinite scroll)
   const [oxPage, setOxPage] = useState(0);
   const [oxPos, setOxPos] = useState("");
+  const [oxAccumulated, setOxAccumulated] = useState<OxfordCatalogWord[]>([]);
+  const oxFilterKeyRef = useRef<string>("");
+  const generalSentinelRef = useRef<HTMLDivElement | null>(null);
+  const oxfordSentinelRef = useRef<HTMLDivElement | null>(null);
 
   // Add custom word inline composer
   const [wordComposerOpen, setWordComposerOpen] = useState(false);
@@ -382,9 +385,31 @@ export function WordsPage() {
     setLimit(PAGE_SIZE);
   }, [deferredSearch, level, lang]);
 
+  const oxFilterKey = `${lang}::${uiLang}::${level}::${oxPos}::${deferredSearch.trim()}`;
+
   useEffect(() => {
     setOxPage(0);
-  }, [deferredSearch, level, lang, oxPos]);
+    setOxAccumulated([]);
+    oxFilterKeyRef.current = oxFilterKey;
+  }, [oxFilterKey]);
+
+  useEffect(() => {
+    const pageItems = oxQuery.data?.items;
+    if (!pageItems || oxFilterKeyRef.current !== oxFilterKey) return;
+    if (oxQuery.isPlaceholderData) return;
+    setOxAccumulated((prev) => {
+      if (oxPage === 0) return pageItems;
+      const seen = new Set(prev.map((w) => w.id));
+      const merged = [...prev];
+      for (const item of pageItems) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+      return merged;
+    });
+  }, [oxQuery.data, oxQuery.isPlaceholderData, oxPage, oxFilterKey]);
 
   const visibleGeneral = filteredGeneral.slice(0, limit);
   const langInfo = getLangInfo(lang);
@@ -393,7 +418,40 @@ export function WordsPage() {
   const generalTotalCount = allWords
     ? (allWords.length + customWords.length).toLocaleString("en")
     : "25,000+";
-  const oxfordItems = oxQuery.data?.items ?? [];
+  const oxfordItems = oxAccumulated.length > 0 ? oxAccumulated : (oxQuery.data?.items ?? []);
+  const oxHasMore = Boolean(oxQuery.data && oxPage + 1 < oxQuery.data.totalPages);
+
+  useEffect(() => {
+    if (tab !== "general" || limit >= filteredGeneral.length) return;
+    const node = generalSentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setLimit((n) => Math.min(filteredGeneral.length, n + PAGE_SIZE));
+        }
+      },
+      { rootMargin: "650px 0px" },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [tab, limit, filteredGeneral.length]);
+
+  useEffect(() => {
+    if (tab !== "oxford" || !oxHasMore || oxQuery.isFetching) return;
+    const node = oxfordSentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setOxPage((p) => p + 1);
+        }
+      },
+      { rootMargin: "650px 0px" },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [tab, oxHasMore, oxQuery.isFetching, oxfordItems.length]);
 
   const headerSubtitle = useMemo(() => {
     if (tab === "oxford") return `${langInfo.flag} ${activeLangName} · أوكسفورد`;
@@ -666,13 +724,14 @@ export function WordsPage() {
           </ul>
 
           {limit < filteredGeneral.length && (
-            <button
-              type="button"
-              onClick={() => setLimit((n) => n + PAGE_SIZE)}
-              className="mt-5 h-12 w-full rounded-2xl bg-primary font-semibold text-primary-foreground transition active:scale-[0.99]"
+            <div
+              ref={generalSentinelRef}
+              aria-live="polite"
+              className="flex h-12 items-center justify-center gap-2 text-xs text-muted-foreground"
             >
-              عرض المزيد ({(filteredGeneral.length - limit).toLocaleString("en")} متبقية)
-            </button>
+              <LoaderCircle className="size-4 animate-spin text-primary/70" />
+              <span>جارٍ تحميل المزيد…</span>
+            </div>
           )}
 
           {allWords && filteredGeneral.length === 0 && filteredCustomWords.length === 0 && (
@@ -757,8 +816,7 @@ export function WordsPage() {
                     : "mt-1 divide-y divide-border border-t border-border"
                 }
               >
-                {oxPage === 0 &&
-                  filteredCustomWords.map((cw) => {
+                {filteredCustomWords.map((cw) => {
                     const levelCode = LEVEL_CODES[cw.level] ?? "A1";
                     const key = `cw:${cw.id}`;
                     return (
@@ -869,39 +927,15 @@ export function WordsPage() {
                 </div>
               )}
 
-              {oxQuery.data.totalPages > 1 && (
-                <nav
-                  aria-label="التنقل بين صفحات الكلمات"
-                  className="mt-5 flex items-center justify-between gap-3"
+              {oxHasMore && (
+                <div
+                  ref={oxfordSentinelRef}
+                  aria-live="polite"
+                  className="flex h-12 items-center justify-center gap-2 text-xs text-muted-foreground"
                 >
-                  <button
-                    type="button"
-                    disabled={oxPage <= 0 || oxBusy}
-                    onClick={() => {
-                      setOxPage((p) => Math.max(0, p - 1));
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                    className="flex h-10 items-center gap-1 rounded-full border border-border bg-card px-4 text-xs font-semibold disabled:opacity-40"
-                  >
-                    <ChevronRight className="size-4" />
-                    <span>السابق</span>
-                  </button>
-                  <span className="font-display text-xs text-muted-foreground tabular-nums">
-                    {oxPage + 1} / {oxQuery.data.totalPages}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={oxPage + 1 >= oxQuery.data.totalPages || oxBusy}
-                    onClick={() => {
-                      setOxPage((p) => p + 1);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
-                    }}
-                    className="flex h-10 items-center gap-1 rounded-full border border-border bg-card px-4 text-xs font-semibold disabled:opacity-40"
-                  >
-                    <span>التالي</span>
-                    <ChevronLeft className="size-4" />
-                  </button>
-                </nav>
+                  <LoaderCircle className="size-4 animate-spin text-primary/70" />
+                  <span>جارٍ تحميل المزيد…</span>
+                </div>
               )}
             </>
           )}

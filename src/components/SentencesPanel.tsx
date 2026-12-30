@@ -1,6 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Check, ChevronLeft, ChevronRight, LoaderCircle, Plus, Square, Trash2, Volume2, X } from "lucide-react";
+import { Check, LoaderCircle, Plus, Square, Trash2, Volume2, X } from "lucide-react";
 import { MarkDifficultButton } from "./MarkDifficultButton";
 import { Button } from "./ui/button";
 import {
@@ -111,6 +111,11 @@ export function SentencesPanel({
   const [savedOnly, setSavedOnly] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [page, setPage] = useState(0);
+  const [accumulatedItems, setAccumulatedItems] = useState<
+    Array<{ id: number; text: string; meaning: string; pron: string; level: number }>
+  >([]);
+  const filterKeyRef = useRef<string>("");
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
   const [selectedWord, setSelectedWord] = useState<{
     word: string;
     context: string;
@@ -137,9 +142,13 @@ export function SentencesPanel({
     });
   };
 
+  const filterKey = `${prefs.active}::${uiLang}::${level}::${deferredSearch.trim()}`;
+
   useEffect(() => {
     setPage(0);
-  }, [deferredSearch, level, prefs.active, uiLang]);
+    setAccumulatedItems([]);
+    filterKeyRef.current = filterKey;
+  }, [filterKey]);
 
   const query = useQuery({
     ...sentencesQuery(level, deferredSearch, page, prefs.active, "relevance", "smart", uiLang),
@@ -154,6 +163,24 @@ export function SentencesPanel({
   };
 
   useEffect(() => {
+    const pageItems = query.data?.items;
+    if (!pageItems || filterKeyRef.current !== filterKey) return;
+    if (query.isPlaceholderData) return;
+    setAccumulatedItems((prev) => {
+      if (page === 0) return pageItems;
+      const seen = new Set(prev.map((it) => it.id));
+      const merged = [...prev];
+      for (const it of pageItems) {
+        if (!seen.has(it.id)) {
+          seen.add(it.id);
+          merged.push(it);
+        }
+      }
+      return merged;
+    });
+  }, [query.data, query.isPlaceholderData, page, filterKey]);
+
+  useEffect(() => {
     if (query.data?.count && onTotalCountChange) {
       onTotalCountChange(query.data.count + customSentences.length);
     }
@@ -162,7 +189,6 @@ export function SentencesPanel({
   const parsedSearch = useMemo(() => parseSearchQuery(deferredSearch), [deferredSearch]);
 
   const filteredCustomSentences = useMemo(() => {
-    if (page > 0) return [];
     const hasQuery = Boolean(parsedSearch.raw);
     return customSentences.filter((item) => {
       if (level >= 0 && item.level !== level) return false;
@@ -176,16 +202,35 @@ export function SentencesPanel({
       });
       return scoreSearchCandidate(fields, parsedSearch, { fuzzy: true }).score > 0;
     });
-  }, [customSentences, page, level, savedOnly, learnedSet, parsedSearch]);
+  }, [customSentences, level, savedOnly, learnedSet, parsedSearch]);
+
+  const sourceItems = accumulatedItems.length > 0 ? accumulatedItems : data.items;
 
   const visibleItems = useMemo(() => {
-    if (!savedOnly) return data.items;
-    return data.items.filter((item) => learnedSet.has(`s:${item.id}`));
-  }, [data.items, savedOnly, learnedSet]);
+    if (!savedOnly) return sourceItems;
+    return sourceItems.filter((item) => learnedSet.has(`s:${item.id}`));
+  }, [sourceItems, savedOnly, learnedSet]);
 
   const totalPages = Math.ceil(data.total / 12);
+  const hasMore = page + 1 < totalPages;
   const busy = query.isFetching || deferredSearch !== search;
   const displayedTotal = data.total + filteredCustomSentences.length;
+
+  useEffect(() => {
+    if (!hasMore || query.isFetching) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setPage((p) => p + 1);
+        }
+      },
+      { rootMargin: "650px 0px" },
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [hasMore, query.isFetching, visibleItems.length]);
 
   return (
     <>
@@ -539,36 +584,15 @@ export function SentencesPanel({
         </div>
       )}
 
-      {totalPages > 1 && (
-        <nav aria-label="صفحات الجمل" className="mt-5 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            disabled={page === 0 || busy}
-            onClick={() => {
-              setPage((p) => Math.max(0, p - 1));
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-            className="flex h-10 items-center gap-1 rounded-full border border-border bg-card px-4 text-xs font-semibold disabled:opacity-40"
-          >
-            <ChevronRight className="size-4" />
-            <span>السابق</span>
-          </button>
-          <span className="font-display text-xs text-muted-foreground tabular-nums">
-            {page + 1} / {totalPages.toLocaleString("en")}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages - 1 || busy}
-            onClick={() => {
-              setPage((p) => p + 1);
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }}
-            className="flex h-10 items-center gap-1 rounded-full border border-border bg-card px-4 text-xs font-semibold disabled:opacity-40"
-          >
-            <span>التالي</span>
-            <ChevronLeft className="size-4" />
-          </button>
-        </nav>
+      {hasMore && (
+        <div
+          ref={sentinelRef}
+          aria-live="polite"
+          className="flex h-12 items-center justify-center gap-2 text-xs text-muted-foreground"
+        >
+          <LoaderCircle className="size-4 animate-spin text-primary/70" />
+          <span>جارٍ تحميل المزيد…</span>
+        </div>
       )}
 
       {showAttribution && (
