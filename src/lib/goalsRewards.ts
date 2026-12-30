@@ -16,13 +16,17 @@ import {
 } from "./firebase";
 import { addAccountBonusXp } from "./levelSystem";
 import type { ChestLootOutcome } from "./nirPass";
+import {
+  getPublicAppConfigBundle,
+  invalidateServerPublicBundleCache,
+} from "./publicBundleClient";
 
 const DAILY_CLAIMS_KEY = "nearfa-daily-mission-claims-v1";
 const DAILY_CLAIMS_EVENT = "nearfa-daily-mission-claims-change";
 export const DAILY_MISSIONS_CONFIG_CACHE_KEY = "nearfa-daily-missions-config-v1";
 export const DAILY_MISSIONS_CONFIG_EVENT = "nearfa-daily-missions-config-change";
 const DAILY_MISSIONS_SYNC_AT_KEY = "nearfa-daily-missions-sync-at-v1";
-const DAILY_MISSIONS_SYNC_TTL_MS = 30 * 60_000;
+const DAILY_MISSIONS_SYNC_TTL_MS = 12 * 60 * 60_000;
 
 export type DailyGoalRewardKey = "stages" | "stories" | "podcasts" | "words" | "sentences";
 export type DailyScheduleMode = "uniform" | "weekly_7_days";
@@ -355,6 +359,17 @@ export async function syncDailyMissionsConfigFromCloud(
 
   const task = (async () => {
     try {
+      const bundle = await getPublicAppConfigBundle(force);
+      if (bundle?.ok) {
+        writeLastDailySyncAt(Date.now());
+        if (!bundle.dailyMissions) {
+          return cached;
+        }
+        const norm = normalizeDailyMissionsConfig(bundle.dailyMissions);
+        writeCachedDailyMissionsConfig(norm);
+        return norm;
+      }
+
       const snap = await getDoc(doc(db, "app_config", "daily_missions"));
       writeLastDailySyncAt(Date.now());
       if (!snap.exists()) {
@@ -407,6 +422,7 @@ export async function saveDailyMissionsConfig(
       updatedAt: serverTimestamp(),
     });
     writeLastDailySyncAt(Date.now());
+    void invalidateServerPublicBundleCache();
     return { config: prepared, source: "cloud" };
   } catch (err) {
     recordFirestoreError(err, "app_config_daily_missions");

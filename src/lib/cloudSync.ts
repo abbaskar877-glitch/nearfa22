@@ -267,7 +267,9 @@ let queuedSyncReason: string | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 const CLOUD_PULL_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours minimum between automatic cloud pulls
-const DIRTY_BATCH_WRITE_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes minimum between automatic foreground dirty writes
+const DIRTY_BATCH_WRITE_INTERVAL_MS = 45 * 60 * 1000; // 45 minutes minimum between automatic foreground dirty writes
+const VISIBILITY_HIDE_FS_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes cooldown between visibility-hidden Firestore writes
+const PAGEHIDE_FS_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes cooldown between pagehide Firestore writes
 const EXPRESS_VAULT_DEBOUNCE_MS = 20_000;
 const MILESTONE_COMPLETED_EVENT = "nearfa-milestone-completed";
 const STUDY_LOCAL_KEY = "nearfa-real-study-daily";
@@ -619,6 +621,9 @@ interface SyncMetaStore {
   localUpdatedAt?: number;
   syncCode?: string;
   remoteExistsByUid?: Record<string, boolean>;
+  profileRemoteExistsByUid?: Record<string, boolean>;
+  lastProfileFsHashByUid?: Record<string, string>;
+  heavyImagesStrippedFromUnifiedByUid?: Record<string, boolean>;
   migratedLegacyByUid?: Record<string, boolean>;
 }
 
@@ -2526,6 +2531,7 @@ function collectLocalAccountProfile(fbUid: string, syncCode?: string | null): Co
 function buildAccountProfilePayload(
   fbUid: string,
   profile: CollectedAccountProfile,
+  opts?: { omitHeavyImages?: boolean },
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {
     userId: fbUid,
@@ -2542,10 +2548,18 @@ function buildAccountProfilePayload(
   if (profile.email && profile.email.length <= 160) {
     out.email = profile.email;
   }
-  if (profile.avatarSrc && profile.avatarSrc.length <= 160_000) {
+  const keepAvatar =
+    profile.avatarSrc &&
+    profile.avatarSrc.length <= 160_000 &&
+    (!opts?.omitHeavyImages || !profile.avatarSrc.startsWith("data:") || profile.avatarSrc.length <= 2048);
+  if (keepAvatar) {
     out.avatarSrc = profile.avatarSrc;
   }
-  if (profile.coverSrc && profile.coverSrc.length <= 350_000) {
+  const keepCover =
+    profile.coverSrc &&
+    profile.coverSrc.length <= 350_000 &&
+    (!opts?.omitHeavyImages || !profile.coverSrc.startsWith("data:") || profile.coverSrc.length <= 2048);
+  if (keepCover) {
     out.coverSrc = profile.coverSrc;
   }
   if (profile.theme && profile.theme.length <= 32) {
@@ -2885,7 +2899,7 @@ function readLocalStudyDailyMap(fbUid: string): Record<string, Record<string, un
     const dates = Object.keys(parsed)
       .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
       .sort()
-      .slice(-30);
+      .slice(-14);
     for (const dateKey of dates) {
       const dayBucket = parsed[dateKey];
       if (!dayBucket || typeof dayBucket !== "object") continue;
@@ -2957,7 +2971,7 @@ function mergeAndApplyRemoteStudyDailyMap(
     // ignore storage errors
   }
 
-  const trimmedDates = Object.keys(merged).sort().slice(-30);
+  const trimmedDates = Object.keys(merged).sort().slice(-14);
   const compact: Record<string, Record<string, unknown>> = {};
   for (const dk of trimmedDates) compact[dk] = merged[dk];
   return compact;
@@ -2971,37 +2985,26 @@ function buildUnifiedUserDocPayload(
     includeCreatedAt?: boolean;
     clientUpdatedAt?: number;
     studyDailyByDate?: Record<string, Record<string, unknown>>;
+    stripHeavyImagesOnce?: boolean;
   },
 ): Record<string, unknown> {
   const cleanSnap = enforceFirestoreCaps(snap);
   const totalAccountXp = Math.max(cleanSnap.summary.xp, readTotalAccountXp());
   const levelInfo = computeLevelProgress(totalAccountXp);
   const completedLessons = computeCompletedLessonsList(cleanSnap);
-  const profileFields = buildAccountProfilePayload(fbUid, {
-    ...profile,
-    lastKnownDbId: getActiveFirestoreDbId(),
-  });
+  // Keep heavy base64 avatar/cover in `users/{uid}/account/profile` (and Express Vault), not duplicated in `users/{uid}`
+  const profileFields = buildAccountProfilePayload(
+    fbUid,
+    {
+      ...profile,
+      lastKnownDbId: getActiveFirestoreDbId(),
+    },
+    { omitHeavyImages: true },
+  );
 
   const studyDailyByDate = opts?.studyDailyByDate ?? readLocalStudyDailyMap(fbUid);
   const clientUpdatedAt = Math.max(0, Math.floor(Number(opts?.clientUpdatedAt) || Date.now()));
   const progressUpdatedAt = readSyncMeta().localUpdatedAt || clientUpdatedAt;
-
-  const settings = sanitizeForFirestore({
-    activeLang: cleanSnap.activeLang,
-    learningLangs: cleanSnap.learningLangs,
-    dailyGoal: cleanSnap.dailyGoal,
-    deviceMode: cleanSnap.deviceMode,
-    prefs: cleanSnap.prefs,
-    ...(profile.theme ? { theme: profile.theme } : {}),
-    ...(profile.customTheme ? { customTheme: profile.customTheme } : {}),
-    ...(profile.uiLang ? { uiLang: profile.uiLang } : {}),
-    ...(profile.ttsVoice ? { ttsVoice: profile.ttsVoice } : {}),
-    ...(profile.pathLayout ? { pathLayout: profile.pathLayout } : {}),
-    fontScale: profileFields.fontScale,
-    ...(profileFields.homeLayout ? { homeLayout: profileFields.homeLayout } : {}),
-    wallpaperDim: profileFields.wallpaperDim,
-    wallpaperBlur: profileFields.wallpaperBlur,
-  });
 
   let dailyCheckIn: { streak: number; lastClaimDate: string | null; totalClaims: number } = {
     streak: 0,
@@ -3042,7 +3045,6 @@ function buildUnifiedUserDocPayload(
     completedStages: Math.max(0, Math.min(5000, Math.floor(cleanSnap.summary.completedStages))),
     totalStars: Math.max(0, Math.min(100_000, Math.floor(cleanSnap.summary.totalStars))),
     dailyCheckIn,
-    settings,
     studyDailyByDate,
     clientUpdatedAt,
     progressUpdatedAt,
@@ -3051,11 +3053,26 @@ function buildUnifiedUserDocPayload(
 
   if (opts?.includeCreatedAt) {
     docData.createdAt = serverTimestamp();
-  } else if (profile.coverCleared && !profile.coverSrc) {
-    docData.coverSrc = deleteField();
+  } else {
+    if (profile.coverCleared && !profile.coverSrc) {
+      docData.coverSrc = deleteField();
+    } else if (
+      opts?.stripHeavyImagesOnce &&
+      profile.coverSrc?.startsWith("data:") &&
+      profile.coverSrc.length > 2048
+    ) {
+      docData.coverSrc = deleteField();
+    }
+    if (
+      opts?.stripHeavyImagesOnce &&
+      profile.avatarSrc?.startsWith("data:") &&
+      profile.avatarSrc.length > 2048
+    ) {
+      docData.avatarSrc = deleteField();
+    }
   }
 
-  // Enforce < 840KB safety cap by trimming large caches FIRST so user avatar/cover stay intact
+  // Enforce < 840KB safety cap by trimming large caches FIRST so user data stays intact
   try {
     if (JSON.stringify(docData).length > 840_000 && Array.isArray(docData.reviewItems)) {
       docData.reviewItems = (docData.reviewItems as unknown[]).slice(0, 450);
@@ -3079,9 +3096,16 @@ function buildUnifiedUserDocPayload(
 async function writeCompactAccountProfileBackup(
   fbUid: string,
   profile: CollectedAccountProfile,
-): Promise<void> {
+): Promise<boolean> {
   const profileRef = doc(db, "users", fbUid, "account", "profile");
   const basePayload = buildAccountProfilePayload(fbUid, profile);
+  const profileHash = computePayloadFingerprint(basePayload);
+  const meta = readSyncMeta();
+  const knownProfileExists = Boolean(meta.profileRemoteExistsByUid?.[fbUid]);
+
+  if (knownProfileExists && meta.lastProfileFsHashByUid?.[fbUid] === profileHash) {
+    return true;
+  }
 
   const sendProfileWrite = async (existing: boolean) => {
     const payload: Record<string, unknown> = {
@@ -3097,10 +3121,32 @@ async function writeCompactAccountProfileBackup(
   };
 
   try {
-    const probe = await getDoc(profileRef).catch(() => null);
-    await sendProfileWrite(Boolean(probe?.exists()));
-  } catch {
-    // Best-effort secondary backup; primary unified doc already handles error reporting
+    await sendProfileWrite(knownProfileExists);
+    const curMeta = readSyncMeta();
+    writeSyncMeta({
+      profileRemoteExistsByUid: { ...(curMeta.profileRemoteExistsByUid ?? {}), [fbUid]: true },
+      lastProfileFsHashByUid: { ...(curMeta.lastProfileFsHashByUid ?? {}), [fbUid]: profileHash },
+    });
+    return true;
+  } catch (err) {
+    if (isFirestorePermissionError(err)) {
+      try {
+        const probe = await getDoc(profileRef).catch(() => null);
+        const existsNow = Boolean(probe?.exists());
+        if (probe && existsNow !== knownProfileExists) {
+          await sendProfileWrite(existsNow);
+          const curMeta = readSyncMeta();
+          writeSyncMeta({
+            profileRemoteExistsByUid: { ...(curMeta.profileRemoteExistsByUid ?? {}), [fbUid]: true },
+            lastProfileFsHashByUid: { ...(curMeta.lastProfileFsHashByUid ?? {}), [fbUid]: profileHash },
+          });
+          return true;
+        }
+      } catch {
+        // Best-effort secondary backup
+      }
+    }
+    return false;
   }
 }
 
@@ -3115,20 +3161,39 @@ async function writeUnifiedUserDocToFirestore(
   const meta = readSyncMeta();
   const knownExists = Boolean(meta.remoteExistsByUid?.[fbUid]);
 
+  // Write/verify profile backup BEFORE stripping any heavy base64 avatar/cover from unified doc
+  const profileBackupOk = await writeCompactAccountProfileBackup(fbUid, profile);
+  const shouldStripHeavyOnce = Boolean(
+    knownExists &&
+      profileBackupOk &&
+      !meta.heavyImagesStrippedFromUnifiedByUid?.[fbUid] &&
+      ((profile.avatarSrc?.startsWith("data:") && profile.avatarSrc.length > 2048) ||
+        (profile.coverSrc?.startsWith("data:") && profile.coverSrc.length > 2048)),
+  );
+
   const sendWrite = async (includeCreatedAt: boolean) => {
     const payload = buildUnifiedUserDocPayload(fbUid, snap, profile, {
       includeCreatedAt,
       clientUpdatedAt: opts?.clientUpdatedAt,
       studyDailyByDate: opts?.studyDailyByDate,
+      stripHeavyImagesOnce: !includeCreatedAt && shouldStripHeavyOnce,
     });
     await setDoc(userRef, payload, { merge: true });
   };
 
   try {
     await sendWrite(!knownExists);
-    await writeCompactAccountProfileBackup(fbUid, profile);
+    const curMeta = readSyncMeta();
     writeSyncMeta({
-      remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
+      remoteExistsByUid: { ...(curMeta.remoteExistsByUid ?? {}), [fbUid]: true },
+      ...(shouldStripHeavyOnce || !knownExists
+        ? {
+            heavyImagesStrippedFromUnifiedByUid: {
+              ...(curMeta.heavyImagesStrippedFromUnifiedByUid ?? {}),
+              [fbUid]: true,
+            },
+          }
+        : {}),
     });
     return true;
   } catch (err) {
@@ -3149,9 +3214,17 @@ async function writeUnifiedUserDocToFirestore(
           throw err;
         }
         await sendWrite(!existsNow);
-        await writeCompactAccountProfileBackup(fbUid, profile);
+        const curMeta = readSyncMeta();
         writeSyncMeta({
-          remoteExistsByUid: { ...(readSyncMeta().remoteExistsByUid ?? {}), [fbUid]: true },
+          remoteExistsByUid: { ...(curMeta.remoteExistsByUid ?? {}), [fbUid]: true },
+          ...(shouldStripHeavyOnce || !existsNow
+            ? {
+                heavyImagesStrippedFromUnifiedByUid: {
+                  ...(curMeta.heavyImagesStrippedFromUnifiedByUid ?? {}),
+                  [fbUid]: true,
+                },
+              }
+            : {}),
         });
         return true;
       } catch (retryErr) {
@@ -3347,7 +3420,11 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
     meta.lastFsWriteAt || 0,
     !isGoogleCloud ? meta.lastSyncedAt || 0 : 0,
   );
+  const fsElapsedMs = nowMs - (meta.lastFsWriteAt || 0);
   const thirtyMinElapsed = nowMs - lastWriteOrSyncAt >= DIRTY_BATCH_WRITE_INTERVAL_MS;
+  const allowVisibilityFsWrite = fsElapsedMs >= VISIBILITY_HIDE_FS_COOLDOWN_MS;
+  const allowPagehideFsWrite = fsElapsedMs >= PAGEHIDE_FS_COOLDOWN_MS;
+
   const shouldAttemptFsWrite = Boolean(
     isGoogleCloud &&
       fbUid &&
@@ -3362,12 +3439,17 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         reason === "import-json" ||
         !meta.remoteExistsByUid?.[fbUid] ||
         (isDirty &&
-          (reason === "visibility-hidden" ||
-            reason === "pagehide" ||
+          ((reason === "visibility-hidden" && allowVisibilityFsWrite) ||
+            (reason === "pagehide" && allowPagehideFsWrite) ||
             (reason === "periodic-30m" && thirtyMinElapsed)))),
   );
 
-  if (!shouldPullCloud && !shouldAttemptFsWrite && !shouldRunExpressVault) {
+  // Even if Firestore cooldown hasn't elapsed on visibility-hidden/pagehide, still keep Express Vault updated (0 FS cost)
+  const shouldWriteVaultForHide = Boolean(
+    isGoogleCloud && isDirty && (reason === "visibility-hidden" || reason === "pagehide"),
+  );
+
+  if (!shouldPullCloud && !shouldAttemptFsWrite && !shouldRunExpressVault && !shouldWriteVaultForHide) {
     setSyncState({
       status: typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "synced",
       isGoogleCloud,
@@ -3423,29 +3505,41 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
           toEpochMsSafe(remoteData.updatedAt),
         );
         let profilePayload: Record<string, unknown> = remoteData;
-        if (
+        const localProfileTs = readLocalProfileUpdatedAt();
+        const remoteUnifiedProfileTs = Number(remoteData.profileUpdatedAt) || 0;
+        const shouldCheckProfileBackup = Boolean(
           reason !== "profile-save" &&
-          (!remoteData.avatarSrc || !remoteData.coverSrc) &&
-          isFreshSignInSession
-        ) {
+            (!remoteData.avatarSrc || !remoteData.coverSrc) &&
+            (isFreshSignInSession ||
+              localProfileTs === 0 ||
+              reason === "manual" ||
+              remoteUnifiedProfileTs > localProfileTs),
+        );
+        if (shouldCheckProfileBackup) {
           const profBackup = await getDoc(doc(db, "users", fbUid, "account", "profile")).catch(() => null);
           if (profBackup?.exists()) {
             const profData = profBackup.data() as Record<string, unknown>;
             const backupTs = Number(profData.profileUpdatedAt) || 0;
-            const unifiedProfileTs = Number(remoteData.profileUpdatedAt) || 0;
-            if (backupTs >= unifiedProfileTs || !remoteData.avatarSrc) {
+            if (backupTs >= remoteUnifiedProfileTs || !remoteData.avatarSrc) {
               profilePayload = {
                 ...remoteData,
-                ...(profData.avatarSrc && !remoteData.avatarSrc ? { avatarSrc: profData.avatarSrc, avatarCustom: profData.avatarCustom ?? true } : {}),
-                ...(profData.coverSrc && !remoteData.coverSrc ? { coverSrc: profData.coverSrc } : {}),
-                ...(profData.displayName && !remoteData.displayName ? { displayName: profData.displayName, nameCustom: profData.nameCustom } : {}),
+                ...(profData.avatarSrc && (!remoteData.avatarSrc || backupTs > remoteUnifiedProfileTs)
+                  ? { avatarSrc: profData.avatarSrc, avatarCustom: profData.avatarCustom ?? true }
+                  : {}),
+                ...(profData.coverSrc && (!remoteData.coverSrc || backupTs > remoteUnifiedProfileTs)
+                  ? { coverSrc: profData.coverSrc }
+                  : {}),
+                ...(profData.displayName && (!remoteData.displayName || backupTs > remoteUnifiedProfileTs)
+                  ? { displayName: profData.displayName, nameCustom: profData.nameCustom }
+                  : {}),
+                ...(profData.theme && backupTs > remoteUnifiedProfileTs ? { theme: profData.theme } : {}),
+                ...(profData.customTheme && backupTs > remoteUnifiedProfileTs ? { customTheme: profData.customTheme } : {}),
               };
             }
           }
         }
 
         const remoteProfileTs = Math.max(Number(profilePayload.profileUpdatedAt) || 0, remoteUpdatedAt);
-        const localProfileTs = readLocalProfileUpdatedAt();
 
         if (
           reason !== "profile-save" &&
@@ -3606,6 +3700,7 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         (shouldPullCloud && remotePayloadHash && remotePayloadHash !== mergedHash)),
   );
 
+  const fsWriteElapsedMs = nowMs - (refreshedMeta.lastFsWriteAt || 0);
   const allowWriteNow = Boolean(
     isGoogleCloud &&
       fbUid &&
@@ -3620,10 +3715,9 @@ async function executeSyncCloudProgress(reason: string): Promise<boolean> {
         reason === "restore-code" ||
         reason === "restore-previous-db" ||
         reason === "import-json" ||
-        reason === "visibility-hidden" ||
-        reason === "pagehide" ||
-        (reason === "periodic-30m" &&
-          nowMs - (refreshedMeta.lastFsWriteAt || 0) >= DIRTY_BATCH_WRITE_INTERVAL_MS)),
+        (reason === "visibility-hidden" && fsWriteElapsedMs >= VISIBILITY_HIDE_FS_COOLDOWN_MS) ||
+        (reason === "pagehide" && fsWriteElapsedMs >= PAGEHIDE_FS_COOLDOWN_MS) ||
+        (reason === "periodic-30m" && fsWriteElapsedMs >= DIRTY_BATCH_WRITE_INTERVAL_MS)),
   );
 
   if (!allowWriteNow) {
@@ -3850,11 +3944,18 @@ export async function restoreFromPreviousFirebaseDb(oldDatabaseId: string): Prom
       }
       restoredAny = true;
     }
-    if (!unifiedSnap?.exists()) {
+    const unifiedData = unifiedSnap?.exists()
+      ? (unifiedSnap.data() as Record<string, unknown>)
+      : null;
+    if (!unifiedData || !unifiedData.avatarSrc || !unifiedData.coverSrc) {
       try {
         const oldProfileSnap = await getDoc(doc(oldDb, "users", fbUser.uid, "account", "profile"));
         if (oldProfileSnap.exists()) {
-          applyRemoteAccountProfile(fbUser.uid, oldProfileSnap.data() as Record<string, unknown>);
+          const oldProfData = oldProfileSnap.data() as Record<string, unknown>;
+          applyRemoteAccountProfile(
+            fbUser.uid,
+            unifiedData ? { ...unifiedData, ...oldProfData } : oldProfData,
+          );
           restoredAny = true;
         }
       } catch {

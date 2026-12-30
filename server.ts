@@ -49,6 +49,12 @@ import {
   recordLeaderboardHeartbeat,
 } from "./server/leaderboardStore.ts";
 import {
+  getCachedFirestoreLeaderboardDay,
+  getCachedPublicAppConfigBundle,
+  invalidateLeaderboardFsCache,
+  invalidatePublicAppConfigCache,
+} from "./server/firestorePublicCache.ts";
+import {
   listAllVaultRecords,
   loadProgressFromVault,
   saveProgressToVault,
@@ -4852,6 +4858,27 @@ async function startServer() {
     });
   });
 
+  app.get("/api/app-config/public-bundle", async (_req, res) => {
+    const bundle = await getCachedPublicAppConfigBundle();
+    if (!bundle) {
+      res.status(503).json({ ok: false });
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=120");
+    res.json({ ok: true, ...bundle });
+  });
+
+  app.post("/api/admin/app-config/invalidate", async (req, res) => {
+    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+    if (!admin) {
+      res.status(403).json({ error: "صلاحية حصرية للمطوّر فقط." });
+      return;
+    }
+    invalidatePublicAppConfigCache();
+    invalidateLeaderboardFsCache();
+    res.json({ ok: true });
+  });
+
   app.post("/api/admin/app-config/nir-pass", async (req, res) => {
     const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
     if (!admin) {
@@ -4872,6 +4899,7 @@ async function startServer() {
       return;
     }
     const updated = setNirPassPublishedForAll(body.publishedForAll, admin.uid);
+    invalidatePublicAppConfigCache();
     res.setHeader("Cache-Control", "no-store");
     res.json({
       ok: true,
@@ -4888,6 +4916,28 @@ async function startServer() {
       dateKey,
       entries: getPublicLeaderboardToday(dateKey),
     });
+  });
+
+  app.get("/api/leaderboard/fs-cache", async (req, res) => {
+    const dateKey =
+      typeof req.query.date === "string" ? req.query.date.trim() : getTodayDateKeyServer();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+      res.status(400).json({ ok: false, error: "Invalid date" });
+      return;
+    }
+    let force = false;
+    if (req.query.force === "1" && req.header("authorization")) {
+      const admin = await verifyDeveloperAdminRequest(req.header("authorization")).catch(() => null);
+      force = Boolean(admin);
+    }
+    const todayKey = getTodayDateKeyServer();
+    const entries = await getCachedFirestoreLeaderboardDay(dateKey, todayKey, force);
+    if (entries === null) {
+      res.status(503).json({ ok: false });
+      return;
+    }
+    res.setHeader("Cache-Control", dateKey === todayKey ? "public, max-age=180" : "public, max-age=3600");
+    res.json({ ok: true, dateKey, entries });
   });
 
   app.get("/api/leaderboard/range", (req, res) => {

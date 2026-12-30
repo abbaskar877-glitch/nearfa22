@@ -17,7 +17,7 @@ export const USER_OVERRIDES_STORAGE_KEY = "nearfa-user-overrides-v1";
 export const USER_OVERRIDES_EVENT = "nearfa-user-overrides-change";
 const USER_OVERRIDES_SYNC_SESSION_KEY = "nearfa-user-overrides-synced-uid";
 const USER_OVERRIDES_SYNC_META_KEY = "nearfa-user-overrides-sync-meta-v1";
-const USER_OVERRIDES_SYNC_TTL_MS = 6 * 60 * 60_000;
+const USER_OVERRIDES_SYNC_TTL_MS = 24 * 60 * 60_000;
 
 export interface UserFeatureOverrides {
   userId?: string;

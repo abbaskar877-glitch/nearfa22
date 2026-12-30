@@ -27,8 +27,8 @@ import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
 const TOP300_DEV_EMAILS = new Set(["ak44801991@gmail.com", "ab4141ai@gmail.com"]);
 const LB_FS_WRITE_META_KEY = "nearfa-fs-lb-write-meta-v1";
-const LB_FS_WRITE_INTERVAL_MS = 30 * 60 * 1000;
-const LB_FS_READ_TODAY_TTL_MS = 30 * 60 * 1000;
+const LB_FS_WRITE_INTERVAL_MS = 60 * 60 * 1000;
+const LB_FS_READ_TODAY_TTL_MS = 45 * 60 * 1000;
 const LB_FS_READ_PAST_TTL_MS = 24 * 60 * 60 * 1000;
 const LB_FS_CACHE_PREFIX = "nearfa-top300-fs-raw-v1:";
 const LB_PERIOD_CACHE_PREFIX = "nearfa-top300-period-v1:";
@@ -851,6 +851,47 @@ async function fetchWithTimeout(
   }
 }
 
+export async function hasServerStudyActivityForDate(
+  dateKey: string,
+  minSeconds = 60,
+): Promise<boolean | null> {
+  if (typeof window === "undefined") return null;
+  const { user } = readLocalAuthSnapshot();
+  const effectiveUid = getEffectiveCloudUserId(user);
+  if (!VALID_UID_PATTERN.test(effectiveUid)) return false;
+
+  try {
+    const rawMeta = localStorage.getItem(LB_FS_WRITE_META_KEY);
+    if (rawMeta) {
+      const p = JSON.parse(rawMeta) as { key?: string; seconds?: number };
+      if (p?.key?.startsWith(`${dateKey}:`) && Number(p.seconds || 0) >= minSeconds) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveUid);
+    if (!authHeaders.Authorization) return null;
+    const res = await fetchWithTimeout(
+      `/api/leaderboard/me?userId=${encodeURIComponent(effectiveUid)}&date=${encodeURIComponent(dateKey)}`,
+      { headers: authHeaders, cache: "no-store" },
+      3000,
+    );
+    const ct = res.headers.get("content-type") || "";
+    if (!res.ok || !ct.includes("application/json")) return null;
+    const json = (await res.json()) as {
+      entry?: { activeSeconds?: number } | null;
+    };
+    const sec = Math.floor(Number(json.entry?.activeSeconds) || 0);
+    return sec >= minSeconds;
+  } catch {
+    return null;
+  }
+}
+
 export async function hydrateRegisteredUserStudyToday(force = false): Promise<void> {
   const { user } = readLocalAuthSnapshot();
   if (user) {
@@ -867,6 +908,7 @@ export async function hydrateRegisteredUserStudyToday(force = false): Promise<vo
   if (inFlightHydration) return inFlightHydration;
 
   inFlightHydration = (async () => {
+    let serverHydratedSec = -1;
     try {
       const authHeaders = await getVerifiedCallerAuthHeaders(user, effectiveUid);
       if (authHeaders.Authorization) {
@@ -883,6 +925,7 @@ export async function hydrateRegisteredUserStudyToday(force = false): Promise<vo
               breakdown?: Partial<StudyBreakdown>;
             } | null;
           };
+          serverHydratedSec = Math.max(0, Math.floor(Number(json.entry?.activeSeconds) || 0));
           if (json.entry && typeof json.entry.activeSeconds === "number") {
             setActorMinimumTotalSeconds(user, json.entry.activeSeconds, json.entry.breakdown);
           }
@@ -892,14 +935,33 @@ export async function hydrateRegisteredUserStudyToday(force = false): Promise<vo
       // ignore offline server hydration
     }
 
-    // Also hydrate from Firestore leaderboard entry if signed in & higher
+    // Only query Firestore if Express didn't already confirm today's seconds and this session hasn't checked yet
+    const fsHydrateSessionKey = `nearfa-lb-fs-hydrated:${key}`;
+    let alreadyCheckedFsInSession = false;
+    try {
+      alreadyCheckedFsInSession = sessionStorage.getItem(fsHydrateSessionKey) === "1";
+    } catch {
+      // ignore storage errors
+    }
+
     const fb = auth?.currentUser;
-    if (fb && db && hasFirebaseCloudAccess(fb) && fb.uid === effectiveUid) {
+    if (
+      fb &&
+      db &&
+      hasFirebaseCloudAccess(fb) &&
+      fb.uid === effectiveUid &&
+      (force || (serverHydratedSec <= 0 && !alreadyCheckedFsInSession))
+    ) {
       try {
         const snap = await Promise.race([
           getDoc(doc(db, "leaderboard_days", dateKey, "entries", fb.uid)),
           new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
         ]);
+        try {
+          sessionStorage.setItem(fsHydrateSessionKey, "1");
+        } catch {
+          // ignore
+        }
         if (snap && snap.exists()) {
           const remoteSec = Math.floor(Number(snap.data()?.activeSeconds) || 0);
           if (remoteSec > 0) {
@@ -1096,8 +1158,13 @@ export async function syncUserLeaderboardToFirestore(opts?: {
     const displayName = toRuleSafeDisplayName(profile?.name, privacy, fb.uid);
     const learningLang = toValidSafeLang(readActiveLearningLang());
     const avatarUrl = await prepareLeaderboardAvatar(profile?.avatarSrc, privacy.hideAvatarInTop300);
+    // Keep Firestore leaderboard_days docs compact (~250 bytes vs 16 KB) by omitting heavy data: URLs;
+    // Express leaderboard endpoints already serve full avatars with 0 Firestore KB cost.
     const safeAvatar =
-      typeof avatarUrl === "string" && avatarUrl.length > 0 && avatarUrl.length <= 16_000
+      typeof avatarUrl === "string" &&
+      avatarUrl.length > 0 &&
+      avatarUrl.length <= 2000 &&
+      (!avatarUrl.startsWith("data:") || avatarUrl.length <= 512)
         ? avatarUrl
         : undefined;
     const metaHash = `${displayName}|${learningLang}|${safeAvatar?.length ?? 0}`;
@@ -1721,6 +1788,64 @@ async function fetchFirestoreLeaderboardEntries(
   if (!canForce && cached && Date.now() - cached.at < ttlMs) {
     return cached.entries;
   }
+
+  // Try shared Express server cache first (10m TTL today / 24h past days across all users => ~99% fewer client Firestore reads)
+  try {
+    const serverCacheUrl = `/api/leaderboard/fs-cache?date=${encodeURIComponent(dateKey)}${
+      canForce ? "&force=1" : ""
+    }`;
+    const res = await fetchWithTimeout(
+      serverCacheUrl,
+      { cache: canForce ? "no-store" : "default" },
+      4000,
+    );
+    const ct = res.headers.get("content-type") || "";
+    if (res.ok && ct.includes("application/json")) {
+      const json = (await res.json()) as {
+        ok?: boolean;
+        entries?: Array<{
+          userId?: string;
+          dateKey?: string;
+          displayName?: string;
+          avatarUrl?: string;
+          learningLang?: string;
+          activeSeconds?: number;
+          updatedAtMs?: number;
+        }>;
+      };
+      if (json?.ok && Array.isArray(json.entries)) {
+        const mapped: RawMergedEntry[] = [];
+        for (const item of json.entries) {
+          const userId = String(item?.userId ?? "").trim();
+          const activeSeconds = Math.min(86400, Math.floor(Number(item?.activeSeconds) || 0));
+          if (!userId || userId === "guest" || activeSeconds < 1) continue;
+          mapped.push({
+            userId,
+            dateKey,
+            displayName:
+              typeof item.displayName === "string" && item.displayName.trim()
+                ? item.displayName.trim().slice(0, MAX_DISPLAY_NAME_LEN)
+                : "متعلّم nearfa",
+            avatarUrl:
+              typeof item.avatarUrl === "string" && item.avatarUrl.length > 0 && item.avatarUrl.length <= 16_000
+                ? item.avatarUrl
+                : undefined,
+            learningLang:
+              typeof item.learningLang === "string" && VALID_LANG_PATTERN.test(item.learningLang)
+                ? item.learningLang
+                : "en",
+            activeSeconds,
+            updatedAtMs: Number.isFinite(item.updatedAtMs) ? Number(item.updatedAtMs) : 0,
+          });
+        }
+        writeRawFsDayCache(dateKey, mapped);
+        return mapped;
+      }
+    }
+  } catch {
+    // fall back to direct Firestore query if server cache is unreachable
+  }
+
   if (!db || isFirestoreBlocked("leaderboard_read")) {
     return cached?.entries ?? [];
   }
@@ -1730,14 +1855,21 @@ async function fetchFirestoreLeaderboardEntries(
       where("isPublic", "==", true),
       limit(300),
     );
-    const quickQ = query(
-      collection(db, "leaderboard_quick", dateKey, "entries"),
-      where("isPublic", "==", true),
-      limit(150),
-    );
+    // leaderboard_quick has allow create, update: if false; in firestore.rules, so only query legacy dates < 2026-12-30
+    const includeLegacyQuick = dateKey < "2026-12-30";
+    const quickQ = includeLegacyQuick
+      ? query(
+          collection(db, "leaderboard_quick", dateKey, "entries"),
+          where("isPublic", "==", true),
+          limit(150),
+        )
+      : null;
 
     const [daysRes, quickRes] = await Promise.race([
-      Promise.allSettled([getDocs(daysQ), getDocs(quickQ)]),
+      Promise.allSettled([
+        getDocs(daysQ),
+        quickQ ? getDocs(quickQ) : Promise.resolve(null),
+      ]),
       new Promise<
         [
           PromiseSettledResult<null>,

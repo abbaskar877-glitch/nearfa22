@@ -90,6 +90,9 @@ export async function fetchWithAdminToken(
   return firstRes;
 }
 
+const MOD_ADMIN_CACHE_KEY = "nearfa-mod-admin-check-v1";
+const MOD_ADMIN_TTL_MS = 24 * 60 * 60 * 1000;
+
 export async function checkIsModeratorAdmin(user: AuthUser | null): Promise<boolean> {
   if (!user || user.id === "guest") return false;
   await auth.authStateReady().catch(() => {});
@@ -98,9 +101,36 @@ export async function checkIsModeratorAdmin(user: AuthUser | null): Promise<bool
   const fbUser = auth.currentUser;
   if (!fbUser || fbUser.uid !== user.id || !fbUser.emailVerified) return false;
   if (isPrimaryAdminEmail(fbUser.email)) return true;
+
+  try {
+    const raw = localStorage.getItem(MOD_ADMIN_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { uid?: string; isAdmin?: boolean; at?: number };
+      if (
+        parsed.uid === fbUser.uid &&
+        typeof parsed.isAdmin === "boolean" &&
+        typeof parsed.at === "number" &&
+        Date.now() - parsed.at < MOD_ADMIN_TTL_MS
+      ) {
+        return parsed.isAdmin;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+
   try {
     const snap = await getDoc(doc(db, "admins", fbUser.uid));
-    return snap.exists();
+    const isAdmin = snap.exists();
+    try {
+      localStorage.setItem(
+        MOD_ADMIN_CACHE_KEY,
+        JSON.stringify({ uid: fbUser.uid, isAdmin, at: Date.now() }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+    return isAdmin;
   } catch {
     return false;
   }

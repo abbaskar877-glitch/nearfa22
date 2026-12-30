@@ -11,6 +11,8 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   setLogLevel,
   type Firestore,
 } from "firebase/firestore";
@@ -81,14 +83,27 @@ function createFirestoreClient(): Firestore {
   try {
     return initializeFirestore(
       app,
-      { experimentalForceLongPolling: true },
+      {
+        experimentalAutoDetectLongPolling: true,
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
       databaseId,
     );
   } catch {
     try {
-      return getFirestore(app, databaseId);
+      return initializeFirestore(
+        app,
+        { experimentalForceLongPolling: true },
+        databaseId,
+      );
     } catch {
-      return null as unknown as Firestore;
+      try {
+        return getFirestore(app, databaseId);
+      } catch {
+        return null as unknown as Firestore;
+      }
     }
   }
 }
@@ -471,7 +486,7 @@ export function sanitizeUserFacingErrorAr(err: unknown, fallback: string): strin
 }
 
 const CONN_CHECK_CACHE_KEY = "nearfa-fs-conn-checked-v1";
-const CONN_CHECK_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+const CONN_CHECK_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 let connectionTested = false;
 
 export async function testConnection(force = false): Promise<void> {

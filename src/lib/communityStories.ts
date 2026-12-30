@@ -26,6 +26,10 @@ import {
   recordFirestoreError,
 } from "./firebase";
 import { clearQuickSessionCache, getVerifiedCallerAuthHeaders } from "./callerAuth";
+import {
+  getPublicAppConfigBundle,
+  invalidateServerPublicBundleCache,
+} from "./publicBundleClient";
 
 // Synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const COMMUNITY_STORY_LIMITS = {
@@ -345,13 +349,39 @@ export function isStoryReportsModerator(user: AuthUser | null): boolean {
 
 export const NIR_PASS_VISIBILITY_EVENT = "nearfa-nir-visibility-change";
 const NIR_PASS_PUBLIC_CACHE_KEY = "nearfa-nir-pass-public-s1-v2";
+const NIR_PASS_PUBLIC_SYNC_AT_KEY = "nearfa-nir-pass-pub-sync-at-v1";
+const NIR_PASS_PUBLIC_TTL_MS = 12 * 60 * 60_000;
 const NIR_PASS_S1_LAUNCH_MS = Date.UTC(2026, 11, 26, 0, 0, 0);
+const EXTRA_MOD_ADMIN_CACHE_KEY = "nearfa-extra-mod-admin-check-v1";
+const EXTRA_MOD_ADMIN_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 let nirPassPublicMemoryCache: boolean | null = null;
 let lastNirPassSyncMs = 0;
 let inFlightNirPassSync: Promise<boolean> | null = null;
 let checkedExtraAdminUid = "";
 let checkedExtraAdminResult = false;
+
+function readPersistedNirPassSyncAt(): number {
+  if (lastNirPassSyncMs > 0) return lastNirPassSyncMs;
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = Number(localStorage.getItem(NIR_PASS_PUBLIC_SYNC_AT_KEY) || "0");
+    if (raw > 0) lastNirPassSyncMs = raw;
+  } catch {
+    // ignore storage errors
+  }
+  return lastNirPassSyncMs;
+}
+
+function writePersistedNirPassSyncAt(ts = Date.now()): void {
+  lastNirPassSyncMs = ts;
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(NIR_PASS_PUBLIC_SYNC_AT_KEY, String(ts));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function isNirPassPublishedForAllCached(): boolean {
   if (nirPassPublicMemoryCache !== null) return nirPassPublicMemoryCache;
@@ -383,13 +413,31 @@ function writeNirPassPublicCache(published: boolean): void {
 
 export async function syncNirPassPublicVisibility(force = false): Promise<boolean> {
   const now = Date.now();
-  if (!force && lastNirPassSyncMs > 0 && now - lastNirPassSyncMs < 60_000) {
+  const prevSyncAt = readPersistedNirPassSyncAt();
+  if (!force && prevSyncAt > 0 && now - prevSyncAt < NIR_PASS_PUBLIC_TTL_MS) {
     return isNirPassPublishedForAllCached();
   }
-  if (inFlightNirPassSync) return inFlightNirPassSync;
+  if (!force && inFlightNirPassSync) return inFlightNirPassSync;
 
   inFlightNirPassSync = (async () => {
     try {
+      const bundle = await getPublicAppConfigBundle(force);
+      if (bundle?.ok) {
+        const data = bundle.nirPass as { publishedForAll?: unknown; updatedAtMs?: unknown } | null;
+        if (data) {
+          const updatedAtMs = typeof data?.updatedAtMs === "number" ? data.updatedAtMs : 0;
+          const explicitUnpublishPostLaunch =
+            data?.publishedForAll === false && updatedAtMs >= NIR_PASS_S1_LAUNCH_MS;
+          const next = !explicitUnpublishPostLaunch;
+          writePersistedNirPassSyncAt(Date.now());
+          writeNirPassPublicCache(next);
+          return next;
+        }
+        writePersistedNirPassSyncAt(Date.now());
+        writeNirPassPublicCache(true);
+        return true;
+      }
+
       const snap = await getDoc(doc(db, "app_config", "nir_pass"));
       if (snap.exists()) {
         const data = snap.data() as { publishedForAll?: unknown; updatedAtMs?: unknown };
@@ -397,11 +445,11 @@ export async function syncNirPassPublicVisibility(force = false): Promise<boolea
         const explicitUnpublishPostLaunch =
           data?.publishedForAll === false && updatedAtMs >= NIR_PASS_S1_LAUNCH_MS;
         const next = !explicitUnpublishPostLaunch;
-        lastNirPassSyncMs = Date.now();
+        writePersistedNirPassSyncAt(Date.now());
         writeNirPassPublicCache(next);
         return next;
       }
-      lastNirPassSyncMs = Date.now();
+      writePersistedNirPassSyncAt(Date.now());
       writeNirPassPublicCache(true);
       return true;
     } catch {
@@ -435,8 +483,9 @@ export async function setNirPassPublishedForAllAdmin(
       },
       { merge: true },
     );
-    lastNirPassSyncMs = Date.now();
+    writePersistedNirPassSyncAt(Date.now());
     writeNirPassPublicCache(next);
+    void invalidateServerPublicBundleCache();
     return next;
   } catch (err) {
     const code = (err as { code?: string })?.code || "";
@@ -451,11 +500,41 @@ async function resolveExtraModeratorAdmin(user: AuthUser | null): Promise<boolea
   const fb = auth.currentUser;
   if (!user || !fb || fb.uid !== user.id || !fb.emailVerified) return false;
   if (checkedExtraAdminUid === fb.uid) return checkedExtraAdminResult;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem(EXTRA_MOD_ADMIN_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { uid?: string; isAdmin?: boolean; at?: number };
+        if (
+          parsed.uid === fb.uid &&
+          typeof parsed.isAdmin === "boolean" &&
+          typeof parsed.at === "number" &&
+          Date.now() - parsed.at < EXTRA_MOD_ADMIN_CACHE_TTL_MS
+        ) {
+          checkedExtraAdminUid = fb.uid;
+          checkedExtraAdminResult = parsed.isAdmin;
+          return parsed.isAdmin;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
   if (!db || isFirestoreBlocked("admins")) return false;
   try {
     const snap = await getDoc(doc(db, "admins", fb.uid));
     checkedExtraAdminUid = fb.uid;
     checkedExtraAdminResult = snap.exists();
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(
+          EXTRA_MOD_ADMIN_CACHE_KEY,
+          JSON.stringify({ uid: fb.uid, isAdmin: checkedExtraAdminResult, at: Date.now() }),
+        );
+      } catch {
+        // ignore storage errors
+      }
+    }
     return checkedExtraAdminResult;
   } catch (err) {
     recordFirestoreError(err, "admins");

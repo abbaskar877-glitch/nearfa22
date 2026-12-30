@@ -416,7 +416,7 @@ function AppShell() {
 
   useEffect(() => {
     if (!authReady || !user) return;
-    void syncNirPassPublicVisibility(true);
+    void syncNirPassPublicVisibility(false);
     void syncNirPassConfigFromCloud(false);
     void syncDailyMissionsConfigFromCloud(false);
     void syncMyUserOverrides(user.id);

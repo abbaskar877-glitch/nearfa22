@@ -6,6 +6,10 @@ import {
   isFirestoreBlocked,
   recordFirestoreError,
 } from "./firebase";
+import {
+  getPublicAppConfigBundle,
+  invalidateServerPublicBundleCache,
+} from "./publicBundleClient";
 
 export type SyncSignalChannel = "broadcasts" | "gifts" | "support" | "events";
 
@@ -28,9 +32,9 @@ const DEFAULT_SIGNALS: SyncSignalsState = {
 const SIGNALS_CACHE_KEY = "nearfa-sync-signals-doc-v1";
 const SEEN_VERSIONS_KEY = "nearfa-sync-signals-seen-v1";
 const SESSION_FETCHED_KEY = "nearfa-sync-signals-session-fetched-v1";
-// Also guard against frequent page reloads: re-check sync_signals at most once per 30 minutes
+// Also guard against frequent page reloads: re-check sync_signals at most once per 3 hours
 // unless developer bumps locally or caller explicitly forces.
-const SIGNAL_MIN_COOLDOWN_MS = 30 * 60 * 1000;
+const SIGNAL_MIN_COOLDOWN_MS = 3 * 60 * 60 * 1000;
 export const SYNC_SIGNALS_UPDATED_EVENT = "nearfa-sync-signals-updated";
 
 let memorySignals: { at: number; data: SyncSignalsState } | null = null;
@@ -169,6 +173,20 @@ export async function fetchSyncSignals(force = false): Promise<SyncSignalsState>
   let task: Promise<SyncSignalsState> | null = null;
   task = (async (): Promise<SyncSignalsState> => {
     try {
+      const bundle = await getPublicAppConfigBundle(force);
+      if (bundle?.ok) {
+        const d = bundle.syncSignals ?? {};
+        const next: SyncSignalsState = {
+          broadcastsVersion: toNonNegInt(d.broadcastsVersion),
+          giftsVersion: toNonNegInt(d.giftsVersion),
+          supportVersion: toNonNegInt(d.supportVersion),
+          eventsVersion: toNonNegInt(d.eventsVersion),
+          updatedAtMs: toNonNegInt(d.updatedAtMs),
+        };
+        writeCachedRemoteSignals(next);
+        return next;
+      }
+
       const snap = await getDoc(doc(db, "app_config", "sync_signals"));
       const d = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
       const next: SyncSignalsState = {
@@ -243,6 +261,7 @@ export async function bumpSyncSignal(
   try {
     await setDoc(doc(db, "app_config", "sync_signals"), patch, { merge: true });
     writeCachedRemoteSignals(nextLocal);
+    void invalidateServerPublicBundleCache();
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event(SYNC_SIGNALS_UPDATED_EVENT));
     }
