@@ -141,6 +141,8 @@ export const ROUTE_LOADERS = {
     () => import("../pages/SpeakingVideoPlayerPage"),
     "SpeakingVideoPlayerPage",
   ),
+  "/ielts-mastery": makeNamedLoader(() => import("../pages/IeltsMasteryPage"), "IeltsMasteryPage"),
+  "/ielts-mastery/stage": makeNamedLoader(() => import("../pages/IeltsStagePage"), "IeltsStagePage"),
 } as const;
 
 export type PrefetchRouteKey = keyof typeof ROUTE_LOADERS;
@@ -219,6 +221,8 @@ export const LazyPages = {
   MoviePlayerPage: lazyWithRetry(ROUTE_LOADERS["/movies/detail"]),
   SpeakingVideosPage: lazyWithRetry(ROUTE_LOADERS["/speaking-videos"]),
   SpeakingVideoPlayerPage: lazyWithRetry(ROUTE_LOADERS["/speaking-videos/detail"]),
+  IeltsMasteryPage: lazyWithRetry(ROUTE_LOADERS["/ielts-mastery"]),
+  IeltsStagePage: lazyWithRetry(ROUTE_LOADERS["/ielts-mastery/stage"]),
 };
 
 function resolveLoaderKey(path: string): PrefetchRouteKey | null {
@@ -237,6 +241,7 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
   if (clean.startsWith("/events/")) return "/events";
   if (clean.startsWith("/courses/")) return "/courses/detail";
   if (clean.startsWith("/speaking-videos/")) return "/speaking-videos/detail";
+  if (clean.startsWith("/ielts-mastery/")) return "/ielts-mastery/stage";
   return null;
 }
 

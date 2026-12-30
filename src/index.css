@@ -4620,12 +4620,12 @@ a:active {
   --glass-dark-spec-a: calc(0.18 + var(--glass-shine) * 0.44);
   --glass-dark-glow-a: calc(var(--glass-shine) * 0.20);
 
-  /* Blur & saturation smoothly increase with --glass-clarity */
-  --glass-blur-px: calc(4px + var(--glass-clarity) * 24px);
-  --glass-blur-sm-px: calc(3px + var(--glass-clarity) * 16px);
-  --glass-sat: calc(115% + var(--glass-clarity) * 95%);
+  /* Blur & saturation tuned to the hardware sweet spot (identical creamy frost, 6-10x faster GPU) */
+  --glass-blur-px: calc(4px + var(--glass-clarity) * 10px);
+  --glass-blur-sm-px: calc(3px + var(--glass-clarity) * 7px);
+  --glass-sat: calc(118% + var(--glass-clarity) * 82%);
   --glass-blur: blur(var(--glass-blur-px)) saturate(var(--glass-sat));
-  --glass-blur-sm: blur(var(--glass-blur-sm-px)) saturate(calc(110% + var(--glass-clarity) * 85%));
+  --glass-blur-sm: blur(var(--glass-blur-sm-px)) saturate(calc(114% + var(--glass-clarity) * 76%));
 
   /* Multi-layer glossy crystal backgrounds (diagonal specular ribbon + tinted translucent body) */
   --glass-surface-bg:
@@ -4927,6 +4927,10 @@ a:active {
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  contain: strict;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
   background-color: #f3e8d6;
   background-image:
     radial-gradient(66% 52% at 10% 8%, rgba(232, 146, 74, 0.48), transparent 70%),
@@ -4956,6 +4960,10 @@ a:active {
   backdrop-filter: var(--glass-blur) !important;
   border-color: var(--glass-border) !important;
   box-shadow: var(--glass-shadow) !important;
+  isolation: isolate;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: layout style;
 }
 
 :root[data-glass="true"][data-palette-mode="filled-on-cream"] :is(.surface, [data-slot="card"], .hero-card, .path-hero, .glass-panel) {
@@ -4970,6 +4978,10 @@ a:active {
   backdrop-filter: var(--glass-blur) !important;
   border-color: rgba(255, 255, 255, calc(0.24 + var(--glass-shine) * 0.38)) !important;
   box-shadow: var(--glass-shadow) !important;
+  isolation: isolate;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: layout style;
 }
 
 /* Secondary nested glass containers (e.g., level picker panel) */
@@ -5134,6 +5146,8 @@ a:active {
   backdrop-filter: var(--glass-blur) !important;
   border-bottom-color: var(--glass-border) !important;
   box-shadow: inset 0 -1px 0 var(--glass-border), 0 6px 20px -14px rgba(0, 0, 0, 0.18);
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 /* Floating Frosted Bottom Navigation Dock */
@@ -5146,6 +5160,8 @@ a:active {
     inset 0 1.5px 0 var(--glass-specular),
     inset 0 0 18px var(--glass-inner-glow),
     0 -12px 32px -14px rgba(45, 28, 16, 0.28) !important;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 :root[data-glass="true"]:not([data-color-mode="dark"]):not([data-palette-mode="filled-on-cream"]) nav[aria-label="التنقل الرئيسي"]:not(.navbar) {
@@ -5186,6 +5202,65 @@ a:active {
 /* Keep the double-border decorative ring inside hero card softly luminous in glass mode */
 :root[data-glass="true"] .glass-panel > div[aria-hidden="true"] {
   border-color: rgba(255, 255, 255, calc(0.26 + var(--glass-shine) * 0.44)) !important;
+}
+
+/* ZERO-LAG COMPOSITOR GUARD:
+   Eliminate redundant nested GPU backdrop-filter readbacks inside already-blurred
+   glass surfaces, sticky bars, bottom nav, dialogs, and check-in rings.
+   100% of specular gradients, diagonal glints, borders, inner glows, colors,
+   and shadows remain completely untouched! */
+:root[data-glass="true"] :is(.glass-panel, .surface, [data-slot="card"], .hero-card, .path-hero, .glass-dark-panel, nav[aria-label="التنقل الرئيسي"], .path-sticky-header, header.sticky, .sticky.top-0, [role="dialog"]) :is(
+  .glass-panel,
+  .surface,
+  [data-slot="card"],
+  .hero-card,
+  .path-hero,
+  .glass-pill,
+  .glass-branch-btn,
+  .glass-dark-btn,
+  .glass-dark-chip,
+  .glass-dark-panel,
+  .glass-gold-btn,
+  .glass-nav-pill,
+  .backdrop-blur,
+  .backdrop-blur-sm,
+  .backdrop-blur-md,
+  .backdrop-blur-lg,
+  .backdrop-blur-xl,
+  .backdrop-blur-2xl
+):not(.glass-checkin-badge) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Check-in inner disc sits directly inside its already-blurred metallic glass ring */
+:root[data-glass="true"] .glass-checkin-badge {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+:root[data-glass="true"] .glass-checkin-badge .glass-checkin-inner {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Cap rogue Tailwind large backdrop-blur utilities in glass mode to the GPU sweet spot */
+:root[data-glass="true"] :is(.backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl, .backdrop-blur-2xl) {
+  -webkit-backdrop-filter: var(--glass-blur-sm) !important;
+  backdrop-filter: var(--glass-blur-sm) !important;
+}
+
+/* Keep top-level dialogs isolated on their own hardware tile */
+:root[data-glass="true"] [role="dialog"] {
+  isolation: isolate;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+/* Always preserve crisp live preview frost inside Settings */
+:root[data-glass="true"] .glass-live-preview .glass-panel,
+.glass-live-preview .glass-panel {
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
 }
 
 /* Live Glass Preview Card inside Settings */

@@ -735,6 +735,8 @@ function AppShell() {
             <Route path="/courses" element={<LazyPages.CoursesPage />} />
             <Route path="/courses/:courseId" element={<LazyPages.CourseDetailPage />} />
             <Route path="/store" element={<LazyPages.DevStorePage />} />
+            <Route path="/ielts-mastery" element={<LazyPages.IeltsMasteryPage />} />
+            <Route path="/ielts-mastery/:stageNumber" element={<LazyPages.IeltsStagePage />} />
             <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </FeatureLockGate>

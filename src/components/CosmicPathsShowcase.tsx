@@ -11,12 +11,15 @@ import { prefetchRoute } from "../lib/routePrefetch";
 import { useStoryPathState } from "../lib/storyPath";
 import { cn } from "../lib/utils";
 
+import { useIeltsProgress } from "../data/ielts/progress";
+import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import { assetUrl } from "../lib/assetUrl";
 
 const SATURN_CARD_BG = assetUrl("/assets/aistudio/1798474237910_ac913c58.jpg");
 
 interface CosmicPathCardSpec {
-  id: "oxford" | "learn" | "stories" | "specialties";
+  id: "oxford" | "learn" | "stories" | "specialties" | "ielts";
   title: string;
   cta: string;
   to: string;
@@ -75,6 +78,9 @@ export function CosmicPathsShowcase({
   const oxford = useOxfordProgress(lang);
   const { progress: pathProgress } = usePathProgress(lang);
   const { progressByStory, unlockedSet } = useStoryPathState(lang);
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  const ielts = useIeltsProgress(user?.id);
 
   const oxfordMeta = useQuery(oxfordLevelsQuery());
   const storiesMeta = useQuery({
@@ -153,6 +159,19 @@ export function CosmicPathsShowcase({
       total: specialtiesTotal,
       unitLabel: "المرحلة",
     },
+    ...(isDev
+      ? [
+          {
+            id: "ielts" as const,
+            title: "IELTS Mastery",
+            cta: "ابدأ المسار",
+            to: "/ielts-mastery",
+            current: Math.min(ielts.completedCount, ielts.totalStages),
+            total: ielts.totalStages,
+            unitLabel: "Stage",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -205,8 +224,16 @@ export function CosmicPathsShowcase({
                 </h3>
 
                 <span className="text-[12px] font-bold text-[#F0DFC2] tabular-nums drop-shadow-[0_1px_4px_rgba(12,6,2,0.75)] sm:text-[12.5px]">
-                  {card.unitLabel} {card.current.toLocaleString("en-US")} من{" "}
-                  {card.total.toLocaleString("en-US")}
+                  {card.id === "ielts" ? (
+                    <span dir="ltr">
+                      {card.current.toLocaleString("en-US")} / {card.total.toLocaleString("en-US")}
+                    </span>
+                  ) : (
+                    <>
+                      {card.unitLabel} {card.current.toLocaleString("en-US")} من{" "}
+                      {card.total.toLocaleString("en-US")}
+                    </>
+                  )}
                 </span>
 
                 <div
