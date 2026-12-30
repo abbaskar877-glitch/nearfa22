@@ -23,7 +23,7 @@ import { useCustomization } from "./lib/customization";
 import { lazyWithRetry } from "./lib/lazyRetry";
 import { syncMyUserOverrides } from "./lib/levelUnlocks";
 import { useLivePresenceTracker } from "./lib/locationPresence";
-import { applyGlassModeAttribute, usePrefs } from "./lib/prefs";
+import { applyGlassModeAttribute, canUseGlassMode, usePrefs } from "./lib/prefs";
 import {
   fetchTop300ForDate,
   flushRealStudyTime,
@@ -313,11 +313,17 @@ function AppShell() {
 
   useEffect(() => {
     if (!authReady) return;
-    applyGlassModeAttribute(isDevUser ? prefs.glassMode : false);
-    if (!isRealDev && prefs.glassMode) {
+    const hasGlassAccess = canUseGlassMode(user?.id, isDevUser);
+    const hasPersistentGlassAccess = canUseGlassMode(user?.id, isRealDev);
+    applyGlassModeAttribute(
+      hasGlassAccess ? prefs.glassMode : false,
+      prefs.glassClarity,
+      prefs.glassShine,
+    );
+    if (!hasPersistentGlassAccess && prefs.glassMode) {
       updatePrefs({ glassMode: false });
     }
-  }, [authReady, isDevUser, isRealDev, prefs.glassMode, updatePrefs]);
+  }, [authReady, user?.id, isDevUser, isRealDev, prefs.glassMode, prefs.glassClarity, prefs.glassShine, updatePrefs]);
 
   useEffect(() => {
     if (!authReady || isRealDev) return;

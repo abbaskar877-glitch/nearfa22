@@ -598,6 +598,8 @@ export interface Prefs {
   pathLayout: PathLayoutMode;
   ttsVoice: TtsVoiceId;
   glassMode: boolean;
+  glassClarity: number;
+  glassShine: number;
 }
 
 export function detectDeviceKind(): DeviceKind {
@@ -660,14 +662,47 @@ const DEFAULT_PREFS: Prefs = {
   pathLayout: "winding",
   ttsVoice: "m1",
   glassMode: false,
+  glassClarity: 70,
+  glassShine: 85,
 };
 
 const PREFS_KEY = "lugha-prefs";
 const PREFS_EVENT = "lugha-prefs-change";
 
-export function applyGlassModeAttribute(glassMode: boolean) {
+export const GLASS_MODE_ALLOWED_UIDS = new Set<string>([
+  "tmTZl7HbuqcRh1NjDglYvUQQXOw2",
+]);
+
+export function canUseGlassMode(uid: string | null | undefined, isDev: boolean): boolean {
+  if (isDev) return true;
+  if (!uid) return false;
+  return GLASS_MODE_ALLOWED_UIDS.has(uid);
+}
+
+export function clampGlassClarity(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return 70;
+  return Math.max(15, Math.min(100, Math.round(num)));
+}
+
+export function clampGlassShine(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return 85;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
+
+export function applyGlassModeAttribute(
+  glassMode: boolean,
+  glassClarity = 70,
+  glassShine = 85,
+) {
   if (typeof document !== "undefined") {
-    document.documentElement.dataset.glass = glassMode ? "true" : "false";
+    const root = document.documentElement;
+    root.dataset.glass = glassMode ? "true" : "false";
+    const c = clampGlassClarity(glassClarity) / 100;
+    const s = clampGlassShine(glassShine) / 100;
+    root.style.setProperty("--glass-clarity", c.toFixed(3));
+    root.style.setProperty("--glass-shine", s.toFixed(3));
   }
 }
 
@@ -713,6 +748,8 @@ function sanitizePrefs(p: Prefs): Prefs {
     pathLayout: p.pathLayout === "winding" ? "winding" : "rows",
     ttsVoice: isValidTtsVoiceId(p.ttsVoice) ? p.ttsVoice : "m1",
     glassMode: Boolean(p.glassMode),
+    glassClarity: clampGlassClarity(p.glassClarity),
+    glassShine: clampGlassShine(p.glassShine),
   };
 }
 
@@ -726,7 +763,8 @@ function readPrefs(): Prefs {
 }
 
 if (typeof window !== "undefined") {
-  applyGlassModeAttribute(readPrefs().glassMode);
+  const initial = readPrefs();
+  applyGlassModeAttribute(initial.glassMode, initial.glassClarity, initial.glassShine);
 }
 
 export function getCurrentUiLang(): string {
@@ -743,7 +781,7 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
       setPrefsState(latest);
       applyDeviceModeAttribute(latest.deviceMode, latest.deviceKind);
       applyUiLangAttributes(latest.uiLang);
-      applyGlassModeAttribute(latest.glassMode);
+      applyGlassModeAttribute(latest.glassMode, latest.glassClarity, latest.glassShine);
     };
     syncLatest();
     setReady(true);
@@ -791,7 +829,9 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
         patch.uiLang !== undefined ||
         patch.ttsVoice !== undefined ||
         patch.pathLayout !== undefined ||
-        patch.glassMode !== undefined
+        patch.glassMode !== undefined ||
+        patch.glassClarity !== undefined ||
+        patch.glassShine !== undefined
       ) {
         localStorage.setItem("nearfa-profile-updated-at", String(Date.now()));
       }
@@ -800,7 +840,7 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void, boolean] {
     }
     applyDeviceModeAttribute(next.deviceMode, next.deviceKind);
     applyUiLangAttributes(next.uiLang);
-    applyGlassModeAttribute(next.glassMode);
+    applyGlassModeAttribute(next.glassMode, next.glassClarity, next.glassShine);
     setPrefsState(next);
     window.dispatchEvent(new Event(PREFS_EVENT));
   };

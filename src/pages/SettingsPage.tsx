@@ -114,6 +114,7 @@ import {
 } from "../lib/locationPresence";
 import { checkIsModeratorAdmin } from "../lib/moderationAdmin";
 import {
+  canUseGlassMode,
   getDeviceKindLabelAr,
   getLangInfo,
   getLocalizedLangName,
@@ -215,6 +216,7 @@ export function SettingsPage() {
   const userLocation = useUserLocation();
   const [locating, setLocating] = useState(false);
   const { isDev: isPrimaryDev } = useDevUserPreview(user);
+  const hasGlassAccess = canUseGlassMode(user?.id, isPrimaryDev);
   const reportsOnlyMod = isReportsOnlyModerator(user);
   const { publishedForAll: nirPublishedForAll } = useNirPassVisibility(user);
   const [liveOnlineCount, setLiveOnlineCount] = useState<number | null>(null);
@@ -602,37 +604,37 @@ export function SettingsPage() {
         <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
           <div className="flex min-w-0 items-center gap-2.5">
             <IconBox>
-              <Layers className={isPrimaryDev && prefs.glassMode ? "text-primary" : undefined} />
+              <Layers className={hasGlassAccess && prefs.glassMode ? "text-primary" : undefined} />
             </IconBox>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="block truncate text-[13px] font-medium">وضع الخلفيات الزجاجية</span>
-                {!isPrimaryDev && <Lock className="size-3 shrink-0 text-muted-foreground" />}
+                {!hasGlassAccess && <Lock className="size-3 shrink-0 text-muted-foreground" />}
               </div>
               <span className="block truncate text-[10.5px] text-muted-foreground">
-                {!isPrimaryDev
+                {!hasGlassAccess
                   ? "مقفل حالياً للمستخدمين"
                   : prefs.glassMode
-                    ? "مفعّل · بطاقات ومسارات وقوائم زجاجية بلورية تُظهر ما خلفها"
-                    : "اختياري · تحويل البطاقات والمسارات والشاشات لزجاج بلوري"}
+                    ? `مفعّل · شفافية ${prefs.glassClarity}% · لمعان ${prefs.glassShine}%`
+                    : "اختياري · تحويل البطاقات والمسارات والشاشات لزجاج كريستالي"}
               </span>
             </div>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={isPrimaryDev ? prefs.glassMode : false}
-            aria-disabled={!isPrimaryDev}
+            aria-checked={hasGlassAccess ? prefs.glassMode : false}
+            aria-disabled={!hasGlassAccess}
             aria-label="تبديل وضع الخلفيات الزجاجية"
             onClick={() => {
-              if (!isPrimaryDev) {
+              if (!hasGlassAccess) {
                 toast.info("وضع الخلفيات الزجاجية مقفل حالياً");
                 return;
               }
               updatePrefs({ glassMode: !prefs.glassMode });
             }}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              !isPrimaryDev
+              !hasGlassAccess
                 ? "cursor-not-allowed bg-muted-foreground/20 opacity-55"
                 : prefs.glassMode
                   ? "cursor-pointer bg-primary"
@@ -641,11 +643,123 @@ export function SettingsPage() {
           >
             <span
               className={`inline-block size-5 transform rounded-full bg-background shadow transition-transform ${
-                isPrimaryDev && prefs.glassMode ? "-translate-x-5" : "-translate-x-0.5"
+                hasGlassAccess && prefs.glassMode ? "-translate-x-5" : "-translate-x-0.5"
               }`}
             />
           </button>
         </div>
+        {hasGlassAccess && prefs.glassMode && (
+          <div className="space-y-3 border-t border-border/40 px-3.5 py-3 text-right">
+            {/* Live Glass Preview */}
+            <div className="glass-live-preview">
+              <div className="glass-panel flex items-center justify-between gap-2 rounded-xl border p-2.5">
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] font-extrabold text-foreground">
+                    معاينة الزجاج واللمعان
+                  </p>
+                  <p className="truncate text-[10px] font-medium text-foreground/75">
+                    دقة {prefs.glassClarity}% · لمعان {prefs.glassShine}%
+                  </p>
+                </div>
+                <span className="glass-dark-btn inline-flex h-7 shrink-0 items-center rounded-full px-3 text-[10.5px] font-bold text-white">
+                  زر زجاجي
+                </span>
+              </div>
+            </div>
+
+            {/* Glass Clarity / Precision */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11.5px]">
+                <span className="font-semibold text-foreground">دقة وشفافية الزجاج</span>
+                <span className="font-mono font-bold text-primary tabular-nums">
+                  {prefs.glassClarity}%
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { value: 25, label: "ربع", sub: "25%" },
+                  { value: 50, label: "نصف", sub: "50%" },
+                  { value: 70, label: "قوي", sub: "70%" },
+                  { value: 100, label: "كامل", sub: "100%" },
+                ].map((opt) => {
+                  const active = prefs.glassClarity === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => updatePrefs({ glassClarity: opt.value })}
+                      className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-1.5 text-center transition active:scale-95 ${
+                        active
+                          ? "glass-dark-btn border-primary bg-primary text-primary-foreground"
+                          : "glass-pill border-border/60 bg-background/60 text-foreground hover:border-primary/50"
+                      }`}
+                    >
+                      <span className="text-[11px] font-extrabold leading-tight">{opt.label}</span>
+                      <span className="font-mono text-[9.5px] opacity-80 tabular-nums">{opt.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min={15}
+                max={100}
+                step={5}
+                value={prefs.glassClarity}
+                aria-label="دقة وشفافية الزجاج"
+                onChange={(e) => updatePrefs({ glassClarity: Number(e.target.value) })}
+                className="h-1.5 w-full cursor-pointer accent-primary"
+              />
+            </div>
+
+            {/* Specular Shine / Gloss */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11.5px]">
+                <span className="flex items-center gap-1 font-semibold text-foreground">
+                  <Sparkles className="size-3.5 text-primary" />
+                  <span>شدة اللمعان والانعكاس</span>
+                </span>
+                <span className="font-mono font-bold text-primary tabular-nums">
+                  {prefs.glassShine}%
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { value: 35, label: "ناعم", sub: "35%" },
+                  { value: 70, label: "قوي", sub: "70%" },
+                  { value: 100, label: "كريستال", sub: "100%" },
+                ].map((opt) => {
+                  const active = prefs.glassShine === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => updatePrefs({ glassShine: opt.value })}
+                      className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-1.5 text-center transition active:scale-95 ${
+                        active
+                          ? "glass-dark-btn border-primary bg-primary text-primary-foreground"
+                          : "glass-pill border-border/60 bg-background/60 text-foreground hover:border-primary/50"
+                      }`}
+                    >
+                      <span className="text-[11px] font-extrabold leading-tight">{opt.label}</span>
+                      <span className="font-mono text-[9.5px] opacity-80 tabular-nums">{opt.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={prefs.glassShine}
+                aria-label="شدة اللمعان والانعكاس"
+                onChange={(e) => updatePrefs({ glassShine: Number(e.target.value) })}
+                className="h-1.5 w-full cursor-pointer accent-primary"
+              />
+            </div>
+          </div>
+        )}
         {isPrimaryDev && (
           <div className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-right">
             <div className="flex min-w-0 items-center gap-2.5">
