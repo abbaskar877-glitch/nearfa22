@@ -17,6 +17,7 @@ import {
   buildJigsawGrid,
   type JigsawPieceGeometry,
 } from "../components/room-builder/jigsawPaths";
+import { PuzzleAudioBar } from "../components/room-builder/PuzzleAudioBar";
 import {
   buildStagePieceWordMap,
   sampleTilePigment,
@@ -40,7 +41,9 @@ import {
   makeReviewKey,
 } from "../lib/reviewStore";
 import { goSmartBack } from "../lib/routeHistory";
+import { stopAllSpeech } from "../lib/prefs";
 import { playAudio } from "../utils/audioEngine";
+import { focusSoundEngine } from "../utils/focusSounds";
 
 type GalleryFilter = "all" | "verified" | "completed";
 
@@ -310,49 +313,47 @@ function UnifiedJigsawPlayer({
     navigator.vibrate?.(12);
   }, []);
 
-  useEffect(() => {
-    const onMove = (e: PointerEvent) => {
+  const handleMove = useCallback(
+    (clientX: number, clientY: number, pointerId: number, pointerType: string) => {
       const drag = dragRef.current;
       const ghost = ghostRef.current;
-      if (!drag || !ghost || e.pointerId !== drag.pointerId) return;
-      if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 4) {
+      if (!drag || !ghost || pointerId !== drag.pointerId) return;
+      if (!drag.moved && Math.hypot(clientX - drag.startX, clientY - drag.startY) > 4) {
         drag.moved = true;
       }
-      const liftY = e.pointerType === "touch" ? 46 : 10;
-      const gx = e.clientX;
-      const gy = e.clientY - liftY;
+      const liftY = pointerType === "touch" ? 50 : 12;
+      const gx = clientX;
+      const gy = clientY - liftY;
       ghost.style.transform = `translate3d(${gx}px, ${gy}px, 0) translate(-50%, -50%) scale(1.12)`;
 
+      // Check snap proximity SILENTLY — NEVER highlight or reveal the target slot!
+      // The slot location ONLY appears when the user explicitly taps the Lightbulb hint button.
       const svgPt = toSvg(gx, gy);
       if (svgPt) {
         const dist = Math.hypot(svgPt.x - drag.piece.cx, svgPt.y - drag.piece.cy);
-        const snapR = Math.max(drag.piece.w, drag.piece.h) * 0.94;
-        const isNear = dist <= snapR;
-        if (isNear !== drag.snapped) {
-          drag.snapped = isNear;
-          const slotEl = slotPathRefs.current.get(drag.piece.index);
-          if (slotEl) {
-            slotEl.style.fill = isNear ? "rgba(212,164,85,0.34)" : "rgba(32,22,14,0.20)";
-            slotEl.style.stroke = isNear ? "#F2C978" : "rgba(255,250,240,0.48)";
-            slotEl.style.strokeWidth = isNear ? "3.2" : "1.1";
-          }
-        }
+        const snapR = Math.max(drag.piece.w, drag.piece.h) * 0.96;
+        drag.snapped = dist <= snapR;
+      } else {
+        drag.snapped = false;
       }
-    };
+    },
+    [toSvg]
+  );
 
-    const onEnd = (e: PointerEvent) => {
+  const handleEnd = useCallback(
+    (pointerId: number) => {
       const drag = dragRef.current;
       const ghost = ghostRef.current;
-      if (!drag || !ghost || e.pointerId !== drag.pointerId) return;
+      if (!drag || !ghost || pointerId !== drag.pointerId) return;
       dragRef.current = null;
-      setDraggingIdx(null);
-
-      const slotEl = slotPathRefs.current.get(drag.piece.index);
-      if (slotEl) {
-        slotEl.style.fill = "rgba(32,22,14,0.20)";
-        slotEl.style.stroke = "rgba(255,250,240,0.48)";
-        slotEl.style.strokeWidth = "1.1";
+      try {
+        if (drag.sourceEl.hasPointerCapture(pointerId)) {
+          drag.sourceEl.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // ignore
       }
+      setDraggingIdx(null);
 
       if (drag.snapped && drag.moved) {
         ghost.style.opacity = "0";
@@ -392,25 +393,44 @@ function UnifiedJigsawPlayer({
         ghost.style.transform = "translate3d(-999px, -999px, 0)";
         drag.sourceEl.style.opacity = "1";
       }
+    },
+    [revealPieceWord]
+  );
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!dragRef.current || e.pointerId !== dragRef.current.pointerId) return;
+      handleMove(e.clientX, e.clientY, e.pointerId, e.pointerType);
     };
+    const onUp = (e: PointerEvent) => handleEnd(e.pointerId);
 
     window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerup", onEnd);
-    window.addEventListener("pointercancel", onEnd);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
     return () => {
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onEnd);
-      window.removeEventListener("pointercancel", onEnd);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
     };
-  }, [revealPieceWord, toSvg]);
+  }, [handleEnd, handleMove]);
 
   const startPieceDrag = (
     e: React.PointerEvent<HTMLDivElement>,
     piece: JigsawPieceGeometry
   ) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (dragRef.current || !ghostRef.current || !ghostImgRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const liftY = e.pointerType === "touch" ? 46 : 10;
+
+    const target = e.currentTarget;
+    try {
+      target.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
+
+    const rect = target.getBoundingClientRect();
+    const liftY = e.pointerType === "touch" ? 50 : 12;
 
     const ghostImg = ghostImgRef.current;
     ghostImg.style.width = `${stage.cols * 100}%`;
@@ -421,13 +441,13 @@ function UnifiedJigsawPlayer({
     const ghost = ghostRef.current;
     ghost.style.opacity = "1";
     ghost.style.transform = `translate3d(${e.clientX}px, ${e.clientY - liftY}px, 0) translate(-50%, -50%) scale(1.12)`;
-    e.currentTarget.style.opacity = "0.24";
+    target.style.opacity = "0.24";
 
     setDraggingIdx(piece.index);
     dragRef.current = {
       piece,
       pointerId: e.pointerId,
-      sourceEl: e.currentTarget,
+      sourceEl: target,
       originX: rect.left + rect.width / 2,
       originY: rect.top + rect.height / 2,
       startX: e.clientX,
@@ -460,204 +480,218 @@ function UnifiedJigsawPlayer({
   return (
     <main
       dir="rtl"
-      className="min-h-[100dvh] w-full overflow-x-hidden overflow-y-auto bg-[#F5EFE4] pb-16 text-[#3A2618] select-none"
+      className="fixed inset-0 flex h-[100dvh] w-[100vw] flex-col overflow-hidden bg-[#F5EFE4] text-[#3A2618] select-none"
     >
-      {/* Minimal Floating Top Bar */}
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 bg-[#F5EFE4]/92 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={onBackToGallery}
-          aria-label="العودة للمعرض"
-          className="grid size-10 shrink-0 place-items-center rounded-full border border-[#8C725D]/22 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
-        >
-          <ArrowRight className="size-4.5" strokeWidth={2} />
-        </button>
+      {/* LOCKED TOP AREA: Audio bar + Minimal Header + Instruction + Painting + 3-Tile Dock (NEVER scrolls!) */}
+      <div className="shrink-0 bg-[#F5EFE4]">
+        <PuzzleAudioBar />
 
-        <div className="min-w-0 flex-1 text-center">
-          <p
-            dir="ltr"
-            className="truncate text-[12px] font-bold tracking-tight text-[#4A3728]"
+        <header className="flex items-center justify-between gap-2 px-4 pt-1 pb-1.5">
+          <button
+            type="button"
+            onClick={onBackToGallery}
+            aria-label="العودة للمعرض"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-[#8C725D]/22 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
           >
-            <span className="tabular-nums text-[#9B7A4A]">
-              {String(stage.stageNumber).padStart(3, "0")}
-            </span>
-            <span className="mx-1.5 text-[#C8B79E]">·</span>
-            <span>{stage.titleEn}</span>
-          </p>
-        </div>
+            <ArrowRight className="size-4" strokeWidth={2} />
+          </button>
 
-        <div className="flex shrink-0 items-center gap-1.5" dir="ltr">
-          {!isComplete && (
-            <button
-              type="button"
-              onClick={handleHint}
-              aria-label="تلميح"
-              className="grid size-9 place-items-center rounded-full border border-[#C5A26E]/50 bg-[#FFFDF8] text-[#9B7A4A] transition active:scale-95"
+          <div className="min-w-0 flex-1 text-center">
+            <p
+              dir="ltr"
+              className="truncate text-[11.5px] font-bold tracking-tight text-[#4A3728]"
             >
-              <Lightbulb className="size-4" strokeWidth={2} />
-            </button>
-          )}
-          <div className="rounded-full border border-[#8C725D]/20 bg-[#FFFDF8] px-3 py-1.5 text-[12.5px] font-bold tracking-tight text-[#3A2618] tabular-nums">
-            {placedSet.size} / {total}
+              <span className="tabular-nums text-[#9B7A4A]">
+                {String(stage.stageNumber).padStart(3, "0")}
+              </span>
+              <span className="mx-1.5 text-[#C8B79E]">·</span>
+              <span>{stage.titleEn}</span>
+            </p>
           </div>
-        </div>
-      </header>
 
-      <div className="mx-auto flex w-full max-w-[680px] flex-col items-center px-3 pt-1 sm:px-5">
-        {/* Clean single-line instruction right above the painting */}
-        {!isComplete && (
-          <p className="mb-2.5 text-center text-[12px] font-semibold text-[#7A624E]">
-            اسحب القطعة إلى مكانها لتتعلم الكلمة والنطق
-          </p>
-        )}
-
-        {/* Centerpiece 10x10 Interlocking Jigsaw Frame */}
-        <div
-          dir="ltr"
-          className="relative w-full rounded-[20px] border border-[#C8B79E] bg-[#FFFDF9] p-2 shadow-[0_22px_54px_-28px_rgba(48,30,14,0.40)] sm:rounded-[24px] sm:p-2.5"
-          style={{
-            aspectRatio: `${stage.width} / ${stage.height}`,
-            maxHeight: "58dvh",
-          }}
-        >
-          <div className="relative size-full overflow-hidden rounded-[13px] bg-[#2D2117] sm:rounded-[16px]">
-            {/* Clear soft-shaded base artwork so every detail stays unmistakable */}
-            <img
-              src={stage.image}
-              alt={stage.titleEn}
-              draggable={false}
-              referrerPolicy="no-referrer"
-              className={`pointer-events-none absolute inset-0 size-full object-cover transition-all duration-700 ${
-                isComplete
-                  ? "opacity-100 brightness-100 saturate-100"
-                  : "opacity-90 brightness-[0.84] saturate-[0.76] blur-[0.5px]"
-              }`}
-            />
-
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${stage.width} ${stage.height}`}
-              preserveAspectRatio="none"
-              className="absolute inset-0 size-full"
-            >
-              <defs>
-                {pieces.map((p) => (
-                  <clipPath
-                    key={`cp-${stage.id}-${p.index}`}
-                    id={`cp-${stage.id}-${p.index}`}
-                  >
-                    <path d={p.path} />
-                  </clipPath>
-                ))}
-              </defs>
-
-              {pieces.map((p) => {
-                if (!placedSet.has(p.index)) return null;
-                return (
-                  <g
-                    key={`p-${p.index}`}
-                    ref={(n) => {
-                      if (n) placedGroupRefs.current.set(p.index, n);
-                      else placedGroupRefs.current.delete(p.index);
-                    }}
-                    style={{ transformBox: "fill-box", transformOrigin: "center" }}
-                    clipPath={`url(#cp-${stage.id}-${p.index})`}
-                  >
-                    <image
-                      href={stage.image}
-                      x={0}
-                      y={0}
-                      width={stage.width}
-                      height={stage.height}
-                      preserveAspectRatio="xMidYMid slice"
-                    />
-                  </g>
-                );
-              })}
-
-              {seamsGone && (
-                <image
-                  href={stage.image}
-                  x={0}
-                  y={0}
-                  width={stage.width}
-                  height={stage.height}
-                  preserveAspectRatio="xMidYMid slice"
-                  className="animate-in fade-in duration-700"
-                />
-              )}
-
-              {!seamsGone &&
-                pieces.map((p) => {
-                  const placed = placedSet.has(p.index);
-                  if (placed) return null;
-                  const isHint = hintIdx === p.index;
-                  const isTarget = draggingIdx === p.index;
-                  return (
-                    <path
-                      key={`s-${p.index}`}
-                      ref={(n) => {
-                        if (n) slotPathRefs.current.set(p.index, n);
-                        else slotPathRefs.current.delete(p.index);
-                      }}
-                      d={p.path}
-                      fill={
-                        isHint
-                          ? "rgba(229,185,101,0.36)"
-                          : isTarget
-                            ? "rgba(255,250,240,0.18)"
-                            : "rgba(32,22,14,0.20)"
-                      }
-                      stroke={
-                        isHint
-                          ? "#F2C978"
-                          : isTarget
-                            ? "rgba(255,248,225,0.95)"
-                            : "rgba(255,250,240,0.48)"
-                      }
-                      strokeWidth={isHint ? 3.4 : isTarget ? 2.4 : 1.05}
-                      className={isHint ? "animate-pulse" : ""}
-                    />
-                  );
-                })}
-            </svg>
-          </div>
-        </div>
-
-        {/* Slim 3-Tile Cropped HD Dock */}
-        {!isComplete && dockPieces.length > 0 && (
-          <div className="mt-4 flex justify-center">
-            <div className="flex items-center gap-3 rounded-[24px] border border-[#C8B79E]/75 bg-[#FFFDF8] px-3.5 py-2.5 shadow-[0_12px_28px_-16px_rgba(48,30,14,0.30)]">
-              {dockPieces.map((piece) => (
-                <div
-                  key={`dk-${piece.index}`}
-                  onPointerDown={(e) => startPieceDrag(e, piece)}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`اسحب القطعة ${piece.index + 1}`}
-                  className="relative size-[66px] shrink-0 cursor-grab touch-none overflow-hidden rounded-[12px] border-2 border-[#C8B79E] bg-[#2D2117] shadow-sm transition-transform duration-150 active:cursor-grabbing active:scale-95 sm:size-[74px]"
-                >
-                  <img
-                    src={stage.image}
-                    alt=""
-                    draggable={false}
-                    referrerPolicy="no-referrer"
-                    className="pointer-events-none absolute max-w-none select-none"
-                    style={{
-                      width: `${stage.cols * 100}%`,
-                      height: `${stage.rows * 100}%`,
-                      left: `${-piece.col * 100}%`,
-                      top: `${-piece.row * 100}%`,
-                    }}
-                  />
-                </div>
-              ))}
+          <div className="flex shrink-0 items-center gap-1.5" dir="ltr">
+            {!isComplete && (
+              <button
+                type="button"
+                onClick={handleHint}
+                aria-label="تلميح"
+                className="grid size-8.5 place-items-center rounded-full border border-[#C5A26E]/55 bg-[#FFFDF8] text-[#9B7A4A] transition active:scale-95"
+              >
+                <Lightbulb className="size-4" strokeWidth={2} />
+              </button>
+            )}
+            <div className="rounded-full border border-[#8C725D]/20 bg-[#FFFDF8] px-3 py-1 text-[12px] font-bold tracking-tight text-[#3A2618] tabular-nums">
+              {placedSet.size} / {total}
             </div>
           </div>
-        )}
+        </header>
+
+        <div className="mx-auto flex w-full max-w-[680px] flex-col items-center px-3 sm:px-5">
+          {/* Single-line instruction right above the painting */}
+          {!isComplete && (
+            <p className="mb-1.5 text-center text-[11.5px] font-semibold text-[#7A624E]">
+              اسحب القطعة إلى مكانها لتتعلم الكلمة والنطق
+            </p>
+          )}
+
+          {/* Centerpiece 10x10 Interlocking Jigsaw Frame */}
+          <div
+            dir="ltr"
+            className="relative w-full rounded-[18px] border border-[#C8B79E] bg-[#FFFDF9] p-1.5 shadow-[0_18px_42px_-26px_rgba(48,30,14,0.38)] sm:rounded-[22px] sm:p-2"
+            style={{
+              aspectRatio: `${stage.width} / ${stage.height}`,
+              maxHeight: "46dvh",
+            }}
+          >
+            <div className="relative size-full overflow-hidden rounded-[12px] bg-[#2D2117] sm:rounded-[15px]">
+              <img
+                src={stage.image}
+                alt={stage.titleEn}
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className={`pointer-events-none absolute inset-0 size-full object-cover transition-all duration-700 ${
+                  isComplete
+                    ? "opacity-100 brightness-100 saturate-100"
+                    : "opacity-90 brightness-[0.84] saturate-[0.76] blur-[0.5px]"
+                }`}
+              />
+
+              <svg
+                ref={svgRef}
+                viewBox={`0 0 ${stage.width} ${stage.height}`}
+                preserveAspectRatio="none"
+                className="pointer-events-none absolute inset-0 size-full"
+              >
+                <defs>
+                  {pieces.map((p) => (
+                    <clipPath
+                      key={`cp-${stage.id}-${p.index}`}
+                      id={`cp-${stage.id}-${p.index}`}
+                    >
+                      <path d={p.path} />
+                    </clipPath>
+                  ))}
+                </defs>
+
+                {pieces.map((p) => {
+                  if (!placedSet.has(p.index)) return null;
+                  return (
+                    <g
+                      key={`p-${p.index}`}
+                      ref={(n) => {
+                        if (n) placedGroupRefs.current.set(p.index, n);
+                        else placedGroupRefs.current.delete(p.index);
+                      }}
+                      style={{ transformBox: "fill-box", transformOrigin: "center" }}
+                      clipPath={`url(#cp-${stage.id}-${p.index})`}
+                    >
+                      <image
+                        href={stage.image}
+                        x={0}
+                        y={0}
+                        width={stage.width}
+                        height={stage.height}
+                        preserveAspectRatio="xMidYMid slice"
+                      />
+                    </g>
+                  );
+                })}
+
+                {seamsGone && (
+                  <image
+                    href={stage.image}
+                    x={0}
+                    y={0}
+                    width={stage.width}
+                    height={stage.height}
+                    preserveAspectRatio="xMidYMid slice"
+                    className="animate-in fade-in duration-700"
+                  />
+                )}
+
+                {!seamsGone &&
+                  pieces.map((p) => {
+                    const placed = placedSet.has(p.index);
+                    if (placed) return null;
+                    // Slot location ONLY glows when the user explicitly clicks the Lightbulb hint!
+                    const isHint = hintIdx === p.index;
+                    return (
+                      <path
+                        key={`s-${p.index}`}
+                        ref={(n) => {
+                          if (n) slotPathRefs.current.set(p.index, n);
+                          else slotPathRefs.current.delete(p.index);
+                        }}
+                        d={p.path}
+                        fill={
+                          isHint
+                            ? "rgba(229,185,101,0.38)"
+                            : "rgba(32,22,14,0.20)"
+                        }
+                        stroke={
+                          isHint
+                            ? "#F2C978"
+                            : "rgba(255,250,240,0.48)"
+                        }
+                        strokeWidth={isHint ? 3.6 : 1.05}
+                        className={isHint ? "animate-pulse" : ""}
+                      />
+                    );
+                  })}
+              </svg>
+            </div>
+          </div>
+
+          {/* Slim 3-Tile Cropped HD Dock (fully touch-captured, never scrolls!) */}
+          {!isComplete && dockPieces.length > 0 && (
+            <div className="mt-2.5 flex justify-center pb-1">
+              <div className="flex touch-none items-center gap-3 rounded-[22px] border border-[#C8B79E]/75 bg-[#FFFDF8] px-3.5 py-2 shadow-[0_10px_24px_-14px_rgba(48,30,14,0.28)]">
+                {dockPieces.map((piece) => (
+                  <div
+                    key={`dk-${piece.index}`}
+                    onPointerDown={(e) => startPieceDrag(e, piece)}
+                    onPointerMove={(e) => {
+                      if (!dragRef.current || e.pointerId !== dragRef.current.pointerId) return;
+                      handleMove(e.clientX, e.clientY, e.pointerId, e.pointerType);
+                    }}
+                    onPointerUp={(e) => handleEnd(e.pointerId)}
+                    onPointerCancel={(e) => handleEnd(e.pointerId)}
+                    onDragStart={(e) => e.preventDefault()}
+                    onContextMenu={(e) => e.preventDefault()}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`اسحب القطعة ${piece.index + 1}`}
+                    className={`relative size-[62px] shrink-0 cursor-grab touch-none overflow-hidden rounded-[12px] border-2 bg-[#2D2117] shadow-sm transition-transform duration-150 [-webkit-touch-callout:none] [-webkit-user-select:none] active:cursor-grabbing active:scale-95 sm:size-[70px] ${
+                      draggingIdx === piece.index ? "border-[#E5B965]" : "border-[#C8B79E]"
+                    }`}
+                  >
+                    <img
+                      src={stage.image}
+                      alt=""
+                      draggable={false}
+                      referrerPolicy="no-referrer"
+                      className="pointer-events-none absolute max-w-none select-none"
+                      style={{
+                        width: `${stage.cols * 100}%`,
+                        height: `${stage.rows * 100}%`,
+                        left: `${-piece.col * 100}%`,
+                        top: `${-piece.row * 100}%`,
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ONLY THIS LOWER LEARNING TRAY SCROLLS — painting, dock & header stay 100% locked in place! */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-3 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-5">
+        <div className="mx-auto w-full max-w-[680px]">
 
         {/* Active Revealed Word Learning Card directly below the dock */}
-        <section className="mt-5 w-full">
+        <section className="mt-1 w-full">
           {latestRevealed ? (
             <div
               key={latestRevealed.pieceIndex}
@@ -841,6 +875,7 @@ function UnifiedJigsawPlayer({
             </div>
           </section>
         )}
+        </div>
       </div>
 
       {isComplete && showComplete && (
@@ -964,6 +999,13 @@ export function RoomBuilderPage() {
 
   const totals = useMemo(() => getPuzzleTotals(progress), [progress]);
 
+  useEffect(() => {
+    return () => {
+      stopAllSpeech();
+      focusSoundEngine.stop();
+    };
+  }, []);
+
   const filteredStages = useMemo(() => {
     const q = search.trim().toLowerCase();
     return PUZZLE_STAGES.filter((s) => {
@@ -1040,8 +1082,9 @@ export function RoomBuilderPage() {
       dir="rtl"
       className="min-h-[100dvh] w-full bg-[#F5EFE4] pb-16 text-[#3A2618]"
     >
-      <header className="sticky top-0 z-20 border-b border-[#C8B79E]/55 bg-[#F5EFE4]/94 px-4 py-3 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+      <header className="sticky top-0 z-20 border-b border-[#C8B79E]/55 bg-[#F5EFE4]/94 pb-2.5 backdrop-blur-md">
+        <PuzzleAudioBar />
+        <div className="mx-auto mt-1 flex max-w-5xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
