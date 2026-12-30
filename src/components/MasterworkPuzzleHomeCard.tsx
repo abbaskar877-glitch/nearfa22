@@ -32,7 +32,7 @@ export function MasterworkPuzzleHomeCard({
       to="/room-builder"
       onMouseEnter={() => prefetchRoute("/room-builder")}
       onTouchStart={() => prefetchRoute("/room-builder")}
-      aria-label="متحف البازل - 2500 لوحة عالمية"
+      aria-label="متحف البازل - 25,000 لوحة عالمية"
       className="glass-panel group mt-3 flex items-center justify-between gap-3 overflow-hidden rounded-[22px] border border-[#C8B79E]/75 bg-[linear-gradient(135deg,#FCF8F0_0%,#F1E7D5_100%)] p-3 text-[#3A2618] shadow-[0_12px_26px_-16px_rgba(48,30,14,0.34)] transition-transform duration-150 active:scale-[0.985] dark:border-white/20 dark:bg-[linear-gradient(135deg,rgba(48,58,82,0.88)_0%,rgba(28,36,56,0.92)_100%)] dark:text-[#FFF6E5]"
     >
       {/* Fanned real museum masterwork mini-frames */}
@@ -68,11 +68,11 @@ export function MasterworkPuzzleHomeCard({
           </h3>
           <span className="inline-flex items-center gap-0.5 rounded-full bg-[#3A2618]/10 px-1.5 py-0.5 text-[10px] font-extrabold text-[#7E634C] tabular-nums dark:bg-white/15 dark:text-[#FDE8B0]">
             <Star className="size-2.5 fill-[#D4A455] text-[#B88435]" />
-            {totals.completedStages}/{totals.totalStages}
+            {totals.completedStages}/{totals.totalStages.toLocaleString("en-US")}
           </span>
         </div>
         <p className="mt-0.5 truncate text-[11px] font-semibold text-[#7A624E] dark:text-[#CBD5E1]">
-          2500 لوحة عالمية · 100 كلمة لكل لوحة
+          25,000 لوحة عالمية · 100 كلمة لكل لوحة
         </p>
       </div>
 

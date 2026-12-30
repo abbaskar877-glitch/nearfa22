@@ -1,7 +1,23 @@
-export const TOTAL_PUZZLE_STAGES = 2500;
-export const CATALOG_JSON_URL = "/assets/masterworks/catalog-2500.json";
+export const TOTAL_PUZZLE_STAGES = 25000;
+export const CATALOG_MANIFEST_URL = "/assets/masterworks/chunks/manifest.json";
 
 type CatalogTuple = [number, string, string, string, number, number];
+
+interface CatalogManifest {
+  version: number;
+  totalLocal: number;
+  totalExternal: number;
+  totalStages: number;
+  chunkSize: number;
+  thumbPrefix: string;
+  uploadPrefix: string;
+  chunks: Array<{
+    file: string;
+    count: number;
+    startStage: number;
+    endStage: number;
+  }>;
+}
 
 export interface VerifiedHotspot {
   id: string;
@@ -436,52 +452,118 @@ export const PUZZLE_STAGES: MuseumStageDef[] = LOCAL_PUZZLE_STAGES;
 
 let cachedAllStages: MuseumStageDef[] | null = null;
 let inflightCatalogPromise: Promise<MuseumStageDef[]> | null = null;
+let partialLoadedStages: MuseumStageDef[] = LOCAL_PUZZLE_STAGES;
+const progressiveListeners = new Set<(stages: MuseumStageDef[], done: boolean) => void>();
+
+function expandCompactUrl(compact: string, manifest: CatalogManifest): string {
+  if (compact.startsWith("T:")) return manifest.thumbPrefix + compact.slice(2);
+  if (compact.startsWith("U:")) return manifest.uploadPrefix + compact.slice(2);
+  return compact;
+}
+
+function hydrateChunk(tuples: CatalogTuple[], manifest: CatalogManifest): MuseumStageDef[] {
+  return tuples.map(([stageNumber, titleEn, artistEn, compactUrl, width, height]) => {
+    const clean = prettifyTitle(titleEn) || titleEn;
+    return {
+      stageNumber,
+      id: `museum-${String(stageNumber).padStart(5, "0")}`,
+      hasVerifiedObjects: false,
+      titleEn: clean,
+      titleAr: clean,
+      artistEn,
+      artistAr: artistEn,
+      year: "",
+      image: expandCompactUrl(compactUrl, manifest),
+      width,
+      height,
+      cols: 10,
+      rows: 10,
+      count: 100,
+    };
+  });
+}
+
+function notifyProgressive(stages: MuseumStageDef[], done: boolean) {
+  partialLoadedStages = stages;
+  for (const fn of progressiveListeners) {
+    try {
+      fn(stages, done);
+    } catch {
+      // ignore subscriber errors
+    }
+  }
+}
 
 /**
- * Lazy-loads the 2,478 verified clean landscape/nature/floral/architecture paintings
- * from /assets/masterworks/catalog-2500.json and merges them with the 22 local WebPs
- * for a total of exactly 2,500 unified 10x10 jigsaw stages (0 bytes added to Home bundle).
+ * Progressively streams all 24,978 verified clean landscape/nature/floral/architecture
+ * paintings across 10 compact chunks (~560 KB raw / ~110 KB gzipped each).
+ * Chunk 0 arrives first in milliseconds; chunks 1..9 stream smoothly in pairs.
  */
 export function loadAllPuzzleStages(): Promise<MuseumStageDef[]> {
   if (cachedAllStages) return Promise.resolve(cachedAllStages);
   if (inflightCatalogPromise) return inflightCatalogPromise;
 
-  inflightCatalogPromise = fetch(CATALOG_JSON_URL)
-    .then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json() as Promise<CatalogTuple[]>;
-    })
-    .then((tuples) => {
-      const extraStages: MuseumStageDef[] = tuples.map(
-        ([stageNumber, titleEn, artistEn, image, width, height]) => {
-          const clean = prettifyTitle(titleEn) || titleEn;
-          return {
-            stageNumber,
-            id: `museum-${String(stageNumber).padStart(4, "0")}`,
-            hasVerifiedObjects: false,
-            titleEn: clean,
-            titleAr: clean,
-            artistEn,
-            artistAr: artistEn,
-            year: "",
-            image,
-            width,
-            height,
-            cols: 10,
-            rows: 10,
-            count: 100,
-          };
+  inflightCatalogPromise = (async () => {
+    try {
+      const mRes = await fetch(CATALOG_MANIFEST_URL);
+      if (!mRes.ok) throw new Error(`Manifest HTTP ${mRes.status}`);
+      const manifest = (await mRes.json()) as CatalogManifest;
+
+      let assembled: MuseumStageDef[] = [...LOCAL_PUZZLE_STAGES];
+      const basePath = "/assets/masterworks/chunks/";
+
+      // Load chunk 0 immediately for instant rich browsing
+      if (manifest.chunks.length > 0) {
+        const c0Res = await fetch(basePath + manifest.chunks[0].file);
+        if (c0Res.ok) {
+          const c0Rows = (await c0Res.json()) as CatalogTuple[];
+          assembled = [...assembled, ...hydrateChunk(c0Rows, manifest)];
+          notifyProgressive(assembled, manifest.chunks.length === 1);
         }
-      );
-      cachedAllStages = [...LOCAL_PUZZLE_STAGES, ...extraStages];
-      return cachedAllStages;
-    })
-    .catch(() => {
+      }
+
+      // Stream remaining chunks in pairs (fast, gentle on mobile memory & bandwidth)
+      const rest = manifest.chunks.slice(1);
+      for (let i = 0; i < rest.length; i += 2) {
+        const batch = rest.slice(i, i + 2);
+        const batchResults = await Promise.all(
+          batch.map(async (ch) => {
+            const res = await fetch(basePath + ch.file);
+            if (!res.ok) return [] as MuseumStageDef[];
+            const rows = (await res.json()) as CatalogTuple[];
+            return hydrateChunk(rows, manifest);
+          })
+        );
+        assembled = assembled.concat(...batchResults);
+        const isLast = i + 2 >= rest.length;
+        notifyProgressive(assembled, isLast);
+      }
+
+      cachedAllStages = assembled;
+      return assembled;
+    } catch {
       inflightCatalogPromise = null;
-      return LOCAL_PUZZLE_STAGES;
-    });
+      notifyProgressive(partialLoadedStages, true);
+      return partialLoadedStages;
+    }
+  })();
 
   return inflightCatalogPromise;
+}
+
+export function subscribePuzzleStages(
+  onUpdate: (stages: MuseumStageDef[], done: boolean) => void
+): () => void {
+  if (cachedAllStages) {
+    onUpdate(cachedAllStages, true);
+    return () => {};
+  }
+  onUpdate(partialLoadedStages, false);
+  progressiveListeners.add(onUpdate);
+  void loadAllPuzzleStages();
+  return () => {
+    progressiveListeners.delete(onUpdate);
+  };
 }
 
 // ================= LOCAL PROGRESS STORAGE =================

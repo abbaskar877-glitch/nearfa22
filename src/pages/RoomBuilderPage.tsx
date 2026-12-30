@@ -8,6 +8,7 @@ import {
   Lightbulb,
   RotateCcw,
   Search,
+  Shuffle,
   Star,
   Volume2,
   X,
@@ -26,9 +27,9 @@ import {
   LOCAL_PUZZLE_STAGES,
   canAccessRoomBuilder,
   getPuzzleTotals,
-  loadAllPuzzleStages,
   loadPuzzleProgress,
   savePuzzleStageComplete,
+  subscribePuzzleStages,
   type MuseumStageDef,
   type PuzzleProgressMap,
 } from "../data/roomBuilderData";
@@ -1067,15 +1068,10 @@ export function RoomBuilderPage() {
 
   useEffect(() => {
     if (!allowed) return;
-    let active = true;
-    loadAllPuzzleStages().then((loaded) => {
-      if (!active) return;
+    return subscribePuzzleStages((loaded, done) => {
       setAllStages(loaded);
-      setIsLoadingCatalog(false);
+      setIsLoadingCatalog(!done);
     });
-    return () => {
-      active = false;
-    };
   }, [allowed]);
 
   const totals = useMemo(
@@ -1184,7 +1180,7 @@ export function RoomBuilderPage() {
                 متحف البازل
               </h1>
               <p className="text-[11px] font-semibold text-[#8C725D]">
-                {totals.totalStages} لوحة عالمية · 100 كلمة لكل لوحة
+                {totals.totalStages.toLocaleString("en-US")} لوحة عالمية · 100 كلمة لكل لوحة
               </p>
             </div>
           </div>
@@ -1195,7 +1191,7 @@ export function RoomBuilderPage() {
           >
             <Star className="size-3.5 fill-[#D4A455] text-[#B88435]" />
             <span>
-              {totals.completedStages} / {totals.totalStages}
+              {totals.completedStages} / {totals.totalStages.toLocaleString("en-US")}
             </span>
           </div>
         </div>
@@ -1210,7 +1206,7 @@ export function RoomBuilderPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="ابحث باسم اللوحة أو الفنان..."
+              placeholder="ابحث باسم اللوحة أو الفنان أو الرقم..."
               className="h-10 w-full rounded-full border border-[#C8B79E]/80 bg-[#FFFDF8] pe-9 ps-9 text-[12.5px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
             />
             {search && (
@@ -1228,7 +1224,7 @@ export function RoomBuilderPage() {
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { id: "all", label: `الكل · ${isLoadingCatalog ? totals.totalStages : allStages.length}` },
+                { id: "all", label: `الكل · ${(isLoadingCatalog ? totals.totalStages : allStages.length).toLocaleString("en-US")}` },
                 { id: "verified", label: "الموثّقة · 1–10" },
                 { id: "completed", label: `المكتملة · ${totals.completedStages}` },
               ] as const
@@ -1249,8 +1245,27 @@ export function RoomBuilderPage() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => {
+                if (allStages.length === 0) return;
+                const pick = allStages[Math.floor(Math.random() * allStages.length)];
+                if (pick) setActiveStageNumber(pick.stageNumber);
+              }}
+              aria-label="لوحة عشوائية"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#C5A26E]/75 bg-[#FFFDF8] px-3 py-1.5 text-[11.5px] font-bold text-[#7E634C] transition active:scale-95"
+            >
+              <Shuffle className="size-3.5" strokeWidth={2.2} />
+              <span>عشوائية</span>
+            </button>
           </div>
         </div>
+
+        {isLoadingCatalog && (
+          <div className="mb-3 text-center text-[11px] font-semibold text-[#8C725D] tabular-nums">
+            جاري تجهيز المعرض... {allStages.length.toLocaleString("en-US")} / {totals.totalStages.toLocaleString("en-US")}
+          </div>
+        )}
 
         {/* Fast infinite-batched 500-painting museum gallery */}
         {visibleStages.length === 0 ? (
