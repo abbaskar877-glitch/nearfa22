@@ -23,9 +23,10 @@ import {
   type PieceLearningEntry,
 } from "../data/artVocabularyBank";
 import {
-  PUZZLE_STAGES,
+  LOCAL_PUZZLE_STAGES,
   canAccessRoomBuilder,
   getPuzzleTotals,
+  loadAllPuzzleStages,
   loadPuzzleProgress,
   savePuzzleStageComplete,
   type MuseumStageDef,
@@ -114,8 +115,67 @@ function playPuzzleSound(kind: "snap" | "miss" | "complete") {
   }
 }
 
+type WordDisplayMode = "image" | "all";
+
 function getReviewKeyForWord(word: string): string {
   return makeReviewKey({ kind: "word", lang: "en", target: word });
+}
+
+/**
+ * Renders an exact curved interlocking jigsaw tile matching its true shape and pixels
+ * inside the painting board (used for both dock previews and the floating drag ghost).
+ */
+function JigsawPieceThumb({
+  piece,
+  stage,
+  idPrefix,
+  strokeColor = "rgba(58,38,24,0.36)",
+  strokeWidth,
+}: {
+  piece: JigsawPieceGeometry;
+  stage: MuseumStageDef;
+  idPrefix: string;
+  strokeColor?: string;
+  strokeWidth?: number;
+}) {
+  const padX = piece.w * 0.28;
+  const padY = piece.h * 0.28;
+  const vbX = piece.x - padX;
+  const vbY = piece.y - padY;
+  const vbW = piece.w + padX * 2;
+  const vbH = piece.h + padY * 2;
+  const clipId = `${idPrefix}-${stage.id}-${piece.index}`;
+  const sw = strokeWidth ?? Math.max(1.2, Math.min(piece.w, piece.h) * 0.032);
+
+  return (
+    <svg
+      viewBox={`${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`}
+      className="pointer-events-none size-full overflow-visible drop-shadow-[0_3px_6px_rgba(40,24,10,0.28)]"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <path d={piece.path} />
+        </clipPath>
+      </defs>
+      <image
+        href={stage.image}
+        x={0}
+        y={0}
+        width={stage.width}
+        height={stage.height}
+        preserveAspectRatio="xMidYMid slice"
+        clipPath={`url(#${clipId})`}
+      />
+      <path
+        d={piece.path}
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth={sw}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 /**
@@ -127,11 +187,13 @@ function getReviewKeyForWord(word: string): string {
  */
 function UnifiedJigsawPlayer({
   stage,
+  totalStages,
   onBackToGallery,
   onSelectNextStage,
   onProgressUpdated,
 }: {
   stage: MuseumStageDef;
+  totalStages: number;
   onBackToGallery: () => void;
   onSelectNextStage: () => void;
   onProgressUpdated: (next: PuzzleProgressMap) => void;
@@ -160,6 +222,9 @@ function UnifiedJigsawPlayer({
 
   const [placedSet, setPlacedSet] = useState<Set<number>>(() => new Set());
   const [revealedList, setRevealedList] = useState<RevealedPieceRecord[]>([]);
+  const [wordMode, setWordMode] = useState<WordDisplayMode>(() =>
+    stage.hasVerifiedObjects ? "image" : "all"
+  );
   const [savedKeys, setSavedKeys] = useState<Set<string>>(() => {
     try {
       const items = loadReviewItems();
@@ -171,6 +236,7 @@ function UnifiedJigsawPlayer({
   const [mistakes, setMistakes] = useState(0);
   const [hintIdx, setHintIdx] = useState<number | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [draggingPiece, setDraggingPiece] = useState<JigsawPieceGeometry | null>(null);
   const [seamsGone, setSeamsGone] = useState(false);
   const [showComplete, setShowComplete] = useState(false);
   const [recentIdx, setRecentIdx] = useState<number | null>(null);
@@ -178,7 +244,6 @@ function UnifiedJigsawPlayer({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
-  const ghostImgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{
     piece: JigsawPieceGeometry;
     pointerId: number;
@@ -196,12 +261,20 @@ function UnifiedJigsawPlayer({
   const savedStageRef = useRef(false);
 
   const total = pieces.length;
+  const totalVerifiedInStage = stage.hotspots?.length ?? 0;
   const isComplete = placedSet.size >= total;
   const dockPieces = useMemo(
     () => shuffled.filter((p) => !placedSet.has(p.index)).slice(0, 3),
     [placedSet, shuffled]
   );
-  const latestRevealed = revealedList[0] ?? null;
+  const displayedList = useMemo(
+    () =>
+      wordMode === "image"
+        ? revealedList.filter((r) => r.isVerifiedObject)
+        : revealedList,
+    [revealedList, wordMode]
+  );
+  const latestRevealed = displayedList[0] ?? null;
   const stars: 1 | 2 | 3 = mistakes <= 2 ? 3 : mistakes <= 7 ? 2 : 1;
 
   useEffect(() => {
@@ -336,6 +409,7 @@ function UnifiedJigsawPlayer({
         // ignore
       }
       setDraggingIdx(null);
+      setDraggingPiece(null);
 
       if (drag.snapped && drag.moved) {
         ghost.style.opacity = "0";
@@ -402,7 +476,7 @@ function UnifiedJigsawPlayer({
   ) => {
     e.preventDefault();
     e.stopPropagation();
-    if (dragRef.current || !ghostRef.current || !ghostImgRef.current) return;
+    if (dragRef.current || !ghostRef.current) return;
 
     const target = e.currentTarget;
     try {
@@ -414,18 +488,13 @@ function UnifiedJigsawPlayer({
     const rect = target.getBoundingClientRect();
     const liftY = e.pointerType === "touch" ? 50 : 12;
 
-    const ghostImg = ghostImgRef.current;
-    ghostImg.style.width = `${stage.cols * 100}%`;
-    ghostImg.style.height = `${stage.rows * 100}%`;
-    ghostImg.style.left = `${-piece.col * 100}%`;
-    ghostImg.style.top = `${-piece.row * 100}%`;
-
     const ghost = ghostRef.current;
     ghost.style.opacity = "1";
     ghost.style.transform = `translate3d(${e.clientX}px, ${e.clientY - liftY}px, 0) translate(-50%, -50%) scale(1.12)`;
     target.style.opacity = "0.24";
 
     setDraggingIdx(piece.index);
+    setDraggingPiece(piece);
     dragRef.current = {
       piece,
       pointerId: e.pointerId,
@@ -508,21 +577,14 @@ function UnifiedJigsawPlayer({
           </div>
         </header>
 
-        <div className="mx-auto flex w-full max-w-[680px] flex-col items-center px-3 sm:px-5">
-          {/* Single-line instruction right above the painting */}
-          {!isComplete && (
-            <p className="mb-1.5 text-center text-[11.5px] font-semibold text-[#7A624E]">
-              اسحب القطعة إلى مكانها لتتعلم الكلمة والنطق
-            </p>
-          )}
-
+        <div className="mx-auto flex w-full max-w-[680px] flex-col items-center px-3 pt-1 sm:px-5">
           {/* Centerpiece 10x10 Interlocking Jigsaw Frame */}
           <div
             dir="ltr"
             className="relative w-full rounded-[18px] border border-[#C8B79E] bg-[#FFFDF9] p-1.5 shadow-[0_18px_42px_-26px_rgba(48,30,14,0.38)] sm:rounded-[22px] sm:p-2"
             style={{
               aspectRatio: `${stage.width} / ${stage.height}`,
-              maxHeight: "46dvh",
+              maxHeight: "48dvh",
             }}
           >
             <div className="relative size-full overflow-hidden rounded-[12px] bg-[#2D2117] sm:rounded-[15px]">
@@ -624,10 +686,11 @@ function UnifiedJigsawPlayer({
             </div>
           </div>
 
-          {/* Slim 3-Tile Cropped HD Dock (fully touch-captured, never scrolls!) */}
+          {/* 3-Tile EXACT-SHAPE Interlocking Dock + Stacked Word Mode Toggles on the LEFT */}
           {!isComplete && dockPieces.length > 0 && (
-            <div className="mt-2.5 flex justify-center pb-1">
-              <div className="flex touch-none items-center gap-3 rounded-[22px] border border-[#C8B79E]/75 bg-[#FFFDF8] px-3.5 py-2 shadow-[0_10px_24px_-14px_rgba(48,30,14,0.28)]">
+            <div className="mt-2.5 flex w-full items-center justify-between gap-2 pb-1">
+              {/* Right side (RTL start): 3 exact interlocking jigsaw pieces */}
+              <div className="flex flex-1 touch-none items-center justify-center gap-2 rounded-[22px] border border-[#C8B79E]/75 bg-[#FFFDF8] px-2.5 py-2 shadow-[0_10px_24px_-14px_rgba(48,30,14,0.28)] sm:gap-3 sm:px-3.5">
                 {dockPieces.map((piece) => (
                   <div
                     key={`dk-${piece.index}`}
@@ -643,25 +706,46 @@ function UnifiedJigsawPlayer({
                     role="button"
                     tabIndex={0}
                     aria-label={`اسحب القطعة ${piece.index + 1}`}
-                    className={`relative size-[62px] shrink-0 cursor-grab touch-none overflow-hidden rounded-[12px] border-2 bg-[#2D2117] shadow-sm transition-transform duration-150 [-webkit-touch-callout:none] [-webkit-user-select:none] active:cursor-grabbing active:scale-95 sm:size-[70px] ${
-                      draggingIdx === piece.index ? "border-[#E5B965]" : "border-[#C8B79E]"
-                    }`}
+                    className="relative grid size-[64px] shrink-0 cursor-grab touch-none place-items-center transition-transform duration-150 [-webkit-touch-callout:none] [-webkit-user-select:none] active:cursor-grabbing active:scale-95 sm:size-[74px]"
                   >
-                    <img
-                      src={stage.image}
-                      alt=""
-                      draggable={false}
-                      referrerPolicy="no-referrer"
-                      className="pointer-events-none absolute max-w-none select-none"
-                      style={{
-                        width: `${stage.cols * 100}%`,
-                        height: `${stage.rows * 100}%`,
-                        left: `${-piece.col * 100}%`,
-                        top: `${-piece.row * 100}%`,
-                      }}
+                    <JigsawPieceThumb
+                      piece={piece}
+                      stage={stage}
+                      idPrefix="dk"
+                      strokeColor={
+                        draggingIdx === piece.index
+                          ? "#E5B965"
+                          : "rgba(58,38,24,0.40)"
+                      }
                     />
                   </div>
                 ))}
+              </div>
+
+              {/* Left side (RTL end): Two stacked compact toggle buttons (full text clearly visible!) */}
+              <div className="flex w-[104px] shrink-0 flex-col gap-1.5 sm:w-[122px]">
+                <button
+                  type="button"
+                  onClick={() => setWordMode("image")}
+                  className={`flex min-h-[34px] w-full items-center justify-center rounded-[12px] border px-1.5 py-1 text-center text-[9.5px] font-extrabold leading-[1.22] transition active:scale-95 sm:text-[10.5px] ${
+                    wordMode === "image"
+                      ? "border-[#3A2618] bg-[#3A2618] text-[#FAF5EB] shadow-sm"
+                      : "border-[#C8B79E] bg-[#FFFDF8] text-[#5E4634]"
+                  }`}
+                >
+                  عرض كلمات الصورة فقط
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWordMode("all")}
+                  className={`flex min-h-[34px] w-full items-center justify-center rounded-[12px] border px-1.5 py-1 text-center text-[9.5px] font-extrabold leading-[1.22] transition active:scale-95 sm:text-[10.5px] ${
+                    wordMode === "all"
+                      ? "border-[#7E9176] bg-[#7E9176] text-white shadow-sm"
+                      : "border-[#C8B79E] bg-[#FFFDF8] text-[#5E4634]"
+                  }`}
+                >
+                  عرض أي كلمة للتعلم
+                </button>
               </div>
             </div>
           )}
@@ -755,27 +839,34 @@ function UnifiedJigsawPlayer({
                 </div>
               </div>
             </div>
+          ) : wordMode === "image" && !stage.hasVerifiedObjects ? (
+            <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
+              هذه اللوحة لا تحتوي على كلمات صورة موثّقة — اختر «عرض أي كلمة للتعلم»
+            </div>
           ) : (
             <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
-              ضع أول قطعة ليظهر اسمها ومعناها ونطقها هنا
+              {wordMode === "image"
+                ? "لا تظهر هنا إلا القطع التي لها معلم حقيقي في اللوحة"
+                : "ضع أول قطعة ليظهر اسمها ومعناها ونطقها هنا"}
             </div>
           )}
         </section>
 
         {/* Scrollable Discovered Words List */}
-        {revealedList.length > 0 && (
-          <section className="mt-5 w-full pb-8">
+        {displayedList.length > 0 && (
+          <section className="mt-4 w-full pb-6">
             <div className="mb-2 flex items-center justify-between px-1">
               <h3 className="text-[12.5px] font-extrabold text-[#5E4634]">
-                الكلمات المكتشفة
+                {wordMode === "image" ? "كلمات اللوحة الموثّقة" : "الكلمات المكتشفة"}
               </h3>
               <span className="text-[11px] font-bold text-[#8C725D] tabular-nums">
-                {revealedList.length} / {total}
+                {displayedList.length} /{" "}
+                {wordMode === "image" ? totalVerifiedInStage : total}
               </span>
             </div>
 
             <div className="divide-y divide-[#E4D8C4] overflow-hidden rounded-[20px] border border-[#D7C9B3] bg-[#FFFDF8]">
-              {revealedList.map((item) => {
+              {displayedList.map((item) => {
                 const isSaved = savedKeys.has(getReviewKeyForWord(item.word));
                 const isSpeaking = speakingWord === item.word;
                 return (
@@ -794,17 +885,17 @@ function UnifiedJigsawPlayer({
                         }`}
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline gap-1.5" dir="ltr">
+                        <div className="flex flex-wrap items-baseline gap-1.5" dir="ltr">
                           <span className="truncate text-[13.5px] font-extrabold text-[#3A2618]">
                             {item.word}
                           </span>
                           {item.ipa && (
-                            <span className="hidden truncate font-serif text-[11px] italic text-[#8C725D] sm:inline">
+                            <span className="truncate font-serif text-[11px] italic text-[#8C725D]">
                               {item.ipa}
                             </span>
                           )}
                         </div>
-                        <p className="truncate text-[11.5px] font-semibold text-[#6F5744]">
+                        <p className="mt-0.5 truncate text-[12px] font-semibold text-[#6F5744]">
                           {item.arabic}
                         </p>
                       </div>
@@ -852,6 +943,7 @@ function UnifiedJigsawPlayer({
       {isComplete && showComplete && (
         <CompletionPlaque
           stage={stage}
+          totalStages={totalStages}
           stars={stars}
           onReplay={handleReplay}
           onGallery={onBackToGallery}
@@ -859,21 +951,22 @@ function UnifiedJigsawPlayer({
         />
       )}
 
-      {/* Zero-rerender 60fps floating cropped-piece drag ghost */}
+      {/* Zero-rerender 60fps floating EXACT-SHAPE interlocking jigsaw drag ghost */}
       <div
         ref={ghostRef}
         aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 z-50 size-[74px] overflow-hidden rounded-[12px] border-2 border-[#E5B965] bg-[#2D2117] shadow-[0_16px_30px_-10px_rgba(40,24,10,0.45)] will-change-transform"
+        className="pointer-events-none fixed left-0 top-0 z-50 size-[80px] will-change-transform"
         style={{ opacity: 0, transform: "translate3d(-999px, -999px, 0)" }}
       >
-        <img
-          ref={ghostImgRef}
-          src={stage.image}
-          alt=""
-          draggable={false}
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute max-w-none select-none"
-        />
+        {draggingPiece && (
+          <JigsawPieceThumb
+            piece={draggingPiece}
+            stage={stage}
+            idPrefix="gh"
+            strokeColor="#E5B965"
+            strokeWidth={Math.max(2, Math.min(draggingPiece.w, draggingPiece.h) * 0.045)}
+          />
+        )}
       </div>
     </main>
   );
@@ -881,18 +974,20 @@ function UnifiedJigsawPlayer({
 
 function CompletionPlaque({
   stage,
+  totalStages,
   stars,
   onReplay,
   onGallery,
   onNext,
 }: {
   stage: MuseumStageDef;
+  totalStages: number;
   stars: 1 | 2 | 3;
   onReplay: () => void;
   onGallery: () => void;
   onNext: () => void;
 }) {
-  const hasNext = stage.stageNumber < PUZZLE_STAGES.length;
+  const hasNext = stage.stageNumber < totalStages;
   return (
     <div
       dir="rtl"
@@ -959,6 +1054,8 @@ export function RoomBuilderPage() {
   const { isDev } = useDevUserPreview(user);
   const allowed = canAccessRoomBuilder(user?.id, isDev);
 
+  const [allStages, setAllStages] = useState<MuseumStageDef[]>(LOCAL_PUZZLE_STAGES);
+  const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
   const [progress, setProgress] = useState<PuzzleProgressMap>(() =>
     loadPuzzleProgress()
   );
@@ -968,7 +1065,23 @@ export function RoomBuilderPage() {
   const [visibleCount, setVisibleCount] = useState(GALLERY_BATCH_SIZE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const totals = useMemo(() => getPuzzleTotals(progress), [progress]);
+  useEffect(() => {
+    if (!allowed) return;
+    let active = true;
+    loadAllPuzzleStages().then((loaded) => {
+      if (!active) return;
+      setAllStages(loaded);
+      setIsLoadingCatalog(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [allowed]);
+
+  const totals = useMemo(
+    () => getPuzzleTotals(progress, allStages),
+    [allStages, progress]
+  );
 
   useEffect(() => {
     return () => {
@@ -979,7 +1092,7 @@ export function RoomBuilderPage() {
 
   const filteredStages = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return PUZZLE_STAGES.filter((s) => {
+    return allStages.filter((s) => {
       if (filter === "verified" && !s.hasVerifiedObjects) return false;
       if (filter === "completed" && !progress.completed[s.id]) return false;
       if (!q) return true;
@@ -991,7 +1104,7 @@ export function RoomBuilderPage() {
         String(s.stageNumber).includes(q)
       );
     });
-  }, [filter, progress.completed, search]);
+  }, [allStages, filter, progress.completed, search]);
 
   useEffect(() => {
     setVisibleCount(GALLERY_BATCH_SIZE);
@@ -1023,8 +1136,8 @@ export function RoomBuilderPage() {
 
   const activeStage = useMemo(() => {
     if (activeStageNumber === null) return null;
-    return PUZZLE_STAGES.find((s) => s.stageNumber === activeStageNumber) ?? null;
-  }, [activeStageNumber]);
+    return allStages.find((s) => s.stageNumber === activeStageNumber) ?? null;
+  }, [activeStageNumber, allStages]);
 
   if (!allowed) {
     return <Navigate to="/" replace />;
@@ -1035,10 +1148,11 @@ export function RoomBuilderPage() {
       <UnifiedJigsawPlayer
         key={activeStage.id}
         stage={activeStage}
+        totalStages={allStages.length}
         onBackToGallery={() => setActiveStageNumber(null)}
         onSelectNextStage={() => {
           const nextNum =
-            activeStage.stageNumber < PUZZLE_STAGES.length
+            activeStage.stageNumber < allStages.length
               ? activeStage.stageNumber + 1
               : 1;
           setActiveStageNumber(nextNum);
@@ -1114,7 +1228,7 @@ export function RoomBuilderPage() {
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { id: "all", label: `الكل · ${PUZZLE_STAGES.length}` },
+                { id: "all", label: `الكل · ${isLoadingCatalog ? totals.totalStages : allStages.length}` },
                 { id: "verified", label: "الموثّقة · 1–10" },
                 { id: "completed", label: `المكتملة · ${totals.completedStages}` },
               ] as const
