@@ -131,7 +131,7 @@ export function GreetingsHeroCarousel({
               }
             : undefined
         }
-        className="group relative cursor-pointer overflow-hidden rounded-3xl border-[1.5px] border-[#C8B69E] bg-[#FAF6F0] shadow-[0_18px_38px_-22px_rgba(62,39,35,0.28),0_2px_8px_-4px_rgba(212,163,89,0.22)] transition-shadow duration-300 hover:shadow-[0_24px_46px_-22px_rgba(62,39,35,0.34)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359]"
+        className="glass-panel group relative cursor-pointer overflow-hidden rounded-3xl border-[1.5px] border-[#C8B69E] bg-[#FAF6F0] shadow-[0_18px_38px_-22px_rgba(62,39,35,0.28),0_2px_8px_-4px_rgba(212,163,89,0.22)] transition-shadow duration-300 hover:shadow-[0_24px_46px_-22px_rgba(62,39,35,0.34)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359]"
       >
         {/* Inner thin gold rounded border completing the double-border frame */}
         <div
@@ -330,7 +330,7 @@ export function GreetingsHeroCarousel({
               data-mascot-safe-zone="true"
               className="keep-cream-ink flex max-w-[62%] flex-col items-start text-right sm:max-w-[58%]"
             >
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C8B69E]/85 bg-[#EFE5D8] px-3 py-1 text-[11px] font-bold text-[#3E2723] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] sm:px-3.5 sm:text-[12px]">
+              <span className="glass-pill inline-flex items-center gap-1.5 rounded-full border border-[#C8B69E]/85 bg-[#EFE5D8] px-3 py-1 text-[11px] font-bold text-[#3E2723] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] sm:px-3.5 sm:text-[12px]">
                 <Star className="size-3.5 fill-[#D4A359] text-[#D4A359]" />
                 <span>مسار أوكسفورد</span>
               </span>
@@ -353,7 +353,7 @@ export function GreetingsHeroCarousel({
                 }}
                 onMouseEnter={() => prefetchRoute(lessonHref)}
                 onTouchStart={() => prefetchRoute(lessonHref)}
-                className="pointer-events-auto group/cta mt-3.5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#3E2723] px-5 py-2.5 text-[13px] font-extrabold text-white shadow-[0_12px_22px_-12px_rgba(62,39,35,0.68),inset_0_1px_0_rgba(255,255,255,0.16)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#2F1D19] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359] sm:mt-4 sm:min-h-[48px] sm:px-7 sm:text-[14.5px]"
+                className="glass-dark-btn pointer-events-auto group/cta mt-3.5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#3E2723] px-5 py-2.5 text-[13px] font-extrabold text-white shadow-[0_12px_22px_-12px_rgba(62,39,35,0.68),inset_0_1px_0_rgba(255,255,255,0.16)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#2F1D19] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359] sm:mt-4 sm:min-h-[48px] sm:px-7 sm:text-[14.5px]"
               >
                 <span className="whitespace-nowrap">ابدأ الدرس الآن</span>
                 <ArrowLeft
@@ -405,7 +405,7 @@ export function GreetingsHeroCarousel({
                 : `Daily Check-In · Day ${displayStreak}`
             }
             className={cn(
-              "keep-cream-ink absolute -left-[6px] top-[2px] z-30 grid size-[68px] place-items-center rounded-full p-[3px] text-center transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359]",
+              "glass-checkin-badge keep-cream-ink absolute -left-[6px] top-[2px] z-30 grid size-[68px] place-items-center rounded-full p-[3px] text-center transition-transform duration-200 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4A359]",
               checkIn.claimedToday
                 ? "bg-gradient-to-br from-[#C9A882] via-[#9E6E46]/70 to-[#6B462B]/80 shadow-[0_10px_22px_-10px_rgba(59,37,24,0.48),inset_0_1px_1px_rgba(255,255,255,0.45)]"
                 : "bg-gradient-to-br from-[#E9C98E] via-[#B77E3C] to-[#5D381C] shadow-[0_14px_26px_-10px_rgba(59,37,24,0.58),0_0_0_2.5px_rgba(250,246,240,0.92),0_0_0_4px_rgba(212,163,89,0.3)]",
@@ -413,7 +413,7 @@ export function GreetingsHeroCarousel({
           >
             <span
               className={cn(
-                "relative z-10 flex size-full flex-col items-center justify-center rounded-full border border-[#3E2723]/30",
+                "glass-checkin-inner relative z-10 flex size-full flex-col items-center justify-center rounded-full border border-[#3E2723]/30",
                 checkIn.claimedToday
                   ? "bg-[radial-gradient(circle_at_35%_28%,#FFFDF7_0%,#F6ECDA_68%,#E8D6BA_100%)]"
                   : "bg-[radial-gradient(circle_at_35%_26%,#FFFBF0_0%,#F6E3BE_66%,#E7C896_100%)]",
@@ -528,7 +528,7 @@ export function GreetingsHeroCarousel({
                 onMouseLeave={() => setHoveredBranch(null)}
                 onTouchStart={() => prefetchRoute(to)}
                 className={cn(
-                  "group relative flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-[16px] sm:min-h-[56px] sm:flex-row sm:gap-1.5",
+                  "glass-branch-btn group relative flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-[16px] sm:min-h-[56px] sm:flex-row sm:gap-1.5",
                   "border-[1.5px] bg-[#FAF6F0] px-1.5 py-2 text-[#3E2723] sm:px-3",
                   isHovered ? "border-[#D4A359]" : "border-[#C8B69E]",
                   "shadow-[0_6px_16px_-10px_rgba(62,39,35,0.28),inset_0_0_0_1px_rgba(212,163,89,0.18)]",

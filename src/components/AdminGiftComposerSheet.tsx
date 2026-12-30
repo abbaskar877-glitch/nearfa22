@@ -31,6 +31,8 @@ import {
 import { getLangInfo } from "../lib/prefs";
 import { computeDeterministicHandle } from "../lib/userHandle";
 import { cn } from "../lib/utils";
+import { DEFAULT_COMPANION_APPEARANCE } from "../lib/companionAppearance";
+import { NiRobot } from "./NiRobot";
 import { Button } from "./ui/button";
 
 function parseTargetInput(raw: string): {
@@ -76,7 +78,7 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
   const [bonusGems, setBonusGems] = useState("0");
   const [proPlan, setProPlan] = useState<GiftProPlan>("none");
   const [selectedCosmetics, setSelectedCosmetics] = useState<string[]>([]);
-  const [cosmeticTab, setCosmeticTab] = useState<GiftCosmeticGroup>("hats");
+  const [cosmeticTab, setCosmeticTab] = useState<GiftCosmeticGroup>("hair");
   const [title, setTitle] = useState("هدية خاصة من مطوّر التطبيق!");
   const [message, setMessage] = useState("شكراً لاستخدامك التطبيق — استمتع بهذه الهدية!");
   const [notifyUsersNow, setNotifyUsersNow] = useState(true);
@@ -549,8 +551,8 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
               <div className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
                 {(
                   [
+                    { id: "hair", label: "شعر نا وني" },
                     { id: "hats", label: "قبعات" },
-                    { id: "hair", label: "شعر نا" },
                     { id: "accessories", label: "إكسسوارات" },
                     { id: "outfits", label: "أطقم" },
                     { id: "style", label: "هالات" },
@@ -572,27 +574,79 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                 ))}
               </div>
 
-              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+              <div className="grid max-h-60 grid-cols-3 gap-1.5 overflow-y-auto pt-1 sm:grid-cols-4">
                 {GIFTABLE_COSMETICS.filter((c) => c.group === cosmeticTab).map((item) => {
                   const active = selectedCosmetics.includes(item.id);
+                  const previewChar = item.previewCharacter ?? (item.id.startsWith("na-") ? "na" : "ni");
+                  const previewAppearance = {
+                    ...DEFAULT_COMPANION_APPEARANCE,
+                    ...(item.previewPatch ?? {}),
+                  };
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => toggleCosmetic(item.id)}
                       className={cn(
-                        "rounded-xl border px-2.5 py-1 text-[11px] font-bold transition",
+                        "relative flex flex-col items-center gap-1 rounded-2xl border p-1.5 text-center transition active:scale-[0.97]",
                         active
-                          ? "border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                          : "border-border bg-background text-foreground hover:bg-muted",
+                          ? "border-rose-500 bg-rose-500/12 ring-2 ring-rose-500/35"
+                          : "border-border/80 bg-background/80 hover:border-primary/50 hover:bg-muted/50",
                       )}
                     >
-                      {active ? "✓ " : ""}
-                      {item.labelAr}
+                      {active && (
+                        <span className="absolute right-1 top-1 grid size-4 place-items-center rounded-full bg-rose-500 text-[9px] font-black text-white shadow-xs">
+                          ✓
+                        </span>
+                      )}
+                      <div className="pointer-events-none grid h-[54px] w-full place-items-center overflow-hidden rounded-xl bg-gradient-to-b from-primary/10 to-muted/40">
+                        <NiRobot
+                          character={previewChar}
+                          size={48}
+                          mood="happy"
+                          disableCssAnimations
+                          appearanceOverride={previewAppearance}
+                        />
+                      </div>
+                      <span className="line-clamp-2 w-full text-[9.5px] font-bold leading-tight text-foreground">
+                        {item.labelAr}
+                      </span>
                     </button>
                   );
                 })}
               </div>
+
+              {selectedCosmetics.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/5 p-1.5">
+                  {selectedCosmetics.map((id) => {
+                    const meta = GIFTABLE_COSMETICS.find((c) => c.id === id);
+                    if (!meta) return null;
+                    const pChar = meta.previewCharacter ?? (meta.id.startsWith("na-") ? "na" : "ni");
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => toggleCosmetic(id)}
+                        title="اضغط للإزالة"
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-background/90 py-0.5 pl-2 pr-1 text-[10px] font-bold text-rose-700 dark:text-rose-300"
+                      >
+                        <NiRobot
+                          character={pChar}
+                          size={22}
+                          mood="happy"
+                          disableCssAnimations
+                          appearanceOverride={{
+                            ...DEFAULT_COMPANION_APPEARANCE,
+                            ...(meta.previewPatch ?? {}),
+                          }}
+                        />
+                        <span>{meta.labelAr}</span>
+                        <X className="size-2.5 opacity-70" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -739,10 +793,34 @@ export function AdminGiftComposerSheet({ onClose }: { onClose: () => void }) {
                           <Crown className="size-3" /> {formatGiftProLabelAr(g.proPlan)}
                         </span>
                       )}
-                      {g.cosmeticLabels && g.cosmeticLabels.length > 0 && (
-                        <span className="inline-flex items-center gap-0.5 font-bold text-rose-600 dark:text-rose-300">
-                          <Sparkles className="size-3" /> {g.cosmeticLabels.join("، ")}
-                        </span>
+                      {g.cosmeticIds && g.cosmeticIds.length > 0 && (
+                        <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+                          {g.cosmeticIds.map((cid, idx) => {
+                            const meta = GIFTABLE_COSMETICS.find((c) => c.id === cid);
+                            const label = g.cosmeticLabels?.[idx] ?? meta?.labelAr ?? cid;
+                            const pChar = meta?.previewCharacter ?? (cid.startsWith("na-") ? "na" : "ni");
+                            return (
+                              <span
+                                key={`${cid}-${idx}`}
+                                className="inline-flex items-center gap-1 rounded-xl border border-rose-500/25 bg-rose-500/8 py-0.5 pl-2 pr-1 text-[10px] font-bold text-rose-700 dark:text-rose-300"
+                              >
+                                {meta?.previewPatch && (
+                                  <NiRobot
+                                    character={pChar}
+                                    size={24}
+                                    mood="happy"
+                                    disableCssAnimations
+                                    appearanceOverride={{
+                                      ...DEFAULT_COMPANION_APPEARANCE,
+                                      ...meta.previewPatch,
+                                    }}
+                                  />
+                                )}
+                                <span>{label}</span>
+                              </span>
+                            );
+                          })}
+                        </div>
                       )}
                       <span className="mr-auto text-[10px] tabular-nums">
                         {formatSentTime(g.createdAt)}

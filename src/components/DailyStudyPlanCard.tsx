@@ -69,14 +69,14 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
     <section
       aria-label={isAr ? "أهداف اليوم" : "Daily Goals"}
       className={cn(
-        "relative overflow-hidden rounded-[24px] border border-[#9E6E46]/35 bg-[#FAF6EE] p-4 shadow-[0_14px_30px_-20px_rgba(59,37,24,0.28)]",
+        "glass-panel relative overflow-hidden rounded-[24px] border border-[#9E6E46]/35 bg-[#FAF6EE] p-4 shadow-[0_14px_30px_-20px_rgba(59,37,24,0.28)]",
         className,
       )}
     >
       {/* Header Row */}
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-10 shrink-0 place-items-center rounded-[13px] bg-gradient-to-br from-[#5A3A24] to-[#341E12] text-[#F1CFA0] shadow-[0_8px_16px_-10px_rgba(59,37,24,0.65)]">
+          <span className="glass-dark-chip grid size-10 shrink-0 place-items-center rounded-[13px] bg-gradient-to-br from-[#5A3A24] to-[#341E12] text-[#F1CFA0] shadow-[0_8px_16px_-10px_rgba(59,37,24,0.65)]">
             <Compass className="size-5" strokeWidth={2} />
           </span>
           <div className="min-w-0">
@@ -108,8 +108,8 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
           className={cn(
             "inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border px-2.5 text-[11px] font-extrabold transition active:scale-95 whitespace-nowrap",
             pickerOpen
-              ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
-              : "border-[#C9A27C]/65 bg-[#F4ECE0] text-[#3B2518] hover:border-[#4A3222]",
+              ? "glass-dark-btn border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+              : "glass-pill border-[#C9A27C]/65 bg-[#F4ECE0] text-[#3B2518] hover:border-[#4A3222]",
           )}
         >
           <span>{isAr ? "المستوى" : "Level"}</span>
@@ -149,7 +149,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
 
       {/* Expandable Level & Plan Switcher (A1..C2) */}
       {pickerOpen && (
-        <div className="mt-3 rounded-2xl bg-[#F2E9DA] p-2.5">
+        <div className="glass-soft-panel mt-3 rounded-2xl bg-[#F2E9DA] p-2.5">
           <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-[#3B2518]">
             <Sparkles className="size-3.5 text-[#9E6E46]" />
             <span>
@@ -175,8 +175,8 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
                   className={cn(
                     "flex min-h-[46px] flex-col items-center justify-center rounded-xl px-2 py-1.5 text-center transition active:scale-95",
                     isSelected
-                      ? "bg-[#4A3222] text-[#FAF6EE]"
-                      : "bg-[#FAF6EE] text-[#3B2518] hover:bg-white",
+                      ? "glass-dark-btn bg-[#4A3222] text-[#FAF6EE]"
+                      : "glass-pill bg-[#FAF6EE] text-[#3B2518] hover:bg-white",
                   )}
                 >
                   <span dir="ltr" className="font-display text-[12px] font-extrabold leading-none">
@@ -198,7 +198,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
       )}
 
       {/* Overall Daily Progress Summary Strip */}
-      <div className="mt-3 rounded-[16px] bg-gradient-to-l from-[#362014] via-[#452A1B] to-[#563521] px-3.5 py-3 text-[#FAF6EE]">
+      <div className="glass-dark-panel mt-3 rounded-[16px] bg-gradient-to-l from-[#362014] via-[#452A1B] to-[#563521] px-3.5 py-3 text-[#FAF6EE]">
         <div className="flex items-baseline justify-between gap-2">
           <span className="text-[12px] font-extrabold tabular-nums">
             {isAr
@@ -210,7 +210,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
           </span>
         </div>
 
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#21120A]/75">
+        <div className="glass-dark-track mt-2 h-2 overflow-hidden rounded-full bg-[#21120A]/75">
           <div
             className="h-full rounded-full bg-gradient-to-l from-[#F3C37A] via-[#D2954E] to-[#9E6E46] transition-all duration-500"
             style={{ width: `${Math.max(overallPct > 0 ? 6 : 2, overallPct)}%` }}
@@ -246,7 +246,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
                     "grid size-9 shrink-0 place-items-center rounded-full",
                     task.done
                       ? "bg-[#3E7B58] text-[#FAF6EE]"
-                      : "bg-[#EFE4D0] text-[#4A3222]",
+                      : "glass-icon-chip bg-[#EFE4D0] text-[#4A3222]",
                   )}
                 >
                   {task.done ? (
@@ -282,7 +282,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
                   </div>
 
                   <div className="mt-1.5 flex items-center gap-2">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E8DBC6]">
+                    <div className="glass-track h-1.5 flex-1 overflow-hidden rounded-full bg-[#E8DBC6]">
                       <div
                         className={cn(
                           "h-full rounded-full transition-all duration-500",
@@ -309,10 +309,10 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
                   className={cn(
                     "inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-xl px-3 text-[11px] font-extrabold transition active:scale-95 whitespace-nowrap",
                     task.done && !isClaimed
-                      ? "bg-[#C98A32] text-[#FFF8EC] hover:bg-[#B27725]"
+                      ? "glass-gold-btn bg-[#C98A32] text-[#FFF8EC] hover:bg-[#B27725]"
                       : task.done
-                        ? "bg-[#3E7B58]/14 text-[#2F6346] hover:bg-[#3E7B58]/22"
-                        : "bg-[#4A3222] text-[#FAF6EE] hover:bg-[#3B2518]",
+                        ? "glass-pill bg-[#3E7B58]/14 text-[#2F6346] hover:bg-[#3E7B58]/22"
+                        : "glass-dark-btn bg-[#4A3222] text-[#FAF6EE] hover:bg-[#3B2518]",
                   )}
                 >
                   <span>
@@ -360,7 +360,7 @@ export function DailyStudyPlanCard({ goals, className }: DailyStudyPlanCardProps
           </div>
           <Link
             to="/goals"
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-[#4A3222] px-3 text-[11px] font-extrabold text-[#FFF8EC] transition hover:bg-[#3B2518] active:scale-95 whitespace-nowrap"
+            className="glass-dark-btn inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl bg-[#4A3222] px-3 text-[11px] font-extrabold text-[#FFF8EC] transition hover:bg-[#3B2518] active:scale-95 whitespace-nowrap"
           >
             <span>{isAr ? "إجمع" : "Claim"}</span>
             <ArrowLeft className="size-3" strokeWidth={2.4} />

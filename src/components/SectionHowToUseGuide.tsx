@@ -388,7 +388,7 @@ export function HowToUseButton({
           setOpen(true);
         }}
         className={cn(
-          "inline-flex shrink-0 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2.5 py-1 text-[10.5px] font-bold text-[#4A3222] transition hover:border-[#4A3222]/60 hover:bg-[#EFE3CC] active:scale-95 whitespace-nowrap",
+          "glass-pill inline-flex shrink-0 items-center gap-1 rounded-full border border-[#9E6E46]/35 bg-[#F7F1E3] px-2.5 py-1 text-[10.5px] font-bold text-[#4A3222] transition hover:border-[#4A3222]/60 hover:bg-[#EFE3CC] active:scale-95 whitespace-nowrap",
           className,
         )}
       >

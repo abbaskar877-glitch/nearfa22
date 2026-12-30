@@ -31,6 +31,8 @@ import {
 } from "./syncSignals";
 import { matchesHandleQuery } from "./userHandle";
 
+import type { CompanionAppearanceConfig } from "./companionAppearance";
+
 export type GiftProPlan = "none" | "monthly" | "yearly" | "lifetime";
 
 export type GiftCosmeticGroup = "hats" | "hair" | "accessories" | "outfits" | "style";
@@ -39,48 +41,67 @@ export interface GiftableCosmeticOption {
   id: string;
   labelAr: string;
   group: GiftCosmeticGroup;
+  previewCharacter?: "na" | "ni";
+  previewPatch?: Partial<CompanionAppearanceConfig>;
 }
 
 export const GIFTABLE_COSMETICS: GiftableCosmeticOption[] = [
   // Hats
-  { id: "na-hat-season1", labelAr: "قبعة نا الياقوتية", group: "hats" },
-  { id: "crimson-flame", labelAr: "قبعة ني الياقوتية", group: "hats" },
-  { id: "ni-hat-explorer", labelAr: "قبعة المستكشف", group: "hats" },
-  { id: "ni-hat-cap", labelAr: "كاب رياضي", group: "hats" },
-  { id: "ni-hat-beanie", labelAr: "قبعة صوفية", group: "hats" },
-  { id: "ni-hat-wizard", labelAr: "قبعة الساحر", group: "hats" },
-  { id: "ni-hat-crown", labelAr: "تاج البطولة", group: "hats" },
-  { id: "ni-hat-none", labelAr: "خوذة ني النقية", group: "hats" },
-  { id: "teal-ocean", labelAr: "قبعة فيروزية", group: "hats" },
-  { id: "navy-cobalt", labelAr: "قبعة كحلية", group: "hats" },
-  { id: "obsidian-royal", labelAr: "قبعة ملكية سوداء", group: "hats" },
-  // Hair
-  { id: "na-hair-rose", labelAr: "شعر نا الوردي", group: "hair" },
-  { id: "na-hair-sky", labelAr: "شعر نا السماوي", group: "hair" },
-  { id: "na-hair-amber", labelAr: "شعر نا العنبري", group: "hair" },
-  { id: "na-hair-violet", labelAr: "شعر نا البنفسجي", group: "hair" },
-  { id: "na-hair-silver", labelAr: "شعر نا الفضي", group: "hair" },
+  { id: "na-hat-season1", labelAr: "قبعة نا الياقوتية", group: "hats", previewCharacter: "na", previewPatch: { naHatStyle: "season1" } },
+  { id: "na-hat-black", labelAr: "قبعة نا السوداء", group: "hats", previewCharacter: "na", previewPatch: { naHatStyle: "obsidian" } },
+  { id: "crimson-flame", labelAr: "قبعة ني الياقوتية", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "straw", niHatColorId: "crimson-flame" } },
+  { id: "ni-hat-explorer", labelAr: "قبعة المستكشف", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "explorer" } },
+  { id: "ni-hat-cap", labelAr: "كاب رياضي", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "cap" } },
+  { id: "ni-hat-beanie", labelAr: "قبعة صوفية", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "beanie" } },
+  { id: "ni-hat-wizard", labelAr: "قبعة الساحر", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "wizard" } },
+  { id: "ni-hat-crown", labelAr: "تاج البطولة", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "crown" } },
+  { id: "ni-hat-none", labelAr: "خوذة ني النقية", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "none" } },
+  { id: "teal-ocean", labelAr: "قبعة فيروزية", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "straw", niHatColorId: "teal-ocean" } },
+  { id: "navy-cobalt", labelAr: "قبعة كحلية", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "straw", niHatColorId: "navy-cobalt" } },
+  { id: "obsidian-royal", labelAr: "قبعة ملكية سوداء", group: "hats", previewCharacter: "ni", previewPatch: { niHatStyle: "straw", niHatColorId: "obsidian-royal" } },
+  // Hairstyles (Na & Ni)
+  { id: "na-style-long-curly", labelAr: "شعر نا كيرلي طويل", group: "hair", previewCharacter: "na", previewPatch: { naHairStyle: "long-curly", naHatStyle: "none" } },
+  { id: "na-style-curly-ponytail", labelAr: "ذيل حصان كيرلي مرفوع (نا)", group: "hair", previewCharacter: "na", previewPatch: { naHairStyle: "curly-ponytail", naHatStyle: "none" } },
+  { id: "ni-style-movie-curly", labelAr: "شعر ني كيرلي سينمائي", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-black" } },
+  // Na Hair Colors
+  { id: "na-hair-rose", labelAr: "شعر نا الوردي", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-rose", naHatStyle: "none" } },
+  { id: "na-hair-sky", labelAr: "شعر نا السماوي", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-sky", naHatStyle: "none" } },
+  { id: "na-hair-amber", labelAr: "شعر نا العنبري", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-amber", naHatStyle: "none" } },
+  { id: "na-hair-violet", labelAr: "شعر نا البنفسجي", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-violet", naHatStyle: "none" } },
+  { id: "na-hair-silver", labelAr: "شعر نا الفضي", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-silver", naHatStyle: "none" } },
+  { id: "na-hair-black", labelAr: "شعر نا الأسود الملكي", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-black", naHatStyle: "none" } },
+  { id: "na-hair-chestnut", labelAr: "شعر نا كستنائي دافئ", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-chestnut", naHatStyle: "none" } },
+  { id: "na-hair-burgundy", labelAr: "شعر نا عنابي مخملي", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-burgundy", naHatStyle: "none" } },
+  { id: "na-hair-emerald", labelAr: "شعر نا زمردي تركوازي", group: "hair", previewCharacter: "na", previewPatch: { naHairPresetId: "na-hair-emerald", naHatStyle: "none" } },
+  // Ni Hair Colors
+  { id: "ni-hair-black", labelAr: "شعر ني أسود سينمائي", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-black" } },
+  { id: "ni-hair-espresso", labelAr: "شعر ني بني إسبريسو", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-espresso" } },
+  { id: "ni-hair-chestnut", labelAr: "شعر ني كستنائي", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-chestnut" } },
+  { id: "ni-hair-honey", labelAr: "شعر ني أشقر عسلي", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-honey" } },
+  { id: "ni-hair-midnight", labelAr: "شعر ني أزرق ليلي", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-midnight" } },
+  { id: "ni-hair-burgundy", labelAr: "شعر ني عنابي فاخر", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-burgundy" } },
+  { id: "ni-hair-silver", labelAr: "شعر ني فضي رمادي", group: "hair", previewCharacter: "ni", previewPatch: { niHairStyle: "movie-curly", niHatStyle: "none", niHairPresetId: "ni-hair-silver" } },
   // Accessories & Necklaces
-  { id: "na-accessories-rose", labelAr: "إكسسوارات نا الوردية", group: "accessories" },
-  { id: "ni-accessories-rose", labelAr: "إكسسوارات ني الوردية", group: "accessories" },
-  { id: "ni-necklace-rose", labelAr: "قلادة ني الزهرية", group: "accessories" },
-  { id: "ni-necklace-flowers", labelAr: "قلادة الزهور الصفراء", group: "accessories" },
-  { id: "na-clip-heart", labelAr: "مشبك قلب وردي", group: "accessories" },
-  { id: "na-clip-moon", labelAr: "مشبك هلال فضي", group: "accessories" },
-  { id: "na-clip-bow", labelAr: "مشبك فيونكة لؤلؤية", group: "accessories" },
-  { id: "na-clip-crown", labelAr: "مشبك تاج ماسي", group: "accessories" },
+  { id: "na-accessories-rose", labelAr: "إكسسوارات نا الوردية", group: "accessories", previewCharacter: "na", previewPatch: { naOutfitId: "outfit-crimson" } },
+  { id: "ni-accessories-rose", labelAr: "إكسسوارات ني الوردية", group: "accessories", previewCharacter: "ni", previewPatch: { niOutfitId: "outfit-crimson" } },
+  { id: "ni-necklace-rose", labelAr: "قلادة ني الزهرية", group: "accessories", previewCharacter: "ni", previewPatch: { niNecklaceStyle: "rose-flowers" } },
+  { id: "ni-necklace-flowers", labelAr: "قلادة الزهور الصفراء", group: "accessories", previewCharacter: "ni", previewPatch: { niNecklaceStyle: "yellow-flowers" } },
+  { id: "na-clip-heart", labelAr: "مشبك قلب وردي", group: "accessories", previewCharacter: "na", previewPatch: { naClipStyle: "heart", naHatStyle: "none" } },
+  { id: "na-clip-moon", labelAr: "مشبك هلال فضي", group: "accessories", previewCharacter: "na", previewPatch: { naClipStyle: "moon", naHatStyle: "none" } },
+  { id: "na-clip-bow", labelAr: "مشبك فيونكة لؤلؤية", group: "accessories", previewCharacter: "na", previewPatch: { naClipStyle: "bow", naHatStyle: "none" } },
+  { id: "na-clip-crown", labelAr: "مشبك تاج ماسي", group: "accessories", previewCharacter: "na", previewPatch: { naClipStyle: "crown", naHatStyle: "none" } },
   // Outfits
-  { id: "outfit-mint", labelAr: "طقم النعناع", group: "outfits" },
-  { id: "outfit-royal", labelAr: "الطقم الملكي", group: "outfits" },
-  { id: "outfit-emerald", labelAr: "طقم الزمرد", group: "outfits" },
-  { id: "outfit-crimson", labelAr: "الطقم الياقوتي", group: "outfits" },
-  { id: "outfit-legend-gold", labelAr: "الطقم الذهبي الأسطوري", group: "outfits" },
+  { id: "outfit-mint", labelAr: "طقم النعناع", group: "outfits", previewCharacter: "ni", previewPatch: { niOutfitId: "outfit-mint", outfitId: "outfit-mint" } },
+  { id: "outfit-royal", labelAr: "الطقم الملكي", group: "outfits", previewCharacter: "ni", previewPatch: { niOutfitId: "outfit-royal", outfitId: "outfit-royal" } },
+  { id: "outfit-emerald", labelAr: "طقم الزمرد", group: "outfits", previewCharacter: "ni", previewPatch: { niOutfitId: "outfit-emerald", outfitId: "outfit-emerald" } },
+  { id: "outfit-crimson", labelAr: "الطقم الياقوتي", group: "outfits", previewCharacter: "na", previewPatch: { naOutfitId: "outfit-crimson", outfitId: "outfit-crimson" } },
+  { id: "outfit-legend-gold", labelAr: "الطقم الذهبي الأسطوري", group: "outfits", previewCharacter: "ni", previewPatch: { niOutfitId: "outfit-legend-gold", outfitId: "outfit-legend-gold" } },
   // Style (Visor & Aura)
-  { id: "visor-gold", labelAr: "عيون ذهبية", group: "style" },
-  { id: "aura-teal", labelAr: "هالة تركوازية", group: "style" },
-  { id: "aura-aurora", labelAr: "هالة الشفق", group: "style" },
-  { id: "aura-starlight", labelAr: "هالة النجوم", group: "style" },
-  { id: "aura-cosmic-crown", labelAr: "الهالة الكونية", group: "style" },
+  { id: "visor-gold", labelAr: "عيون ذهبية", group: "style", previewCharacter: "ni", previewPatch: { visorId: "visor-gold" } },
+  { id: "aura-teal", labelAr: "هالة تركوازية", group: "style", previewCharacter: "ni", previewPatch: { auraStyle: "teal" } },
+  { id: "aura-aurora", labelAr: "هالة الشفق", group: "style", previewCharacter: "na", previewPatch: { auraStyle: "aurora" } },
+  { id: "aura-starlight", labelAr: "هالة النجوم", group: "style", previewCharacter: "na", previewPatch: { auraStyle: "starlight" } },
+  { id: "aura-cosmic-crown", labelAr: "الهالة الكونية", group: "style", previewCharacter: "ni", previewPatch: { auraStyle: "cosmic" } },
 ];
 
 export interface DeveloperGiftRecord {

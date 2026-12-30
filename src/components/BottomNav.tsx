@@ -362,7 +362,7 @@ export function BottomNav() {
                     className={cn(
                       "grid h-8 w-11 place-items-center rounded-xl transition-all duration-200 group-active:scale-90",
                       active
-                        ? "bg-[#3D2314] text-[#FAF5EB] shadow-[0_6px_14px_-8px_rgba(40,20,8,0.65)]"
+                        ? "glass-nav-pill bg-[#3D2314] text-[#FAF5EB] shadow-[0_6px_14px_-8px_rgba(40,20,8,0.65)]"
                         : "bg-transparent",
                     )}
                   >
@@ -567,7 +567,7 @@ export function BottomNav() {
                 className={cn(
                   "group relative flex min-h-[50px] flex-col items-center justify-center gap-1 rounded-[16px] py-1 text-[8.5px] transition-all duration-150 active:scale-95 sm:text-[10px]",
                   active
-                    ? "bg-[#E6C58D] text-[#2A180D]"
+                    ? "glass-nav-pill bg-[#E6C58D] text-[#2A180D]"
                     : "text-white/65 hover:text-white",
                 )}
               >

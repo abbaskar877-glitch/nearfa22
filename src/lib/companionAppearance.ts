@@ -10,7 +10,7 @@ export type NiHatStyle =
   | "crown"
   | "none";
 
-export type NaHairStyle = "classic" | "long-curly";
+export type NaHairStyle = "classic" | "long-curly" | "curly-ponytail";
 
 export type NiHairStyle = "none" | "movie-curly";
 
@@ -263,28 +263,49 @@ export const NA_HAIR_PRESETS: HairPreset[] = [
 
 export const NA_HAIR_STYLES: Array<{
   id: NaHairStyle;
+  rewardId: string;
   labelAr: string;
   descAr: string;
   devOnly?: boolean;
 }> = [
-  { id: "classic", labelAr: "ناعم كلاسيكي", descAr: "التسريحة الملساء الافتراضية" },
+  {
+    id: "classic",
+    rewardId: "na-style-classic",
+    labelAr: "ناعم كلاسيكي",
+    descAr: "التسريحة الملساء الافتراضية",
+  },
   {
     id: "long-curly",
+    rewardId: "na-style-long-curly",
     labelAr: "كيرلي طويل مموّج",
     descAr: "خصلات طويلة بكيرلي كثيف",
+    devOnly: true,
+  },
+  {
+    id: "curly-ponytail",
+    rewardId: "na-style-curly-ponytail",
+    labelAr: "ذيل حصان كيرلي مرفوع",
+    descAr: "شعر مرفوع بربطة ونازل كيرلي",
     devOnly: true,
   },
 ];
 
 export const NI_HAIR_STYLES: Array<{
   id: NiHairStyle;
+  rewardId: string;
   labelAr: string;
   descAr: string;
   devOnly?: boolean;
 }> = [
-  { id: "none", labelAr: "بدون شعر", descAr: "خوذة ني الكلاسيكية" },
+  {
+    id: "none",
+    rewardId: "ni-style-none",
+    labelAr: "بدون شعر",
+    descAr: "خوذة ني الكلاسيكية",
+  },
   {
     id: "movie-curly",
+    rewardId: "ni-style-movie-curly",
     labelAr: "كيرلي سينمائي للرقبة",
     descAr: "تسريحة كيرلي راقية تصل للرقبة",
     devOnly: true,
@@ -688,7 +709,9 @@ export function readCompanionAppearance(): CompanionAppearanceConfig {
     const parsed = JSON.parse(raw) as Partial<CompanionAppearanceConfig>;
     return {
       naHairStyle:
-        parsed.naHairStyle === "long-curly" || parsed.naHairStyle === "classic"
+        parsed.naHairStyle === "long-curly" ||
+        parsed.naHairStyle === "curly-ponytail" ||
+        parsed.naHairStyle === "classic"
           ? parsed.naHairStyle
           : "classic",
       naHairPresetId:

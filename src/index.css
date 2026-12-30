@@ -4595,37 +4595,129 @@ a:active {
 :root[data-glass="true"] {
   --glass-surface-bg: linear-gradient(
     148deg,
-    rgba(255, 252, 246, 0.64) 0%,
-    rgba(247, 240, 228, 0.48) 100%
+    rgba(255, 253, 248, 0.50) 0%,
+    rgba(247, 239, 226, 0.34) 100%
   );
-  --glass-card-solid: rgba(255, 251, 244, 0.56);
-  --glass-header-bg: rgba(250, 245, 236, 0.66);
-  --glass-nav-bg: rgba(252, 247, 238, 0.68);
-  --glass-track-bg: rgba(255, 251, 244, 0.42);
-  --glass-node-bg: rgba(255, 251, 245, 0.62);
-  --glass-border: rgba(255, 255, 255, 0.62);
-  --glass-border-subtle: rgba(158, 110, 70, 0.24);
-  --glass-specular: rgba(255, 255, 255, 0.78);
-  --glass-shadow: 0 12px 32px -18px rgba(45, 28, 16, 0.22);
-  --glass-blur: blur(15px) saturate(160%);
+  --glass-soft-bg: linear-gradient(
+    148deg,
+    rgba(255, 252, 246, 0.42) 0%,
+    rgba(242, 233, 218, 0.28) 100%
+  );
+  --glass-card-solid: rgba(255, 252, 246, 0.42);
+  --glass-pill-bg: linear-gradient(
+    160deg,
+    rgba(255, 253, 249, 0.58) 0%,
+    rgba(244, 235, 220, 0.38) 100%
+  );
+  --glass-icon-bg: rgba(255, 251, 243, 0.48);
+  --glass-track-bg: rgba(158, 110, 70, 0.14);
+  --glass-dark-bg: linear-gradient(
+    145deg,
+    rgba(78, 48, 32, 0.72) 0%,
+    rgba(48, 28, 18, 0.60) 100%
+  );
+  --glass-dark-panel-bg: linear-gradient(
+    145deg,
+    rgba(86, 53, 33, 0.70) 0%,
+    rgba(52, 31, 19, 0.58) 100%
+  );
+  --glass-dark-track-bg: rgba(24, 13, 7, 0.42);
+  --glass-gold-bg: linear-gradient(
+    145deg,
+    rgba(214, 152, 62, 0.76) 0%,
+    rgba(168, 108, 34, 0.68) 100%
+  );
+  --glass-checkin-ring: linear-gradient(
+    145deg,
+    rgba(233, 201, 142, 0.72) 0%,
+    rgba(183, 126, 60, 0.56) 52%,
+    rgba(93, 56, 28, 0.52) 100%
+  );
+  --glass-checkin-inner: radial-gradient(
+    circle at 32% 24%,
+    rgba(255, 253, 248, 0.74) 0%,
+    rgba(246, 232, 204, 0.48) 64%,
+    rgba(226, 198, 154, 0.42) 100%
+  );
+  --glass-header-bg: rgba(252, 247, 238, 0.56);
+  --glass-nav-bg: linear-gradient(
+    180deg,
+    rgba(255, 252, 246, 0.56) 0%,
+    rgba(248, 240, 226, 0.46) 100%
+  );
+  --glass-node-bg: rgba(255, 252, 246, 0.56);
+  --glass-border: rgba(255, 255, 255, 0.68);
+  --glass-border-subtle: rgba(158, 110, 70, 0.26);
+  --glass-dark-border: rgba(255, 244, 224, 0.28);
+  --glass-specular: rgba(255, 255, 255, 0.86);
+  --glass-dark-specular: rgba(255, 242, 220, 0.34);
+  --glass-shadow: 0 14px 34px -18px rgba(45, 28, 16, 0.26), 0 2px 10px -4px rgba(212, 163, 89, 0.16);
+  --glass-shadow-sm: 0 8px 20px -12px rgba(45, 28, 16, 0.22);
+  --glass-blur: blur(18px) saturate(175%);
+  --glass-blur-sm: blur(12px) saturate(165%);
 }
 
 :root[data-glass="true"][data-color-mode="dark"] {
   --glass-surface-bg: linear-gradient(
     148deg,
-    rgba(32, 40, 58, 0.62) 0%,
-    rgba(19, 24, 36, 0.48) 100%
+    rgba(38, 48, 70, 0.52) 0%,
+    rgba(20, 26, 40, 0.38) 100%
   );
-  --glass-card-solid: rgba(26, 33, 48, 0.56);
-  --glass-header-bg: rgba(18, 23, 35, 0.64);
-  --glass-nav-bg: rgba(20, 26, 39, 0.68);
-  --glass-track-bg: rgba(24, 31, 46, 0.42);
-  --glass-node-bg: rgba(34, 43, 62, 0.62);
-  --glass-border: rgba(255, 255, 255, 0.16);
-  --glass-border-subtle: rgba(255, 255, 255, 0.12);
-  --glass-specular: rgba(255, 255, 255, 0.18);
-  --glass-shadow: 0 14px 36px -18px rgba(0, 0, 0, 0.58);
-  --glass-blur: blur(16px) saturate(155%);
+  --glass-soft-bg: linear-gradient(
+    148deg,
+    rgba(32, 42, 62, 0.44) 0%,
+    rgba(18, 24, 38, 0.30) 100%
+  );
+  --glass-card-solid: rgba(26, 34, 52, 0.46);
+  --glass-pill-bg: linear-gradient(
+    160deg,
+    rgba(46, 58, 84, 0.52) 0%,
+    rgba(24, 32, 48, 0.38) 100%
+  );
+  --glass-icon-bg: rgba(46, 58, 84, 0.48);
+  --glass-track-bg: rgba(255, 255, 255, 0.12);
+  --glass-dark-bg: linear-gradient(
+    145deg,
+    rgba(64, 78, 112, 0.66) 0%,
+    rgba(30, 38, 58, 0.56) 100%
+  );
+  --glass-dark-panel-bg: linear-gradient(
+    145deg,
+    rgba(44, 56, 84, 0.66) 0%,
+    rgba(22, 28, 44, 0.54) 100%
+  );
+  --glass-dark-track-bg: rgba(0, 0, 0, 0.38);
+  --glass-gold-bg: linear-gradient(
+    145deg,
+    rgba(218, 162, 74, 0.72) 0%,
+    rgba(164, 108, 36, 0.62) 100%
+  );
+  --glass-checkin-ring: linear-gradient(
+    145deg,
+    rgba(233, 201, 142, 0.62) 0%,
+    rgba(120, 96, 68, 0.48) 100%
+  );
+  --glass-checkin-inner: radial-gradient(
+    circle at 32% 24%,
+    rgba(56, 68, 96, 0.72) 0%,
+    rgba(26, 34, 52, 0.52) 100%
+  );
+  --glass-header-bg: rgba(18, 24, 38, 0.58);
+  --glass-nav-bg: linear-gradient(
+    180deg,
+    rgba(28, 36, 54, 0.58) 0%,
+    rgba(16, 22, 34, 0.48) 100%
+  );
+  --glass-node-bg: rgba(38, 48, 70, 0.54);
+  --glass-border: rgba(255, 255, 255, 0.20);
+  --glass-border-subtle: rgba(255, 255, 255, 0.14);
+  --glass-dark-border: rgba(255, 255, 255, 0.24);
+  --glass-specular: rgba(255, 255, 255, 0.22);
+  --glass-dark-specular: rgba(255, 255, 255, 0.26);
+  --glass-shadow: 0 16px 38px -18px rgba(0, 0, 0, 0.62);
+  --glass-shadow-sm: 0 8px 20px -12px rgba(0, 0, 0, 0.50);
+  --glass-blur: blur(18px) saturate(165%);
+  --glass-blur-sm: blur(12px) saturate(155%);
 }
 
 :root[data-glass="true"] body {
@@ -4645,62 +4737,172 @@ a:active {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-color: #f4ecdf;
+  background-color: #f3e8d6;
   background-image:
-    radial-gradient(62% 48% at 14% 12%, rgba(226, 152, 88, 0.30), transparent 72%),
-    radial-gradient(56% 46% at 86% 24%, rgba(76, 168, 148, 0.22), transparent 74%),
-    radial-gradient(60% 48% at 24% 78%, rgba(204, 118, 102, 0.18), transparent 74%),
-    radial-gradient(54% 46% at 84% 86%, rgba(168, 134, 212, 0.16), transparent 72%);
+    radial-gradient(66% 52% at 10% 8%, rgba(232, 146, 74, 0.44), transparent 70%),
+    radial-gradient(58% 48% at 88% 20%, rgba(64, 174, 152, 0.34), transparent 72%),
+    radial-gradient(62% 52% at 18% 72%, rgba(218, 112, 96, 0.30), transparent 72%),
+    radial-gradient(58% 50% at 86% 84%, rgba(164, 122, 224, 0.28), transparent 70%),
+    radial-gradient(48% 40% at 52% 46%, rgba(255, 232, 184, 0.38), transparent 74%);
 }
 
 :root[data-glass="true"][data-color-mode="dark"] body::before {
-  background-color: #0b0f18;
+  background-color: #090d16;
   background-image:
-    radial-gradient(62% 48% at 16% 14%, rgba(72, 116, 228, 0.26), transparent 72%),
-    radial-gradient(56% 46% at 84% 26%, rgba(36, 178, 156, 0.20), transparent 74%),
-    radial-gradient(60% 48% at 26% 78%, rgba(214, 132, 64, 0.16), transparent 74%),
-    radial-gradient(54% 46% at 82% 86%, rgba(138, 96, 214, 0.18), transparent 72%);
+    radial-gradient(64% 50% at 12% 10%, rgba(76, 124, 240, 0.38), transparent 70%),
+    radial-gradient(58% 48% at 86% 24%, rgba(32, 192, 166, 0.30), transparent 72%),
+    radial-gradient(60% 50% at 22% 76%, rgba(224, 134, 62, 0.26), transparent 72%),
+    radial-gradient(56% 48% at 84% 86%, rgba(146, 98, 228, 0.30), transparent 70%);
 }
 
 :root[data-glass="true"][data-has-wallpaper="true"] body::before {
   display: none;
 }
 
-/* Primary glass cards, surfaces & hero panels */
-:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) .surface,
-:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) [data-slot="card"],
-:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) .hero-card,
-:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) .path-hero {
+/* Primary frosted glass panels & cards (including Oxford Path Hero & Daily Goals) */
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(.surface, [data-slot="card"], .hero-card, .path-hero, .glass-panel) {
   background: var(--glass-surface-bg) !important;
-  background-color: var(--glass-card-solid) !important;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  border-color: var(--glass-border) !important;
+  box-shadow: inset 0 1.5px 0 var(--glass-specular), inset 0 -1px 0 rgba(255, 255, 255, 0.16), var(--glass-shadow) !important;
 }
 
-:root[data-glass="true"][data-palette-mode="filled-on-cream"] .surface,
-:root[data-glass="true"][data-palette-mode="filled-on-cream"] [data-slot="card"],
-:root[data-glass="true"][data-palette-mode="filled-on-cream"] .hero-card,
-:root[data-glass="true"][data-palette-mode="filled-on-cream"] .path-hero {
-  background: color-mix(in srgb, var(--palette-fill) 62%, transparent) !important;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  border-color: rgba(255, 255, 255, 0.28) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--glass-shadow) !important;
+:root[data-glass="true"][data-palette-mode="filled-on-cream"] :is(.surface, [data-slot="card"], .hero-card, .path-hero, .glass-panel) {
+  background: color-mix(in srgb, var(--palette-fill) 52%, transparent) !important;
+  -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.34), var(--glass-shadow) !important;
+}
+
+/* Secondary nested glass containers (e.g., level picker panel) */
+:root[data-glass="true"] .glass-soft-panel {
+  background: var(--glass-soft-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow-sm) !important;
+}
+
+/* Frosted pills, branch buttons (القاموس / الجمل / المراجعة), المستوى, كيف أستخدمها, language chip */
+:root[data-glass="true"] :is(.glass-pill, .glass-branch-btn) {
+  background: var(--glass-pill-bg) !important;
+  -webkit-backdrop-filter: var(--glass-blur-sm) !important;
+  backdrop-filter: var(--glass-blur-sm) !important;
+  border-color: var(--glass-border) !important;
+  box-shadow: inset 0 1.5px 0 var(--glass-specular), inset 0 -1px 0 rgba(158, 110, 70, 0.10), var(--glass-shadow-sm) !important;
+}
+
+/* Frosted dark espresso buttons, XP summary strip, compass chip & active nav pill */
+:root[data-glass="true"] :is(.glass-dark-btn, .glass-dark-chip, .glass-nav-pill) {
+  background: var(--glass-dark-bg) !important;
+  -webkit-backdrop-filter: var(--glass-blur-sm) !important;
+  backdrop-filter: var(--glass-blur-sm) !important;
+  border: 1px solid var(--glass-dark-border) !important;
+  box-shadow: inset 0 1.5px 0 var(--glass-dark-specular), inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 10px 22px -12px rgba(40, 20, 8, 0.56) !important;
+}
+
+:root[data-glass="true"] .glass-dark-panel {
+  background: var(--glass-dark-panel-bg) !important;
+  -webkit-backdrop-filter: var(--glass-blur-sm) !important;
+  backdrop-filter: var(--glass-blur-sm) !important;
+  border: 1px solid var(--glass-dark-border) !important;
+  box-shadow: inset 0 1.5px 0 var(--glass-dark-specular), inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 10px 26px -14px rgba(34, 18, 8, 0.52) !important;
+}
+
+:root[data-glass="true"] .glass-gold-btn {
+  background: var(--glass-gold-bg) !important;
+  -webkit-backdrop-filter: var(--glass-blur-sm) !important;
+  backdrop-filter: var(--glass-blur-sm) !important;
+  border: 1px solid rgba(255, 245, 214, 0.45) !important;
+  box-shadow: inset 0 1.5px 0 rgba(255, 250, 232, 0.48), 0 8px 18px -10px rgba(120, 72, 16, 0.48) !important;
+}
+
+/* Task icon circles & progress tracks */
+:root[data-glass="true"] .glass-icon-chip {
+  background: var(--glass-icon-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), 0 4px 10px -6px rgba(45, 28, 16, 0.22) !important;
+}
+
+:root[data-glass="true"] .glass-track {
+  background: var(--glass-track-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 2px rgba(45, 28, 16, 0.14);
+}
+
+:root[data-glass="true"] .glass-dark-track {
+  background: var(--glass-dark-track-bg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+/* Overlapping circular Daily Check-In streak badge ("التسجيل اليومي") */
+:root[data-glass="true"] .glass-checkin-badge {
+  background: var(--glass-checkin-ring) !important;
+  -webkit-backdrop-filter: var(--glass-blur-sm) !important;
+  backdrop-filter: var(--glass-blur-sm) !important;
+  box-shadow:
+    0 12px 26px -10px rgba(59, 37, 24, 0.36),
+    0 0 0 2px rgba(255, 255, 255, 0.56),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.68) !important;
+}
+
+:root[data-glass="true"] .glass-checkin-inner {
+  background: var(--glass-checkin-inner) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(165%) !important;
+  backdrop-filter: blur(10px) saturate(165%) !important;
+  border-color: rgba(255, 255, 255, 0.64) !important;
+  box-shadow:
+    inset 0 2px 5px rgba(255, 255, 255, 0.78),
+    inset 0 -3px 6px rgba(93, 56, 28, 0.12) !important;
 }
 
 /* Translucent frosted cards & controls using bg-card */
 :root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(.bg-card, .bg-card\/70, .bg-card\/95, .bg-card\/98):not(.surface) {
   background-color: var(--glass-card-solid) !important;
   border-color: var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow-sm);
+}
+
+/* Broad app-wide glassification for hardcoded cream/beige/espresso cards & buttons */
+:root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(
+  [class*="bg-[#FAF6EE]"],
+  [class*="bg-[#FAF6F0]"],
+  [class*="bg-[#FAF5EB]"],
+  [class*="bg-[#FAF5E9]"],
+  [class*="bg-[#F7F1E3]"],
+  [class*="bg-[#F4ECE0]"],
+  [class*="bg-[#EFE5D8]"],
+  [class*="bg-[#EFE4D0]"],
+  [class*="bg-[#F2E9DA]"],
+  [class*="bg-[#FFFDF9]"]
+):not(.glass-panel):not(.glass-pill):not(.glass-branch-btn):not(.glass-soft-panel):not(.glass-icon-chip):not(.node-idle):not(.node-locked):not(nav):not(header):not([role="dialog"]) {
+  background-color: var(--glass-card-solid) !important;
+  border-color: var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-specular), 0 8px 20px -14px rgba(45, 28, 16, 0.22);
+}
+
+:root[data-glass="true"] :is(button, a):is(
+  [class*="bg-[#3E2723]"],
+  [class*="bg-[#4A3222]"],
+  [class*="bg-[#3D2314]"],
+  [class*="bg-[#3B2518]"],
+  [class*="bg-[#3A2213]"]
+):not(.glass-dark-btn):not(.glass-nav-pill) {
+  background: var(--glass-dark-bg) !important;
+  border-color: var(--glass-dark-border) !important;
+  box-shadow: inset 0 1px 0 var(--glass-dark-specular), 0 8px 18px -10px rgba(40, 20, 8, 0.45) !important;
 }
 
 /* Learning Paths: translucent frosted tint on canvas & nodes without 150+ nested GPU blur layers */
 :root[data-glass="true"] .grid-dots {
-  background-color: var(--glass-track-bg) !important;
+  background-color: rgba(255, 251, 244, 0.34) !important;
   border: 1px solid var(--glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--glass-specular), 0 10px 26px -18px rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 1.5px 0 var(--glass-specular), 0 10px 26px -18px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-glass="true"][data-color-mode="dark"] .grid-dots {
+  background-color: rgba(24, 31, 46, 0.38) !important;
 }
 
 :root[data-glass="true"] .node-idle,
@@ -4717,16 +4919,16 @@ a:active {
   -webkit-backdrop-filter: var(--glass-blur) !important;
   backdrop-filter: var(--glass-blur) !important;
   border-bottom-color: var(--glass-border) !important;
-  box-shadow: 0 6px 20px -14px rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 -1px 0 var(--glass-border), 0 6px 20px -14px rgba(0, 0, 0, 0.18);
 }
 
 /* Floating Frosted Bottom Navigation Dock */
 :root[data-glass="true"] nav[aria-label="التنقل الرئيسي"] {
   background: var(--glass-nav-bg) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
-  backdrop-filter: blur(18px) saturate(165%) !important;
-  border-top-color: var(--glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--glass-specular), 0 -10px 28px -16px rgba(0, 0, 0, 0.24) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
+  backdrop-filter: blur(22px) saturate(185%) !important;
+  border-top: 1px solid var(--glass-border) !important;
+  box-shadow: inset 0 1.5px 0 var(--glass-specular), 0 -12px 32px -14px rgba(45, 28, 16, 0.26) !important;
 }
 
 :root[data-glass="true"]:not([data-color-mode="dark"]):not([data-palette-mode="filled-on-cream"]) nav[aria-label="التنقل الرئيسي"]:not(.navbar) {
@@ -4740,20 +4942,32 @@ a:active {
 /* Frosted Modals, Drawers & Inputs */
 :root[data-glass="true"] [role="dialog"] {
   background: var(--glass-surface-bg) !important;
-  background-color: var(--glass-card-solid) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(165%) !important;
-  backdrop-filter: blur(18px) saturate(165%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+  backdrop-filter: blur(22px) saturate(180%) !important;
   border-color: var(--glass-border) !important;
-  box-shadow: inset 0 1px 0 var(--glass-specular), 0 22px 52px -18px rgba(0, 0, 0, 0.36) !important;
+  box-shadow: inset 0 1.5px 0 var(--glass-specular), 0 24px 56px -18px rgba(0, 0, 0, 0.36) !important;
 }
 
 :root[data-glass="true"]:not([data-palette-mode="filled-on-cream"]) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea) {
-  background-color: rgba(255, 255, 255, 0.45) !important;
-  border-color: var(--glass-border-subtle) !important;
+  background-color: rgba(255, 255, 255, 0.42) !important;
+  border-color: var(--glass-border) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 :root[data-glass="true"][data-color-mode="dark"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]), select, textarea) {
-  background-color: rgba(24, 32, 48, 0.5) !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
+  background-color: rgba(24, 32, 48, 0.48) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
 }
+
+/* Subtle glass blur on generic buttons across the app */
+:root[data-glass="true"] :is(button, a)[class*="rounded-"][class*="border"]:not(.glass-checkin-badge):not(.glass-panel):not(.node-idle):not(.node-locked) {
+  border-color: var(--glass-border);
+}
+
+/* Keep the double-border decorative ring inside hero card softly luminous in glass mode */
+:root[data-glass="true"] .glass-panel > div[aria-hidden="true"] {
+  border-color: rgba(255, 255, 255, 0.42) !important;
+}
+
+
 

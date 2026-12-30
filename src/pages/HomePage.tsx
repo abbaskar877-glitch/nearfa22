@@ -1588,7 +1588,7 @@ export function HomePage() {
               to="/settings?open=langs"
               onMouseEnter={() => prefetchRoute("/settings")}
               aria-label="تغيير اللغة التي تتعلمها"
-              className="keep-cream-ink inline-flex h-8 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3]/95 px-3 text-[11px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#4A3222] active:scale-95 whitespace-nowrap"
+              className="glass-pill keep-cream-ink inline-flex h-8 items-center gap-1.5 rounded-full border border-[#9E6E46]/40 bg-[#F7F1E3]/95 px-3 text-[11px] font-bold text-[#3B2518] shadow-xs transition hover:border-[#4A3222] active:scale-95 whitespace-nowrap"
             >
               <span aria-hidden="true" className="text-xs leading-none">
                 {langInfo.flag}
@@ -1604,7 +1604,7 @@ export function HomePage() {
           />
 
           {!user && (
-            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3.5 py-2.5 shadow-[0_6px_18px_-14px_rgba(59,37,24,0.3)]">
+            <div className="glass-panel mt-3 flex items-center justify-between gap-2 rounded-2xl border border-[#9E6E46]/30 bg-[#F7F1E3] px-3.5 py-2.5 shadow-[0_6px_18px_-14px_rgba(59,37,24,0.3)]">
               <span className="min-w-0 truncate text-[11px] font-medium text-[#755B4A]">
                 سجّل بحسابك لحفظ تقدّمك ومزامنته على كل أجهزتك
               </span>
@@ -1616,13 +1616,13 @@ export function HomePage() {
                     if (err) toast.error(err);
                     else toast.success("تم ربط حساب Google ومزامنة تقدّمك");
                   }}
-                  className="inline-flex h-8 items-center rounded-full border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[11px] font-bold text-[#3B2518] transition hover:border-[#9E6E46] active:scale-95"
+                  className="glass-pill inline-flex h-8 items-center rounded-full border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[11px] font-bold text-[#3B2518] transition hover:border-[#9E6E46] active:scale-95"
                 >
                   Google
                 </button>
                 <Link
                   to="/settings"
-                  className="inline-flex h-8 items-center rounded-full bg-[#4A3222] px-3 text-[11px] font-extrabold text-[#FAF6EE] transition hover:bg-[#3B2518] active:scale-95"
+                  className="glass-dark-btn inline-flex h-8 items-center rounded-full bg-[#4A3222] px-3 text-[11px] font-extrabold text-[#FAF6EE] transition hover:bg-[#3B2518] active:scale-95"
                 >
                   دخول
                 </Link>

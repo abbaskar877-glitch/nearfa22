@@ -832,6 +832,38 @@ export const NiRobot = React.memo(function NiRobot({
                 <path d="M89 28 C97 42 86 51 93 64 C100 76 89 88 96 100 C99 107 94 115 88 117" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.46" />
                 {renderNaHat(true)}
               </g>
+            ) : naHairStyle === "curly-ponytail" ? (
+              /* Na's High Lifted Curly Ponytail Back View */
+              <g className={`nr-hair-back-${uid}`}>
+                {/* Sleek pulled-up crown cap */}
+                <path
+                  d="M27 52 C24 31 39 16 62 15 C85 16 100 31 97 52 C95 66 86 73 74 75 C67 76 57 76 50 75 C38 73 29 66 27 52 Z"
+                  fill={`url(#hair-${uid})`}
+                  stroke="#0F203D"
+                  strokeWidth="1.35"
+                />
+                {/* Upward pulled sheen strands converging into the high hair tie */}
+                <path d="M35 64 C39 48 48 31 58 19" fill="none" stroke={p.hairSheen} strokeWidth="1.9" strokeLinecap="round" opacity="0.45" />
+                <path d="M48 70 C52 51 56 34 61 19" fill="none" stroke={p.hairSheen} strokeWidth="1.9" strokeLinecap="round" opacity="0.4" />
+                <path d="M76 70 C72 51 68 34 63 19" fill="none" stroke={p.hairSheen} strokeWidth="1.9" strokeLinecap="round" opacity="0.4" />
+                <path d="M89 64 C85 48 76 31 66 19" fill="none" stroke={p.hairSheen} strokeWidth="1.9" strokeLinecap="round" opacity="0.45" />
+                {/* Cute puffed scrunchie / ribbon hair tie at top crown */}
+                <ellipse cx="62" cy="17.5" rx="11.5" ry="5.5" fill={clipPreset.color} stroke="#0F203D" strokeWidth="1.2" />
+                <path d="M54 16 C59 14 65 14 70 16" fill="none" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.65" />
+                {/* Lush billowing curly ponytail cascading down from the tie */}
+                <path
+                  d="M55 15 C45 5 52 -1 62 1 C72 -1 79 5 69 15 C80 20 84 31 79 40 C86 49 85 62 77 70 C83 80 79 94 69 101 C65 106 59 106 55 101 C45 94 41 80 47 70 C39 62 38 49 45 40 C40 31 44 20 55 15 Z"
+                  fill={`url(#hair-${uid})`}
+                  stroke="#0F203D"
+                  strokeWidth="1.35"
+                  strokeLinejoin="round"
+                />
+                {/* Soft spiral curl ridges flowing down the ponytail */}
+                <path d="M58 10 C50 18 59 27 51 37 C44 47 55 57 49 69 C45 77 52 86 54 94" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.52" />
+                <path d="M66 10 C74 18 65 27 73 37 C80 47 69 57 75 69 C79 77 72 86 70 94" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.52" />
+                <path d="M62 14 C65 27 58 39 63 52 C68 65 59 78 62 96" fill="none" stroke={p.hairSheen} strokeWidth="1.8" strokeLinecap="round" opacity="0.4" />
+                {renderNaHat(true)}
+              </g>
             ) : (
               /* Na's Full Silky Cascading Back Hair Cape down to her lower back! */
               <g className={`nr-hair-back-${uid}`}>
@@ -1354,6 +1386,31 @@ export const NiRobot = React.memo(function NiRobot({
                   <path d="M23 55 C17 62 24 70 19 79 C15 87 22 95 22 103" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.46" />
                   <path d="M101 55 C107 62 100 70 105 79 C109 87 102 95 102 103" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.46" />
                 </g>
+              ) : naHairStyle === "curly-ponytail" ? (
+                /* Na's High Lifted Curly Ponytail visible rising above crown & cascading behind right side */
+                <g className={`nr-hair-back-${uid}`}>
+                  {/* Fluffy lifted ponytail crest + cascading bouncy curly tail */}
+                  <path
+                    d="M52 14 C50 3 63 -1 76 5 C89 10 99 23 99 36 C108 43 111 56 105 66 C112 75 110 89 102 97 C99 104 92 106 87 101 C83 96 84 85 88 77 C86 67 89 56 87 46 C85 33 78 21 67 16 C61 14 55 15 52 14 Z"
+                    fill={`url(#hair-${uid})`}
+                    stroke="#0D1E3B"
+                    strokeWidth="1.3"
+                    strokeLinejoin="round"
+                  />
+                  {/* Bouncy spiral curl highlights down the sweeping tail */}
+                  <path d="M62 7 C74 8 84 18 89 29 C96 42 93 52 99 63 C104 72 99 83 94 94" fill="none" stroke={p.hairSheen} strokeWidth="2.2" strokeLinecap="round" opacity="0.58" />
+                  <path d="M77 15 C87 22 93 34 91 45 C90 54 97 64 93 74" fill="none" stroke={p.hairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.44" />
+                  {/* Small symmetric puff peeking gently on opposite back side for balanced silhouette */}
+                  <path
+                    d="M36 15 C45 5 57 3 65 9 L58 20 C48 20 40 20 36 15 Z"
+                    fill={`url(#hair-${uid})`}
+                    stroke="#0D1E3B"
+                    strokeWidth="1.2"
+                  />
+                  {/* Hair tie / scrunchie peeking right behind the crown lift */}
+                  <ellipse cx="62" cy="14.5" rx="10.5" ry="4.8" fill={clipPreset.color} stroke="#0D1E3B" strokeWidth="1.2" />
+                  <path d="M55.5 13 C59.5 11.2 64.5 11.2 68.5 13" fill="none" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+                </g>
               ) : (
                 <g className={`nr-hair-back-${uid}`}>
                   <path
@@ -1765,6 +1822,38 @@ export const NiRobot = React.memo(function NiRobot({
                     <path d="M36 24 C43 19 52 21 57 26 C62 21 71 19 79 25 C84 22 90 25 93 30" fill="none" stroke={p.hairSheen} strokeWidth="2.1" strokeLinecap="round" opacity="0.62" />
                     <path d="M31 33 C37 28 45 31 50 35" fill="none" stroke={p.hairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.5" />
                     <path d="M74 35 C79 31 87 28 93 33" fill="none" stroke={p.hairSheen} strokeWidth="1.7" strokeLinecap="round" opacity="0.5" />
+                    {renderNaClip(activeAppearance.naClipStyle)}
+                    {renderNaHat(false)}
+                  </g>
+                ) : naHairStyle === "curly-ponytail" ? (
+                  <g>
+                    {/* Soft cast shadow under swept bangs */}
+                    <path
+                      d="M34 40 Q62 45 90 40"
+                      stroke="#0A1833"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      opacity="0.22"
+                    />
+                    {/* Sleek pulled-back crown lifted tightly toward the high ponytail */}
+                    <path
+                      d={
+                        naHatStyle === "none"
+                          ? "M25 51 C23 28 38 14 62 14 C86 14 101 28 99 51 C95 41 88 35 79 36 C71 31 64 36 62 39 C54 35 45 31 38 36 C31 38 27 44 25 51 Z"
+                          : "M26 51 C26 31 40 20 62 20 C84 20 98 31 98 51 C95 41 88 35 79 36 C71 31 64 36 62 39 C54 35 45 31 38 36 C31 38 28 44 26 51 Z"
+                      }
+                      fill={`url(#hair-${uid})`}
+                      stroke="#0D1E3B"
+                      strokeWidth="1.25"
+                    />
+                    {/* Upward swept sheen strands reading clearly as pulled-up hair */}
+                    <path d="M35 33 C42 23 51 18 59 17" fill="none" stroke={p.hairSheen} strokeWidth="2.0" strokeLinecap="round" opacity="0.62" />
+                    <path d="M47 34 C53 24 58 19 62 17" fill="none" stroke={p.hairSheen} strokeWidth="1.8" strokeLinecap="round" opacity="0.54" />
+                    <path d="M77 34 C71 24 66 19 62 17" fill="none" stroke={p.hairSheen} strokeWidth="1.8" strokeLinecap="round" opacity="0.54" />
+                    <path d="M89 33 C82 23 73 18 65 17" fill="none" stroke={p.hairSheen} strokeWidth="2.0" strokeLinecap="round" opacity="0.62" />
+                    {/* Cute wispy curly face-framing tendrils beside both temples */}
+                    <path d="M31 43 C26 50 32 58 27 66 C25 70 28 74 31 73 C29 69 34 62 31 54 C30 49 33 45 31 43 Z" fill={`url(#hair-${uid})`} stroke="#0D1E3B" strokeWidth="0.9" />
+                    <path d="M93 43 C98 50 92 58 97 66 C99 70 96 74 93 73 C95 69 90 62 93 54 C94 49 91 45 93 43 Z" fill={`url(#hair-${uid})`} stroke="#0D1E3B" strokeWidth="0.9" />
                     {renderNaClip(activeAppearance.naClipStyle)}
                     {renderNaHat(false)}
                   </g>

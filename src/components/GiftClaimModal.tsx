@@ -4,12 +4,13 @@ import { toast } from "sonner";
 import { assetUrl } from "../lib/assetUrl";
 import { useAuth } from "../lib/auth";
 import { notifyLessonOrMilestoneCompleted } from "../lib/cloudSync";
-import { unlockCustomRewards } from "../lib/companionAppearance";
+import { DEFAULT_COMPANION_APPEARANCE, unlockCustomRewards } from "../lib/companionAppearance";
 import {
   claimDeveloperGift,
   dismissDeveloperGift,
   formatGiftProLabelAr,
   getCachedPendingGifts,
+  GIFTABLE_COSMETICS,
   readDismissedDeveloperGifts,
   syncPendingGiftsIfSignaled,
   type DeveloperGiftRecord,
@@ -18,6 +19,7 @@ import { addAccountBonusXp } from "../lib/levelSystem";
 import { REWARD_ASSETS } from "../lib/rewardAssets";
 import { addBonusNormalKeys, addGems, addGoldenKeys } from "../lib/stageKeys";
 import { SYNC_SIGNALS_UPDATED_EVENT } from "../lib/syncSignals";
+import { NiRobot } from "./NiRobot";
 
 export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
   const { user, profile, ready } = useAuth();
@@ -227,19 +229,38 @@ export function GiftClaimModal({ blocked }: { blocked?: boolean }) {
           )}
           {currentGift.cosmeticIds && currentGift.cosmeticIds.length > 0 && (
             <div className={rewardCount > 1 ? "col-span-2 rounded-2xl border border-[#E6B3C0] bg-[#FDF1F4] p-3" : "rounded-2xl border border-[#E6B3C0] bg-[#FDF1F4] p-3"}>
-              <Sparkles className="mx-auto size-5 text-[#C2416A]" />
-              <p className="mt-1 text-xs font-extrabold text-[#7D1D3F]">
-                هدايا مظهر نا وني ({currentGift.cosmeticIds.length})
-              </p>
-              <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-                {(currentGift.cosmeticLabels ?? currentGift.cosmeticIds).map((label, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-lg bg-white/85 px-2 py-0.5 text-[10.5px] font-bold text-[#7D1D3F]"
-                  >
-                    {label}
-                  </span>
-                ))}
+              <div className="flex items-center justify-center gap-1 text-xs font-extrabold text-[#7D1D3F]">
+                <Sparkles className="size-4 text-[#C2416A]" />
+                <span>هدايا مظهر نا وني ({currentGift.cosmeticIds.length})</span>
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                {currentGift.cosmeticIds.map((cid, idx) => {
+                  const meta = GIFTABLE_COSMETICS.find((c) => c.id === cid);
+                  const label = currentGift.cosmeticLabels?.[idx] ?? meta?.labelAr ?? cid;
+                  const pChar = meta?.previewCharacter ?? (cid.startsWith("na-") ? "na" : "ni");
+                  return (
+                    <div
+                      key={`${cid}-${idx}`}
+                      className="flex flex-col items-center gap-1 rounded-xl border border-[#E6B3C0]/60 bg-white/85 p-2 text-center shadow-xs"
+                    >
+                      {meta?.previewPatch && (
+                        <NiRobot
+                          character={pChar}
+                          size={58}
+                          mood="happy"
+                          disableCssAnimations
+                          appearanceOverride={{
+                            ...DEFAULT_COMPANION_APPEARANCE,
+                            ...meta.previewPatch,
+                          }}
+                        />
+                      )}
+                      <span className="text-[10.5px] font-bold leading-tight text-[#7D1D3F]">
+                        {label}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
