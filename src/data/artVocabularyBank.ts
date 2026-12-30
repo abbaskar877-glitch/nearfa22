@@ -1,4 +1,14 @@
 import type { MuseumStageDef, VerifiedHotspot } from "./roomBuilderData";
+import {
+  ALPHABET_BOARD,
+  BEGINNER_WORD_BANK,
+  LEVEL_ZERO_LESSONS,
+} from "../lib/levelZeroData";
+import {
+  localizeAlphabetBoard,
+  localizeBeginnerWordBank,
+  localizeLevelZeroLessons,
+} from "../lib/langClient";
 
 export interface PieceLearningEntry {
   word: string;
@@ -452,21 +462,117 @@ function seededShuffle<T>(arr: readonly T[], seed: number): T[] {
   return out;
 }
 
+const LOCALIZED_POOL_CACHE = new Map<string, CoreVocabItem[]>();
+
+function normalizeLangCode(lang?: string): string {
+  const clean = (lang || "en").trim().toLowerCase();
+  return clean || "en";
+}
+
+function getLocalizedVocabPool(lang: string): CoreVocabItem[] {
+  const key = normalizeLangCode(lang);
+  const cached = LOCALIZED_POOL_CACHE.get(key);
+  if (cached) return cached;
+
+  const seen = new Set<string>();
+  const primary: CoreVocabItem[] = [];
+  const colorFallback: CoreVocabItem[] = [];
+
+  const pushUnique = (
+    targetList: CoreVocabItem[],
+    rawWord?: string,
+    rawAr?: string,
+    rawPhon?: string
+  ) => {
+    const word = (rawWord || "").trim();
+    const arabic = (rawAr || "").trim();
+    const ipa = (rawPhon || "").trim();
+    if (!word || !arabic) return;
+    const norm = word.toLowerCase();
+    if (seen.has(norm)) return;
+    seen.add(norm);
+    targetList.push({ word, arabic, ipa });
+  };
+
+  try {
+    const bank = localizeBeginnerWordBank(BEGINNER_WORD_BANK, key);
+    for (const item of bank) {
+      if (item.category === "colors") {
+        pushUnique(colorFallback, item.en, item.ar, item.phonetic);
+      } else {
+        pushUnique(primary, item.en, item.ar, item.phonetic);
+      }
+    }
+  } catch {
+    // fallback below
+  }
+
+  try {
+    const board = localizeAlphabetBoard(ALPHABET_BOARD, key);
+    for (const entry of board) {
+      for (const w of entry.words ?? []) {
+        pushUnique(primary, w.en, w.ar, w.phonetic);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const lessons = localizeLevelZeroLessons(LEVEL_ZERO_LESSONS, key);
+    for (const lesson of lessons) {
+      for (const item of lesson.items ?? []) {
+        if (item.kind === "word" || item.kind === "sentence" || item.kind === "number") {
+          pushUnique(primary, item.main || item.speechText, item.meaningAr, item.arabicPhonetic);
+        }
+        if (item.extraWords) {
+          for (const ew of item.extraWords) {
+            pushUnique(primary, ew.en, ew.ar, ew.phonetic);
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // Prefer crisp single words / short expressions so tiles & cards stay calm and readable
+  const shortPrimary = primary.filter((it) => it.word.length <= 32);
+  const longPrimary = primary.filter((it) => it.word.length > 32);
+  let combined = shortPrimary.length >= 100
+    ? shortPrimary
+    : [...shortPrimary, ...longPrimary];
+
+  if (combined.length < 100 && colorFallback.length > 0) {
+    combined = [...combined, ...colorFallback];
+  }
+  if (combined.length === 0) {
+    combined = [...REAL_VOCAB_BANK];
+  }
+
+  LOCALIZED_POOL_CACHE.set(key, combined);
+  return combined;
+}
+
 /**
- * Assigns 100 unique, high-value, real-world English words to every 10x10 jigsaw stage.
- * - On Stages 1–10, all 15 hand-verified real landmark words sit on their exact true cells.
- * - All remaining cells draw uniquely from our 260-word practical English vocabulary bank
- *   rotated by stageNumber so consecutive paintings always teach fresh, meaningful words.
- * - Zero color names, zero filler words, zero duplicates.
+ * Assigns 100 unique, high-value real-world words to every 10x10 jigsaw stage
+ * in the user's active learning language (supports ALL 60 languages in Nearfa).
+ * - For English (en / en-gb), Stages 1–10 keep all 15 hand-verified real landmarks
+ *   pinned on their exact cells + remaining slots from REAL_VOCAB_BANK.
+ * - For all other 58 languages, draws 100 localized native words with Arabic meaning,
+ *   pronunciation guide, and native TTS playback.
  */
 export function buildStagePieceWordMap(
-  stage: MuseumStageDef
+  stage: MuseumStageDef,
+  lang = "en"
 ): PieceLearningEntry[] {
+  const normLang = normalizeLangCode(lang);
+  const isEnglish = normLang === "en" || normLang === "en-gb";
   const total = stage.cols * stage.rows;
   const result: Array<PieceLearningEntry | null> = new Array(total).fill(null);
   const usedWords = new Set<string>();
 
-  if (stage.hotspots && stage.hotspots.length > 0) {
+  if (isEnglish && stage.hotspots && stage.hotspots.length > 0) {
     const pickCell = (hs: VerifiedHotspot): number => {
       const col = Math.min(stage.cols - 1, Math.max(0, Math.floor((hs.x / 100) * stage.cols)));
       const row = Math.min(stage.rows - 1, Math.max(0, Math.floor((hs.y / 100) * stage.rows)));
@@ -503,16 +609,17 @@ export function buildStagePieceWordMap(
     }
   }
 
-  // Rotate starting window by stageNumber so each painting introduces a fresh set of real words
-  const pool = seededShuffle(REAL_VOCAB_BANK, stage.stageNumber * 53 + 17).filter(
+  const baseBank = isEnglish ? REAL_VOCAB_BANK : getLocalizedVocabPool(normLang);
+  const pool = seededShuffle(baseBank, stage.stageNumber * 53 + 17).filter(
     (item) => !usedWords.has(item.word.toLowerCase())
   );
-  const offset = (stage.stageNumber * 29) % pool.length;
+  const safePool = pool.length > 0 ? pool : baseBank;
+  const offset = (stage.stageNumber * 29) % safePool.length;
 
   let cursor = 0;
   for (let i = 0; i < total; i++) {
     if (result[i]) continue;
-    const item = pool[(offset + cursor) % pool.length];
+    const item = safePool[(offset + cursor) % safePool.length];
     cursor += 1;
     result[i] = {
       word: item.word,
@@ -524,3 +631,4 @@ export function buildStagePieceWordMap(
 
   return result as PieceLearningEntry[];
 }
+

@@ -566,83 +566,374 @@ export function subscribePuzzleStages(
   };
 }
 
-// ================= LOCAL PROGRESS STORAGE =================
+// ================= LOCAL PROGRESS & RESUME STORAGE =================
 
-const PROGRESS_STORAGE_KEY = "nearfa-art-puzzle-v2";
+export const PUZZLE_PROGRESS_STORAGE_KEY = "nearfa-art-puzzle-v2";
+export const PUZZLE_PROGRESS_EVENT = "nearfa-puzzle-progress-change";
+
+const MAX_SAVED_DRAFTS = 20;
+const REMOVED_STAGE_IDS = new Set(["birth-of-venus", "the-swing", "liberty"]);
 
 export interface StageProgressRecord {
   stars: 1 | 2 | 3;
-  bestMistakes: number;
+  bestPlaced?: number;
+  bestMistakes?: number;
   doneAt: number;
+}
+
+export interface StageDraftRecord {
+  stageNumber: number;
+  placed: number[];
+  updatedAt: number;
 }
 
 export interface PuzzleProgressMap {
   completed: Record<string, StageProgressRecord>;
+  drafts?: Record<string, StageDraftRecord>;
+  lastStageId?: string;
+  lastStageNumber?: number;
+  lastUpdatedAt?: number;
+}
+
+export function computeStarsForPlaced(
+  placedCount: number,
+  totalCount = 100
+): 0 | 1 | 2 | 3 {
+  if (totalCount <= 0 || placedCount <= 0) return 0;
+  const pct = (placedCount / totalCount) * 100;
+  if (placedCount >= totalCount || pct >= 100) return 3;
+  if (pct >= 60) return 2;
+  if (pct >= 30) return 1;
+  return 0;
+}
+
+function emitPuzzleProgressChange() {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new Event(PUZZLE_PROGRESS_EVENT));
+  } catch {
+    // ignore
+  }
+}
+
+function pruneDrafts(
+  drafts: Record<string, StageDraftRecord>
+): Record<string, StageDraftRecord> {
+  const entries = Object.entries(drafts).filter(
+    ([id, d]) =>
+      !REMOVED_STAGE_IDS.has(id) &&
+      d &&
+      Array.isArray(d.placed) &&
+      d.placed.length > 0
+  );
+  if (entries.length <= MAX_SAVED_DRAFTS) {
+    return Object.fromEntries(entries);
+  }
+  entries.sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+  return Object.fromEntries(entries.slice(0, MAX_SAVED_DRAFTS));
+}
+
+function persistPuzzleProgress(updated: PuzzleProgressMap) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      PUZZLE_PROGRESS_STORAGE_KEY,
+      JSON.stringify(updated)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+  emitPuzzleProgressChange();
 }
 
 export function loadPuzzleProgress(): PuzzleProgressMap {
-  if (typeof window === "undefined") return { completed: {} };
+  if (typeof window === "undefined") return { completed: {}, drafts: {} };
   try {
-    const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
-    if (!raw) return { completed: {} };
+    const raw = window.localStorage.getItem(PUZZLE_PROGRESS_STORAGE_KEY);
+    if (!raw) return { completed: {}, drafts: {} };
     const parsed = JSON.parse(raw) as Partial<PuzzleProgressMap>;
     if (!parsed || typeof parsed.completed !== "object" || !parsed.completed) {
-      return { completed: {} };
+      return { completed: {}, drafts: {} };
     }
-    return { completed: parsed.completed };
+    const cleanCompleted: Record<string, StageProgressRecord> = {};
+    for (const [id, rec] of Object.entries(parsed.completed)) {
+      if (REMOVED_STAGE_IDS.has(id) || !rec || typeof rec !== "object") continue;
+      const starsNum = Math.min(3, Math.max(1, Math.floor(Number(rec.stars) || 1))) as 1 | 2 | 3;
+      cleanCompleted[id] = {
+        stars: starsNum,
+        bestPlaced:
+          typeof rec.bestPlaced === "number" && Number.isFinite(rec.bestPlaced)
+            ? Math.max(0, Math.min(100, Math.floor(rec.bestPlaced)))
+            : starsNum === 3
+            ? 100
+            : starsNum === 2
+            ? 60
+            : 30,
+        bestMistakes:
+          typeof rec.bestMistakes === "number" && Number.isFinite(rec.bestMistakes)
+            ? Math.max(0, Math.floor(rec.bestMistakes))
+            : undefined,
+        doneAt:
+          typeof rec.doneAt === "number" && Number.isFinite(rec.doneAt)
+            ? rec.doneAt
+            : 0,
+      };
+    }
+
+    const cleanDrafts: Record<string, StageDraftRecord> =
+      parsed.drafts && typeof parsed.drafts === "object"
+        ? pruneDrafts(parsed.drafts)
+        : {};
+
+    const lastStageId =
+      typeof parsed.lastStageId === "string" &&
+      !REMOVED_STAGE_IDS.has(parsed.lastStageId)
+        ? parsed.lastStageId
+        : undefined;
+    const lastStageNumber =
+      typeof parsed.lastStageNumber === "number" &&
+      Number.isFinite(parsed.lastStageNumber) &&
+      parsed.lastStageNumber >= 1
+        ? Math.floor(parsed.lastStageNumber)
+        : undefined;
+    const lastUpdatedAt =
+      typeof parsed.lastUpdatedAt === "number" &&
+      Number.isFinite(parsed.lastUpdatedAt)
+        ? parsed.lastUpdatedAt
+        : undefined;
+
+    return {
+      completed: cleanCompleted,
+      drafts: cleanDrafts,
+      lastStageId,
+      lastStageNumber,
+      lastUpdatedAt,
+    };
   } catch {
-    return { completed: {} };
+    return { completed: {}, drafts: {} };
   }
+}
+
+export interface SavePuzzleDraftResult {
+  progress: PuzzleProgressMap;
+  prevStars: 0 | 1 | 2 | 3;
+  earnedStars: 0 | 1 | 2 | 3;
+  starsUpgraded: boolean;
+  completedNow: boolean;
+}
+
+export function savePuzzleDraft(
+  stageId: string,
+  stageNumber: number,
+  placedIndices: number[],
+  totalCount = 100
+): SavePuzzleDraftResult {
+  const current = loadPuzzleProgress();
+  const now = Date.now();
+  const uniquePlaced = Array.from(
+    new Set(
+      placedIndices.filter(
+        (idx) => Number.isInteger(idx) && idx >= 0 && idx < totalCount
+      )
+    )
+  ).sort((a, b) => a - b);
+
+  const prevRecord = current.completed[stageId];
+  const prevStars = (prevRecord?.stars ?? 0) as 0 | 1 | 2 | 3;
+  const earnedStars = computeStarsForPlaced(uniquePlaced.length, totalCount);
+  const completedNow = uniquePlaced.length >= totalCount;
+  const starsUpgraded = earnedStars > prevStars;
+
+  const nextCompleted: Record<string, StageProgressRecord> = {
+    ...current.completed,
+  };
+  if (earnedStars >= 1) {
+    const mergedStars = Math.max(prevStars, earnedStars) as 1 | 2 | 3;
+    nextCompleted[stageId] = {
+      stars: mergedStars,
+      bestPlaced: Math.max(prevRecord?.bestPlaced ?? 0, uniquePlaced.length),
+      bestMistakes: prevRecord?.bestMistakes,
+      doneAt: starsUpgraded || completedNow ? now : prevRecord?.doneAt || now,
+    };
+  }
+
+  const nextDrafts: Record<string, StageDraftRecord> = {
+    ...(current.drafts ?? {}),
+  };
+  if (completedNow) {
+    delete nextDrafts[stageId];
+  } else if (uniquePlaced.length > 0) {
+    nextDrafts[stageId] = {
+      stageNumber,
+      placed: uniquePlaced,
+      updatedAt: now,
+    };
+  } else {
+    delete nextDrafts[stageId];
+  }
+
+  const updated: PuzzleProgressMap = {
+    completed: nextCompleted,
+    drafts: pruneDrafts(nextDrafts),
+    lastStageId: stageId,
+    lastStageNumber: stageNumber,
+    lastUpdatedAt: now,
+  };
+  persistPuzzleProgress(updated);
+
+  return {
+    progress: updated,
+    prevStars,
+    earnedStars,
+    starsUpgraded,
+    completedNow,
+  };
+}
+
+export function clearPuzzleDraft(stageId: string): PuzzleProgressMap {
+  const current = loadPuzzleProgress();
+  const nextDrafts: Record<string, StageDraftRecord> = {
+    ...(current.drafts ?? {}),
+  };
+  delete nextDrafts[stageId];
+  const updated: PuzzleProgressMap = {
+    ...current,
+    drafts: nextDrafts,
+  };
+  persistPuzzleProgress(updated);
+  return updated;
 }
 
 export function savePuzzleStageComplete(
   stageId: string,
-  mistakes: number
+  mistakes: number,
+  stageNumber?: number
 ): PuzzleProgressMap {
   const current = loadPuzzleProgress();
-  const stars: 1 | 2 | 3 = mistakes <= 1 ? 3 : mistakes <= 5 ? 2 : 1;
+  const now = Date.now();
   const prev = current.completed[stageId];
   const nextRecord: StageProgressRecord = {
-    stars: prev ? (Math.max(prev.stars, stars) as 1 | 2 | 3) : stars,
-    bestMistakes: prev ? Math.min(prev.bestMistakes, mistakes) : mistakes,
-    doneAt: Date.now(),
+    stars: 3, // 100% completion always awards 3 stars
+    bestPlaced: 100,
+    bestMistakes:
+      typeof prev?.bestMistakes === "number"
+        ? Math.min(prev.bestMistakes, mistakes)
+        : mistakes,
+    doneAt: now,
   };
+  const nextDrafts: Record<string, StageDraftRecord> = {
+    ...(current.drafts ?? {}),
+  };
+  delete nextDrafts[stageId];
+
   const updated: PuzzleProgressMap = {
     completed: {
       ...current.completed,
       [stageId]: nextRecord,
     },
+    drafts: nextDrafts,
+    lastStageId: stageId,
+    lastStageNumber: stageNumber ?? current.lastStageNumber,
+    lastUpdatedAt: now,
   };
-  try {
-    window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(updated));
-  } catch {
-    // ignore storage quota errors
-  }
+  persistPuzzleProgress(updated);
   return updated;
 }
 
-const REMOVED_STAGE_IDS = new Set(["birth-of-venus", "the-swing", "liberty"]);
+export function getLastPuzzleInfo(
+  progress: PuzzleProgressMap
+): { stageId: string; stageNumber: number; placedCount: number; pct: number } | null {
+  const drafts = progress.drafts ?? {};
+
+  // Prefer explicit lastStageId if valid
+  if (
+    progress.lastStageId &&
+    progress.lastStageNumber &&
+    !REMOVED_STAGE_IDS.has(progress.lastStageId)
+  ) {
+    const draft = drafts[progress.lastStageId];
+    const placedCount = draft
+      ? draft.placed.length
+      : progress.completed[progress.lastStageId]?.stars === 3
+      ? 100
+      : progress.completed[progress.lastStageId]?.bestPlaced ?? 0;
+    return {
+      stageId: progress.lastStageId,
+      stageNumber: progress.lastStageNumber,
+      placedCount,
+      pct: Math.min(100, Math.round(placedCount)),
+    };
+  }
+
+  // Fallback to most recently updated draft
+  const draftEntries = Object.entries(drafts).filter(
+    ([id, d]) => !REMOVED_STAGE_IDS.has(id) && d && d.placed.length > 0
+  );
+  if (draftEntries.length > 0) {
+    draftEntries.sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+    const [stageId, d] = draftEntries[0];
+    return {
+      stageId,
+      stageNumber: d.stageNumber,
+      placedCount: d.placed.length,
+      pct: Math.min(100, Math.round(d.placed.length)),
+    };
+  }
+
+  return null;
+}
+
+export function getPuzzleTotalStars(progress?: PuzzleProgressMap): number {
+  const data = progress ?? loadPuzzleProgress();
+  let sum = 0;
+  for (const [id, rec] of Object.entries(data.completed ?? {})) {
+    if (REMOVED_STAGE_IDS.has(id) || !rec) continue;
+    const s = Number(rec.stars);
+    if (Number.isFinite(s) && s > 0) {
+      sum += Math.min(3, Math.max(0, Math.floor(s)));
+    }
+  }
+  return sum;
+}
 
 export function getPuzzleTotals(
   progress: PuzzleProgressMap,
   stages?: MuseumStageDef[]
 ): {
   completedStages: number;
+  startedStages: number;
+  totalStars: number;
   totalStages: number;
   masteredPieces: number;
   totalPieces: number;
 } {
-  const totalStages = stages && stages.length >= TOTAL_PUZZLE_STAGES
-    ? stages.length
-    : TOTAL_PUZZLE_STAGES;
-  const completedIds = Object.keys(progress.completed).filter(
-    (id) => !REMOVED_STAGE_IDS.has(id)
+  const totalStages =
+    stages && stages.length >= TOTAL_PUZZLE_STAGES
+      ? stages.length
+      : TOTAL_PUZZLE_STAGES;
+  let completedStages = 0;
+  let totalStars = 0;
+  let startedOnlyCount = 0;
+
+  for (const [id, rec] of Object.entries(progress.completed ?? {})) {
+    if (REMOVED_STAGE_IDS.has(id) || !rec) continue;
+    const s = Math.min(3, Math.max(0, Math.floor(Number(rec.stars) || 0)));
+    totalStars += s;
+    if (s >= 3) completedStages += 1;
+    else if (s > 0) startedOnlyCount += 1;
+  }
+
+  const draftIds = Object.keys(progress.drafts ?? {}).filter(
+    (id) => !REMOVED_STAGE_IDS.has(id) && !progress.completed[id]
   );
-  const completedStages = completedIds.length;
+
   return {
     completedStages,
+    startedStages: startedOnlyCount + draftIds.length,
+    totalStars,
     totalStages,
     masteredPieces: completedStages * 100,
     totalPieces: totalStages * 100,
   };
 }
+

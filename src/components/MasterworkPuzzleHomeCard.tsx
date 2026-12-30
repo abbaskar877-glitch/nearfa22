@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Star } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
+  PUZZLE_PROGRESS_EVENT,
   canAccessRoomBuilder,
   getPuzzleTotals,
   loadPuzzleProgress,
@@ -20,9 +21,23 @@ export function MasterworkPuzzleHomeCard({
   isDev: boolean;
 }) {
   const allowed = canAccessRoomBuilder(uid, isDev);
-  const totals = useMemo(() => {
-    if (!allowed) return null;
-    return getPuzzleTotals(loadPuzzleProgress());
+  const [totals, setTotals] = useState(() =>
+    allowed ? getPuzzleTotals(loadPuzzleProgress()) : null
+  );
+
+  useEffect(() => {
+    if (!allowed) {
+      setTotals(null);
+      return;
+    }
+    const refresh = () => setTotals(getPuzzleTotals(loadPuzzleProgress()));
+    refresh();
+    window.addEventListener(PUZZLE_PROGRESS_EVENT, refresh);
+    window.addEventListener("lugha-sync", refresh);
+    return () => {
+      window.removeEventListener(PUZZLE_PROGRESS_EVENT, refresh);
+      window.removeEventListener("lugha-sync", refresh);
+    };
   }, [allowed]);
 
   if (!allowed || !totals) return null;
@@ -68,7 +83,7 @@ export function MasterworkPuzzleHomeCard({
           </h3>
           <span className="inline-flex items-center gap-0.5 rounded-full bg-[#3A2618]/10 px-1.5 py-0.5 text-[10px] font-extrabold text-[#7E634C] tabular-nums dark:bg-white/15 dark:text-[#FDE8B0]">
             <Star className="size-2.5 fill-[#D4A455] text-[#B88435]" />
-            {totals.completedStages}/{totals.totalStages.toLocaleString("en-US")}
+            {totals.totalStars.toLocaleString("en-US")}
           </span>
         </div>
         <p className="mt-0.5 truncate text-[11px] font-semibold text-[#7A624E] dark:text-[#CBD5E1]">
@@ -83,3 +98,4 @@ export function MasterworkPuzzleHomeCard({
     </Link>
   );
 }
+

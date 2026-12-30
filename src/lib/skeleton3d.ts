@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import type { BoneRegionId } from "./anatomyData";
 import {
@@ -160,7 +161,9 @@ export async function loadHumanSkeleton(
   onProgress?: (ratio: number) => void,
 ): Promise<SkeletonController> {
   THREE.Cache.enabled = true;
+  await MeshoptDecoder.ready;
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
 
   const gltf = await new Promise<import("three/addons/loaders/GLTFLoader.js").GLTF>(
     (resolve, reject) => {

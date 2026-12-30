@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import type { AnatomicalSide, AtlasCalloutAnchor } from "./skeleton3d";
 import {
@@ -432,7 +433,9 @@ export async function loadVisceralSystem(
   onProgress?: (ratio: number) => void,
 ): Promise<VisceralController> {
   THREE.Cache.enabled = true;
+  await MeshoptDecoder.ready;
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
   const specs = SYSTEM_MODELS[systemId];
   const progressByModel = new Map<VisceralSourceModel, number>();
   for (const s of specs) progressByModel.set(s.model, 0);

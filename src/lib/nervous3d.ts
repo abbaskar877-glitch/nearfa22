@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import type { NerveRegionId } from "./nerveData";
 import {
@@ -215,7 +216,9 @@ export async function loadHumanNervousSystem(
   onProgress?: (ratio: number) => void,
 ): Promise<NervousController> {
   THREE.Cache.enabled = true;
+  await MeshoptDecoder.ready;
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
 
   const progressMap = { brain: 0, cord: 0, nerves: 0 };
   const reportAggregated = () => {

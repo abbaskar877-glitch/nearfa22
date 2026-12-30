@@ -6,9 +6,10 @@ import {
   BookmarkCheck,
   LayoutGrid,
   Lightbulb,
+  Menu,
+  Play,
   RotateCcw,
   Search,
-  Shuffle,
   Star,
   Volume2,
   X,
@@ -25,15 +26,21 @@ import {
 } from "../data/artVocabularyBank";
 import {
   LOCAL_PUZZLE_STAGES,
+  PUZZLE_PROGRESS_EVENT,
   canAccessRoomBuilder,
+  clearPuzzleDraft,
+  computeStarsForPlaced,
+  getLastPuzzleInfo,
   getPuzzleTotals,
   loadPuzzleProgress,
+  savePuzzleDraft,
   savePuzzleStageComplete,
   subscribePuzzleStages,
   type MuseumStageDef,
   type PuzzleProgressMap,
 } from "../data/roomBuilderData";
 import { useAuth } from "../lib/auth";
+import { notifyLessonOrMilestoneCompleted } from "../lib/cloudSync";
 import { useDevUserPreview } from "../lib/communityStories";
 import {
   addOrUpdateReviewItem,
@@ -41,11 +48,16 @@ import {
   makeReviewKey,
 } from "../lib/reviewStore";
 import { goSmartBack } from "../lib/routeHistory";
-import { stopAllSpeech } from "../lib/prefs";
+import {
+  getLangInfo,
+  getTargetTextDir,
+  stopAllSpeech,
+  usePrefs,
+} from "../lib/prefs";
 import { playAudio } from "../utils/audioEngine";
 import { focusSoundEngine } from "../utils/focusSounds";
 
-type GalleryFilter = "all" | "verified" | "completed";
+type GalleryFilter = "all" | "completed";
 
 interface RevealedPieceRecord {
   pieceIndex: number;
@@ -118,8 +130,8 @@ function playPuzzleSound(kind: "snap" | "miss" | "complete") {
 
 type WordDisplayMode = "image" | "all";
 
-function getReviewKeyForWord(word: string): string {
-  return makeReviewKey({ kind: "word", lang: "en", target: word });
+function getReviewKeyForWord(word: string, lang: string): string {
+  return makeReviewKey({ kind: "word", lang, target: word });
 }
 
 /**
@@ -189,16 +201,25 @@ function JigsawPieceThumb({
 function UnifiedJigsawPlayer({
   stage,
   totalStages,
+  activeLang,
+  initialPlacedIndices,
+  initialBestStars,
   onBackToGallery,
   onSelectNextStage,
   onProgressUpdated,
 }: {
   stage: MuseumStageDef;
   totalStages: number;
+  activeLang: string;
+  initialPlacedIndices: number[];
+  initialBestStars: 0 | 1 | 2 | 3;
   onBackToGallery: () => void;
   onSelectNextStage: () => void;
   onProgressUpdated: (next: PuzzleProgressMap) => void;
 }) {
+  const isEnglishLang = activeLang === "en" || activeLang === "en-gb";
+  const targetDir = getTargetTextDir(activeLang);
+
   const pieces = useMemo(
     () =>
       buildJigsawGrid(
@@ -212,8 +233,8 @@ function UnifiedJigsawPlayer({
   );
 
   const pieceWords = useMemo<PieceLearningEntry[]>(
-    () => buildStagePieceWordMap(stage),
-    [stage]
+    () => buildStagePieceWordMap(stage, activeLang),
+    [activeLang, stage]
   );
 
   const shuffled = useMemo(
@@ -221,10 +242,30 @@ function UnifiedJigsawPlayer({
     [pieces, stage.stageNumber]
   );
 
-  const [placedSet, setPlacedSet] = useState<Set<number>>(() => new Set());
-  const [revealedList, setRevealedList] = useState<RevealedPieceRecord[]>([]);
+  const [placedSet, setPlacedSet] = useState<Set<number>>(
+    () => new Set(initialPlacedIndices)
+  );
+  const [revealedList, setRevealedList] = useState<RevealedPieceRecord[]>(() => {
+    if (!initialPlacedIndices.length) return [];
+    const now = Date.now();
+    return [...initialPlacedIndices]
+      .reverse()
+      .map((idx, i) => {
+        const entry = pieceWords[idx];
+        if (!entry) return null;
+        return {
+          pieceIndex: idx,
+          word: entry.word,
+          arabic: entry.arabic,
+          ipa: entry.ipa,
+          isVerifiedObject: entry.isVerifiedObject,
+          revealedAt: now - i,
+        } satisfies RevealedPieceRecord;
+      })
+      .filter((r): r is RevealedPieceRecord => r !== null);
+  });
   const [wordMode, setWordMode] = useState<WordDisplayMode>(() =>
-    stage.hasVerifiedObjects ? "image" : "all"
+    isEnglishLang && stage.hasVerifiedObjects ? "image" : "all"
   );
   const [savedKeys, setSavedKeys] = useState<Set<string>>(() => {
     try {
@@ -242,6 +283,7 @@ function UnifiedJigsawPlayer({
   const [showComplete, setShowComplete] = useState(false);
   const [recentIdx, setRecentIdx] = useState<number | null>(null);
   const [speakingWord, setSpeakingWord] = useState<string | null>(null);
+  const [starToast, setStarToast] = useState<string | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
@@ -259,11 +301,42 @@ function UnifiedJigsawPlayer({
   const slotPathRefs = useRef<Map<number, SVGPathElement>>(new Map());
   const placedGroupRefs = useRef<Map<number, SVGGElement>>(new Map());
   const hintTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const savedStageRef = useRef(false);
+  const placedSetRef = useRef<Set<number>>(new Set(initialPlacedIndices));
+
+  useEffect(() => {
+    placedSetRef.current = placedSet;
+  }, [placedSet]);
+
+  // If the user changes learning language while inside a stage, remap displayed words seamlessly
+  useEffect(() => {
+    setRevealedList((prev) =>
+      prev
+        .map((r) => {
+          const entry = pieceWords[r.pieceIndex];
+          if (!entry) return null;
+          return {
+            ...r,
+            word: entry.word,
+            arabic: entry.arabic,
+            ipa: entry.ipa,
+            isVerifiedObject: entry.isVerifiedObject,
+          };
+        })
+        .filter((r): r is RevealedPieceRecord => r !== null)
+    );
+    if (!isEnglishLang && wordMode === "image") {
+      setWordMode("all");
+    }
+  }, [activeLang, isEnglishLang, pieceWords, wordMode]);
 
   const total = pieces.length;
-  const totalVerifiedInStage = stage.hotspots?.length ?? 0;
+  const totalVerifiedInStage = isEnglishLang ? (stage.hotspots?.length ?? 0) : 0;
   const isComplete = placedSet.size >= total;
+  const liveStars = computeStarsForPlaced(placedSet.size, total);
+  const displayStars = Math.max(initialBestStars, liveStars) as 0 | 1 | 2 | 3;
+
   const dockPieces = useMemo(
     () => shuffled.filter((p) => !placedSet.has(p.index)).slice(0, 3),
     [placedSet, shuffled]
@@ -276,11 +349,11 @@ function UnifiedJigsawPlayer({
     [revealedList, wordMode]
   );
   const latestRevealed = displayedList[0] ?? null;
-  const stars: 1 | 2 | 3 = mistakes <= 2 ? 3 : mistakes <= 7 ? 2 : 1;
 
   useEffect(() => {
     return () => {
       if (hintTimer.current) window.clearTimeout(hintTimer.current);
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
     };
   }, []);
 
@@ -300,7 +373,8 @@ function UnifiedJigsawPlayer({
   useEffect(() => {
     if (!isComplete || savedStageRef.current) return;
     savedStageRef.current = true;
-    onProgressUpdated(savePuzzleStageComplete(stage.id, mistakes));
+    onProgressUpdated(savePuzzleStageComplete(stage.id, mistakes, stage.stageNumber));
+    notifyLessonOrMilestoneCompleted();
     playPuzzleSound("complete");
     const t1 = window.setTimeout(() => setSeamsGone(true), 260);
     const t2 = window.setTimeout(() => setShowComplete(true), 900);
@@ -308,7 +382,13 @@ function UnifiedJigsawPlayer({
       window.clearTimeout(t1);
       window.clearTimeout(t2);
     };
-  }, [isComplete, mistakes, onProgressUpdated, stage.id]);
+  }, [isComplete, mistakes, onProgressUpdated, stage.id, stage.stageNumber]);
+
+  const showStarToast = useCallback((msg: string) => {
+    setStarToast(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setStarToast(null), 2600);
+  }, []);
 
   const toSvg = useCallback((cx: number, cy: number) => {
     const svg = svgRef.current;
@@ -338,36 +418,42 @@ function UnifiedJigsawPlayer({
     [pieceWords]
   );
 
-  const handleSpeak = useCallback((word: string) => {
-    setSpeakingWord(word);
-    void Promise.resolve(playAudio(word, { lang: "en", key: `rb-${word}` })).finally(
-      () => setSpeakingWord((p) => (p === word ? null : p))
-    );
-    window.setTimeout(() => setSpeakingWord((p) => (p === word ? null : p)), 1500);
-  }, []);
+  const handleSpeak = useCallback(
+    (word: string) => {
+      setSpeakingWord(word);
+      void Promise.resolve(
+        playAudio(word, { lang: activeLang, key: `rb-${activeLang}-${word}` })
+      ).finally(() => setSpeakingWord((p) => (p === word ? null : p)));
+      window.setTimeout(() => setSpeakingWord((p) => (p === word ? null : p)), 1500);
+    },
+    [activeLang]
+  );
 
-  const handleSaveToReview = useCallback((item: RevealedPieceRecord) => {
-    const key = getReviewKeyForWord(item.word);
-    addOrUpdateReviewItem(
-      {
-        kind: "word",
-        target: item.word,
-        meaningAr: item.arabic,
-        pron: item.ipa || undefined,
-        lang: "en",
-        sourceType: "dictionary",
-        sourceLabelAr: "متحف البازل",
-        sourceUrl: "/room-builder",
-      },
-      { asManual: true }
-    );
-    setSavedKeys((prev) => {
-      const next = new Set(prev);
-      next.add(key);
-      return next;
-    });
-    navigator.vibrate?.(12);
-  }, []);
+  const handleSaveToReview = useCallback(
+    (item: RevealedPieceRecord) => {
+      const key = getReviewKeyForWord(item.word, activeLang);
+      addOrUpdateReviewItem(
+        {
+          kind: "word",
+          target: item.word,
+          meaningAr: item.arabic,
+          pron: item.ipa || undefined,
+          lang: activeLang,
+          sourceType: "dictionary",
+          sourceLabelAr: "متحف البازل",
+          sourceUrl: "/room-builder",
+        },
+        { asManual: true }
+      );
+      setSavedKeys((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
+      navigator.vibrate?.(12);
+    },
+    [activeLang]
+  );
 
   const handleMove = useCallback(
     (clientX: number, clientY: number, pointerId: number, pointerType: string) => {
@@ -420,11 +506,27 @@ function UnifiedJigsawPlayer({
         navigator.vibrate?.(16);
         setHintIdx((prev) => (prev === drag.piece.index ? null : prev));
         setRecentIdx(drag.piece.index);
-        setPlacedSet((prev) => {
-          const next = new Set(prev);
-          next.add(drag.piece.index);
-          return next;
-        });
+        const nextSet = new Set(placedSetRef.current);
+        nextSet.add(drag.piece.index);
+        placedSetRef.current = nextSet;
+        setPlacedSet(nextSet);
+        const res = savePuzzleDraft(
+          stage.id,
+          stage.stageNumber,
+          Array.from(nextSet),
+          total
+        );
+        onProgressUpdated(res.progress);
+        if (res.starsUpgraded && !res.completedNow) {
+          const msg =
+            res.earnedStars === 1
+              ? "نجمة 1 · حُفظت في حسابك"
+              : res.earnedStars === 2
+              ? "نجمتان · حُفظتا في حسابك"
+              : "3 نجوم · حُفظت في حسابك";
+          showStarToast(msg);
+          notifyLessonOrMilestoneCompleted();
+        }
         revealPieceWord(drag.piece);
       } else if (drag.moved) {
         setMistakes((m) => m + 1);
@@ -451,7 +553,7 @@ function UnifiedJigsawPlayer({
         drag.sourceEl.style.opacity = "1";
       }
     },
-    [revealPieceWord]
+    [onProgressUpdated, revealPieceWord, showStarToast, stage.id, stage.stageNumber, total]
   );
 
   useEffect(() => {
@@ -518,6 +620,7 @@ function UnifiedJigsawPlayer({
   };
 
   const handleReplay = () => {
+    placedSetRef.current = new Set();
     setPlacedSet(new Set());
     setRevealedList([]);
     setMistakes(0);
@@ -527,6 +630,7 @@ function UnifiedJigsawPlayer({
     setShowComplete(false);
     setRecentIdx(null);
     savedStageRef.current = false;
+    onProgressUpdated(clearPuzzleDraft(stage.id));
   };
 
   return (
@@ -534,7 +638,7 @@ function UnifiedJigsawPlayer({
       dir="rtl"
       className="fixed inset-0 flex h-[100dvh] w-[100vw] flex-col overflow-hidden bg-[#F5EFE4] text-[#3A2618] select-none"
     >
-      {/* LOCKED TOP AREA: Audio bar + Minimal Header + Instruction + Painting + 3-Tile Dock (NEVER scrolls!) */}
+      {/* LOCKED TOP AREA: Audio bar + Minimal Header + Painting + 3-Tile Dock (NEVER scrolls!) */}
       <div className="shrink-0 bg-[#F5EFE4]">
         <PuzzleAudioBar />
 
@@ -572,8 +676,22 @@ function UnifiedJigsawPlayer({
                 <Lightbulb className="size-4" strokeWidth={2} />
               </button>
             )}
-            <div className="rounded-full border border-[#8C725D]/20 bg-[#FFFDF8] px-3 py-1 text-[12px] font-bold tracking-tight text-[#3A2618] tabular-nums">
-              {placedSet.size} / {total}
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#8C725D]/20 bg-[#FFFDF8] px-2.5 py-1 text-[11.5px] font-bold tracking-tight text-[#3A2618] tabular-nums">
+              <span>
+                {placedSet.size}/{total}
+              </span>
+              <span className="flex items-center gap-0.5">
+                {[1, 2, 3].map((n) => (
+                  <Star
+                    key={n}
+                    className={`size-2.5 ${
+                      n <= displayStars
+                        ? "fill-[#D4A455] text-[#B88435]"
+                        : "fill-[#EAE0CF] text-[#CBBAA3]"
+                    }`}
+                  />
+                ))}
+              </span>
             </div>
           </div>
         </header>
@@ -781,7 +899,7 @@ function UnifiedJigsawPlayer({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-baseline gap-2" dir="ltr">
+                  <div className="flex flex-wrap items-baseline gap-2" dir={targetDir}>
                     <h2 className="font-display text-[22px] font-black leading-tight text-[#3A2618]">
                       {latestRevealed.word}
                     </h2>
@@ -812,7 +930,9 @@ function UnifiedJigsawPlayer({
                     <Volume2 className="size-4.5" strokeWidth={2.1} />
                   </button>
                   {(() => {
-                    const saved = savedKeys.has(getReviewKeyForWord(latestRevealed.word));
+                    const saved = savedKeys.has(
+                      getReviewKeyForWord(latestRevealed.word, activeLang)
+                    );
                     return (
                       <button
                         type="button"
@@ -840,9 +960,9 @@ function UnifiedJigsawPlayer({
                 </div>
               </div>
             </div>
-          ) : wordMode === "image" && !stage.hasVerifiedObjects ? (
+          ) : wordMode === "image" && (!isEnglishLang || !stage.hasVerifiedObjects) ? (
             <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
-              هذه اللوحة لا تحتوي على كلمات صورة موثّقة — اختر «عرض أي كلمة للتعلم»
+              اختر «عرض أي كلمة للتعلم» لعرض المفردات بلغتك المختارة
             </div>
           ) : (
             <div className="rounded-[18px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/60 px-4 py-3 text-center text-[12px] font-semibold text-[#8C725D]">
@@ -868,7 +988,7 @@ function UnifiedJigsawPlayer({
 
             <div className="divide-y divide-[#E4D8C4] overflow-hidden rounded-[20px] border border-[#D7C9B3] bg-[#FFFDF8]">
               {displayedList.map((item) => {
-                const isSaved = savedKeys.has(getReviewKeyForWord(item.word));
+                const isSaved = savedKeys.has(getReviewKeyForWord(item.word, activeLang));
                 const isSpeaking = speakingWord === item.word;
                 return (
                   <div
@@ -886,7 +1006,7 @@ function UnifiedJigsawPlayer({
                         }`}
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-1.5" dir="ltr">
+                        <div className="flex flex-wrap items-baseline gap-1.5" dir={targetDir}>
                           <span className="truncate text-[13.5px] font-extrabold text-[#3A2618]">
                             {item.word}
                           </span>
@@ -941,11 +1061,23 @@ function UnifiedJigsawPlayer({
         </div>
       </div>
 
+      {starToast && (
+        <div
+          dir="rtl"
+          className="pointer-events-none fixed inset-x-0 top-[76px] z-40 flex justify-center px-4 animate-in fade-in slide-in-from-top-2 duration-250"
+        >
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C58A2C]/65 bg-[#3A2618] px-4 py-1.5 text-[12px] font-bold text-[#FCEAC0] shadow-lg">
+            <Star className="size-3.5 fill-[#F2C978] text-[#F2C978]" />
+            <span>{starToast}</span>
+          </div>
+        </div>
+      )}
+
       {isComplete && showComplete && (
         <CompletionPlaque
           stage={stage}
           totalStages={totalStages}
-          stars={stars}
+          stars={3}
           onReplay={handleReplay}
           onGallery={onBackToGallery}
           onNext={onSelectNextStage}
@@ -1054,6 +1186,9 @@ export function RoomBuilderPage() {
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
   const allowed = canAccessRoomBuilder(user?.id, isDev);
+  const [prefs] = usePrefs();
+  const activeLang = prefs.active || "en";
+  const activeLangInfo = useMemo(() => getLangInfo(activeLang), [activeLang]);
 
   const [allStages, setAllStages] = useState<MuseumStageDef[]>(LOCAL_PUZZLE_STAGES);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
@@ -1064,6 +1199,8 @@ export function RoomBuilderPage() {
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(GALLERY_BATCH_SIZE);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -1074,10 +1211,23 @@ export function RoomBuilderPage() {
     });
   }, [allowed]);
 
+  useEffect(() => {
+    if (!allowed) return;
+    const refresh = () => setProgress(loadPuzzleProgress());
+    window.addEventListener(PUZZLE_PROGRESS_EVENT, refresh);
+    window.addEventListener("lugha-sync", refresh);
+    return () => {
+      window.removeEventListener(PUZZLE_PROGRESS_EVENT, refresh);
+      window.removeEventListener("lugha-sync", refresh);
+    };
+  }, [allowed]);
+
   const totals = useMemo(
     () => getPuzzleTotals(progress, allStages),
     [allStages, progress]
   );
+
+  const lastInfo = useMemo(() => getLastPuzzleInfo(progress), [progress]);
 
   useEffect(() => {
     return () => {
@@ -1086,11 +1236,29 @@ export function RoomBuilderPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (activeStageNumber !== null) {
+      setIsScrolled(false);
+      setMenuOpen(false);
+      return;
+    }
+    const onScroll = () => {
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const scrolled = y > 36;
+      setIsScrolled(scrolled);
+      if (y <= 16) setMenuOpen(false);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, [activeStageNumber]);
+
   const filteredStages = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allStages.filter((s) => {
-      if (filter === "verified" && !s.hasVerifiedObjects) return false;
-      if (filter === "completed" && !progress.completed[s.id]) return false;
+      if (filter === "completed" && (progress.completed[s.id]?.stars ?? 0) < 3) {
+        return false;
+      }
       if (!q) return true;
       return (
         s.titleEn.toLowerCase().includes(q) ||
@@ -1135,16 +1303,26 @@ export function RoomBuilderPage() {
     return allStages.find((s) => s.stageNumber === activeStageNumber) ?? null;
   }, [activeStageNumber, allStages]);
 
+  const handleResumeLast = useCallback(() => {
+    const targetNum = lastInfo?.stageNumber ?? 1;
+    setActiveStageNumber(targetNum);
+  }, [lastInfo]);
+
   if (!allowed) {
     return <Navigate to="/" replace />;
   }
 
   if (activeStage) {
+    const savedDraft = progress.drafts?.[activeStage.id]?.placed ?? [];
+    const savedStars = (progress.completed[activeStage.id]?.stars ?? 0) as 0 | 1 | 2 | 3;
     return (
       <UnifiedJigsawPlayer
         key={activeStage.id}
         stage={activeStage}
         totalStages={allStages.length}
+        activeLang={activeLang}
+        initialPlacedIndices={savedDraft}
+        initialBestStars={savedStars}
         onBackToGallery={() => setActiveStageNumber(null)}
         onSelectNextStage={() => {
           const nextNum =
@@ -1163,9 +1341,16 @@ export function RoomBuilderPage() {
       dir="rtl"
       className="min-h-[100dvh] w-full bg-[#F5EFE4] pb-16 text-[#3A2618]"
     >
-      <header className="sticky top-0 z-20 border-b border-[#C8B79E]/55 bg-[#F5EFE4]/94 pb-2.5 backdrop-blur-md">
+      {/* Top header + search/filters — smoothly hides when scrolling down */}
+      <div
+        className={`relative z-20 border-b border-[#C8B79E]/55 bg-[#F5EFE4]/96 transition-all duration-200 ${
+          isScrolled
+            ? "pointer-events-none opacity-0"
+            : "opacity-100"
+        }`}
+      >
         <PuzzleAudioBar />
-        <div className="mx-auto mt-1 flex max-w-5xl items-center justify-between gap-3 px-4">
+        <div className="mx-auto mt-1 flex max-w-5xl items-center justify-between gap-3 px-4 pb-2.5">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1180,108 +1365,253 @@ export function RoomBuilderPage() {
                 متحف البازل
               </h1>
               <p className="text-[11px] font-semibold text-[#8C725D]">
-                {totals.totalStages.toLocaleString("en-US")} لوحة عالمية · 100 كلمة لكل لوحة
+                {totals.totalStages.toLocaleString("en-US")} لوحة · {activeLangInfo.native}
               </p>
             </div>
           </div>
 
           <div
             dir="ltr"
-            className="flex items-center gap-1.5 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-3 py-1.5 text-[11.5px] font-extrabold text-[#3A2618] tabular-nums"
+            aria-label={`مجموع النجوم: ${totals.totalStars}`}
+            className="flex items-center gap-1.5 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-3 py-1.5 text-[12px] font-extrabold text-[#3A2618] tabular-nums"
           >
             <Star className="size-3.5 fill-[#D4A455] text-[#B88435]" />
-            <span>
-              {totals.completedStages} / {totals.totalStages.toLocaleString("en-US")}
-            </span>
+            <span>{totals.totalStars.toLocaleString("en-US")}</span>
           </div>
         </div>
-      </header>
 
-      <div className="mx-auto max-w-5xl px-4 pt-4">
-        {/* Compact search + calm filter row */}
-        <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#8C725D]" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="ابحث باسم اللوحة أو الفنان أو الرقم..."
-              className="h-10 w-full rounded-full border border-[#C8B79E]/80 bg-[#FFFDF8] pe-9 ps-9 text-[12.5px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
-            />
-            {search && (
+        {/* Clean compact search + filter row */}
+        <div className="mx-auto max-w-5xl px-4 pb-3">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#8C725D]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="ابحث باسم اللوحة أو الفنان أو الرقم..."
+                className="h-10 w-full rounded-full border border-[#C8B79E]/80 bg-[#FFFDF8] pe-9 ps-9 text-[12.5px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="مسح البحث"
+                  className="absolute left-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-[#8C725D] hover:bg-[#EFE5D5]"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setSearch("")}
-                aria-label="مسح البحث"
-                className="absolute left-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-[#8C725D] hover:bg-[#EFE5D5]"
+                onClick={() => setFilter("all")}
+                className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
+                  filter === "all"
+                    ? "bg-[#3A2618] text-[#FAF5EB]"
+                    : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+                }`}
               >
-                <X className="size-3.5" />
+                الكل · {(isLoadingCatalog ? totals.totalStages : allStages.length).toLocaleString("en-US")}
               </button>
-            )}
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: "all", label: `الكل · ${(isLoadingCatalog ? totals.totalStages : allStages.length).toLocaleString("en-US")}` },
-                { id: "verified", label: "الموثّقة · 1–10" },
-                { id: "completed", label: `المكتملة · ${totals.completedStages}` },
-              ] as const
-            ).map((tab) => {
-              const active = filter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setFilter(tab.id)}
-                  className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
-                    active
-                      ? "bg-[#3A2618] text-[#FAF5EB]"
-                      : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => {
-                if (allStages.length === 0) return;
-                const pick = allStages[Math.floor(Math.random() * allStages.length)];
-                if (pick) setActiveStageNumber(pick.stageNumber);
-              }}
-              aria-label="لوحة عشوائية"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#C5A26E]/75 bg-[#FFFDF8] px-3 py-1.5 text-[11.5px] font-bold text-[#7E634C] transition active:scale-95"
-            >
-              <Shuffle className="size-3.5" strokeWidth={2.2} />
-              <span>عشوائية</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleResumeLast}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#C58A2C]/85 bg-[#FBF0D9] px-3.5 py-1.5 text-[11.5px] font-extrabold text-[#6B440A] transition active:scale-95"
+              >
+                <Play className="size-3 fill-[#B87C22] text-[#B87C22]" />
+                <span>
+                  {lastInfo && lastInfo.pct > 0 && lastInfo.pct < 100
+                    ? `أكمل آخر لوحة · ${lastInfo.pct}%`
+                    : "أكمل آخر لوحة"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFilter("completed")}
+                className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
+                  filter === "completed"
+                    ? "bg-[#3A2618] text-[#FAF5EB]"
+                    : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+                }`}
+              >
+                المكتملة · {totals.completedStages}
+              </button>
+            </div>
           </div>
         </div>
+      </div>
 
-        {isLoadingCatalog && (
-          <div className="mb-3 text-center text-[11px] font-semibold text-[#8C725D] tabular-nums">
-            جاري تجهيز المعرض... {allStages.length.toLocaleString("en-US")} / {totals.totalStages.toLocaleString("en-US")}
+      {/* Pinned top-left three-lines menu button visible while scrolled */}
+      {isScrolled && !menuOpen && (
+        <button
+          type="button"
+          onClick={() => setMenuOpen(true)}
+          aria-label="إظهار قائمة المتحف والبحث"
+          className="fixed left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 grid size-10 place-items-center rounded-full border border-[#C8B79E]/85 bg-[#FFFDF8]/92 text-[#3A2618] shadow-[0_8px_22px_-10px_rgba(48,30,14,0.42)] backdrop-blur-md transition active:scale-95 animate-in fade-in zoom-in-95 duration-200"
+        >
+          <Menu className="size-5" strokeWidth={2.2} />
+        </button>
+      )}
+
+      {/* Rightward-expanding museum drawer anchored at top-left */}
+      {menuOpen && (
+        <>
+          <button
+            type="button"
+            aria-label="إغلاق القائمة"
+            onClick={() => setMenuOpen(false)}
+            className="fixed inset-0 z-40 bg-[#2D1F14]/25 backdrop-blur-[1.5px] animate-in fade-in duration-150"
+          />
+          <div
+            dir="rtl"
+            className="fixed left-3 right-3 top-[max(0.65rem,env(safe-area-inset-top))] z-50 mx-auto max-w-2xl origin-top-left rounded-[24px] border border-[#C8B79E]/85 bg-[#F8F3E9]/98 p-3 shadow-[0_20px_50px_-18px_rgba(40,24,10,0.42)] backdrop-blur-xl animate-in fade-in slide-in-from-left-6 duration-200"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => goSmartBack(navigate, "/room-builder", "/")}
+                  aria-label="رجوع"
+                  className="grid size-9 shrink-0 place-items-center rounded-full border border-[#8C725D]/25 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
+                >
+                  <ArrowRight className="size-4" strokeWidth={2} />
+                </button>
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-[15.5px] font-black leading-tight text-[#3A2618]">
+                    متحف البازل
+                  </h2>
+                  <p className="truncate text-[10.5px] font-semibold text-[#8C725D]">
+                    {totals.totalStages.toLocaleString("en-US")} لوحة · {activeLangInfo.native}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <div
+                  dir="ltr"
+                  className="flex items-center gap-1 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-2.5 py-1 text-[11.5px] font-extrabold text-[#3A2618] tabular-nums"
+                >
+                  <Star className="size-3.5 fill-[#D4A455] text-[#B88435]" />
+                  <span>{totals.totalStars.toLocaleString("en-US")}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(false)}
+                  aria-label="إغلاق"
+                  className="grid size-9 place-items-center rounded-full border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#3A2618] transition active:scale-95"
+                >
+                  <X className="size-4" strokeWidth={2.2} />
+                </button>
+              </div>
+            </div>
+
+            <div className="-mx-1 mb-2">
+              <PuzzleAudioBar />
+            </div>
+
+            <div className="relative mb-2.5">
+              <Search className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-[#8C725D]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="ابحث باسم اللوحة أو الفنان أو الرقم..."
+                className="h-10 w-full rounded-full border border-[#C8B79E]/80 bg-[#FFFDF8] pe-9 ps-9 text-[12.5px] font-semibold text-[#3A2618] placeholder:text-[#9A846F] focus:border-[#9B7A4A] focus:outline-none"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="مسح البحث"
+                  className="absolute left-2.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-[#8C725D] hover:bg-[#EFE5D5]"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter("all");
+                  setMenuOpen(false);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
+                  filter === "all"
+                    ? "bg-[#3A2618] text-[#FAF5EB]"
+                    : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+                }`}
+              >
+                الكل · {(isLoadingCatalog ? totals.totalStages : allStages.length).toLocaleString("en-US")}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  handleResumeLast();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#C58A2C]/85 bg-[#FBF0D9] px-3.5 py-1.5 text-[11.5px] font-extrabold text-[#6B440A] transition active:scale-95"
+              >
+                <Play className="size-3 fill-[#B87C22] text-[#B87C22]" />
+                <span>
+                  {lastInfo && lastInfo.pct > 0 && lastInfo.pct < 100
+                    ? `أكمل آخر لوحة · ${lastInfo.pct}%`
+                    : "أكمل آخر لوحة"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setFilter("completed");
+                  setMenuOpen(false);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-[11.5px] font-bold transition active:scale-95 ${
+                  filter === "completed"
+                    ? "bg-[#3A2618] text-[#FAF5EB]"
+                    : "border border-[#C8B79E]/75 bg-[#FFFDF8] text-[#6B523E]"
+                }`}
+              >
+                المكتملة · {totals.completedStages}
+              </button>
+            </div>
           </div>
-        )}
+        </>
+      )}
 
-        {/* Fast infinite-batched 500-painting museum gallery */}
+      <div className="mx-auto max-w-5xl px-4 pt-3.5">
+        {/* Minimal calm museum gallery grid */}
         {visibleStages.length === 0 ? (
           <div className="mt-10 rounded-[22px] border border-dashed border-[#C8B79E] bg-[#FFFDF8]/70 p-8 text-center text-[13px] font-semibold text-[#8C725D]">
-            لا توجد لوحات مطابقة لبحثك
+            {filter === "completed"
+              ? "أكمل أي لوحة بنسبة 100% لتظهر هنا"
+              : "لا توجد لوحات مطابقة لبحثك"}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {visibleStages.map((stage) => {
               const rec = progress.completed[stage.id];
+              const draft = progress.drafts?.[stage.id];
+              const isLast = lastInfo?.stageId === stage.id;
+              const draftPct = draft ? Math.min(99, Math.round(draft.placed.length)) : 0;
+
               return (
                 <button
                   key={stage.id}
                   type="button"
                   onClick={() => setActiveStageNumber(stage.stageNumber)}
-                  className="group flex flex-col overflow-hidden rounded-[18px] border border-[#D4C5AE] bg-[#FFFDF8] p-1.5 text-start transition-transform duration-150 active:scale-[0.98] [content-visibility:auto] [contain-intrinsic-size:190px]"
+                  className={`group flex flex-col overflow-hidden rounded-[18px] p-1.5 text-start transition-transform duration-150 active:scale-[0.98] [content-visibility:auto] [contain-intrinsic-size:190px] ${
+                    isLast
+                      ? "border-2 border-[#C58A2C] bg-[#FBF2E0] shadow-[0_12px_26px_-16px_rgba(197,138,44,0.52)]"
+                      : "border border-[#D4C5AE] bg-[#FFFDF8]"
+                  }`}
                 >
                   <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[13px] bg-[#E8DEC9]">
                     <img
@@ -1294,13 +1624,24 @@ export function RoomBuilderPage() {
                     />
                     <span
                       dir="ltr"
-                      className="absolute right-1.5 top-1.5 rounded-full bg-[#3A2618]/85 px-2 py-0.5 text-[9.5px] font-extrabold text-[#FAF5EB] tabular-nums"
+                      className={`absolute right-1.5 top-1.5 rounded-full px-2 py-0.5 text-[9.5px] font-extrabold tabular-nums ${
+                        isLast
+                          ? "bg-[#C58A2C] text-white"
+                          : "bg-[#3A2618]/80 text-[#FAF5EB]"
+                      }`}
                     >
                       {String(stage.stageNumber).padStart(3, "0")}
                     </span>
-                    <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#FFFDF8]/92 px-2 py-0.5 text-[9.5px] font-bold text-[#3A2618]">
-                      {stage.hasVerifiedObjects ? "100 · معالم موثّقة" : "100 قطعة"}
-                    </span>
+
+                    {isLast ? (
+                      <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#C58A2C] px-2 py-0.5 text-[9.5px] font-extrabold text-white shadow-sm">
+                        {draftPct > 0 ? `آخر لوحة · ${draftPct}%` : "آخر لوحة"}
+                      </span>
+                    ) : draftPct > 0 ? (
+                      <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#FFFDF8]/92 px-2 py-0.5 text-[9.5px] font-bold text-[#6B440A] tabular-nums">
+                        {draftPct}%
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className="px-1.5 pt-2 pb-1">
@@ -1308,7 +1649,7 @@ export function RoomBuilderPage() {
                       <h2 className="truncate text-[12px] font-extrabold text-[#3A2618]">
                         {stage.titleAr}
                       </h2>
-                      {rec && (
+                      {rec && rec.stars > 0 && (
                         <span className="flex shrink-0 items-center gap-0.5">
                           {[1, 2, 3].map((n) => (
                             <Star
@@ -1333,7 +1674,7 @@ export function RoomBuilderPage() {
           </div>
         )}
 
-        {/* Automatic infinite-scroll sentinel for smooth 500-painting browsing */}
+        {/* Automatic infinite-scroll sentinel for smooth 25,000-painting browsing */}
         {visibleCount < filteredStages.length && (
           <div ref={sentinelRef} className="mt-8 flex justify-center">
             <button

@@ -490,6 +490,7 @@ function enforceFirestoreCaps(snap: CloudProgressSnapshot): CloudProgressSnapsho
     "nearfa-user-tasks-v1",
     "nearfa-ni-state-v1",
     "nearfa-extra-prefs-v1",
+    "nearfa-art-puzzle-v2",
   ];
   const orderedEntries = [
     ...priorityKeys
@@ -888,6 +889,7 @@ export function clearUserLearningLocalState() {
         k === USER_TASKS_STORAGE_KEY ||
         k === "nearfa-stage-keys-v2" ||
         k === "nearfa-bonus-xp-v1" ||
+        k === "nearfa-art-puzzle-v2" ||
         k === NIR_PASS_STORAGE_KEY ||
         k === "nearfa-top300-privacy" ||
         k === "lugha-ai-coach-history-v1" ||
@@ -1286,6 +1288,7 @@ export function collectLocalProgressSnapshot(): CloudProgressSnapshot {
       "nearfa-level-audits-v1",
       "nearfa-survival-favs-v1",
       "nearfa-verbs-mastery-v1",
+      "nearfa-art-puzzle-v2",
     ];
     for (const key of persistentExtraKeys) {
       const rawVal = localStorage.getItem(key);
@@ -1317,6 +1320,24 @@ export function collectLocalProgressSnapshot(): CloudProgressSnapshot {
   const dailyRoutine = readAllDailyRoutines();
   const activeSummary = getLearningSummary(activeLang);
 
+  let puzzleTotalStars = 0;
+  try {
+    const rawPuzzle = localStorage.getItem("nearfa-art-puzzle-v2");
+    if (rawPuzzle) {
+      const parsedPuzzle = JSON.parse(rawPuzzle) as {
+        completed?: Record<string, { stars?: number }>;
+      };
+      const removed = new Set(["birth-of-venus", "the-swing", "liberty"]);
+      for (const [sid, rec] of Object.entries(parsedPuzzle?.completed ?? {})) {
+        if (removed.has(sid) || !rec) continue;
+        const s = Math.min(3, Math.max(0, Math.floor(Number(rec.stars) || 0)));
+        puzzleTotalStars += s;
+      }
+    }
+  } catch {
+    // ignore
+  }
+
   return enforceFirestoreCaps({
     version: SYNC_VERSION,
     activeLang,
@@ -1343,7 +1364,7 @@ export function collectLocalProgressSnapshot(): CloudProgressSnapshot {
     dailyRoutine,
     summary: {
       completedStages: activeSummary.completedStages,
-      totalStars: activeSummary.totalStars,
+      totalStars: activeSummary.totalStars + puzzleTotalStars,
       xp: activeSummary.xp,
       streakDays: activeSummary.streakDays,
       reviewCount: allReviews.length,
@@ -1791,6 +1812,74 @@ export function mergeSnapshots(
           ...((lVal.completedStories as Record<string, unknown>) ?? {}),
         },
         xp: Math.max(Number(rVal.xp) || 0, Number(lVal.xp) || 0),
+      };
+    } else if (k === "nearfa-art-puzzle-v2") {
+      type PRec = { stars?: number; bestPlaced?: number; bestMistakes?: number; doneAt?: number };
+      type PDraft = { stageNumber?: number; placed?: number[]; updatedAt?: number };
+      const rComp = (rVal.completed as Record<string, PRec>) ?? {};
+      const lComp = (lVal.completed as Record<string, PRec>) ?? {};
+      const mergedComp: Record<string, PRec> = { ...rComp };
+      for (const [sid, lRec] of Object.entries(lComp)) {
+        const rRec = rComp[sid];
+        if (!rRec) {
+          mergedComp[sid] = lRec;
+        } else {
+          const stars = Math.max(Number(rRec.stars) || 0, Number(lRec.stars) || 0);
+          const bestPlaced = Math.max(Number(rRec.bestPlaced) || 0, Number(lRec.bestPlaced) || 0);
+          const hasRMistakes = typeof rRec.bestMistakes === "number";
+          const hasLMistakes = typeof lRec.bestMistakes === "number";
+          const bestMistakes = hasRMistakes && hasLMistakes
+            ? Math.min(rRec.bestMistakes!, lRec.bestMistakes!)
+            : hasLMistakes
+            ? lRec.bestMistakes
+            : rRec.bestMistakes;
+          mergedComp[sid] = {
+            stars: Math.min(3, Math.max(1, Math.floor(stars))),
+            bestPlaced: Math.min(100, Math.max(0, Math.floor(bestPlaced))),
+            ...(typeof bestMistakes === "number" ? { bestMistakes } : {}),
+            doneAt: Math.max(Number(rRec.doneAt) || 0, Number(lRec.doneAt) || 0),
+          };
+        }
+      }
+
+      const rDrafts = (rVal.drafts as Record<string, PDraft>) ?? {};
+      const lDrafts = (lVal.drafts as Record<string, PDraft>) ?? {};
+      const mergedDraftMap: Record<string, PDraft> = {};
+      for (const [sid, d] of Object.entries({ ...rDrafts, ...lDrafts })) {
+        if ((mergedComp[sid]?.stars ?? 0) >= 3) continue;
+        const rD = rDrafts[sid];
+        const lD = lDrafts[sid];
+        const winner =
+          rD && lD
+            ? (Number(lD.updatedAt) || 0) >= (Number(rD.updatedAt) || 0)
+              ? lD
+              : rD
+            : d;
+        if (winner && Array.isArray(winner.placed) && winner.placed.length > 0) {
+          mergedDraftMap[sid] = winner;
+        }
+      }
+      const cappedDraftEntries = Object.entries(mergedDraftMap)
+        .sort((a, b) => (Number(b[1].updatedAt) || 0) - (Number(a[1].updatedAt) || 0))
+        .slice(0, 20);
+      const rLastAt = Number(rVal.lastUpdatedAt) || 0;
+      const lLastAt = Number(lVal.lastUpdatedAt) || 0;
+      const useLocalLast = lLastAt >= rLastAt;
+
+      cartoonProgressRaw[k] = {
+        completed: mergedComp,
+        drafts: Object.fromEntries(cappedDraftEntries),
+        ...(useLocalLast
+          ? {
+              lastStageId: lVal.lastStageId ?? rVal.lastStageId,
+              lastStageNumber: lVal.lastStageNumber ?? rVal.lastStageNumber,
+              lastUpdatedAt: lLastAt || rLastAt,
+            }
+          : {
+              lastStageId: rVal.lastStageId ?? lVal.lastStageId,
+              lastStageNumber: rVal.lastStageNumber ?? lVal.lastStageNumber,
+              lastUpdatedAt: rLastAt || lLastAt,
+            }),
       };
     } else if (k.startsWith("lugha-speaking-videos-v1")) {
       cartoonProgressRaw[k] = {
@@ -2951,7 +3040,7 @@ function buildUnifiedUserDocPayload(
     streakDays: Math.max(0, Math.min(36_500, Math.floor(cleanSnap.summary.streakDays))),
     completedLessons,
     completedStages: Math.max(0, Math.min(5000, Math.floor(cleanSnap.summary.completedStages))),
-    totalStars: Math.max(0, Math.min(15_000, Math.floor(cleanSnap.summary.totalStars))),
+    totalStars: Math.max(0, Math.min(100_000, Math.floor(cleanSnap.summary.totalStars))),
     dailyCheckIn,
     settings,
     studyDailyByDate,
