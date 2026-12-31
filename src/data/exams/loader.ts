@@ -13,6 +13,7 @@ import {
   TOPIK_SENTENCE_BUILDS,
 } from "./banks/eastAsiaBank";
 import { buildUniversalFallbackVocab, getFamilyBankForCert } from "./banks/globalCertsBank";
+import { getWorldLangBank } from "./banks/worldLangsBank";
 import {
   buildHskListeningBlocks,
   buildHskReadingPassage,
@@ -41,6 +42,7 @@ interface ApiStageWord {
   target: string;
   pron?: string;
   gloss: string;
+  examples?: Array<{ target: string; gloss: string }>;
 }
 
 interface ApiStageSentence {
@@ -358,6 +360,8 @@ function mergeStageVocab(
   // 1. Add stage-unique native words from `/api/path-stage`
   if (apiStage?.words?.length) {
     apiStage.words.forEach((w, idx) => {
+      const ex = w.examples?.[0];
+      const fallbackSent = apiStage.sentences?.[idx % Math.max(1, apiStage.sentences?.length ?? 0)];
       pushUnique({
         id: `${cert.id}-s${stageNumber}-aw-${idx}`,
         term: w.target,
@@ -365,8 +369,8 @@ function mergeStageVocab(
         toneOrTag: `${tierCode} · Stage ${stageNumber}`,
         arabic: w.gloss,
         collocation: w.target,
-        contextSentence: apiStage.sentences?.[idx % Math.max(1, apiStage.sentences?.length ?? 0)]?.target ?? w.target,
-        contextArabic: apiStage.sentences?.[idx % Math.max(1, apiStage.sentences?.length ?? 0)]?.gloss ?? w.gloss,
+        contextSentence: ex?.target ?? fallbackSent?.target ?? w.target,
+        contextArabic: ex?.gloss ?? fallbackSent?.gloss ?? w.gloss,
         examTip: `مفردة أساسية للمرحلة ${stageNumber} في ${cert.shortName}.`,
       });
     });
@@ -438,9 +442,9 @@ export interface ExamStageSummary {
 }
 
 export function getAllExamStageSummaries(cert: ExamCertSpec): ExamStageSummary[] {
-  const bank = getFamilyBankForCert(cert);
+  const bank = getFamilyBankForCert(cert) ?? getWorldLangBank(cert.lang);
   const domains =
-    cert.lang === "zh" || cert.lang === "yue"
+    cert.lang === "zh"
       ? HSK_DOMAINS
       : cert.lang === "ja"
         ? JLPT_DOMAINS
@@ -484,8 +488,8 @@ export async function loadExamStage(examId: string, stageNumber: number): Promis
   const summaries = getAllExamStageSummaries(cert);
   const summary = summaries[safeStage - 1];
 
-  // Chinese (HSK 1-9, HSKK, BCT, TOCFL, YCT, Cantonese)
-  if (cert.lang === "zh" || cert.lang === "yue") {
+  // Mandarin Chinese (HSK 1-9, HSKK, BCT, TOCFL, YCT)
+  if (cert.lang === "zh") {
     const vocab = mergeStageVocab(cert, safeStage, tier.code, getHskVocabForStage(safeStage), apiStage, langWords);
     const listeningBlocks = buildHskListeningBlocks(summary.domainArabic, safeStage);
     const reading = buildHskReadingPassage(summary.domainArabic, safeStage);
@@ -548,8 +552,8 @@ export async function loadExamStage(examId: string, stageNumber: number): Promis
     };
   }
 
-  // Curated Global Family Banks (English TOEFL/CPE/OET/PTE/DET/TOEIC, French, German, Spanish, Russian, Italian, Portuguese, Turkish, Arabic, Persian)
-  const familyBank = getFamilyBankForCert(cert);
+  // Curated Global Family Banks & All Remaining 44+ World Languages (100% coverage)
+  const familyBank = getFamilyBankForCert(cert) ?? getWorldLangBank(cert.lang);
   if (familyBank) {
     const vocab = mergeStageVocab(cert, safeStage, tier.code, familyBank.vocab, apiStage, langWords);
     return {
@@ -569,7 +573,7 @@ export async function loadExamStage(examId: string, stageNumber: number): Promis
     };
   }
 
-  // Remaining ~45 World Languages (Dutch, Swedish, Polish, Greek, Hindi, Thai, Vietnamese, Swahili, etc.)
+  // Ultimate resilience safety net
   const vocab = mergeStageVocab(cert, safeStage, tier.code, [], apiStage, langWords);
   const dynamic = buildDynamicExamArtifacts(cert, safeStage, tier.code, vocab, apiStage?.sentences ?? []);
 

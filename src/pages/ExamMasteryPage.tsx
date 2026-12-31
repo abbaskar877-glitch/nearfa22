@@ -3,15 +3,18 @@ import { createPortal } from "react-dom";
 import {
   AlertTriangle,
   Award,
+  BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
   GitBranch,
   Headphones,
+  HelpCircle,
   LayoutList,
   Play,
   RotateCcw,
   Search,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -19,14 +22,16 @@ import {
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ExamMockModal } from "../components/exams/ExamMockModal";
-import { HskOfficialPapersModal } from "../components/exams/HskOfficialPapersModal";
+import { HskOfficialPapersModal, type HskModalTab } from "../components/exams/HskOfficialPapersModal";
 import { getExamTargetDir } from "../components/exams/ExamQuestionView";
 import { Button } from "../components/ui/button";
 import {
   ALL_HSK_OFFICIAL_PAPERS,
   HSK_LEVEL_KEYS,
   HSK_PAPERS_CHANGE_EVENT,
+  readHskAnalytics,
   readHskPaperAttempts,
+  type HskAnalyticsState,
   type HskLevelKey,
   type HskPaperAttempt,
 } from "../data/exams/banks/hskOfficialPapers";
@@ -104,15 +109,22 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
   const [mockOpen, setMockOpen] = useState(false);
   const [hskPapersOpen, setHskPapersOpen] = useState(false);
   const [hskPapersLevel, setHskPapersLevel] = useState<HskLevelKey | "ALL">("ALL");
+  const [hskPapersTab, setHskPapersTab] = useState<HskModalTab>("papers");
   const [hskAttempts, setHskAttempts] = useState<HskPaperAttempt[]>(() =>
     readHskPaperAttempts(user?.id),
+  );
+  const [hskAnalytics, setHskAnalytics] = useState<HskAnalyticsState>(() =>
+    readHskAnalytics(user?.id),
   );
   const [query, setQuery] = useState("");
   const [jumpCount, setJumpCount] = useState(0);
   const currentRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    const sync = () => setHskAttempts(readHskPaperAttempts(user?.id));
+    const sync = () => {
+      setHskAttempts(readHskPaperAttempts(user?.id));
+      setHskAnalytics(readHskAnalytics(user?.id));
+    };
     sync();
     window.addEventListener(HSK_PAPERS_CHANGE_EVENT, sync);
     window.addEventListener("storage", sync);
@@ -139,6 +151,7 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
 
     if (openPapers === "1" && cert.lang === "zh") {
       setHskPapersLevel("ALL");
+      setHskPapersTab("papers");
       setHskPapersOpen(true);
       next.delete("openPapers");
       changed = true;
@@ -459,13 +472,23 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
                     قسم الاختبارات الحقيقية والنماذج التدريبية الرسمية (HSK 1–9)
                   </h2>
                   <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                    {ALL_HSK_OFFICIAL_PAPERS.length} نماذج رسمية وتدريبية · استماع ناطق بالصينية · قراءة · كتابة ومركّبات (H1–H9)
+                    {ALL_HSK_OFFICIAL_PAPERS.length} نماذج رسمية · اختبارات تجريبية HSK 1 & 2 بتصحيح فوري · الأسئلة الشائعة · تحليل الأخطاء
                   </p>
                 </div>
-                {hskAttempts.length > 0 && (
-                  <span className="text-[11px] font-extrabold text-success tabular-nums">
-                    أُنجز {hskAttempts.filter((a) => a.passed).length} باجتياز رسمي
-                  </span>
+                {(hskAttempts.length > 0 || hskAnalytics.totalCorrect + hskAnalytics.totalWrong > 0) && (
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold tabular-nums">
+                    {hskAttempts.length > 0 && (
+                      <span className="text-success">
+                        مجتاز: {hskAttempts.filter((a) => a.passed).length}
+                      </span>
+                    )}
+                    {hskAnalytics.totalCorrect + hskAnalytics.totalWrong > 0 && (
+                      <span className="text-muted-foreground">
+                        · <span className="text-success">{hskAnalytics.totalCorrect}✓</span>{" "}
+                        <span className="text-destructive">{hskAnalytics.totalWrong}✗</span>
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -481,6 +504,7 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
                       type="button"
                       onClick={() => {
                         setHskPapersLevel(lvl);
+                        setHskPapersTab("papers");
                         setHskPapersOpen(true);
                       }}
                       className="flex flex-col items-start rounded-xl border border-border bg-card px-2.5 py-1.5 text-start transition hover:border-primary active:scale-95"
@@ -502,6 +526,7 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
                 type="button"
                 onClick={() => {
                   setHskPapersLevel("ALL");
+                  setHskPapersTab("papers");
                   setHskPapersOpen(true);
                 }}
                 className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-extrabold text-primary-foreground transition active:scale-[0.99]"
@@ -509,6 +534,47 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
                 <Play className="size-3.5 fill-current" />
                 <span>افتح مركز اختبارات HSK الحقيقية والنماذج الرسمية</span>
               </button>
+
+              <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHskPapersLevel("ALL");
+                    setHskPapersTab("trials12");
+                    setHskPapersOpen(true);
+                  }}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-[11.5px] font-extrabold text-foreground transition hover:border-primary"
+                >
+                  <Sparkles className="size-3.5 text-primary" />
+                  <span className="truncate">تجريبي HSK 1 & 2 (تصحيح فوري)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHskPapersLevel("ALL");
+                    setHskPapersTab("faq12");
+                    setHskPapersOpen(true);
+                  }}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-[11.5px] font-extrabold text-foreground transition hover:border-primary"
+                >
+                  <HelpCircle className="size-3.5 text-primary" />
+                  <span className="truncate">الأسئلة الشائعة HSK 1–2</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHskPapersLevel("ALL");
+                    setHskPapersTab("analytics");
+                    setHskPapersOpen(true);
+                  }}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 text-[11.5px] font-extrabold text-foreground transition hover:border-primary"
+                >
+                  <BarChart3 className="size-3.5 text-primary" />
+                  <span className="truncate">
+                    تحليل الأخطاء ({hskAnalytics.errorLog.length})
+                  </span>
+                </button>
+              </div>
             </section>
           )}
 
@@ -695,6 +761,7 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
           open={hskPapersOpen}
           uid={user?.id}
           initialLevel={hskPapersLevel}
+          initialTab={hskPapersTab}
           onClose={() => setHskPapersOpen(false)}
         />
       )}

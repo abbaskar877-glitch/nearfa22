@@ -2278,6 +2278,7 @@ export function readHskPaperAttempts(uid?: string | null): HskPaperAttempt[] {
 export function saveHskPaperAttempt(
   evalRes: HskPaperEvaluationResult,
   uid?: string | null,
+  paperQuestions?: HskOfficialQuestion[],
 ): HskPaperAttempt {
   const prev = readHskPaperAttempts(uid);
   const record: HskPaperAttempt = {
@@ -2300,6 +2301,7 @@ export function saveHskPaperAttempt(
     try {
       const next = [record, ...prev].slice(0, 60);
       window.localStorage.setItem(getAttemptsStorageKey(uid), JSON.stringify(next));
+      recordEvaluationToHskAnalytics(evalRes, paperQuestions, uid);
       window.dispatchEvent(new CustomEvent(HSK_PAPERS_CHANGE_EVENT));
     } catch {
       // ignore storage quota
@@ -2307,3 +2309,697 @@ export function saveHskPaperAttempt(
   }
   return record;
 }
+
+/* ===========================================================================
+   HSK 1 & HSK 2 INSTANT-CORRECTION TRIAL QUIZZES
+   =========================================================================== */
+
+export interface HskInstantTrialSet {
+  id: string;
+  level: "HSK 1" | "HSK 2";
+  title: string;
+  subtitle: string;
+  focusTags: string[];
+  questions: HskOfficialQuestion[];
+}
+
+export const HSK12_QUICK_TRIALS: HskInstantTrialSet[] = [
+  {
+    id: "trial-hsk1-tones-time",
+    level: "HSK 1",
+    title: "اختبار تجريبي HSK 1 (النموذج 1): النغمات والوقت والاستماع السريع",
+    subtitle: "تصحيح فوري لكل سؤال مع نطق الصينية، البينيين، وتوضيح فخاخ الأعداد والساعات في المستوى الأول.",
+    focusTags: ["النغمات الأربع", "الساعات والأيام", "الاستماع التمهيدي"],
+    questions: [
+      {
+        id: "tr-h1-1-q1",
+        number: 1,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · استماع الحوار القصير",
+        kind: "listening_mcq",
+        audioScript: "今天是星期三，明天是星期四，我们明天上午十点在学校见面。",
+        audioPinyin: "Jīntiān shì xīngqīsān, míngtiān shì xīngqīsì, wǒmen míngtiān shàngwǔ shídiǎn zài xuéxiào jiànmiàn.",
+        prompt: "他们什么时候在学校见面？",
+        promptPinyin: "Tāmen shénme shíhou zài xuéxiào jiànmiàn?",
+        options: ["A. 星期三上午十点", "B. 星期四上午十点", "C. 星期四下午十点", "D. 星期五上午"],
+        answer: "B. 星期四上午十点",
+        explanation: "النص يحدد أن غداً هو الخميس (明天是星期四) واللقاء في العاشرة صباحاً (上午十点).",
+      },
+      {
+        id: "tr-h1-1-q2",
+        number: 2,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · نفي الفعل بالزمن الماضي 没",
+        kind: "listening_tf",
+        audioScript: "昨天下雨了，所以我没去商店买东西。",
+        audioPinyin: "Zuótiān xiàyǔ le, suǒyǐ wǒ méi qù shāngdiàn mǎi dōngxi.",
+        prompt: "العبارة: 他昨天去商店买东西了。",
+        promptPinyin: "Tā zuótiān qù shāngdiàn mǎi dōngxi le.",
+        options: ["对 (صحيح)", "错 (خطأ)"],
+        answer: "错 (خطأ)",
+        explanation: "أداة النفي في الماضي بالصينية هي 没 (لم أذهب: 没去)، بينما الورقة تثبت الذهاب.",
+      },
+      {
+        id: "tr-h1-1-q3",
+        number: 3,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · فخاخ النغمات الأربع",
+        kind: "reading_mcq",
+        prompt: "أي كلمة تعني «يشتري» (mǎi بالنغمة الثالثة) وليس «يبيع» (mài بالنغمة الرابعة)؟",
+        promptPinyin: "mǎi vs mài",
+        options: ["A. 买 (mǎi)", "B. 卖 (mài)", "C. 读 (dú)", "D. 听 (tīng)"],
+        answer: "A. 买 (mǎi)",
+        explanation: "النغمة الثالثة 买 (mǎi) = يشتري، أما الرابعة 卖 (mài) = يبيع — فخ كلاسيكي في HSK 1!",
+      },
+      {
+        id: "tr-h1-1-q4",
+        number: 4,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · أدوات الاستفهام 几 و 多少",
+        kind: "reading_cloze",
+        prompt: "你今年（　　）岁了？ — «كم عمرك هذه السنة؟»",
+        promptPinyin: "Nǐ jīnnián ( ) suì le?",
+        options: ["A. 几", "B. 谁", "C. 哪儿", "D. 怎么"],
+        answer: "A. 几",
+        explanation: "السؤال عن العمر للأطفال أو صغار السن في HSK 1 يكون بصيغة 几岁 (كم عمرك).",
+      },
+      {
+        id: "tr-h1-1-q5",
+        number: 5,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · التوقيت بالصينية",
+        kind: "reading_mcq",
+        prompt: "现在是 9:30 (تسع ونصف). كيف تُكتب بالصينية؟",
+        options: ["A. 九点半", "B. 半九点", "C. 九分钟", "D. 九点三"],
+        answer: "A. 九点半",
+        explanation: "الساعة تسبق دائماً كلمة 点، والنصف هو 半 بعدها: 九点半.",
+      },
+      {
+        id: "tr-h1-1-q6",
+        number: 6,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · السعر والأعداد",
+        kind: "listening_mcq",
+        audioScript: "这个西瓜二十三块钱，那个苹果八块钱。",
+        audioPinyin: "Zhège xīguā èrshísān kuài qián, nàge píngguǒ bā kuài qián.",
+        prompt: "西瓜多少钱？",
+        promptPinyin: "Xīguā duōshao qián?",
+        options: ["A. 8块", "B. 13块", "C. 23块", "D. 32块"],
+        answer: "C. 23块",
+        explanation: "البطيخة (西瓜) سعرها 23 يواناً (二十三块)، انتبه لعدم الخلط بين 23 و 32.",
+      },
+    ],
+  },
+  {
+    id: "trial-hsk1-daily-quantifiers",
+    level: "HSK 1",
+    title: "اختبار تجريبي HSK 1 (النموذج 2): المعدودات والأماكن وردود المحادثة",
+    subtitle: "تدريب فوري على أدوات الكمية (个 / 本 / 杯 / 只)، حروف المكان (在 / 里 / 上)، والردود الرسمية.",
+    focusTags: ["المعدودات 量词", "الأماكن", "الردود الاجتماعية"],
+    questions: [
+      {
+        id: "tr-h1-2-q1",
+        number: 1,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · المعدود الصحيح للكتب",
+        kind: "reading_cloze",
+        prompt: "桌子上有一（　　）汉语书。",
+        promptPinyin: "Zhuōzi shàng yǒu yì ( ) Hànyǔ shū.",
+        options: ["A. 本", "B. 杯", "C. 岁", "D. 块"],
+        answer: "A. 本",
+        explanation: "أداة الكمية المخصصة للكتب والمجلات هي 本 (běn).",
+      },
+      {
+        id: "tr-h1-2-q2",
+        number: 2,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · المعدود الصحيح للمشروبات",
+        kind: "reading_cloze",
+        prompt: "请给我一（　　）热茶，谢谢！",
+        promptPinyin: "Qǐng gěi wǒ yì ( ) rè chá, xièxie!",
+        options: ["A. 杯", "B. 本", "C. 只", "D. 家"],
+        answer: "A. 杯",
+        explanation: "الشاي والماء والحليب توضع في كوب فالمعدود الصحيح هو 杯 (bēi).",
+      },
+      {
+        id: "tr-h1-2-q3",
+        number: 3,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · تحديد الموقع",
+        kind: "listening_mcq",
+        audioScript: "男：请问，小猫在哪儿？女：它不在桌子下面，在椅子上面睡觉呢。",
+        audioPinyin: "Nán: Qǐngwèn, xiǎo māo zài nǎr? Nǚ: Tā bú zài zhuōzi xiàmiàn, zài yǐzi shàngmiàn shuìjiào ne.",
+        prompt: "小猫现在在哪儿？",
+        promptPinyin: "Xiǎo māo xiànzài zài nǎr?",
+        options: ["A. 桌子上面", "B. 桌子下面", "C. 椅子上面", "D. 门后面"],
+        answer: "C. 椅子上面",
+        explanation: "نفت المرأة وجودها تحت الطاولة وأكدت أنها نائمة فوق الكرسي (在椅子上面).",
+      },
+      {
+        id: "tr-h1-2-q4",
+        number: 4,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · مطابقة الرد المناسب",
+        kind: "reading_mcq",
+        prompt: "问：谢谢你的帮助！ — اختر الرد الصيني القياسي:",
+        promptPinyin: "Xièxie nǐ de bāngzhù!",
+        options: ["A. 不客气！", "B. 对不起！", "C. 没看见。", "D. 欢迎再来买。"],
+        answer: "A. 不客气！",
+        explanation: "الرد المباشر على الشكر 谢谢 هو 不客气 (عفواً / لا داعي للشكر).",
+      },
+      {
+        id: "tr-h1-2-q5",
+        number: 5,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · حالة الطقس والملابس",
+        kind: "listening_tf",
+        audioScript: "今天很冷，快多穿一件衣服吧。",
+        audioPinyin: "Jīntiān hěn lěng, kuài duō chuān yí jiàn yīfu ba.",
+        prompt: "العبارة: 今天天气很热。",
+        promptPinyin: "Jīntiān tiānqì hěn rè.",
+        options: ["对 (صحيح)", "错 (خطأ)"],
+        answer: "错 (خطأ)",
+        explanation: "الجو بارد (很冷) لذلك ينصح بارتداء ثوب إضافي، وليس حاراً.",
+      },
+      {
+        id: "tr-h1-2-q6",
+        number: 6,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · جمل الملكية 的",
+        kind: "reading_mcq",
+        prompt: "这是我爸爸的手机。★ 这句话的意思是：",
+        promptPinyin: "Zhè shì wǒ bàba de shǒujī.",
+        options: [
+          "A. هذا هاتف أبي",
+          "B. هذا هاتف أخي",
+          "C. هذا حاسوب أبي",
+          "D. هذا كتاب أمي",
+        ],
+        answer: "A. هذا هاتف أبي",
+        explanation: "شجرة الإضافة بـ 的: 我爸爸的手机 = هاتف والدي.",
+      },
+    ],
+  },
+  {
+    id: "trial-hsk2-grammar-connectors",
+    level: "HSK 2",
+    title: "اختبار تجريبي HSK 2 (النموذج 1): الروابط (因为/虽然) والمقارنة 比",
+    subtitle: "تصحيح فوري لأهم قواعد المستوى الثاني: المقارنة بـ 比، استمرار الحدث 正在، والربط المنطقي.",
+    focusTags: ["虽然…但是", "المقارنة 比", "حالات الزمن"],
+    questions: [
+      {
+        id: "tr-h2-1-q1",
+        number: 1,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · مقارنة الصفات 比",
+        kind: "reading_cloze",
+        prompt: "今天的西瓜（　　）昨天的甜多了。",
+        promptPinyin: "Jīntiān de xīguā ( ) zuótiān de tián duō le.",
+        options: ["A. 比", "B. 离", "C. 往", "D. 给"],
+        answer: "A. 比",
+        explanation: "المقارنة بين شيئين متبوعة بصفة + 多了 تستدعي الأداة 比، وتُمنع 很 مع 比.",
+      },
+      {
+        id: "tr-h2-1-q2",
+        number: 2,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · فخ التنازل 虽然…但是",
+        kind: "listening_mcq",
+        audioScript: "虽然工作很累，但是我觉得非常快乐，因为学到了很多新东西。",
+        audioPinyin: "Suīrán gōngzuò hěn lèi, dànshì wǒ juéde fēicháng kuàilè, yīnwèi xuédào le hěnduō xīn dōngxi.",
+        prompt: "说话人对工作感觉怎么样？",
+        promptPinyin: "Shuōhuàrén duì gōngzuò gǎnjué zěnmeyàng?",
+        options: ["A. 累但不开心", "B. 虽然累但很快乐", "C. 一点儿也不累", "D. 想立刻辞职"],
+        answer: "B. 虽然累但很快乐",
+        explanation: "الخلاصة تأتي دائماً بعد 但是، وهي الشعور بالسعادة لتعلّم أشياء جديدة.",
+      },
+      {
+        id: "tr-h2-1-q3",
+        number: 3,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · التمييز بين 正在 و 已经",
+        kind: "reading_cloze",
+        prompt: "别大声说话，弟弟（　　）睡觉呢。",
+        promptPinyin: "Bié dàshēng shuōhuà, dìdi ( ) shuìjiào ne.",
+        options: ["A. 正在", "B. 已经", "C. 最", "D. 每"],
+        answer: "A. 正在",
+        explanation: "وجود 呢 في النهاية والنهي عن رفع الصوت يدل على استمرار النوم الآن: 正在…呢.",
+      },
+      {
+        id: "tr-h2-1-q4",
+        number: 4,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · فخ الأوقات الزمنية",
+        kind: "listening_mcq",
+        audioScript: "男：电影几点开始？女：七点半开始，现在才七点十分，我们还有二十分钟。",
+        audioPinyin: "Nán: Diànyǐng jǐdiǎn kāishǐ? Nǚ: Qīdiǎn bàn kāishǐ, xiànzài cái qīdiǎn shí fēn...",
+        prompt: "现在几点了？",
+        promptPinyin: "Xiànzài jǐdiǎn le?",
+        options: ["A. 7:00", "B. 7:10", "C. 7:20", "D. 7:30"],
+        answer: "B. 7:10",
+        explanation: "موعد الفيلم 7:30، لكن الوقت الحالي في الحوار هو 七点十分 (7:10).",
+      },
+      {
+        id: "tr-h2-1-q5",
+        number: 5,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · حروف المسافة 离",
+        kind: "reading_cloze",
+        prompt: "我家（　　）公司很近，走路只要十分钟。",
+        promptPinyin: "Wǒ jiā ( ) gōngsī hěn jìn, zǒulù zhǐ yào shí fēnzhōng.",
+        options: ["A. 离", "B. 比", "C. 从", "D. 向"],
+        answer: "A. 离",
+        explanation: "قياس المسافة بين مكانين في HSK 2 يستخدم التركيب: A 离 B 很近/很远.",
+      },
+      {
+        id: "tr-h2-1-q6",
+        number: 6,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · صيغة الأمر المهذب",
+        kind: "listening_tf",
+        audioScript: "快要考试了，大家一定要多听录音、多做练习题。",
+        audioPinyin: "Kuàiyào kǎoshì le, dàjiā yídìng yào duō tīng lùyīn, duō zuò liànxítí.",
+        prompt: "العبارة: 考试前应该少做练习。",
+        promptPinyin: "Kǎoshì qián yīnggāi shǎo zuò liànxí.",
+        options: ["对 (صحيح)", "错 (خطأ)"],
+        answer: "错 (خطأ)",
+        explanation: "المقطع يوصي بالإكثار من الاستماع والتمارين (多听…多做) وليس الإقلال منها (少做).",
+      },
+    ],
+  },
+  {
+    id: "trial-hsk2-travel-scenes",
+    level: "HSK 2",
+    title: "اختبار تجريبي HSK 2 (النموذج 2): السفر والمطار وحوارات المواقف",
+    subtitle: "تدريب تفاعلي فوري على مفردات المطار والفندق والعمل مع تصحيح لحظي وتفسير كل قاعدة.",
+    focusTags: ["حوارات السفر", "فخاخ النفي", "القراءة السياقية"],
+    questions: [
+      {
+        id: "tr-h2-2-q1",
+        number: 1,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · حجز التذاكر والفنادق",
+        kind: "listening_mcq",
+        audioScript: "女：您好，请问这趟飞机几点起飞？男：原定九点二十，因为天气原因，现在推迟到十点十五。",
+        audioPinyin: "Nǚ: Nínhǎo, qǐngwèn zhè tàng fēijī jǐdiǎn qǐfēi? Nán: Yuándìng jiǔdiǎn èrshí, yīnwèi tiānqì yuányīn, xiànzài tuīchí dào shídiǎn shíwǔ.",
+        prompt: "飞机现在几点起飞？",
+        promptPinyin: "Fēijī xiànzài jǐdiǎn qǐfēi?",
+        options: ["A. 9:20", "B. 9:50", "C. 10:15", "D. 10:45"],
+        answer: "C. 10:15",
+        explanation: "كان الموعد الأصلي 9:20 وتأخرت بسبب الطقس إلى 10:15 (推迟到十点十五).",
+      },
+      {
+        id: "tr-h2-2-q2",
+        number: 2,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · استكمال الحوار",
+        kind: "reading_mcq",
+        prompt: "问：这件红衬衫有点儿小，可以换一件大一点儿的吗？ — الرد الأنسب:",
+        promptPinyin: "Zhè jiàn hóng chènshān yǒudiǎnr xiǎo, kěyǐ huàn yí jiàn dà yìdiǎnr de ma?",
+        options: [
+          "A. 当然可以，请您稍等一下。",
+          "B. 我昨天坐地铁来的。",
+          "C. 今天星期五，不下雨。",
+          "D. 那本书在桌子上。",
+        ],
+        answer: "A. 当然可以，请您稍等一下。",
+        explanation: "طلب استبدال مقاس أكبر في المتجر يُقابل بالترحيب المهذب: بالتأكيد، انتظر قليلاً.",
+      },
+      {
+        id: "tr-h2-2-q3",
+        number: 3,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · فخاخ 快要…了",
+        kind: "reading_cloze",
+        prompt: "已经十一点了，商店（　　）关门了，我们快走吧。",
+        promptPinyin: "Yǐjīng shíyī diǎn le, shāngdiàn ( ) guānmén le, wǒmen kuài zǒu ba.",
+        options: ["A. 快要", "B. 正在", "C. 以前", "D. 刚才"],
+        answer: "A. 快要",
+        explanation: "التعبير عن قرب وقوع الحدث قريباً في HSK 2 هو 快要……了 (على وشك أن).",
+      },
+      {
+        id: "tr-h2-2-q4",
+        number: 4,
+        section: "listening",
+        subPartLabel: "اختبار تجريبي · حوار العيادة والصحة",
+        kind: "listening_mcq",
+        audioScript: "医生：你今天觉得好点儿了吗？病人：好多了，不发烧了，就是还有点儿咳嗽。",
+        audioPinyin: "Yīshēng: Nǐ jīntiān juéde hǎo diǎnr le ma? Bìngrén: Hǎo duō le, bù fāshāo le, jiùshì hái yǒudiǎnr késou.",
+        prompt: "病人现在怎么样？",
+        promptPinyin: "Bìngrén xiànzài zěnmeyàng?",
+        options: ["A. 还在发高烧", "B. 好多了，不发烧了", "C. 刚刚生病", "D. 准备去旅游"],
+        answer: "B. 好多了，不发烧了",
+        explanation: "المريض تحسن كثيراً وزالت الحمى (不发烧了) وبقي سعال خفيف.",
+      },
+      {
+        id: "tr-h2-2-q5",
+        number: 5,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · جمل السبب والنتيجة",
+        kind: "reading_mcq",
+        prompt: "因为路上汽车太多，他上午九点半才到公司。★ 他为什么来晚了？",
+        promptPinyin: "Yīnwèi lùshang qìchē tài duō, tā shàngwǔ jiǔdiǎn bàn cái dào gōngsī.",
+        options: ["A. 路上堵车", "B. 忘了定闹钟", "C. 身体不舒服", "D. 下大雪了"],
+        answer: "A. 路上堵车",
+        explanation: "كثرة السيارات في الطريق (汽车太多) تعادل 堵车 (ازدحام المرور).",
+      },
+      {
+        id: "tr-h2-2-q6",
+        number: 6,
+        section: "reading",
+        subPartLabel: "اختبار تجريبي · التمييز بين 都 و 也",
+        kind: "reading_cloze",
+        prompt: "哥哥喜欢打篮球，我（　　）喜欢打篮球。",
+        promptPinyin: "Gēge xǐhuan dǎ lánqiú, wǒ ( ) xǐhuan dǎ lánqiú.",
+        options: ["A. 也", "B. 最", "C. 真", "D. 别"],
+        answer: "A. 也",
+        explanation: "لإضافة مشاركة شخص ثانٍ في نفس الفعل نستخدم 也 قبل الفعل مباشرة.",
+      },
+    ],
+  },
+];
+
+/* ===========================================================================
+   HSK 1 & HSK 2 FREQUENTLY ASKED QUESTIONS (الأسئلة الشائعة)
+   =========================================================================== */
+
+export interface HskFaqItem {
+  id: string;
+  levelTag: "HSK 1" | "HSK 2" | "HSK 1 & 2";
+  question: string;
+  answer: string;
+  proTip: string;
+}
+
+export const HSK12_FAQ_ITEMS: HskFaqItem[] = [
+  {
+    id: "faq-1",
+    levelTag: "HSK 1 & 2",
+    question: "ما هي أقسام اختبار HSK 1 و HSK 2 الرسمية؟ وهل يوجد قسم للكتابة؟",
+    answer:
+      "لا يوجد قسم للكتابة (书写) في المستويين الأول والثاني على الإطلاق. يتكون كل من HSK 1 و HSK 2 من قسمين فقط: الاستماع (听力 — من 100 درجة) والقراءة (阅读 — من 100 درجة)، ليصبح المجموع الكلي 200 درجة. يضم HSK 1 عدد 40 سؤالاً (20 استماع + 20 قراءة) خلال نحو 40 دقيقة، بينما يضم HSK 2 عدد 60 سؤالاً (35 استماع + 25 قراءة) خلال نحو 55 دقيقة.",
+    proTip: "تستطيع الحصول على 200/200 بمجرد إتقان التمييز السمعي للنغمات وقراءة الرموز الأساسية دون أي عبء كتابي.",
+  },
+  {
+    id: "faq-2",
+    levelTag: "HSK 1 & 2",
+    question: "كم درجة النجاح الرسمية المطلوبة لاجتياز HSK 1 أو HSK 2؟",
+    answer:
+      "الدرجة القصوى في كلا الاختبارين هي 200 درجة، والحد الأدنى لاجتياز الاختبار والحصول على الشهادة المعتمدة (合格) هو 120 درجة إجمالية، دون اشتراط حد أدنى منفرد لكل قسم على حدة.",
+    proTip: "في مسارنا ندرّبك لتتجاوز 185–200 درجة وليس 120 فقط، لأن ذلك يؤسسك بقوة للانتقال السلس نحو HSK 3 و HSK 4.",
+  },
+  {
+    id: "faq-3",
+    levelTag: "HSK 1 & 2",
+    question: "هل يظهر التشكيل الصوتي البينيين (Pinyin) مع الرموز الصينية في الامتحان الحقيقي؟",
+    answer:
+      "نعم! في اختبارات HSK 1 و HSK 2 الرسمية يُكتب البينيين فوق جميع الرموز الصينية (汉字) لمساعدة المتقدمين المبتدئين. ومع ذلك، يختفي البينيين نهائياً بدءاً من HSK 3 فأعلى.",
+    proTip: "استخدم «الوضع الحقيقي الموقّت» هنا لإخفاء البينيين وتحدّي نفسك في قراءة الرموز مباشرة — فمن يعتاد قراءة الرموز مبكراً يحصد العلامة الكاملة بسهولة.",
+  },
+  {
+    id: "faq-4",
+    levelTag: "HSK 1",
+    question: "كم عدد المفردات التي يتطلبها اختبار HSK 1 وفق المعيار الرسمي؟",
+    answer:
+      "يعتمد اختبار HSK 1 الكلاسيكي على 150 كلمة أساسية (بينما يصل في المعيار المحدّث HSK 3.0 للمستوى الأول إلى نحو 300–500 كلمة متدرجة). تشمل الضمائر، الأعداد من 1 إلى 100، الأيام والأشهر، العائلة، الأكل والشرب، والأفعال اليومية الأساسية.",
+    proTip: "ركّز على الفروق النغمية المتشابهة مثل 买 (mǎi يشتري) مقابل 卖 (mài يبيع) و 八 (bā ثمانية) مقابل 爸 (bà أب).",
+  },
+  {
+    id: "faq-5",
+    levelTag: "HSK 2",
+    question: "ما الفارق الجوهري بين HSK 1 و HSK 2 في صعوبة الأسئلة؟",
+    answer:
+      "ينتقل HSK 2 من الجمل البسيطة المفردة إلى الحوارات الثنائية من سطرين وثلاثة، مع إدخال أدوات الربط المنطقي (因为…所以 و 虽然…但是)، وأسلوب المقارنة بـ (比)، وتوقيت الإتمام والاستمرار (已经 و 正在 و 快要…了)، وزيادة رصيد المفردات إلى 300 كلمة أساسية.",
+    proTip: "في استماع HSK 2 اسمع الجملة حتى نهايتها تماماً؛ فالكلمة التي تسبق 但是 أو 可是 غالباً تكون فخّاً للإجابة الخاطئة.",
+  },
+  {
+    id: "faq-6",
+    levelTag: "HSK 1 & 2",
+    question: "كم مرة يُعاد قراءة المقطع الصوتي في قسم الاستماع خلال الامتحان الرسمي؟",
+    answer:
+      "في المستويين HSK 1 و HSK 2 تُقرأ كل فقرة استماع مرتين متتاليتين بوضوح وسرعة متوسطة، على عكس المستويات العليا (HSK 4–6) التي يُقرأ فيها النص مرة واحدة فقط.",
+    proTip: "تدرّب أولاً على سرعة 1.0x ثم جرّب 1.15x في محاكينا، وعند قاعة الاختبار ستشعر أن سرعة التسجيل الرسمي بطيئة ومريحة جداً.",
+  },
+  {
+    id: "faq-7",
+    levelTag: "HSK 1 & 2",
+    question: "هل هناك فرق بين الاختبار الورقي والاختبار الحاسوبي (iBT)، وما مدة صلاحية الشهادة؟",
+    answer:
+      "المحتوى والدرجة والمعيار الرسمي متطابقة 100% بين الورقي والحاسوبي. تمنح الهيئة الصينية الرسمية (Chinese Testing International) شهادة صالحة مدى الحياة للتوظيف، إلا أن الجامعات الصينية تشترط عند التقديم للمنح والقبول الأكاديمي ألا يتجاوز تاريخ الشهادة عامين.",
+    proTip: "التعود على اختيار الإجابات عبر شاشة التوقيت في هذا القسم يماثل تماماً بيئة الامتحان الحاسوبي الرسمي.",
+  },
+];
+
+/* ===========================================================================
+   HSK ERROR ANALYSIS & CORRECT/WRONG STATISTICS ENGINE
+   =========================================================================== */
+
+export interface HskErrorLogItem {
+  id: string; // stable key: `${level}:${section}:${prompt}`
+  level: HskLevelKey;
+  section: HskSectionKind;
+  subPartLabel: string;
+  prompt: string;
+  promptPinyin?: string;
+  audioScript?: string;
+  audioPinyin?: string;
+  lastWrongAnswer: string;
+  correctAnswer: string;
+  explanation: string;
+  wrongCount: number;
+  lastMissedAt: number;
+}
+
+export interface HskBucketStats {
+  correct: number;
+  wrong: number;
+}
+
+export interface HskAnalyticsState {
+  totalCorrect: number;
+  totalWrong: number;
+  bySection: Record<HskSectionKind, HskBucketStats>;
+  byLevel: Record<HskLevelKey, HskBucketStats>;
+  errorLog: HskErrorLogItem[];
+  updatedAt: number;
+}
+
+const ANALYTICS_STORAGE_PREFIX = "nearfa-hsk-analytics-v1";
+
+function createEmptyAnalyticsState(): HskAnalyticsState {
+  return {
+    totalCorrect: 0,
+    totalWrong: 0,
+    bySection: {
+      listening: { correct: 0, wrong: 0 },
+      reading: { correct: 0, wrong: 0 },
+      writing: { correct: 0, wrong: 0 },
+    },
+    byLevel: {
+      "HSK 1": { correct: 0, wrong: 0 },
+      "HSK 2": { correct: 0, wrong: 0 },
+      "HSK 3": { correct: 0, wrong: 0 },
+      "HSK 4": { correct: 0, wrong: 0 },
+      "HSK 5": { correct: 0, wrong: 0 },
+      "HSK 6": { correct: 0, wrong: 0 },
+      "HSK 7–9": { correct: 0, wrong: 0 },
+    },
+    errorLog: [],
+    updatedAt: 0,
+  };
+}
+
+function getAnalyticsStorageKey(uid?: string | null): string {
+  return `${ANALYTICS_STORAGE_PREFIX}:${uid || "guest"}`;
+}
+
+export function readHskAnalytics(uid?: string | null): HskAnalyticsState {
+  const base = createEmptyAnalyticsState();
+  if (typeof window === "undefined") return base;
+  try {
+    const raw = window.localStorage.getItem(getAnalyticsStorageKey(uid));
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<HskAnalyticsState>;
+    const bySection = { ...base.bySection };
+    if (parsed.bySection) {
+      (["listening", "reading", "writing"] as const).forEach((sec) => {
+        const b = parsed.bySection?.[sec];
+        if (b) {
+          bySection[sec] = {
+            correct: Number(b.correct) || 0,
+            wrong: Number(b.wrong) || 0,
+          };
+        }
+      });
+    }
+    const byLevel = { ...base.byLevel };
+    if (parsed.byLevel) {
+      for (const lvl of HSK_LEVEL_KEYS) {
+        const b = parsed.byLevel?.[lvl];
+        if (b) {
+          byLevel[lvl] = {
+            correct: Number(b.correct) || 0,
+            wrong: Number(b.wrong) || 0,
+          };
+        }
+      }
+    }
+    return {
+      totalCorrect: Number(parsed.totalCorrect) || 0,
+      totalWrong: Number(parsed.totalWrong) || 0,
+      bySection,
+      byLevel,
+      errorLog: Array.isArray(parsed.errorLog) ? parsed.errorLog.slice(0, 120) : [],
+      updatedAt: Number(parsed.updatedAt) || 0,
+    };
+  } catch {
+    return base;
+  }
+}
+
+function writeHskAnalytics(next: HskAnalyticsState, uid?: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(getAnalyticsStorageKey(uid), JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(HSK_PAPERS_CHANGE_EVENT));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function upsertErrorItem(
+  list: HskErrorLogItem[],
+  entry: Omit<HskErrorLogItem, "id" | "wrongCount" | "lastMissedAt">,
+): HskErrorLogItem[] {
+  const id = `${entry.level}:${entry.section}:${entry.prompt.slice(0, 80)}`;
+  const now = Date.now();
+  const existing = list.find((e) => e.id === id);
+  const rest = list.filter((e) => e.id !== id);
+  const updated: HskErrorLogItem = {
+    ...entry,
+    id,
+    wrongCount: (existing?.wrongCount ?? 0) + 1,
+    lastMissedAt: now,
+  };
+  return [updated, ...rest].slice(0, 120);
+}
+
+export function recordEvaluationToHskAnalytics(
+  evalRes: HskPaperEvaluationResult,
+  paperQuestions?: HskOfficialQuestion[],
+  uid?: string | null,
+): void {
+  const cur = readHskAnalytics(uid);
+  const qMap = new Map<string, HskOfficialQuestion>();
+  if (paperQuestions) {
+    for (const q of paperQuestions) qMap.set(q.id, q);
+  } else {
+    const paper = ALL_HSK_OFFICIAL_PAPERS.find((p) => p.id === evalRes.paperId);
+    paper?.questions.forEach((q) => qMap.set(q.id, q));
+  }
+
+  let errorLog = [...cur.errorLog];
+  for (const item of evalRes.items) {
+    const secBucket = cur.bySection[item.section];
+    const lvlBucket = cur.byLevel[evalRes.level];
+    if (item.correct) {
+      cur.totalCorrect += 1;
+      secBucket.correct += 1;
+      lvlBucket.correct += 1;
+    } else {
+      cur.totalWrong += 1;
+      secBucket.wrong += 1;
+      lvlBucket.wrong += 1;
+      const q = qMap.get(item.questionId);
+      if (q) {
+        errorLog = upsertErrorItem(errorLog, {
+          level: evalRes.level,
+          section: item.section,
+          subPartLabel: q.subPartLabel,
+          prompt: q.prompt,
+          promptPinyin: q.promptPinyin,
+          audioScript: q.audioScript,
+          audioPinyin: q.audioPinyin,
+          lastWrongAnswer: item.userAnswer || "لم يُجب",
+          correctAnswer: item.expectedAnswer,
+          explanation: q.explanation,
+        });
+      }
+    }
+  }
+
+  writeHskAnalytics(
+    {
+      ...cur,
+      errorLog,
+      updatedAt: Date.now(),
+    },
+    uid,
+  );
+}
+
+export function recordTrialQuestionOutcome(
+  level: HskLevelKey,
+  q: HskOfficialQuestion,
+  userAnswer: string,
+  correct: boolean,
+  uid?: string | null,
+): void {
+  const cur = readHskAnalytics(uid);
+  const secBucket = cur.bySection[q.section];
+  const lvlBucket = cur.byLevel[level];
+
+  if (correct) {
+    cur.totalCorrect += 1;
+    secBucket.correct += 1;
+    lvlBucket.correct += 1;
+  } else {
+    cur.totalWrong += 1;
+    secBucket.wrong += 1;
+    lvlBucket.wrong += 1;
+    cur.errorLog = upsertErrorItem(cur.errorLog, {
+      level,
+      section: q.section,
+      subPartLabel: q.subPartLabel,
+      prompt: q.prompt,
+      promptPinyin: q.promptPinyin,
+      audioScript: q.audioScript,
+      audioPinyin: q.audioPinyin,
+      lastWrongAnswer: userAnswer || "لم يُجب",
+      correctAnswer: q.modelAnswer || q.answer,
+      explanation: q.explanation,
+    });
+  }
+
+  cur.updatedAt = Date.now();
+  writeHskAnalytics(cur, uid);
+}
+
+export function removeHskErrorEntry(errorId: string, uid?: string | null): void {
+  const cur = readHskAnalytics(uid);
+  writeHskAnalytics(
+    {
+      ...cur,
+      errorLog: cur.errorLog.filter((e) => e.id !== errorId),
+      updatedAt: Date.now(),
+    },
+    uid,
+  );
+}
+
+export function clearHskErrorLog(uid?: string | null): void {
+  const cur = readHskAnalytics(uid);
+  writeHskAnalytics(
+    {
+      ...cur,
+      errorLog: [],
+      updatedAt: Date.now(),
+    },
+    uid,
+  );
+}
+
+export function resetHskAnalytics(uid?: string | null): void {
+  writeHskAnalytics(createEmptyAnalyticsState(), uid);
+}
+
