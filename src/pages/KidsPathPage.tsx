@@ -11,7 +11,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { KidsPathIllustration } from "../components/kids/KidsPathIllustration";
 import {
   KIDS_PATH_TOTAL_STAGES,
@@ -25,17 +25,14 @@ import { getKidsThemeById } from "../data/kidsPath/themes";
 import type { KidsWorldId } from "../data/kidsPath/types";
 import { KIDS_WORLD_IMAGES } from "../data/kidsPath/worldImages";
 import { useAuth } from "../lib/auth";
-import { useDevUserPreview } from "../lib/communityStories";
 import { isKidSfxMuted, playPopSound, setKidSfxMuted } from "../lib/kidSounds";
-import { AVAILABLE_LANGS, canUseExamPaths, getLangInfo, usePrefs } from "../lib/prefs";
+import { AVAILABLE_LANGS, getLangInfo, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 
 export function KidsPathPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, ready: authReady } = useAuth();
-  const { isDev } = useDevUserPreview(user);
-  const hasExamAccess = canUseExamPaths(user?.id, isDev);
   const [prefs, updatePrefs] = usePrefs();
   const lang = prefs.active || "en";
   const langInfo = useMemo(() => getLangInfo(lang), [lang]);
@@ -101,7 +98,6 @@ export function KidsPathPage() {
   };
 
   if (!authReady) return null;
-  if (!hasExamAccess) return <Navigate to="/paths" replace />;
 
   return (
     <div

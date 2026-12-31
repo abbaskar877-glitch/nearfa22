@@ -51,8 +51,14 @@ import {
 import {
   getCachedFirestoreLeaderboardDay,
   getCachedPublicAppConfigBundle,
+  getCachedPublicAppEvents,
+  getCachedPublicChannelAds,
+  getCachedPublicCommunityStories,
+  invalidateChannelAdsServerCache,
+  invalidateCommunityStoriesServerCache,
   invalidateLeaderboardFsCache,
   invalidatePublicAppConfigCache,
+  invalidatePublicEventsServerCache,
 } from "./server/firestorePublicCache.ts";
 import {
   listAllVaultRecords,
@@ -4938,6 +4944,92 @@ async function startServer() {
     }
     res.setHeader("Cache-Control", dateKey === todayKey ? "public, max-age=180" : "public, max-age=3600");
     res.json({ ok: true, dateKey, entries });
+  });
+
+  // ---------- Shared public Firestore caches (0 direct client Firestore reads) ----------
+  app.get("/api/public/channel-ads", async (req, res) => {
+    let force = false;
+    if (req.query.force === "1" && req.header("authorization")) {
+      const admin = await verifyDeveloperAdminRequest(req.header("authorization")).catch(() => null);
+      force = Boolean(admin);
+    }
+    const result = await getCachedPublicChannelAds(force);
+    if (!result) {
+      res.status(503).json({ ok: false });
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({ ok: true, fetchedAtMs: result.fetchedAtMs, docs: result.docs });
+  });
+
+  app.post("/api/public/channel-ads/invalidate", async (req, res) => {
+    const admin = await verifyDeveloperAdminRequest(req.header("authorization")).catch(() => null);
+    if (!admin) {
+      res.status(403).json({ ok: false, error: "غير مصرّح." });
+      return;
+    }
+    invalidateChannelAdsServerCache();
+    invalidatePublicAppConfigCache();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true });
+  });
+
+  app.get("/api/public/events", async (req, res) => {
+    let force = false;
+    if (req.query.force === "1" && req.header("authorization")) {
+      const admin = await verifyDeveloperAdminRequest(req.header("authorization")).catch(() => null);
+      force = Boolean(admin);
+    }
+    const result = await getCachedPublicAppEvents(force);
+    if (!result) {
+      res.status(503).json({ ok: false });
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=180");
+    res.json({ ok: true, fetchedAtMs: result.fetchedAtMs, docs: result.docs });
+  });
+
+  app.post("/api/public/events/invalidate", async (req, res) => {
+    const admin = await verifyDeveloperAdminRequest(req.header("authorization")).catch(() => null);
+    if (!admin) {
+      res.status(403).json({ ok: false, error: "غير مصرّح." });
+      return;
+    }
+    invalidatePublicEventsServerCache();
+    invalidatePublicAppConfigCache();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true });
+  });
+
+  app.get("/api/public/community-stories", async (req, res) => {
+    let force = false;
+    if (req.query.force === "1" && req.header("authorization")) {
+      const admin = await verifyDeveloperAdminRequest(req.header("authorization")).catch(() => null);
+      force = Boolean(admin);
+    }
+    const result = await getCachedPublicCommunityStories(force);
+    if (!result) {
+      res.status(503).json({ ok: false });
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=180");
+    res.json({
+      ok: true,
+      fetchedAtMs: result.fetchedAtMs,
+      googleDocs: result.googleDocs,
+      quickDocs: result.quickDocs,
+    });
+  });
+
+  app.post("/api/public/community-stories/invalidate", async (req, res) => {
+    const caller = await resolveVerifiedCaller(req);
+    if (!caller.ok) {
+      res.status(caller.status).json({ ok: false, error: caller.error });
+      return;
+    }
+    invalidateCommunityStoriesServerCache(false);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true });
   });
 
   app.get("/api/leaderboard/range", (req, res) => {

@@ -276,7 +276,8 @@ export function CosmicPathsShowcase({
       starsEarned: specialtiesCompleted * 3,
       maxStars: specialtiesTotal * 3,
     },
-    ...(hasExamAccess ? [kidsPathCard, flagshipCard, examsHubCard, listenAnalyzeCard] : []),
+    kidsPathCard,
+    ...(hasExamAccess ? [flagshipCard, examsHubCard, listenAnalyzeCard] : []),
   ];
 
   return (

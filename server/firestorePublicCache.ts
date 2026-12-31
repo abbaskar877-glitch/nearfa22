@@ -157,7 +157,7 @@ export interface PublicAppConfigBundle {
   fetchedAtMs: number;
 }
 
-const PUBLIC_BUNDLE_TTL_MS = 5 * 60 * 1000;
+const PUBLIC_BUNDLE_TTL_MS = 15 * 60 * 1000;
 let cachedPublicBundle: { at: number; data: PublicAppConfigBundle } | null = null;
 let inFlightPublicBundle: Promise<PublicAppConfigBundle | null> | null = null;
 
@@ -208,7 +208,7 @@ export interface CachedFsLeaderboardEntry {
   updatedAtMs: number;
 }
 
-const LB_TODAY_CACHE_TTL_MS = 10 * 60 * 1000;
+const LB_TODAY_CACHE_TTL_MS = 30 * 60 * 1000;
 const LB_PAST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const lbDayCache = new Map<string, { at: number; entries: CachedFsLeaderboardEntry[] }>();
 const lbDayInFlight = new Map<string, Promise<CachedFsLeaderboardEntry[] | null>>();
@@ -334,5 +334,257 @@ export async function getCachedFirestoreLeaderboardDay(
   if (!force) {
     lbDayInFlight.set(dateKey, task);
   }
+  return task;
+}
+
+export interface CachedFirestoreDocRow {
+  id: string;
+  data: Record<string, unknown>;
+}
+
+async function runPublicCollectionQuery(
+  structuredQuery: Record<string, unknown>,
+  timeoutMs = 4500,
+): Promise<CachedFirestoreDocRow[] | null> {
+  const cfg = getFirebaseConfig();
+  if (!cfg) return null;
+
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    cfg.projectId,
+  )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents:runQuery?key=${encodeURIComponent(
+    cfg.apiKey,
+  )}`;
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: ctrl.signal,
+      body: JSON.stringify({ structuredQuery }),
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{
+      document?: { name?: string; fields?: Record<string, FirestoreRestValue> };
+    }>;
+    if (!Array.isArray(rows)) return null;
+
+    const out: CachedFirestoreDocRow[] = [];
+    for (const row of rows) {
+      const docNode = row?.document;
+      if (!docNode?.fields) continue;
+      const id = String(docNode.name || "").split("/").pop() || "";
+      if (!id) continue;
+      out.push({ id, data: decodeFirestoreFields(docNode.fields) });
+    }
+    return out;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------- Channel Ads Cache (7-day TTL; invalidated immediately on dev save/delete) ----------
+const CHANNEL_ADS_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+let cachedChannelAds: { at: number; docs: CachedFirestoreDocRow[] } | null = null;
+let inFlightChannelAds: Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> | null = null;
+
+export function invalidateChannelAdsServerCache(): void {
+  cachedChannelAds = null;
+}
+
+export async function getCachedPublicChannelAds(
+  force = false,
+): Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> {
+  if (!force && cachedChannelAds && Date.now() - cachedChannelAds.at < CHANNEL_ADS_CACHE_TTL_MS) {
+    return { docs: cachedChannelAds.docs, fetchedAtMs: cachedChannelAds.at };
+  }
+  if (!force && inFlightChannelAds) return inFlightChannelAds;
+
+  const task = (async () => {
+    const docs = await runPublicCollectionQuery({
+      from: [{ collectionId: "channel_ads" }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: "status" },
+          op: "EQUAL",
+          value: { stringValue: "published" },
+        },
+      },
+      limit: 50,
+    });
+    if (docs === null) {
+      return cachedChannelAds
+        ? { docs: cachedChannelAds.docs, fetchedAtMs: cachedChannelAds.at }
+        : null;
+    }
+    const at = Date.now();
+    cachedChannelAds = { at, docs };
+    return { docs, fetchedAtMs: at };
+  })().finally(() => {
+    if (inFlightChannelAds === task) inFlightChannelAds = null;
+  });
+
+  if (!force) inFlightChannelAds = task;
+  return task;
+}
+
+// ---------- Public Events Cache (60-min TTL; invalidated immediately on dev save/delete) ----------
+const PUBLIC_EVENTS_CACHE_TTL_MS = 60 * 60 * 1000;
+let cachedPublicEvents: { at: number; docs: CachedFirestoreDocRow[] } | null = null;
+let inFlightPublicEvents: Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> | null = null;
+
+export function invalidatePublicEventsServerCache(): void {
+  cachedPublicEvents = null;
+}
+
+export async function getCachedPublicAppEvents(
+  force = false,
+): Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> {
+  if (!force && cachedPublicEvents && Date.now() - cachedPublicEvents.at < PUBLIC_EVENTS_CACHE_TTL_MS) {
+    return { docs: cachedPublicEvents.docs, fetchedAtMs: cachedPublicEvents.at };
+  }
+  if (!force && inFlightPublicEvents) return inFlightPublicEvents;
+
+  const task = (async () => {
+    const docs = await runPublicCollectionQuery({
+      from: [{ collectionId: "app_events" }],
+      where: {
+        compositeFilter: {
+          op: "AND",
+          filters: [
+            {
+              fieldFilter: {
+                field: { fieldPath: "status" },
+                op: "EQUAL",
+                value: { stringValue: "published" },
+              },
+            },
+            {
+              fieldFilter: {
+                field: { fieldPath: "visibility" },
+                op: "EQUAL",
+                value: { stringValue: "all" },
+              },
+            },
+          ],
+        },
+      },
+      limit: 30,
+    });
+    if (docs === null) {
+      return cachedPublicEvents
+        ? { docs: cachedPublicEvents.docs, fetchedAtMs: cachedPublicEvents.at }
+        : null;
+    }
+    const at = Date.now();
+    cachedPublicEvents = { at, docs };
+    return { docs, fetchedAtMs: at };
+  })().finally(() => {
+    if (inFlightPublicEvents === task) inFlightPublicEvents = null;
+  });
+
+  if (!force) inFlightPublicEvents = task;
+  return task;
+}
+
+// ---------- Published Community Stories Cache (60-min TTL; throttled invalidation) ----------
+const COMMUNITY_STORIES_SERVER_TTL_MS = 60 * 60 * 1000;
+const COMMUNITY_STORIES_INVALIDATE_COOLDOWN_MS = 60 * 1000;
+let lastStoriesInvalidateMs = 0;
+let cachedCommunityStories: {
+  at: number;
+  googleDocs: CachedFirestoreDocRow[];
+  quickDocs: CachedFirestoreDocRow[];
+} | null = null;
+let inFlightCommunityStories: Promise<{
+  googleDocs: CachedFirestoreDocRow[];
+  quickDocs: CachedFirestoreDocRow[];
+  fetchedAtMs: number;
+} | null> | null = null;
+
+export function invalidateCommunityStoriesServerCache(force = false): void {
+  const now = Date.now();
+  if (!force && now - lastStoriesInvalidateMs < COMMUNITY_STORIES_INVALIDATE_COOLDOWN_MS) {
+    return;
+  }
+  lastStoriesInvalidateMs = now;
+  cachedCommunityStories = null;
+}
+
+export async function getCachedPublicCommunityStories(
+  force = false,
+): Promise<{
+  googleDocs: CachedFirestoreDocRow[];
+  quickDocs: CachedFirestoreDocRow[];
+  fetchedAtMs: number;
+} | null> {
+  if (
+    !force &&
+    cachedCommunityStories &&
+    Date.now() - cachedCommunityStories.at < COMMUNITY_STORIES_SERVER_TTL_MS
+  ) {
+    return {
+      googleDocs: cachedCommunityStories.googleDocs,
+      quickDocs: cachedCommunityStories.quickDocs,
+      fetchedAtMs: cachedCommunityStories.at,
+    };
+  }
+  if (!force && inFlightCommunityStories) return inFlightCommunityStories;
+
+  const task = (async () => {
+    const [googleDocs, quickDocs] = await Promise.all([
+      runPublicCollectionQuery({
+        from: [{ collectionId: "community_stories" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "isPublished" },
+            op: "EQUAL",
+            value: { booleanValue: true },
+          },
+        },
+        limit: 60,
+      }),
+      runPublicCollectionQuery({
+        from: [{ collectionId: "community_stories_quick" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "isPublished" },
+            op: "EQUAL",
+            value: { booleanValue: true },
+          },
+        },
+        limit: 60,
+      }),
+    ]);
+
+    if (googleDocs === null && quickDocs === null) {
+      return cachedCommunityStories
+        ? {
+            googleDocs: cachedCommunityStories.googleDocs,
+            quickDocs: cachedCommunityStories.quickDocs,
+            fetchedAtMs: cachedCommunityStories.at,
+          }
+        : null;
+    }
+
+    const at = Date.now();
+    cachedCommunityStories = {
+      at,
+      googleDocs: googleDocs ?? cachedCommunityStories?.googleDocs ?? [],
+      quickDocs: quickDocs ?? cachedCommunityStories?.quickDocs ?? [],
+    };
+    return {
+      googleDocs: cachedCommunityStories.googleDocs,
+      quickDocs: cachedCommunityStories.quickDocs,
+      fetchedAtMs: at,
+    };
+  })().finally(() => {
+    if (inFlightCommunityStories === task) inFlightCommunityStories = null;
+  });
+
+  if (!force) inFlightCommunityStories = task;
   return task;
 }

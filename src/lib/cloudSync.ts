@@ -267,9 +267,9 @@ let queuedSyncReason: string | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 const CLOUD_PULL_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours minimum between automatic cloud pulls
-const DIRTY_BATCH_WRITE_INTERVAL_MS = 45 * 60 * 1000; // 45 minutes minimum between automatic foreground dirty writes
-const VISIBILITY_HIDE_FS_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes cooldown between visibility-hidden Firestore writes
-const PAGEHIDE_FS_COOLDOWN_MS = 2 * 60 * 1000; // 2 minutes cooldown between pagehide Firestore writes
+const DIRTY_BATCH_WRITE_INTERVAL_MS = 90 * 60 * 1000; // 90 minutes minimum between automatic foreground dirty writes
+const VISIBILITY_HIDE_FS_COOLDOWN_MS = 45 * 60 * 1000; // 45 minutes cooldown between visibility-hidden Firestore writes
+const PAGEHIDE_FS_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes cooldown between pagehide Firestore writes
 const EXPRESS_VAULT_DEBOUNCE_MS = 20_000;
 const MILESTONE_COMPLETED_EVENT = "nearfa-milestone-completed";
 const STUDY_LOCAL_KEY = "nearfa-real-study-daily";

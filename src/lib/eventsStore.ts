@@ -50,12 +50,15 @@ export const APP_EVENTS_CHANGE_EVENT = "nearfa-app-events-change";
 
 const EVENTS_CACHE_KEY = "nearfa-app-events-cache-v1";
 const EVENTS_SYNC_AT_KEY = "nearfa-app-events-sync-at-v1";
-const EVENTS_SYNC_TTL_MS = 5 * 60_000;
+const EVENTS_SYNC_TTL_MS = 2 * 60 * 60_000;
 const EVENTS_PROGRESS_CACHE_KEY = "nearfa-app-events-progress-v1";
 const EVENTS_PROGRESS_SYNC_AT_KEY = "nearfa-app-events-progress-sync-at-v1";
-const EVENTS_PROGRESS_SYNC_TTL_MS = 2 * 60_000;
+const EVENTS_PROGRESS_SYNC_TTL_MS = 2 * 60 * 60_000;
+const EVENT_CONTRIB_PUSH_AT_KEY = "nearfa-event-contrib-push-v1";
+const EVENT_CONTRIB_PUSH_COOLDOWN_MS = 60 * 60_000;
 const COLLECTIVE_STATS_CACHE_PREFIX = "nearfa-collective-stats-v1:";
-const COLLECTIVE_STATS_TTL_MS = 45_000;
+const COLLECTIVE_STATS_TTL_MS = 15 * 60_000;
+const COLLECTIVE_STATS_ERR_COOLDOWN_MS = 60 * 60_000;
 const GEM_ASSET = "/assets/aistudio/1798115625759_cd0aa159.webp";
 
 export type EventCategory =
@@ -1290,6 +1293,21 @@ function writeProgressSyncAt(key: string, ts = Date.now()): void {
   }
 }
 
+async function invalidatePublicEventsServerCacheClient(): Promise<void> {
+  try {
+    const fb = auth?.currentUser;
+    if (!fb) return;
+    const token = await fb.getIdToken().catch(() => null);
+    if (!token) return;
+    await fetch("/api/public/events/invalidate", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function listAppEvents(
   user: AuthUser | null,
   adminMode = false,
@@ -1297,10 +1315,6 @@ export async function listAppEvents(
 ): Promise<{ events: AppEventConfig[]; source: "cloud" | "local" }> {
   const isDev = adminMode && isDeveloperAdmin(user);
   const cached = getCachedAppEvents(isDev, user);
-
-  if (!canUseFirestore()) {
-    return { events: cached, source: "local" };
-  }
 
   const signals = !forceCloud ? await fetchSyncSignals(false).catch(() => null) : null;
   const signalAdvanced = signals ? hasSignalAdvanced(signals, "events") : false;
@@ -1312,6 +1326,58 @@ export async function listAppEvents(
     lastSync > 0 &&
     Date.now() - lastSync < EVENTS_SYNC_TTL_MS
   ) {
+    return { events: cached, source: "local" };
+  }
+
+  // Non-dev users read public events via the shared Express cache first (0 direct Firestore reads).
+  if (!isDev) {
+    try {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 3500);
+      try {
+        const res = await fetch("/api/public/events", {
+          signal: ctrl.signal,
+          cache: forceCloud || signalAdvanced ? "no-store" : "default",
+        });
+        const ct = res.headers.get("content-type") || "";
+        if (res.ok && ct.includes("application/json")) {
+          const json = (await res.json()) as {
+            ok?: boolean;
+            docs?: Array<{ id?: string; data?: Partial<AppEventConfig> }>;
+          };
+          if (json?.ok && Array.isArray(json.docs)) {
+            const cloudList: AppEventConfig[] = [];
+            const cloudIds = new Set<string>();
+            for (const row of json.docs) {
+              if (!row?.id || cloudIds.has(row.id)) continue;
+              const normalized = normalizeEventConfig({ ...(row.data ?? {}), id: row.id });
+              cloudIds.add(normalized.id);
+              if (isEventVisibleToUser(normalized, user)) {
+                cloudList.push(normalized);
+              }
+            }
+            cloudList.sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+            writeCachedEvents(cloudList);
+            writeEventsLastSyncMs(Date.now());
+            if (signals && signalAdvanced) {
+              acknowledgeSignalVersion("events", getChannelVersion(signals, "events"));
+            }
+            const visibleResult = mergeLaunchSeason1Event(cloudList);
+            return {
+              events: visibleResult.filter((e) => isEventVisibleToUser(e, user)),
+              source: "cloud",
+            };
+          }
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
+    } catch {
+      // fall through to Firestore fallback if server cache is unavailable
+    }
+  }
+
+  if (!canUseFirestore()) {
     return { events: cached, source: "local" };
   }
 
@@ -1448,6 +1514,7 @@ export async function saveAppEvent(
       ].sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
       writeCachedEvents(updatedLocal);
       emitEventsChange();
+      void invalidatePublicEventsServerCacheClient();
       if (mergedEv.status === "published" && mergedEv.visibility === "all") {
         void bumpSyncSignal("events");
       }
@@ -1456,6 +1523,7 @@ export async function saveAppEvent(
 
     await setDoc(ref, toFirestoreEventDoc(normalized, true), { merge: false });
     setEventUnsynced(normalized.id, false);
+    void invalidatePublicEventsServerCacheClient();
     if (normalized.status === "published" && normalized.visibility === "all") {
       void bumpSyncSignal("events");
     }
@@ -1494,6 +1562,7 @@ export async function deleteAppEvent(
 
   try {
     await deleteDoc(doc(db, APP_EVENTS_COLLECTION, eventId));
+    void invalidatePublicEventsServerCacheClient();
     return { source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) {
@@ -1662,6 +1731,27 @@ export async function compressEventBannerImage(
  * Lightweight helper that pushes the current signed-in user's contribution to Firestore
  * without running a collective aggregation query. Ideal for Home / background sync.
  */
+function readContribPushMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(EVENT_CONTRIB_PUSH_AT_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeContribPushAt(key: string, ts: number): void {
+  try {
+    const map = readContribPushMap();
+    map[key] = ts;
+    localStorage.setItem(EVENT_CONTRIB_PUSH_AT_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function pushCollectiveContributionIfNeeded(
   ev: AppEventConfig,
   summary: LearningSummary,
@@ -1683,7 +1773,8 @@ export async function pushCollectiveContributionIfNeeded(
   );
   const myQualified = myValue >= Math.max(0, col.minUserContribution);
   const prevValue = currentProgress.contribution ?? -1;
-  if (myValue <= prevValue && currentProgress.qualified === myQualified) {
+  const newlyQualified = myQualified && currentProgress.qualified !== true;
+  if (myValue <= prevValue && !newlyQualified) {
     return false;
   }
 
@@ -1696,6 +1787,16 @@ export async function pushCollectiveContributionIfNeeded(
     qualified: myQualified,
     updatedAtMs: Date.now(),
   };
+
+  // Persist locally immediately so UI stays up-to-date, while throttling cloud writes to 30m per event
+  const pushKey = `${uid}:${ev.id}`;
+  const lastPushAt = Number(readContribPushMap()[pushKey] || 0);
+  if (!newlyQualified && lastPushAt > 0 && Date.now() - lastPushAt < EVENT_CONTRIB_PUSH_COOLDOWN_MS) {
+    saveCachedEventProgress(updated);
+    return false;
+  }
+
+  writeContribPushAt(pushKey, Date.now());
   await persistUserEventProgress(updated);
   return true;
 }
@@ -1719,16 +1820,18 @@ export async function syncAndLoadCollectiveStats(
   const myQualified = myValue >= minRequired;
   const uid = auth?.currentUser?.uid;
 
-  // Always await writing our own updated contribution BEFORE aggregating so our doc is counted immediately.
-  const wroteSelf = await pushCollectiveContributionIfNeeded(ev, summary, currentProgress);
+  // Push our own contribution (throttled to 30m per event) without bypassing cached collective totals.
+  const prevContribution = Math.max(0, currentProgress.contribution ?? 0);
+  await pushCollectiveContributionIfNeeded(ev, summary, currentProgress);
 
   let cachedStats: {
     at: number;
     total: number;
     participantsCount: number;
     qualifiedCount: number;
+    isErrorCooldown?: boolean;
   } | null = null;
-  if (!forceRefresh && !wroteSelf) {
+  if (!forceRefresh) {
     try {
       const raw = localStorage.getItem(`${COLLECTIVE_STATS_CACHE_PREFIX}${ev.id}`);
       if (raw) {
@@ -1737,13 +1840,16 @@ export async function syncAndLoadCollectiveStats(
           total?: unknown;
           participantsCount?: unknown;
           qualifiedCount?: unknown;
+          isErrorCooldown?: unknown;
         };
-        if (typeof parsed.at === "number" && Date.now() - parsed.at < COLLECTIVE_STATS_TTL_MS) {
+        const ttl = parsed.isErrorCooldown ? COLLECTIVE_STATS_ERR_COOLDOWN_MS : COLLECTIVE_STATS_TTL_MS;
+        if (typeof parsed.at === "number" && Date.now() - parsed.at < ttl) {
           cachedStats = {
             at: parsed.at,
             total: Math.max(0, Number(parsed.total) || 0),
             participantsCount: Math.max(0, Number(parsed.participantsCount) || 0),
             qualifiedCount: Math.max(0, Number(parsed.qualifiedCount) || 0),
+            isErrorCooldown: Boolean(parsed.isErrorCooldown),
           };
         }
       }
@@ -1752,7 +1858,8 @@ export async function syncAndLoadCollectiveStats(
     }
   }
 
-  let total = Math.max(myValue, cachedStats?.total ?? 0);
+  const myDelta = Math.max(0, myValue - prevContribution);
+  let total = Math.max(myValue, (cachedStats?.total ?? 0) + (cachedStats ? myDelta : 0));
   let participantsCount = Math.max(myValue > 0 ? 1 : 0, cachedStats?.participantsCount ?? 0);
   let qualifiedCount = Math.max(myQualified ? 1 : 0, cachedStats?.qualifiedCount ?? 0);
 
@@ -1767,11 +1874,11 @@ export async function syncAndLoadCollectiveStats(
     !cachedStats
   ) {
     const colRef = collection(db, APP_EVENTS_COLLECTION, ev.id, "progress");
-    const saveStatsCache = (t: number, p: number, q: number) => {
+    const saveStatsCache = (t: number, p: number, q: number, isErrorCooldown = false) => {
       try {
         localStorage.setItem(
           `${COLLECTIVE_STATS_CACHE_PREFIX}${ev.id}`,
-          JSON.stringify({ at: Date.now(), total: t, participantsCount: p, qualifiedCount: q }),
+          JSON.stringify({ at: Date.now(), total: t, participantsCount: p, qualifiedCount: q, isErrorCooldown }),
         );
       } catch {
         // ignore storage errors
@@ -1779,7 +1886,7 @@ export async function syncAndLoadCollectiveStats(
     };
 
     try {
-      // Use Firestore server-side aggregation so hundreds/thousands of participants are ALL summed accurately.
+      // Use Firestore server-side aggregation so participants are counted with minimal read units.
       const contribQuery = query(colRef, where("contribution", ">", 0));
       const qualifiedQuery = query(colRef, where("qualified", "==", true));
       const [aggSnap, qualSnap] = await Promise.all([
@@ -1801,10 +1908,10 @@ export async function syncAndLoadCollectiveStats(
       );
       saveStatsCache(total, participantsCount, qualifiedCount);
     } catch (aggErr) {
-      // Safe fallback: bounded query up to 500 active contributors (10x higher than old limit(50)).
+      // Safe bounded fallback capped at 60 docs + 60m error cooldown to prevent repeated expensive scans.
       try {
         const snap = await getDocs(
-          query(colRef, where("contribution", ">", 0), limit(500)),
+          query(colRef, where("contribution", ">", 0), limit(60)),
         );
         let aggTotal = 0;
         let aggParticipants = 0;
@@ -1834,8 +1941,9 @@ export async function syncAndLoadCollectiveStats(
         total = aggTotal;
         participantsCount = aggParticipants;
         qualifiedCount = aggQualified;
-        saveStatsCache(total, participantsCount, qualifiedCount);
+        saveStatsCache(total, participantsCount, qualifiedCount, true);
       } catch (err) {
+        saveStatsCache(total, participantsCount, qualifiedCount, true);
         recordFirestoreError(err ?? aggErr, "app_events_progress");
       }
     }

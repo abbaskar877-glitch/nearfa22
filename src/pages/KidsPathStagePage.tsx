@@ -10,7 +10,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { KidsPathIllustration } from "../components/kids/KidsPathIllustration";
 import {
   KIDS_PATH_TOTAL_STAGES,
@@ -20,7 +20,6 @@ import { useKidsPathProgress } from "../data/kidsPath/progress";
 import { getKidsMotifStyle } from "../data/kidsPath/themes";
 import { KIDS_WORLD_IMAGES } from "../data/kidsPath/worldImages";
 import { useAuth } from "../lib/auth";
-import { useDevUserPreview } from "../lib/communityStories";
 import {
   isKidSfxMuted,
   playGentleRetry,
@@ -30,7 +29,7 @@ import {
   setKidSfxMuted,
 } from "../lib/kidSounds";
 import { formatReadablePron } from "../lib/ipaToArabic";
-import { canUseExamPaths, getTargetTextDir, usePrefs } from "../lib/prefs";
+import { getTargetTextDir, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import { playAudio, stopAudio } from "../utils/audioEngine";
 
@@ -52,8 +51,6 @@ export function KidsPathStagePage() {
   const { stageNumber: stageParam } = useParams();
   const navigate = useNavigate();
   const { user, ready: authReady } = useAuth();
-  const { isDev } = useDevUserPreview(user);
-  const hasExamAccess = canUseExamPaths(user?.id, isDev);
   const [prefs] = usePrefs();
   const lang = prefs.active || "en";
   const targetDir = getTargetTextDir(lang);
@@ -125,7 +122,7 @@ export function KidsPathStagePage() {
 
   // Gently auto-speak on new visual question
   useEffect(() => {
-    if (!authReady || !hasExamAccess || finished || !currentQuestion) return;
+    if (!authReady || finished || !currentQuestion) return;
     const key = `${lang}:${stageNum}:${currentQuestion.id}`;
     if (autoPlayedRef.current === key) return;
     autoPlayedRef.current = key;
@@ -139,7 +136,7 @@ export function KidsPathStagePage() {
       return () => window.clearTimeout(t);
     }
     return undefined;
-  }, [authReady, currentQuestion, finished, hasExamAccess, lang, stageNum, speakWord]);
+  }, [authReady, currentQuestion, finished, lang, stageNum, speakWord]);
 
   useEffect(() => () => stopAudio(), []);
 
@@ -216,7 +213,6 @@ export function KidsPathStagePage() {
   const getPron = (word: string) => formatReadablePron("", word, bundle.lang);
 
   if (!authReady) return null;
-  if (!hasExamAccess) return <Navigate to="/paths" replace />;
 
   if (finished) {
     return (

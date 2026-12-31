@@ -28,7 +28,8 @@ export const CHANNEL_ADS_CHANGE_EVENT = "nearfa-channel-ads-change";
 
 const CHANNEL_ADS_CACHE_KEY = "nearfa-channel-ads-cache-v1";
 const CHANNEL_ADS_SYNC_AT_KEY = "nearfa-channel-ads-sync-at-v1";
-const CHANNEL_ADS_SYNC_TTL_MS = 2 * 60_000;
+const CHANNEL_ADS_SYNC_TTL_MS = 6 * 60 * 60_000; // Express RAM check only (0 Firestore reads; server caches 7 days)
+const CHANNEL_ADS_FS_FALLBACK_TTL_MS = 7 * 24 * 60 * 60_000; // Direct Firestore fallback capped to 7 days
 
 export type ChannelAdStatus = "published" | "draft";
 export type ChannelAdPlacement = "both" | "home" | "school";
@@ -210,6 +211,21 @@ function canReadChannelAds(): boolean {
   return Boolean(db && !isFirestoreBlocked("channel_ads") && !isFirestoreQuotaCooldownActive());
 }
 
+async function invalidateChannelAdsServerCacheClient(): Promise<void> {
+  try {
+    const fb = auth?.currentUser;
+    if (!fb) return;
+    const token = await fb.getIdToken().catch(() => null);
+    if (!token) return;
+    await fetch("/api/public/channel-ads/invalidate", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function listChannelAds(
   user: AuthUser | null,
   options: { adminMode?: boolean; forceCloud?: boolean } = {},
@@ -218,16 +234,60 @@ export async function listChannelAds(
   const cachedAll = readCachedRaw();
   const cached = isDev ? cachedAll : cachedAll.filter((ad) => ad.status === "published");
 
-  if (!canReadChannelAds()) {
-    return { ads: cached, source: "local" };
-  }
-
   const lastSync = readLastSyncMs();
   if (
     !options.forceCloud &&
     lastSync > 0 &&
-    Date.now() - lastSync < CHANNEL_ADS_SYNC_TTL_MS &&
-    cachedAll.length > 0
+    Date.now() - lastSync < CHANNEL_ADS_SYNC_TTL_MS
+  ) {
+    return { ads: cached, source: "local" };
+  }
+
+  // Regular users always try the shared Express 7-day cache first (0 Firestore reads per user).
+  if (!isDev) {
+    try {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 3500);
+      try {
+        const res = await fetch("/api/public/channel-ads", {
+          signal: ctrl.signal,
+          cache: options.forceCloud ? "no-store" : "default",
+        });
+        const ct = res.headers.get("content-type") || "";
+        if (res.ok && ct.includes("application/json")) {
+          const json = (await res.json()) as {
+            ok?: boolean;
+            docs?: Array<{ id?: string; data?: Partial<ChannelAd> }>;
+          };
+          if (json?.ok && Array.isArray(json.docs)) {
+            const list = json.docs
+              .map((row) => normalizeChannelAd({ ...(row.data ?? {}), id: row.id }))
+              .filter((ad) => ad.status === "published")
+              .sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+            writeCachedRaw(list);
+            writeLastSyncMs(Date.now());
+            emitChannelAdsChange();
+            return { ads: list, source: "cloud" };
+          }
+        }
+      } finally {
+        window.clearTimeout(timer);
+      }
+    } catch {
+      // fall through to 7-day guarded Firestore fallback
+    }
+  }
+
+  if (!canReadChannelAds()) {
+    return { ads: cached, source: "local" };
+  }
+
+  // Guard direct client Firestore fallback for non-dev users to at most once every 7 days.
+  if (
+    !isDev &&
+    !options.forceCloud &&
+    lastSync > 0 &&
+    Date.now() - lastSync < CHANNEL_ADS_FS_FALLBACK_TTL_MS
   ) {
     return { ads: cached, source: "local" };
   }
@@ -479,6 +539,7 @@ export async function saveChannelAd(
 
     writeLastSyncMs(Date.now());
     emitChannelAdsChange();
+    void invalidateChannelAdsServerCacheClient();
     return { ad: normalized, source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();
@@ -510,6 +571,7 @@ export async function deleteChannelAd(
     await deleteDoc(doc(db, CHANNEL_ADS_COLLECTION, adId));
     writeLastSyncMs(Date.now());
     emitChannelAdsChange();
+    void invalidateChannelAdsServerCacheClient();
     return { source: "cloud" };
   } catch (err) {
     if (isFirestoreQuotaExceeded(err)) markFirestoreQuotaExceeded();

@@ -318,7 +318,7 @@ export async function fetchActiveBroadcasts(params: {
   const includeDismissed = Boolean(params.includeDismissed);
   const dismissedLocal = new Set(includeDismissed ? [] : readGuestDismissed());
   const localVotes = readLocalVoteMap();
-  const queryLimit = includeDismissed ? 40 : 10;
+  const queryLimit = includeDismissed ? 40 : 5;
   const maxItems = includeDismissed ? 30 : 5;
 
   if (db && !isFirestoreBlocked("broadcasts")) {
@@ -357,37 +357,41 @@ export async function fetchActiveBroadcasts(params: {
         .sort((a, b) => toEpochMs(b[1].createdAt) - toEpochMs(a[1].createdAt))
         .slice(0, maxItems);
 
-      const results: PublicBroadcastItem[] = [];
       const canUseSubcollections = Boolean(fbUser && hasFirebaseCloudAccess(fbUser) && !isFirestoreBlocked("broadcasts"));
-      for (const [id, data] of activeEntries) {
-        let myVote: string | null = localVotes[id] ?? null;
-        const hasPollOptions = Array.isArray(data.pollOptions) && data.pollOptions.length > 0;
-        if (canUseSubcollections && fbUser) {
-          try {
-            if (!includeDismissed) {
-              const dismissSnap = await getDoc(doc(db, "broadcasts", id, "dismissals", fbUser.uid));
-              if (dismissSnap.exists()) {
+      const resolved = await Promise.all(
+        activeEntries.map(async ([id, data]): Promise<PublicBroadcastItem | null> => {
+          let myVote: string | null = localVotes[id] ?? null;
+          const hasPollOptions = Array.isArray(data.pollOptions) && data.pollOptions.length > 0;
+          if (canUseSubcollections && fbUser) {
+            try {
+              const [dismissSnap, voteSnap] = await Promise.all([
+                !includeDismissed
+                  ? getDoc(doc(db, "broadcasts", id, "dismissals", fbUser.uid))
+                  : Promise.resolve(null),
+                !myVote && hasPollOptions
+                  ? getDoc(doc(db, "broadcasts", id, "votes", fbUser.uid))
+                  : Promise.resolve(null),
+              ]);
+              if (dismissSnap?.exists()) {
                 addGuestDismissed(id);
-                continue;
+                return null;
               }
-            }
-            if (!myVote && hasPollOptions) {
-              const voteSnap = await getDoc(doc(db, "broadcasts", id, "votes", fbUser.uid));
-              if (voteSnap.exists()) {
+              if (voteSnap?.exists()) {
                 const optId = (voteSnap.data() as { optionId?: unknown }).optionId;
                 if (typeof optId === "string" && optId) {
                   myVote = optId;
                   saveLocalVote(id, optId);
                 }
               }
+            } catch (err) {
+              recordFirestoreError(err, "broadcasts");
+              // keep local state if subcollection lookup fails
             }
-          } catch (err) {
-            recordFirestoreError(err, "broadcasts");
-            // keep local state if subcollection lookup fails
           }
-        }
-        results.push(mapBroadcastDocToPublic(id, data, myVote));
-      }
+          return mapBroadcastDocToPublic(id, data, myVote);
+        }),
+      );
+      const results = resolved.filter((item): item is PublicBroadcastItem => item !== null);
 
       if (includeDismissed) {
         saveCachedBroadcastsRaw(results);

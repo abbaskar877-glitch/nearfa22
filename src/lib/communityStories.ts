@@ -1017,13 +1017,162 @@ export async function compressCoverImageToDataUrl(file: File): Promise<string> {
   });
 }
 
-export async function listCommunityStories(viewerId?: string): Promise<CommunityStorySummary[]> {
+const COMMUNITY_STORIES_CACHE_PREFIX = "nearfa-community-stories-list-v1:";
+const COMMUNITY_STORIES_CACHE_TTL_MS = 30 * 60_000;
+const communityStoriesMemCache = new Map<string, { at: number; items: CommunityStorySummary[] }>();
+
+async function invalidateCommunityStoriesServerCacheClient(viewerId?: string): Promise<void> {
+  try {
+    const headers =
+      viewerId && viewerId !== "guest"
+        ? await getVerifiedCallerAuthHeaders(undefined, viewerId)
+        : await getVerifiedCallerAuthHeaders(undefined, auth?.currentUser?.uid);
+    if (!headers.Authorization) return;
+    await fetch("/api/public/community-stories/invalidate", {
+      method: "POST",
+      headers,
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+export function invalidateCommunityStoriesCache(viewerId?: string): void {
+  if (viewerId) {
+    const key = viewerId || "guest";
+    communityStoriesMemCache.delete(key);
+    try {
+      localStorage.removeItem(`${COMMUNITY_STORIES_CACHE_PREFIX}${key}`);
+    } catch {
+      // ignore storage errors
+    }
+    return;
+  }
+  communityStoriesMemCache.clear();
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(COMMUNITY_STORIES_CACHE_PREFIX)) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readCommunityStoriesCache(cacheKey: string): CommunityStorySummary[] | null {
+  const mem = communityStoriesMemCache.get(cacheKey);
+  if (mem && Date.now() - mem.at < COMMUNITY_STORIES_CACHE_TTL_MS) {
+    return mem.items;
+  }
+  try {
+    const raw = localStorage.getItem(`${COMMUNITY_STORIES_CACHE_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: unknown; items?: unknown };
+    if (
+      typeof parsed?.at === "number" &&
+      Date.now() - parsed.at < COMMUNITY_STORIES_CACHE_TTL_MS &&
+      Array.isArray(parsed.items)
+    ) {
+      const items = parsed.items as CommunityStorySummary[];
+      communityStoriesMemCache.set(cacheKey, { at: parsed.at, items });
+      return items;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCommunityStoriesCache(cacheKey: string, items: CommunityStorySummary[]): void {
+  const at = Date.now();
+  communityStoriesMemCache.set(cacheKey, { at, items });
+  try {
+    // Persist compact entries without oversized base64 cover images to avoid storage quota issues
+    const compact = items.slice(0, 80).map((s) =>
+      s.coverImage && s.coverImage.startsWith("data:") && s.coverImage.length > 4096
+        ? { ...s, coverImage: undefined }
+        : s,
+    );
+    localStorage.setItem(`${COMMUNITY_STORIES_CACHE_PREFIX}${cacheKey}`, JSON.stringify({ at, items: compact }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function listCommunityStories(
+  viewerId?: string,
+  options?: { forceRefresh?: boolean },
+): Promise<CommunityStorySummary[]> {
+  const cacheKey = viewerId || "guest";
+  if (!options?.forceRefresh) {
+    const cached = readCommunityStoriesCache(cacheKey);
+    if (cached) return cached;
+  }
+
   const byId = new Map<string, CommunityStorySummary>();
 
-  const loadGoogleFirestore = async () => {
+  const loadPublishedFromServerCache = async (): Promise<boolean> => {
+    try {
+      const res = await withTimeout(
+        fetch("/api/public/community-stories", {
+          cache: options?.forceRefresh ? "no-store" : "default",
+        }),
+        3200,
+        null,
+      );
+      if (!res || !res.ok) return false;
+      const ct = res.headers.get("content-type") || "";
+      if (!ct.includes("application/json")) return false;
+      const json = (await res.json()) as {
+        ok?: boolean;
+        googleDocs?: Array<{ id?: string; data?: Record<string, unknown> }>;
+        quickDocs?: Array<{ id?: string; data?: Record<string, unknown> }>;
+      };
+      if (!json?.ok) return false;
+      for (const row of Array.isArray(json.googleDocs) ? json.googleDocs : []) {
+        if (!row?.id || !row.data) continue;
+        const mapped = mapFirestoreSummary(row.id, row.data, "firestore");
+        byId.set(mapped.storyId, mapped);
+      }
+      for (const row of Array.isArray(json.quickDocs) ? json.quickDocs : []) {
+        if (!row?.id || !row.data) continue;
+        const mapped = mapFirestoreSummary(row.id, row.data, "firestore_quick");
+        if (!byId.has(mapped.storyId)) byId.set(mapped.storyId, mapped);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const loadMyDraftsFirestore = async () => {
+    if (!(viewerId && auth.currentUser?.uid === viewerId && hasFirebaseCloudAccess(auth.currentUser))) {
+      return;
+    }
     try {
       const colRef = collection(db, "community_stories");
-      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(120)));
+      const mineSnap = await getDocs(query(colRef, where("authorId", "==", viewerId), limit(30)));
+      mineSnap.forEach((docSnap) => {
+        const mapped = mapFirestoreSummary(
+          docSnap.id,
+          docSnap.data() as Record<string, unknown>,
+          "firestore",
+        );
+        byId.set(mapped.storyId, mapped);
+      });
+    } catch (err) {
+      if (!isFirestoreOfflineOrUnavailable(err)) {
+        console.warn("[CommunityStories] Firestore mine list warning:", err);
+      }
+    }
+  };
+
+  const loadGoogleFirestoreFallback = async () => {
+    try {
+      const colRef = collection(db, "community_stories");
+      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(60)));
       pubSnap.forEach((docSnap) => {
         const mapped = mapFirestoreSummary(
           docSnap.id,
@@ -1032,18 +1181,6 @@ export async function listCommunityStories(viewerId?: string): Promise<Community
         );
         byId.set(mapped.storyId, mapped);
       });
-
-      if (viewerId && auth.currentUser?.uid === viewerId && hasFirebaseCloudAccess(auth.currentUser)) {
-        const mineSnap = await getDocs(query(colRef, where("authorId", "==", viewerId), limit(60)));
-        mineSnap.forEach((docSnap) => {
-          const mapped = mapFirestoreSummary(
-            docSnap.id,
-            docSnap.data() as Record<string, unknown>,
-            "firestore",
-          );
-          byId.set(mapped.storyId, mapped);
-        });
-      }
     } catch (err) {
       if (!isFirestoreOfflineOrUnavailable(err)) {
         console.warn("[CommunityStories] Firestore google list warning:", err);
@@ -1051,10 +1188,10 @@ export async function listCommunityStories(viewerId?: string): Promise<Community
     }
   };
 
-  const loadQuickFirestore = async () => {
+  const loadQuickFirestoreFallback = async () => {
     try {
       const colRef = collection(db, "community_stories_quick");
-      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(120)));
+      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(60)));
       pubSnap.forEach((docSnap) => {
         const mapped = mapFirestoreSummary(
           docSnap.id,
@@ -1095,12 +1232,20 @@ export async function listCommunityStories(viewerId?: string): Promise<Community
     }
   };
 
-  await Promise.all([
-    withTimeout(loadGoogleFirestore(), 2400, undefined),
-    withTimeout(loadQuickFirestore(), 2400, undefined),
+  const [usedServerCache] = await Promise.all([
+    loadPublishedFromServerCache(),
+    loadMyDraftsFirestore(),
     loadServerVault(),
   ]);
-  return Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!usedServerCache) {
+    await Promise.all([
+      withTimeout(loadGoogleFirestoreFallback(), 2400, undefined),
+      withTimeout(loadQuickFirestoreFallback(), 2400, undefined),
+    ]);
+  }
+  const sorted = Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  writeCommunityStoriesCache(cacheKey, sorted);
+  return sorted;
 }
 
 async function fetchFirestoreStoryDetailFromCollection(
@@ -1611,12 +1756,18 @@ export async function saveCommunityStory(params: {
 
   if (serverSaved) {
     // Fire-and-forget Firestore mirror so user sees their published story immediately!
+    invalidateCommunityStoriesCache();
+    void invalidateCommunityStoriesServerCacheClient();
     void mirrorToFirestore();
     return serverSaved;
   }
 
   const fsFallback = await withTimeout(mirrorToFirestore(), 5000, null);
-  if (fsFallback) return fsFallback;
+  if (fsFallback) {
+    invalidateCommunityStoriesCache();
+    void invalidateCommunityStoriesServerCacheClient();
+    return fsFallback;
+  }
 
   if (serverUnavailableStatic) {
     throw new Error("نشر القصص على هذا الرابط الثابت يتطلب تسجيل الدخول بحساب Google.");
@@ -1645,6 +1796,8 @@ export async function deleteCommunityStory(params: {
       chaptersSnap.docs.forEach((d) => batch.delete(d.ref));
       batch.delete(doc(db, "community_stories", story.storyId));
       await batch.commit();
+      invalidateCommunityStoriesCache();
+      void invalidateCommunityStoriesServerCacheClient(user.id);
       return;
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `community_stories/${story.storyId}`);
@@ -1668,6 +1821,8 @@ export async function deleteCommunityStory(params: {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error || "تعذر حذف القصة.");
   }
+  invalidateCommunityStoriesCache();
+  void invalidateCommunityStoriesServerCacheClient(user.id);
 }
 
 export async function toggleCommunityStoryLike(params: {

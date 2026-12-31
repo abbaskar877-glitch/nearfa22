@@ -27,9 +27,10 @@ import { getVerifiedCallerAuthHeaders } from "./callerAuth";
 
 const TOP300_DEV_EMAILS = new Set(["ak44801991@gmail.com", "ab4141ai@gmail.com"]);
 const LB_FS_WRITE_META_KEY = "nearfa-fs-lb-write-meta-v1";
-const LB_FS_WRITE_INTERVAL_MS = 60 * 60 * 1000;
-const LB_FS_READ_TODAY_TTL_MS = 45 * 60 * 1000;
+const LB_FS_WRITE_INTERVAL_MS = 3 * 60 * 60 * 1000;
+const LB_FS_READ_TODAY_TTL_MS = 2 * 60 * 60 * 1000;
 const LB_FS_READ_PAST_TTL_MS = 24 * 60 * 60 * 1000;
+const LB_FS_FALLBACK_STALE_OK_MS = 6 * 60 * 60 * 1000;
 const LB_FS_CACHE_PREFIX = "nearfa-top300-fs-raw-v1:";
 const LB_PERIOD_CACHE_PREFIX = "nearfa-top300-period-v1:";
 
@@ -1173,8 +1174,8 @@ export async function syncUserLeaderboardToFirestore(opts?: {
     if (
       !opts?.force &&
       prevMeta &&
-      Date.now() - prevMeta.at < LB_FS_WRITE_INTERVAL_MS &&
-      prevMeta.metaHash === metaHash
+      prevMeta.metaHash === metaHash &&
+      (Date.now() - prevMeta.at < LB_FS_WRITE_INTERVAL_MS || localSec <= prevMeta.seconds)
     ) {
       return true;
     }
@@ -1849,11 +1850,14 @@ async function fetchFirestoreLeaderboardEntries(
   if (!db || isFirestoreBlocked("leaderboard_read")) {
     return cached?.entries ?? [];
   }
+  if (!canForce && cached && Date.now() - cached.at < LB_FS_FALLBACK_STALE_OK_MS) {
+    return cached.entries;
+  }
   try {
     const daysQ = query(
       collection(db, "leaderboard_days", dateKey, "entries"),
       where("isPublic", "==", true),
-      limit(300),
+      limit(100),
     );
     // leaderboard_quick has allow create, update: if false; in firestore.rules, so only query legacy dates < 2026-12-30
     const includeLegacyQuick = dateKey < "2026-12-30";
@@ -1861,7 +1865,7 @@ async function fetchFirestoreLeaderboardEntries(
       ? query(
           collection(db, "leaderboard_quick", dateKey, "entries"),
           where("isPublic", "==", true),
-          limit(150),
+          limit(60),
         )
       : null;
 
