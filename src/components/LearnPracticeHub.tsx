@@ -30,8 +30,10 @@ import {
   Trophy,
   Volume2,
   Wrench,
+  Youtube,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { canAccessYoutubeVideos } from "../data/youtubeCoursesData";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import type { HomeItemId } from "../lib/customization";
@@ -79,8 +81,9 @@ export function LearnPracticeHub({
   hiddenItems,
   hasWallpaper = false,
 }: LearnPracticeHubProps) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { isDev } = useDevUserPreview(user);
+  const canSeeYoutubeVideos = canAccessYoutubeVideos(user, isDev, profile?.name);
   const { visible: showNirPass } = useNirPassVisibility(user);
   const { level } = useLevelProgress();
   const [activeTab, setActiveTab] = useState<LearnHubTabId>("start");
@@ -130,6 +133,17 @@ export function LearnPracticeHub({
               title: "الكورسات التعليمية (للمطوّر فقط)",
               sub: "تجربة الكورسات ومشغّل الفيديو الخارجي",
               icon: GraduationCap,
+            },
+          ]
+        : []),
+      ...(canSeeYoutubeVideos
+        ? [
+            {
+              id: "youtube-videos-dev",
+              to: "/youtube-videos",
+              title: "مقاطع يوتيوب",
+              sub: "قناة Miss Fatima Qasim (@study_en04)",
+              icon: Youtube,
             },
           ]
         : []),

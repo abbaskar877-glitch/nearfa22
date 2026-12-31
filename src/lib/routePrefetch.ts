@@ -131,6 +131,11 @@ export const ROUTE_LOADERS = {
   "/dev/nir-pass": makeNamedLoader(() => import("../pages/DevNirPassPage"), "DevNirPassPage"),
   "/courses": makeNamedLoader(() => import("../pages/CoursesPage"), "CoursesPage"),
   "/courses/detail": makeNamedLoader(() => import("../pages/CourseDetailPage"), "CourseDetailPage"),
+  "/youtube-videos": makeNamedLoader(() => import("../pages/YoutubeVideosPage"), "YoutubeVideosPage"),
+  "/youtube-videos/detail": makeNamedLoader(
+    () => import("../pages/YoutubeVideoPlayerPage"),
+    "YoutubeVideoPlayerPage",
+  ),
   "/store": makeNamedLoader(() => import("../pages/DevStorePage"), "DevStorePage"),
   "/goals": makeNamedLoader(() => import("../pages/GoalsPage"), "GoalsPage"),
   "/movies": makeNamedLoader(() => import("../pages/MoviesPage"), "MoviesPage"),
@@ -229,6 +234,8 @@ export const LazyPages = {
   DevNirPassPage: lazyWithRetry(ROUTE_LOADERS["/dev/nir-pass"]),
   CoursesPage: lazyWithRetry(ROUTE_LOADERS["/courses"]),
   CourseDetailPage: lazyWithRetry(ROUTE_LOADERS["/courses/detail"]),
+  YoutubeVideosPage: lazyWithRetry(ROUTE_LOADERS["/youtube-videos"]),
+  YoutubeVideoPlayerPage: lazyWithRetry(ROUTE_LOADERS["/youtube-videos/detail"]),
   DevStorePage: lazyWithRetry(ROUTE_LOADERS["/store"]),
   GoalsPage: lazyWithRetry(ROUTE_LOADERS["/goals"]),
   MoviesPage: lazyWithRetry(ROUTE_LOADERS["/movies"]),
@@ -261,6 +268,7 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
   if (clean.startsWith("/movies/")) return "/movies/detail";
   if (clean.startsWith("/events/")) return "/events";
   if (clean.startsWith("/courses/")) return "/courses/detail";
+  if (clean.startsWith("/youtube-videos/")) return "/youtube-videos/detail";
   if (clean.startsWith("/speaking-videos/")) return "/speaking-videos/detail";
   if (clean.startsWith("/ielts-mastery/")) return "/ielts-mastery/stage";
   if (clean.startsWith("/exam-mastery/")) {

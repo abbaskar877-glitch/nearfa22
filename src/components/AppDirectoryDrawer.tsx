@@ -52,9 +52,11 @@ import {
   UserRound,
   Video,
   X,
+  Youtube,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import { canAccessYoutubeVideos } from "../data/youtubeCoursesData";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import {
@@ -87,6 +89,7 @@ interface DirectoryItem {
   englishOnly?: boolean;
   nirPassOnly?: boolean;
   roomBuilderOnly?: boolean;
+  youtubeVideosOnly?: boolean;
 }
 
 interface DirectoryGroup {
@@ -160,6 +163,7 @@ const DIRECTORY_GROUPS: DirectoryGroup[] = [
       { to: "/goals", label: "الأهداف", labelEn: "Goals", Icon: Target, keywords: "goals أهداف يومية" },
       { to: "/events", label: "الفعاليات", labelEn: "Events", Icon: CalendarHeart, keywords: "events فعاليات تحديات" },
       { to: "/courses", label: "الدورات", labelEn: "Courses", Icon: BookCopy, keywords: "courses دورات" },
+      { to: "/youtube-videos", label: "مقاطع يوتيوب", labelEn: "YouTube Videos", Icon: Youtube, keywords: "youtube يوتيوب مقاطع fatima study_en04", youtubeVideosOnly: true },
       { to: "/guide", label: "دلّيني", labelEn: "Guide", Icon: HelpCircle, keywords: "guide دليل مساعدة" },
       { to: "/profile", label: "حسابي", labelEn: "Profile", Icon: UserRound, keywords: "profile حساب ملف شخصي" },
       { to: "/settings", label: "الإعدادات", labelEn: "Settings", Icon: Settings, keywords: "settings إعدادات لغة مظهر" },
@@ -185,8 +189,9 @@ export interface AppDirectoryDrawerProps {
  * mapped directly to each real app feature.
  */
 export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { isRealDev, previewingAsUser, isDev, togglePreview } = useDevUserPreview(user);
+  const canSeeYoutubeVideos = canAccessYoutubeVideos(user, isDev, profile?.name);
   const { level } = useLevelProgress();
   const featureOverrides = useUserFeatureOverrides();
   const { visible: showNirPass } = useNirPassVisibility(user);
@@ -230,6 +235,7 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
         if (item.englishOnly && !isEnglishLang) return false;
         if (item.nirPassOnly && !showNirPass) return false;
         if (item.roomBuilderOnly && !canAccessRoomBuilder(user?.id, isDev)) return false;
+        if (item.youtubeVideosOnly && !canSeeYoutubeVideos) return false;
         if (!q) return true;
         return (
           item.label.toLowerCase().includes(q) ||
@@ -239,7 +245,7 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
       });
       return { ...group, items };
     }).filter((g) => g.items.length > 0);
-  }, [isDev, isEnglishLang, query, showNirPass, user?.id]);
+  }, [canSeeYoutubeVideos, isDev, isEnglishLang, query, showNirPass, user?.id]);
 
   const hasAnyModalOpen = notificationsOpen || chatOpen || themeOpen;
   if (!open && !hasAnyModalOpen) return null;

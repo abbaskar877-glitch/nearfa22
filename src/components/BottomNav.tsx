@@ -100,6 +100,7 @@ export const hasBottomNav = (pathname: string) =>
   !pathname.startsWith("/anatomy") &&
   !pathname.startsWith("/kids") &&
   !pathname.startsWith("/courses/") &&
+  !pathname.startsWith("/youtube-videos/") &&
   !pathname.startsWith("/room-builder") &&
   !/^\/(medical|specialties)\/[^/]+\/lesson/.test(pathname) &&
   !/^\/ielts-mastery\/\d+/.test(pathname) &&

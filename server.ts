@@ -5032,6 +5032,96 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // ---------- YouTube Channel RSS Cache (6-hour TTL, 0 Firestore cost) ----------
+  const ytFeedCache = new Map<
+    string,
+    {
+      at: number;
+      videos: Array<{
+        videoId: string;
+        title: string;
+        link: string;
+        published: string;
+        thumbnail: string;
+        views: number;
+        likes: number;
+      }>;
+    }
+  >();
+  const YT_FEED_TTL_MS = 6 * 60 * 60 * 1000;
+  const ALLOWED_YT_CHANNEL_IDS = new Set(["UCSusr0P7awheNd9vAytW7xw"]);
+
+  const decodeXmlEntities = (raw: string) =>
+    raw
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+
+  app.get("/api/youtube/channel-feed", async (req, res) => {
+    const channelId =
+      typeof req.query.channelId === "string"
+        ? req.query.channelId.trim()
+        : "UCSusr0P7awheNd9vAytW7xw";
+    if (!/^UC[a-zA-Z0-9_-]{20,28}$/.test(channelId) || !ALLOWED_YT_CHANNEL_IDS.has(channelId)) {
+      res.status(400).json({ ok: false, error: "Invalid channelId" });
+      return;
+    }
+    const force = req.query.force === "1";
+    const cached = ytFeedCache.get(channelId);
+    if (!force && cached && Date.now() - cached.at < YT_FEED_TTL_MS) {
+      res.setHeader("Cache-Control", "public, max-age=1800");
+      res.json({ ok: true, videos: cached.videos });
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const ytRes = await fetch(
+        `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`,
+        { signal: ctrl.signal },
+      );
+      if (!ytRes.ok) {
+        if (cached) {
+          res.json({ ok: true, videos: cached.videos });
+          return;
+        }
+        res.status(502).json({ ok: false });
+        return;
+      }
+      const xml = await ytRes.text();
+      const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => m[1]);
+      const videos = entries
+        .map((entry) => {
+          const get = (re: RegExp) => (entry.match(re) || [])[1] || "";
+          const videoId = get(/<yt:videoId>([^<]+)<\/yt:videoId>/).trim();
+          if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+          return {
+            videoId,
+            title: decodeXmlEntities(get(/<title>([\s\S]*?)<\/title>/).trim()),
+            link: get(/<link rel="alternate" href="([^"]+)"/).trim(),
+            published: get(/<published>([^<]+)<\/published>/).trim(),
+            thumbnail: get(/<media:thumbnail url="([^"]+)"/).trim(),
+            views: Number(get(/views="(\d+)"/) || 0),
+            likes: Number(get(/count="(\d+)"/) || 0),
+          };
+        })
+        .filter((v): v is NonNullable<typeof v> => Boolean(v));
+      ytFeedCache.set(channelId, { at: Date.now(), videos });
+      res.setHeader("Cache-Control", "public, max-age=1800");
+      res.json({ ok: true, videos });
+    } catch {
+      if (cached) {
+        res.json({ ok: true, videos: cached.videos });
+        return;
+      }
+      res.status(502).json({ ok: false });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   app.get("/api/leaderboard/range", (req, res) => {
     const rawDays = Number(req.query.days);
     const days = rawDays === 30 ? 30 : 7;

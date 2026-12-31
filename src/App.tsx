@@ -794,6 +794,8 @@ function AppShell() {
             <Route path="/dev/nir-pass" element={<LazyPages.DevNirPassPage />} />
             <Route path="/courses" element={<LazyPages.CoursesPage />} />
             <Route path="/courses/:courseId" element={<LazyPages.CourseDetailPage />} />
+            <Route path="/youtube-videos" element={<LazyPages.YoutubeVideosPage />} />
+            <Route path="/youtube-videos/:videoId" element={<LazyPages.YoutubeVideoPlayerPage />} />
             <Route path="/store" element={<LazyPages.DevStorePage />} />
             <Route path="/ielts-mastery" element={<LazyPages.IeltsMasteryPage />} />
             <Route path="/ielts-mastery/:stageNumber" element={<LazyPages.IeltsStagePage />} />
