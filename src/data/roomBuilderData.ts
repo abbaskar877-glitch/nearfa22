@@ -1,6 +1,6 @@
 import { spendGoldenKeys, spendNormalKeys } from "../lib/stageKeys";
 
-export const TOTAL_PUZZLE_STAGES = 25000;
+export const TOTAL_PUZZLE_STAGES = 22630;
 export const CATALOG_MANIFEST_URL = "/assets/masterworks/chunks/manifest.json";
 
 type CatalogTuple = [number, string, string, string, number, number];

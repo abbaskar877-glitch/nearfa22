@@ -44,8 +44,14 @@ import {
   type PodcastEpisodeFull,
   type PodcastEpisodeSummary,
 } from "../../lib/podcasts";
-import { playAudio, stopAllSpeech, usePrefs } from "../../lib/prefs";
+import { usePrefs } from "../../lib/prefs";
 import { podcastEpisodeQuery, podcastsListQuery } from "../../lib/queries";
+import {
+  playAudio,
+  prefetchAudio,
+  stopAudio,
+  unlockAudioPlayback,
+} from "../../utils/audioEngine";
 import {
   FOCUS_SOUNDS,
   focusSoundEngine,
@@ -160,10 +166,13 @@ export function PuzzleAudioBar() {
   const [podPage, setPodPage] = useState(0);
   const [selectedEpId, setSelectedEpId] = useState<string | null>(null);
   const [podPlaying, setPodPlaying] = useState(false);
+  const [podBuffering, setPodBuffering] = useState(false);
+  const [podError, setPodError] = useState<string | null>(null);
   const [podLineIdx, setPodLineIdx] = useState(0);
   const podPlayingRef = useRef(false);
   const podEpisodeRef = useRef<PodcastEpisodeFull | null>(null);
   const podRunTokenRef = useRef(0);
+  const podGapTimerRef = useRef<number | null>(null);
 
   const trimmedSearch = podSearch.trim();
   const listQuery = useQuery({
@@ -186,59 +195,120 @@ export function PuzzleAudioBar() {
     podPlayingRef.current = podPlaying;
   }, [podPlaying]);
 
+  const clearPodGapTimer = useCallback(() => {
+    if (podGapTimerRef.current !== null) {
+      window.clearTimeout(podGapTimerRef.current);
+      podGapTimerRef.current = null;
+    }
+  }, []);
+
   const stopPodcastPlayback = useCallback(() => {
     podRunTokenRef.current += 1;
     podPlayingRef.current = false;
+    clearPodGapTimer();
     setPodPlaying(false);
-    stopAllSpeech();
-  }, []);
+    setPodBuffering(false);
+    stopAudio();
+  }, [clearPodGapTimer]);
 
   const speakPodcastLine = useCallback(
-    async (episode: PodcastEpisodeFull, idx: number, runToken: number) => {
+    (episode: PodcastEpisodeFull, idx: number, runToken: number, errorStreak = 0) => {
       if (!podPlayingRef.current || podRunTokenRef.current !== runToken) return;
       const line = episode.lines[idx];
       if (!line) {
         podPlayingRef.current = false;
         setPodPlaying(false);
+        setPodBuffering(false);
         return;
       }
+
+      clearPodGapTimer();
       setPodLineIdx(idx);
-      try {
-        await playAudio(line.text, {
-          lang,
-          key: `rb-pod-${episode.id}-${idx}`,
-        });
-      } catch {
-        // continue gracefully
+      setPodBuffering(true);
+      setPodError(null);
+
+      const voiceSlot = line.speaker === "b" ? "f1" : "m1";
+
+      // Warm next turn for smoother transitions
+      const nextLine = episode.lines[idx + 1];
+      if (nextLine?.text?.trim()) {
+        const nextVoice = nextLine.speaker === "b" ? "f1" : "m1";
+        prefetchAudio(nextLine.text, lang, 1.0, nextVoice, "podcast");
       }
-      if (
-        podPlayingRef.current &&
-        podRunTokenRef.current === runToken &&
-        podEpisodeRef.current?.id === episode.id
-      ) {
-        if (idx + 1 < episode.lines.length) {
-          void speakPodcastLine(episode, idx + 1, runToken);
-        } else {
-          podPlayingRef.current = false;
-          setPodPlaying(false);
-        }
-      }
+
+      const scheduleNext = (delayMs: number, nextErrors: number) => {
+        if (!podPlayingRef.current || podRunTokenRef.current !== runToken) return;
+        clearPodGapTimer();
+        podGapTimerRef.current = window.setTimeout(() => {
+          podGapTimerRef.current = null;
+          if (
+            podPlayingRef.current &&
+            podRunTokenRef.current === runToken &&
+            podEpisodeRef.current?.id === episode.id
+          ) {
+            if (idx + 1 < episode.lines.length) {
+              speakPodcastLine(episode, idx + 1, runToken, nextErrors);
+            } else {
+              podPlayingRef.current = false;
+              setPodPlaying(false);
+              setPodBuffering(false);
+            }
+          }
+        }, delayMs);
+      };
+
+      playAudio(line.text, {
+        lang,
+        rate: 1.0,
+        exactRate: true,
+        voice: voiceSlot,
+        style: "podcast",
+        key: `rb-pod-${episode.id}-${idx}`,
+        onStart: () => {
+          if (podRunTokenRef.current !== runToken) return;
+          setPodBuffering(false);
+          setPodError(null);
+        },
+        onEnd: () => {
+          if (!podPlayingRef.current || podRunTokenRef.current !== runToken) return;
+          const switchSpeaker = Boolean(nextLine && nextLine.speaker !== line.speaker);
+          scheduleNext(switchSpeaker ? 220 : 100, 0);
+        },
+        onError: () => {
+          if (!podPlayingRef.current || podRunTokenRef.current !== runToken) return;
+          setPodBuffering(false);
+          const nextErrors = errorStreak + 1;
+          if (nextErrors >= 2 || idx + 1 >= episode.lines.length) {
+            podPlayingRef.current = false;
+            setPodPlaying(false);
+            setPodError("تعذّر تشغيل الصوت الآن، تحقق من الاتصال أو اضغط تشغيل للمحاولة مجدداً");
+            return;
+          }
+          scheduleNext(320, nextErrors);
+        },
+      });
     },
-    [lang]
+    [clearPodGapTimer, lang]
   );
 
   const startFromLine = useCallback(
-    (episode: PodcastEpisodeFull, idx: number) => {
+    (episode: PodcastEpisodeFull, idx: number, fromGesture = true) => {
+      if (fromGesture) {
+        unlockAudioPlayback();
+      }
       const clamped = Math.max(0, Math.min(episode.lines.length - 1, idx));
       const token = ++podRunTokenRef.current;
-      stopAllSpeech();
+      clearPodGapTimer();
+      stopAudio();
       podEpisodeRef.current = episode;
       podPlayingRef.current = true;
+      setPodError(null);
+      setPodBuffering(true);
       setPodPlaying(true);
       setPodLineIdx(clamped);
-      void speakPodcastLine(episode, clamped, token);
+      speakPodcastLine(episode, clamped, token, 0);
     },
-    [speakPodcastLine]
+    [clearPodGapTimer, speakPodcastLine]
   );
 
   // Auto-start when a newly picked episode finishes loading
@@ -248,30 +318,35 @@ export function PuzzleAudioBar() {
     if (!ep || !selectedEpId || ep.id !== selectedEpId) return;
     if (autoStartedIdRef.current === ep.id) return;
     autoStartedIdRef.current = ep.id;
-    startFromLine(ep, 0);
+    startFromLine(ep, 0, false);
   }, [epQuery.data, selectedEpId, startFromLine]);
 
-  // Playback lifecycle is owned by RoomBuilderPage so switching paintings keeps audio running.
+  // Cancel local gap timer/callbacks on unmount without stopping shared playback prematurely.
   useEffect(() => {
     return () => {
       podRunTokenRef.current += 1;
       podPlayingRef.current = false;
+      clearPodGapTimer();
     };
-  }, []);
+  }, [clearPodGapTimer]);
 
   const handleSelectEpisode = (ep: PodcastEpisodeSummary) => {
+    unlockAudioPlayback();
     if (selectedEpId === ep.id) {
       if (podPlaying) {
         stopPodcastPlayback();
       } else if (epQuery.data) {
-        startFromLine(epQuery.data, podLineIdx);
+        startFromLine(epQuery.data, podLineIdx, true);
       }
       return;
     }
-    stopAllSpeech();
+    clearPodGapTimer();
+    stopAudio();
     podRunTokenRef.current += 1;
     podPlayingRef.current = false;
     setPodPlaying(false);
+    setPodBuffering(false);
+    setPodError(null);
     setPodLineIdx(0);
     autoStartedIdRef.current = null;
     setSelectedEpId(ep.id);
@@ -544,7 +619,11 @@ export function PuzzleAudioBar() {
                         {currentEpisode.arabicTitle}
                       </p>
                     </div>
-                    {activeLine ? (
+                    {podError ? (
+                      <p className="mt-0.5 truncate text-[10.5px] font-bold text-[#9A341E]">
+                        {podError}
+                      </p>
+                    ) : activeLine ? (
                       <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#6B523E]" dir="ltr">
                         {activeLine.text}
                       </p>
@@ -567,7 +646,7 @@ export function PuzzleAudioBar() {
                 <div className="mt-2.5 flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => startFromLine(currentEpisode, Math.max(0, podLineIdx - 1))}
+                    onClick={() => startFromLine(currentEpisode, Math.max(0, podLineIdx - 1), true)}
                     aria-label="السطر السابق"
                     className="grid size-8 place-items-center rounded-full border border-[#C8B79E] bg-[#FFFDF8] text-[#3A2618] active:scale-95"
                   >
@@ -577,12 +656,14 @@ export function PuzzleAudioBar() {
                     type="button"
                     onClick={() => {
                       if (podPlaying) stopPodcastPlayback();
-                      else startFromLine(currentEpisode, podLineIdx);
+                      else startFromLine(currentEpisode, podLineIdx, true);
                     }}
                     aria-label={podPlaying ? "إيقاف مؤقت" : "تشغيل"}
                     className="grid size-8 place-items-center rounded-full bg-[#3A2618] text-[#FAF5EB] active:scale-95"
                   >
-                    {podPlaying ? (
+                    {podPlaying && podBuffering ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : podPlaying ? (
                       <Pause className="size-3.5 fill-current" />
                     ) : (
                       <Play className="size-3.5 fill-current" />
@@ -593,7 +674,8 @@ export function PuzzleAudioBar() {
                     onClick={() =>
                       startFromLine(
                         currentEpisode,
-                        Math.min(currentEpisode.lines.length - 1, podLineIdx + 1)
+                        Math.min(currentEpisode.lines.length - 1, podLineIdx + 1),
+                        true
                       )
                     }
                     aria-label="السطر التالي"
