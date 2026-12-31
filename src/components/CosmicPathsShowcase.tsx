@@ -13,6 +13,10 @@ import { cn } from "../lib/utils";
 import { getExamsForLanguage, getFlagshipExamForLanguage } from "../data/exams/catalog";
 import { getTotalExamStars, readExamProgress } from "../data/exams/progress";
 import { useIeltsProgress } from "../data/ielts/progress";
+import {
+  getListenAnalyzeAnalytics,
+  useListenAnalyzeProgress,
+} from "../data/listenAnalyze/progress";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
 import { canUseExamPaths, usePrefs } from "../lib/prefs";
@@ -89,6 +93,11 @@ export function CosmicPathsShowcase({
   const { isDev } = useDevUserPreview(user);
   const hasExamAccess = canUseExamPaths(user?.id, isDev);
   const ielts = useIeltsProgress(user?.id);
+  const listenAnalyze = useListenAnalyzeProgress(user?.id);
+  const laStats = useMemo(
+    () => getListenAnalyzeAnalytics(listenAnalyze.progress, lang),
+    [listenAnalyze.progress, lang],
+  );
 
   const oxfordMeta = useQuery(oxfordLevelsQuery());
   const storiesMeta = useQuery({
@@ -187,6 +196,19 @@ export function CosmicPathsShowcase({
     useRatioDisplay: false,
   };
 
+  const listenAnalyzeCard: CosmicPathCardSpec = {
+    id: "listen-analyze",
+    title: "استمع وحلل (200 صوت)",
+    cta: "ابدأ التحليل",
+    to: `/listen-analyze?lang=${encodeURIComponent(lang)}`,
+    current: Math.min(laStats.completedSessions, 200),
+    total: 200,
+    unitLabel: "تسجيل",
+    starsEarned: Math.min(laStats.completedSessions * 3, 600),
+    maxStars: 600,
+    useRatioDisplay: true,
+  };
+
   const cards: CosmicPathCardSpec[] = [
     {
       id: "oxford",
@@ -232,7 +254,7 @@ export function CosmicPathsShowcase({
       starsEarned: specialtiesCompleted * 3,
       maxStars: specialtiesTotal * 3,
     },
-    ...(hasExamAccess ? [flagshipCard, examsHubCard] : []),
+    ...(hasExamAccess ? [flagshipCard, examsHubCard, listenAnalyzeCard] : []),
   ];
 
   return (

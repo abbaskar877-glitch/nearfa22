@@ -43,7 +43,38 @@ export function ExamsHubPage() {
     () => getExamsForLanguage(selectedLang),
     [selectedLang],
   );
-  const totalCatalogCount = useMemo(() => getAllExams().length, []);
+  const allExams = useMemo(() => getAllExams(), []);
+  const totalCatalogCount = allExams.length;
+  const totalStagesCount = useMemo(
+    () => allExams.reduce((acc, cert) => acc + cert.totalStages, 0),
+    [allExams],
+  );
+  const flagshipIds = useMemo(
+    () => [
+      "en-ielts",
+      "en-ielts-gt",
+      "zh-hsk",
+      "fr-delf-dalf",
+      "de-goethe",
+      "es-dele",
+      "ja-jlpt",
+      "ko-topik",
+      "ru-torfl",
+      "it-cils",
+      "pt-celpe",
+      "tr-tomer",
+      "ar-hamza",
+      "fa-samfa",
+    ],
+    [],
+  );
+  const flagshipExams = useMemo(
+    () =>
+      flagshipIds
+        .map((id) => allExams.find((e) => e.id === id))
+        .filter((e): e is NonNullable<typeof e> => Boolean(e)),
+    [allExams, flagshipIds],
+  );
 
   const chooseLang = (code: string) => {
     setSelectedLang(code);
@@ -76,7 +107,7 @@ export function ExamsHubPage() {
                 بوابة الشهادات الدولية
               </h1>
               <p className="text-[10.5px] font-semibold text-muted-foreground tabular-nums">
-                {allLangInfos.length} لغة · {totalCatalogCount} شهادة دولية معتمدة
+                {allLangInfos.length} لغة · {totalCatalogCount} شهادة · {totalStagesCount.toLocaleString("en-US")} مرحلة
               </p>
             </div>
           </div>
@@ -138,6 +169,27 @@ export function ExamsHubPage() {
           </div>
         </section>
 
+        {/* Listen & Analyze (200 x 20 min audios per language) Shortcut */}
+        <Link
+          to={`/listen-analyze?lang=${encodeURIComponent(selectedLang)}`}
+          className="surface glass-panel flex items-center justify-between gap-3 rounded-2xl border border-primary/35 bg-primary/[0.04] p-3.5 transition hover:border-primary active:scale-[0.99]"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-extrabold text-primary">
+              جديد · استمع وحلل (60 لغة × 200 تسجيل)
+            </p>
+            <h2 className="mt-0.5 text-sm font-extrabold text-foreground">
+              تدريبات 20 دقيقة لـ{activeLangInfo.name} — 20 سؤالاً كل دقيقتين
+            </h2>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              اختيارات، أكمل، صح/خطأ، صحّح الخطأ، إملاء سمعي، ترتيب أفكار، ومطابقة
+            </p>
+          </div>
+          <span className="shrink-0 rounded-xl bg-primary px-3 py-2 text-xs font-extrabold text-primary-foreground whitespace-nowrap">
+            دخول
+          </span>
+        </Link>
+
         {/* Direct HSK Official Exams Shortcut when Chinese is selected */}
         {selectedLang === "zh" && (
           <Link
@@ -160,6 +212,46 @@ export function ExamsHubPage() {
             </span>
           </Link>
         )}
+
+        {/* Flagship Global Certifications Quick Showcase */}
+        <section className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-xs font-extrabold text-foreground">
+              أقوى المسارات الدولية المعتمدة عالمياً
+            </h2>
+            <span className="text-[10.5px] font-semibold text-muted-foreground tabular-nums">
+              {flagshipExams.length} شهادة رئيسية
+            </span>
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1.5">
+            {flagshipExams.map((cert) => {
+              const info = getLangInfo(cert.lang);
+              const to = cert.redirectRoute || `/exam-mastery/${cert.id}`;
+              return (
+                <Link
+                  key={cert.id}
+                  to={to}
+                  className="surface glass-panel flex w-44 shrink-0 flex-col justify-between rounded-2xl border border-border p-3 transition hover:border-primary/50 active:scale-[0.98]"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-base leading-none">{info.flag}</span>
+                    <span dir="ltr" className="font-display text-[10px] font-black text-primary tabular-nums">
+                      {cert.totalStages}st
+                    </span>
+                  </div>
+                  <div className="mt-2">
+                    <p dir="ltr" className="truncate font-display text-xs font-black text-foreground">
+                      {cert.shortName}
+                    </p>
+                    <p className="mt-0.5 truncate text-[10.5px] font-semibold text-muted-foreground">
+                      {info.name} · {cert.questionsPerStage} سؤال
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
 
         {/* Certifications List for Selected Language */}
         <section className="space-y-2.5">

@@ -357,8 +357,10 @@ function mergeStageVocab(
     out.push(item);
   };
 
-  // 1. Add stage-unique native words from `/api/path-stage`
-  if (apiStage?.words?.length) {
+  const skipBasicApiInjection = curatedPool.length >= 24;
+
+  // 1. Add stage-unique native words from `/api/path-stage` (skipped when a rich specialized exam bank exists for this cert/language)
+  if (!skipBasicApiInjection && apiStage?.words?.length) {
     apiStage.words.forEach((w, idx) => {
       const ex = w.examples?.[0];
       const fallbackSent = apiStage.sentences?.[idx % Math.max(1, apiStage.sentences?.length ?? 0)];
@@ -376,18 +378,33 @@ function mergeStageVocab(
     });
   }
 
-  // 2. Inject curated high-stakes exam terms (HSK / JLPT / TOPIK / TOEFL / DELF / Goethe / DELE / TORFL...)
+  // 2. Inject curated high-stakes exam & workplace terms (IELTS GT Work, TOEIC, OET, TOEFL, CPE, HSK, JLPT...)
   if (curatedPool.length) {
-    const rotated = shuffleWithRng(curatedPool, rng);
-    const takeCount = Math.min(rotated.length, apiStage?.words?.length ? 6 : 12);
-    for (let i = 0; i < takeCount; i++) {
-      const c = rotated[i];
-      pushUnique({ ...c, id: `${cert.id}-cur-${i}-${stageNumber}` });
+    if (skipBasicApiInjection) {
+      const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+      let stride = 7;
+      while (curatedPool.length > 1 && gcd(stride, curatedPool.length) !== 1) {
+        stride += 1;
+      }
+      const offset = ((stageNumber - 1) * 5) % curatedPool.length;
+      const targetTake = Math.min(16, curatedPool.length);
+      for (let i = 0; i < curatedPool.length && out.length < targetTake; i++) {
+        const idx = (offset + i * stride) % curatedPool.length;
+        const c = curatedPool[idx];
+        pushUnique({ ...c, id: `${cert.id}-cur-${idx}-${stageNumber}` });
+      }
+    } else {
+      const rotated = shuffleWithRng(curatedPool, rng);
+      const takeCount = Math.min(rotated.length, apiStage?.words?.length ? 6 : 12);
+      for (let i = 0; i < takeCount; i++) {
+        const c = rotated[i];
+        pushUnique({ ...c, id: `${cert.id}-cur-${i}-${stageNumber}` });
+      }
     }
   }
 
-  // 3. Slice stage-specific window from `/api/words` (6,000+ corpus across all 60 languages)
-  if (out.length < 14 && langWords.length) {
+  // 3. Slice stage-specific window from `/api/words` (skipped when specialized bank already populated)
+  if (!skipBasicApiInjection && out.length < 14 && langWords.length) {
     const offset = ((stageNumber - 1) * 7) % langWords.length;
     for (let i = 0; i < Math.min(20, langWords.length) && out.length < 16; i++) {
       const tuple = langWords[(offset + i) % langWords.length];
@@ -397,7 +414,7 @@ function mergeStageVocab(
 
   // 4. Universal guaranteed seed from LANGUAGES array for Node/offline safety
   const info = getLangInfo(cert.lang);
-  if (out.length < 8) {
+  if (!skipBasicApiInjection && out.length < 8) {
     info.words.forEach(([w, ar], idx) => {
       pushUnique({
         id: `${cert.id}-base-${idx}`,

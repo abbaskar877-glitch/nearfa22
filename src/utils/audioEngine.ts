@@ -238,9 +238,13 @@ export interface BufferedAudioHandle {
 
 const prefetchedTtsUrls = new Set<string>();
 const MAX_PREFETCH_CACHE = 80;
+const ttsBlobCache = new Map<string, string>();
+const inFlightBlobFetches = new Map<string, Promise<string | null>>();
+const MAX_BLOB_CACHE = 64;
 
 let activeAudioEl: HTMLAudioElement | null = null;
 let sharedPlayerAudioEl: HTMLAudioElement | null = null;
+let sharedPlayerUnlocked = false;
 let sharedUnlockAudioEl: HTMLAudioElement | null = null;
 let sharedAudioUnlocked = false;
 let activeHandle: BufferedAudioHandle | null = null;
@@ -249,8 +253,10 @@ let activeSessionToken = 0;
 let lastOfflineToastAt = 0;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let sameOriginTtsDownUntil = 0;
-const SAME_ORIGIN_RETRY_COOLDOWN_MS = 60_000;
-const AUDIO_STARTUP_TIMEOUT_MS = 6_500;
+const SAME_ORIGIN_RETRY_COOLDOWN_MS = 30_000;
+const AUDIO_STARTUP_TIMEOUT_MS = 9_500;
+const SAME_ORIGIN_FETCH_TIMEOUT_MS = 9_000;
+const PODCAST_CHUNK_LENGTH = 260;
 
 const SILENT_WAV_DATA_URI =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -316,6 +322,33 @@ function getSharedPlayerAudioElement(): HTMLAudioElement | undefined {
     sharedPlayerAudioEl = createConfiguredAudioElement();
   }
   return sharedPlayerAudioEl;
+}
+
+/**
+ * Synchronously prime the persistent <audio> element during a tap gesture so
+ * mobile Safari / Android WebView allow playback immediately after async blob fetch.
+ */
+function primeSharedPlayerOnGesture(audio: HTMLAudioElement | undefined): void {
+  if (!audio || sharedPlayerUnlocked) return;
+  try {
+    audio.muted = true;
+    audio.volume = 0;
+    audio.src = SILENT_WAV_DATA_URI;
+    const p = audio.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        sharedPlayerUnlocked = true;
+        sharedAudioUnlocked = true;
+      }).catch(() => {
+        // ignore if gesture wasn't active
+      });
+    } else {
+      sharedPlayerUnlocked = true;
+      sharedAudioUnlocked = true;
+    }
+  } catch {
+    // ignore
+  }
 }
 
 export function unlockAudioPlayback(): void {
@@ -523,6 +556,94 @@ function isSameOriginTtsUrl(url: string): boolean {
   return url.startsWith("/api/tts");
 }
 
+function getConfiguredApiOrigin(): string {
+  try {
+    const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    const raw = (env?.VITE_API_ORIGIN || "").trim().replace(/\/+$/, "");
+    if (raw && /^https?:\/\//i.test(raw)) return raw;
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
+function isFetchableTtsEndpoint(url: string): boolean {
+  if (url.startsWith("/api/tts")) return true;
+  const origin = getConfiguredApiOrigin();
+  return Boolean(origin && url.startsWith(`${origin}/api/tts`));
+}
+
+function setCachedBlobUrl(rawUrl: string, blobUrl: string): void {
+  if (ttsBlobCache.has(rawUrl)) {
+    const existing = ttsBlobCache.get(rawUrl);
+    if (existing && existing !== blobUrl) {
+      try {
+        URL.revokeObjectURL(existing);
+      } catch {
+        // ignore
+      }
+    }
+    ttsBlobCache.delete(rawUrl);
+  }
+  while (ttsBlobCache.size >= MAX_BLOB_CACHE) {
+    const oldest = ttsBlobCache.entries().next().value as [string, string] | undefined;
+    if (!oldest) break;
+    ttsBlobCache.delete(oldest[0]);
+    // Do not revoke if actively playing inside sharedPlayerAudioEl
+    if (sharedPlayerAudioEl?.src !== oldest[1]) {
+      try {
+        URL.revokeObjectURL(oldest[1]);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  ttsBlobCache.set(rawUrl, blobUrl);
+}
+
+async function resolveTtsBlobUrl(url: string, timeoutMs = SAME_ORIGIN_FETCH_TIMEOUT_MS): Promise<string | null> {
+  const existing = ttsBlobCache.get(url);
+  if (existing) {
+    ttsBlobCache.delete(url);
+    ttsBlobCache.set(url, existing);
+    return existing;
+  }
+  const inflight = inFlightBlobFetches.get(url);
+  if (inflight) return inflight;
+
+  const job = (async (): Promise<string | null> => {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, {
+        signal: controller?.signal,
+        credentials: "same-origin",
+      });
+      if (!res.ok) return null;
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
+      if (contentType && !contentType.includes("audio") && !contentType.includes("octet-stream")) {
+        return null;
+      }
+      const blob = await res.blob();
+      if (!blob || blob.size < 120) return null;
+      if (blob.type && !blob.type.toLowerCase().includes("audio") && !blob.type.toLowerCase().includes("octet-stream")) {
+        return null;
+      }
+      const blobUrl = URL.createObjectURL(blob);
+      setCachedBlobUrl(url, blobUrl);
+      return blobUrl;
+    } catch {
+      return null;
+    } finally {
+      if (timer !== null) window.clearTimeout(timer);
+      inFlightBlobFetches.delete(url);
+    }
+  })();
+
+  inFlightBlobFetches.set(url, job);
+  return job;
+}
+
 function buildDirectGoogleApisTtsUrl(text: string, googleLang: string): string {
   return `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}`;
 }
@@ -535,9 +656,22 @@ function buildProxiedGoogleTtsUrl(text: string, googleLang: string): string {
   return `/api/tts/vocab?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}`;
 }
 
-function buildServerTtsFallbackUrl(text: string, googleLang: string, rate: number): string {
+function buildServerTtsFallbackUrl(
+  text: string,
+  googleLang: string,
+  rate: number,
+  voice = "m1",
+  style: "default" | "podcast" = "default",
+): string {
   const safeRate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? rate : 1.0));
-  return `/api/tts?tl=${encodeURIComponent(googleLang)}&q=${encodeURIComponent(text)}&rate=${encodeURIComponent(String(safeRate))}`;
+  const qs = new URLSearchParams({
+    tl: googleLang,
+    q: text,
+    voice: voice || "m1",
+    rate: String(safeRate),
+  });
+  if (style === "podcast") qs.set("style", "podcast");
+  return `/api/tts?${qs.toString()}`;
 }
 
 const YOUDAO_LANG_MAP: Record<string, string> = {
@@ -571,20 +705,21 @@ function buildYoudaoTtsUrl(text: string, exactLang: string): string | null {
   return `https://dict.youdao.com/dictvoice?audio=${encodeURIComponent(clean)}&le=${encodeURIComponent(le)}`;
 }
 
-const LIVE_AUDIO_API_ORIGIN =
-  "https://ais-pre-ax3ywggljgrispzvkt7if6-328205364334.europe-west1.run.app";
-
 function buildChunkAudioCandidateUrls(
   text: string,
   googleLang: string,
   rate: number,
   exactLang = googleLang,
+  voice = "m1",
+  style: "default" | "podcast" = "default",
 ): string[] {
-  const clean = (text || "").trim().slice(0, 220);
+  const maxSlice = style === "podcast" ? 320 : 220;
+  const clean = (text || "").trim().slice(0, maxSlice);
   if (!clean) return [];
   const safeRate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? rate : 1.0));
-  const googleApisUrl = buildDirectGoogleApisTtsUrl(clean, googleLang);
-  const googleUrl = buildDirectGoogleTtsUrl(clean, googleLang);
+  const googleSlice = clean.slice(0, 170);
+  const googleApisUrl = buildDirectGoogleApisTtsUrl(googleSlice, googleLang);
+  const googleUrl = buildDirectGoogleTtsUrl(googleSlice, googleLang);
   const youdaoUrl = buildYoudaoTtsUrl(clean, exactLang);
   const directCandidates = supportsAudioReferrerPolicy()
     ? [googleApisUrl, googleUrl, ...(youdaoUrl ? [youdaoUrl] : [])]
@@ -592,48 +727,48 @@ function buildChunkAudioCandidateUrls(
 
   const baseLang = exactLang.toLowerCase().replace(/_/g, "-").split("-")[0] || "en";
   const isEnglish = baseLang === "en";
+  const apiOrigin = getConfiguredApiOrigin();
+  const serverTtsPath = buildServerTtsFallbackUrl(clean, googleLang, safeRate, voice, style);
+  const vocabProxyPath = buildProxiedGoogleTtsUrl(googleSlice, googleLang);
 
   if (isStaticTtsHost()) {
-    if (isEnglish) {
-      return [
-        `${LIVE_AUDIO_API_ORIGIN}${buildServerTtsFallbackUrl(clean, googleLang, safeRate)}`,
-        `${LIVE_AUDIO_API_ORIGIN}${buildProxiedGoogleTtsUrl(clean, googleLang)}`,
-        ...directCandidates,
-      ];
-    }
-    return [
-      ...directCandidates,
-      `${LIVE_AUDIO_API_ORIGIN}${buildProxiedGoogleTtsUrl(clean, googleLang)}`,
-      `${LIVE_AUDIO_API_ORIGIN}${buildServerTtsFallbackUrl(clean, googleLang, safeRate)}`,
-    ];
+    const remoteBackend = apiOrigin
+      ? [
+          `${apiOrigin}${serverTtsPath}`,
+          `${apiOrigin}${vocabProxyPath}`,
+        ]
+      : [];
+    return isEnglish
+      ? [...remoteBackend, ...directCandidates]
+      : [...directCandidates, ...remoteBackend];
   }
 
   if (!isSameOriginTtsLikelyAvailable()) {
     if (isEnglish) {
       return [
-        buildServerTtsFallbackUrl(clean, googleLang, safeRate),
+        serverTtsPath,
         ...directCandidates,
-        buildProxiedGoogleTtsUrl(clean, googleLang),
+        vocabProxyPath,
       ];
     }
     return [
       ...directCandidates,
-      buildProxiedGoogleTtsUrl(clean, googleLang),
-      buildServerTtsFallbackUrl(clean, googleLang, safeRate),
+      vocabProxyPath,
+      serverTtsPath,
     ];
   }
 
   if (isEnglish) {
     return [
-      buildServerTtsFallbackUrl(clean, googleLang, safeRate),
-      buildProxiedGoogleTtsUrl(clean, googleLang),
+      serverTtsPath,
+      ...(clean.length <= 175 ? [vocabProxyPath] : []),
       ...directCandidates,
     ];
   }
 
   return [
-    buildProxiedGoogleTtsUrl(clean, googleLang),
-    buildServerTtsFallbackUrl(clean, googleLang, safeRate),
+    vocabProxyPath,
+    serverTtsPath,
     ...directCandidates,
   ];
 }
@@ -827,23 +962,19 @@ export function buildOnlineTtsUrl(
   const effectiveLang = resolveEffectiveAudioLang(sanitized, lang);
   const gLang = normalizeGoogleTtsLang(effectiveLang);
   const isEnglish = effectiveLang.toLowerCase().startsWith("en");
+  const chunkLimit = style === "podcast" && isSameOriginTtsLikelyAvailable() ? PODCAST_CHUNK_LENGTH : MAX_CHUNK_LENGTH;
   const firstChunk =
-    splitTextIntoAudioChunks(sanitized || text)[0] ?? (sanitized || text).slice(0, MAX_CHUNK_LENGTH);
+    splitTextIntoAudioChunks(sanitized || text, chunkLimit)[0] ?? (sanitized || text).slice(0, chunkLimit);
+  const apiOrigin = getConfiguredApiOrigin();
   if (isEnglish) {
-    const qs = new URLSearchParams({
-      tl: gLang,
-      q: firstChunk,
-      voice: voice || "m1",
-      style,
-      rate: style === "podcast" ? "1.0" : "0.94",
-    });
-    return isSameOriginTtsLikelyAvailable()
-      ? `/api/tts?${qs.toString()}`
-      : `${LIVE_AUDIO_API_ORIGIN}/api/tts?${qs.toString()}`;
+    const serverPath = buildServerTtsFallbackUrl(firstChunk, gLang, style === "podcast" ? 1.0 : 0.94, voice || "m1", style);
+    if (isSameOriginTtsLikelyAvailable()) return serverPath;
+    if (apiOrigin) return `${apiOrigin}${serverPath}`;
+    return buildDirectGoogleApisTtsUrl(firstChunk.slice(0, 170), gLang);
   }
   return isSameOriginTtsLikelyAvailable()
-    ? buildProxiedGoogleTtsUrl(firstChunk, gLang)
-    : buildDirectGoogleApisTtsUrl(firstChunk, gLang);
+    ? buildProxiedGoogleTtsUrl(firstChunk.slice(0, 170), gLang)
+    : buildDirectGoogleApisTtsUrl(firstChunk.slice(0, 170), gLang);
 }
 
 /**
@@ -865,23 +996,26 @@ export async function fetchAudioBlobUrl(
   const effectiveLang = resolveEffectiveAudioLang(sanitized, lang);
   const gLang = normalizeGoogleTtsLang(effectiveLang);
   const isEnglish = effectiveLang.toLowerCase().startsWith("en");
-  const firstChunk = splitTextIntoAudioChunks(sanitized)[0] ?? sanitized.slice(0, MAX_CHUNK_LENGTH);
+  const chunkLimit = style === "podcast" && isSameOriginTtsLikelyAvailable() ? PODCAST_CHUNK_LENGTH : MAX_CHUNK_LENGTH;
+  const firstChunk = splitTextIntoAudioChunks(sanitized, chunkLimit)[0] ?? sanitized.slice(0, chunkLimit);
+  const apiOrigin = getConfiguredApiOrigin();
   if (isEnglish) {
     const safeRate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? (rate as number) : style === "podcast" ? 1.0 : 0.94));
-    const qs = new URLSearchParams({
-      tl: gLang,
-      q: firstChunk,
-      voice: voice || "m1",
-      style,
-      rate: String(safeRate),
-    });
-    return isSameOriginTtsLikelyAvailable()
-      ? `/api/tts?${qs.toString()}`
-      : `${LIVE_AUDIO_API_ORIGIN}/api/tts?${qs.toString()}`;
+    const serverPath = buildServerTtsFallbackUrl(firstChunk, gLang, safeRate, voice || "m1", style);
+    if (isSameOriginTtsLikelyAvailable()) {
+      const blobUrl = await resolveTtsBlobUrl(serverPath);
+      if (blobUrl) return blobUrl;
+      return serverPath;
+    }
+    if (apiOrigin) return `${apiOrigin}${serverPath}`;
+    return buildDirectGoogleApisTtsUrl(firstChunk.slice(0, 170), gLang);
   }
-  return isSameOriginTtsLikelyAvailable()
-    ? buildProxiedGoogleTtsUrl(firstChunk, gLang)
-    : buildDirectGoogleApisTtsUrl(firstChunk, gLang);
+  if (isSameOriginTtsLikelyAvailable()) {
+    const proxyUrl = buildProxiedGoogleTtsUrl(firstChunk.slice(0, 170), gLang);
+    const blobUrl = await resolveTtsBlobUrl(proxyUrl);
+    return blobUrl ?? proxyUrl;
+  }
+  return buildDirectGoogleApisTtsUrl(firstChunk.slice(0, 170), gLang);
 }
 
 /**
@@ -1082,39 +1216,64 @@ function playSpeechSynthesisFallback(
     return;
   }
 
+  // Split long segments into <= 160-char sentences so Chromium/Android SpeechSynthesis
+  // never hits the ~15-second utterance silence bug.
+  const subChunks = splitTextIntoAudioChunks(clean, 160);
+  if (!subChunks.length) {
+    opts.onEnd();
+    return;
+  }
+
   try {
     window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(clean);
-    utt.lang = exactLang;
-    utt.rate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? rate : 1.0));
     const voice = pickBestSpeechVoice(exactLang);
-    if (voice) utt.voice = voice;
+    const safeRate = Math.max(0.5, Math.min(1.6, Number.isFinite(rate) ? rate : 1.0));
+    let notified = false;
 
-    let finished = false;
-    const finishOnce = (ok: boolean) => {
-      if (finished) return;
-      finished = true;
-      if (activeUtterance === utt) activeUtterance = null;
+    const speakAt = (subIdx: number) => {
       if (activeSessionToken !== myToken) return;
-      if (ok) opts.onEnd();
-      else opts.onFail();
-    };
-
-    utt.onstart = () => {
-      if (activeSessionToken !== myToken || activeUtterance !== utt) return;
-      opts.onStart();
-    };
-    utt.onend = () => finishOnce(true);
-    utt.onerror = () => finishOnce(false);
-
-    activeUtterance = utt;
-    window.speechSynthesis.speak(utt);
-    // Notify start immediately in case WebView omits onstart
-    window.setTimeout(() => {
-      if (!finished && activeSessionToken === myToken && activeUtterance === utt) {
-        opts.onStart();
+      if (subIdx >= subChunks.length) {
+        activeUtterance = null;
+        opts.onEnd();
+        return;
       }
-    }, 120);
+
+      const utt = new SpeechSynthesisUtterance(subChunks[subIdx]);
+      utt.lang = exactLang;
+      utt.rate = safeRate;
+      if (voice) utt.voice = voice;
+
+      let finished = false;
+      const finishOnce = (ok: boolean) => {
+        if (finished) return;
+        finished = true;
+        if (activeUtterance === utt) activeUtterance = null;
+        if (activeSessionToken !== myToken) return;
+        if (ok) speakAt(subIdx + 1);
+        else opts.onFail();
+      };
+
+      utt.onstart = () => {
+        if (activeSessionToken !== myToken || activeUtterance !== utt) return;
+        if (!notified) {
+          notified = true;
+          opts.onStart();
+        }
+      };
+      utt.onend = () => finishOnce(true);
+      utt.onerror = () => finishOnce(false);
+
+      activeUtterance = utt;
+      window.speechSynthesis.speak(utt);
+      window.setTimeout(() => {
+        if (!finished && activeSessionToken === myToken && activeUtterance === utt && !notified) {
+          notified = true;
+          opts.onStart();
+        }
+      }, 140);
+    };
+
+    speakAt(0);
   } catch {
     activeUtterance = null;
     if (activeSessionToken === myToken) opts.onFail();
@@ -1151,6 +1310,10 @@ export function stopAudio(): void {
 }
 
 export function pauseAudio(): void {
+  if (engineState.isBuffering && !isAudioEnginePlaying()) {
+    stopAudio();
+    return;
+  }
   if (activeUtterance && typeof window !== "undefined" && "speechSynthesis" in window) {
     try {
       window.speechSynthesis.pause();
@@ -1412,25 +1575,35 @@ function resolveEffectivePlaybackRate(
 export function prefetchAudio(
   text: string,
   lang: string,
-  _rate?: number,
-  _voice = "m1",
+  rate?: number,
+  voice = "m1",
   style: "default" | "podcast" = "default",
 ): void {
-  if (typeof window === "undefined" || style === "podcast" || !isSameOriginTtsLikelyAvailable()) return;
+  if (typeof window === "undefined" || !isSameOriginTtsLikelyAvailable()) return;
   const sanitized = stripMixedArabicMeaning(text, lang) || text;
   const effectiveLang = resolveEffectiveAudioLang(sanitized, lang);
   const gLang = normalizeGoogleTtsLang(effectiveLang);
-  const firstChunk = splitTextIntoAudioChunks(sanitized)[0];
+  const isEnglish = effectiveLang.toLowerCase().startsWith("en");
+  const chunkLimit = style === "podcast" ? PODCAST_CHUNK_LENGTH : MAX_CHUNK_LENGTH;
+  const firstChunk = splitTextIntoAudioChunks(sanitized, chunkLimit)[0];
   if (!firstChunk) return;
-  const url = buildProxiedGoogleTtsUrl(firstChunk, gLang);
-  if (prefetchedTtsUrls.has(url)) return;
+
+  const isVocab = style !== "podcast" && isSingleVocabUtterance(firstChunk);
+  const resolvedVoice = voice || readStoredTtsVoice();
+  const resolvedRate = resolveEffectivePlaybackRate(rate, isVocab);
+
+  const url = isEnglish
+    ? buildServerTtsFallbackUrl(firstChunk, gLang, resolvedRate, resolvedVoice, style)
+    : buildProxiedGoogleTtsUrl(firstChunk.slice(0, 170), gLang);
+
+  if (ttsBlobCache.has(url) || prefetchedTtsUrls.has(url)) return;
   if (prefetchedTtsUrls.size >= MAX_PREFETCH_CACHE) {
     const oldest = prefetchedTtsUrls.values().next().value;
     if (oldest) prefetchedTtsUrls.delete(oldest);
   }
   prefetchedTtsUrls.add(url);
-  void fetch(url, { priority: "low" } as RequestInit).catch(() => {
-    prefetchedTtsUrls.delete(url);
+  void resolveTtsBlobUrl(url).then((blobUrl) => {
+    if (!blobUrl) prefetchedTtsUrls.delete(url);
   });
 }
 
@@ -1460,8 +1633,8 @@ function playUrlCandidateChain(
       return;
     }
 
-    const url = urls[idx];
-    const sameOrigin = isSameOriginTtsUrl(url);
+    const rawUrl = urls[idx];
+    const sameOrigin = isSameOriginTtsUrl(rawUrl);
     let finishedOrFailed = false;
 
     const advanceToNext = (nextNotAllowed: boolean) => {
@@ -1476,8 +1649,26 @@ function playUrlCandidateChain(
       void tryAt(idx + 1, nextNotAllowed);
     };
 
+    // Resolve same-origin /api/tts* endpoints to verified Blob URLs so HTML 404s,
+    // Android Range-request bugs, and mobile WebView pauses fail fast or play cleanly.
+    let playableUrl = rawUrl;
+    if (isFetchableTtsEndpoint(rawUrl)) {
+      const cachedBlob = ttsBlobCache.get(rawUrl);
+      if (cachedBlob) {
+        playableUrl = cachedBlob;
+      } else {
+        const fetchedBlob = await resolveTtsBlobUrl(rawUrl);
+        if (activeSessionToken !== opts.myToken) return;
+        if (!fetchedBlob) {
+          advanceToNext(sawNotAllowed);
+          return;
+        }
+        playableUrl = fetchedBlob;
+      }
+    }
+
     try {
-      const handle = await playBufferedAudioUrl(url, {
+      const handle = await playBufferedAudioUrl(playableUrl, {
         playbackRate: opts.playbackRate,
         bufferDelayMs: opts.bufferDelayMs,
         audioElement: opts.sessionAudioEl,
@@ -1515,9 +1706,9 @@ function playUrlCandidateChain(
 
 /**
  * Primary unified playback function for vocabulary, sentences, and long stories.
- * - Server-backed hosts: plays same-origin /api/tts/vocab -> /api/tts.
+ * - Server-backed hosts: plays same-origin /api/tts/vocab -> /api/tts (validated Blob cache).
  * - Static/unreachable hosts: plays direct Google Translate TTS (googleapis/google),
- *   Referrer-safe Youdao MP3, live backend origin, and last-resort SpeechSynthesis.
+ *   Referrer-safe Youdao MP3, optional VITE_API_ORIGIN, and last-resort SpeechSynthesis.
  * - Playback rate: 0.92 for vocabulary, 1.0 for stories & sentences.
  */
 export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
@@ -1528,11 +1719,13 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
   window.dispatchEvent(new CustomEvent("nearfa-learning-pulse", { detail: { kind: "speech" } }));
   stopAudio();
   const sessionAudioEl = getSharedPlayerAudioElement();
+  primeSharedPlayerOnGesture(sessionAudioEl);
 
   const myToken = activeSessionToken;
   const rawLang = opts.lang || "en";
   const normalizedLang = normalizeExactTtsLang(rawLang);
   const style = opts.style ?? "default";
+  const voice = opts.voice ?? readStoredTtsVoice();
   const sanitized = stripMixedArabicMeaning(clean, normalizedLang);
   const spokenText = sanitized || clean;
   const effectiveLang = resolveEffectiveAudioLang(spokenText, normalizedLang);
@@ -1582,7 +1775,9 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
     opts.onError?.();
   };
 
-  const chunks = splitTextIntoAudioChunks(spokenText);
+  const chunkMaxLen =
+    style === "podcast" && isSameOriginTtsLikelyAvailable() ? PODCAST_CHUNK_LENGTH : MAX_CHUNK_LENGTH;
+  const chunks = splitTextIntoAudioChunks(spokenText, chunkMaxLen);
   if (!chunks.length) {
     finishCleanly();
     return;
@@ -1598,7 +1793,7 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
     }
 
     if (idx + 1 < chunks.length) {
-      prefetchAudio(chunks[idx + 1], effectiveLang);
+      prefetchAudio(chunks[idx + 1], effectiveLang, opts.rate ?? playbackRate, voice, style);
     }
 
     const candidateUrls = buildChunkAudioCandidateUrls(
@@ -1606,6 +1801,8 @@ export function playAudio(text: string, opts: PlayAudioOptions = {}): void {
       gLang,
       playbackRate,
       effectiveLang,
+      voice,
+      style,
     );
     if (candidateUrls.length === 0) {
       playChunkAt(idx + 1);
@@ -1683,10 +1880,12 @@ export function playAudioSequence(
   window.dispatchEvent(new CustomEvent("nearfa-learning-pulse", { detail: { kind: "speech" } }));
   stopAudio();
   const sessionAudioEl = getSharedPlayerAudioElement();
+  primeSharedPlayerOnGesture(sessionAudioEl);
 
   const myToken = activeSessionToken;
   const normalizedLang = normalizeExactTtsLang(lang);
   const pauseMs = opts?.pauseMs ?? 280;
+  const voice = opts?.voice ?? readStoredTtsVoice();
 
   const playItemAt = (idx: number) => {
     if (activeSessionToken !== myToken) return;
@@ -1717,7 +1916,7 @@ export function playAudioSequence(
     emitEngineState();
 
     if (idx + 1 < cleanItems.length) {
-      prefetchAudio(cleanItems[idx + 1].text, normalizedLang);
+      prefetchAudio(cleanItems[idx + 1].text, normalizedLang, currPlaybackRate, voice);
     }
 
     const advance = () => {
@@ -1757,6 +1956,7 @@ export function playAudioSequence(
         gLang,
         currPlaybackRate,
         currEffectiveLang,
+        voice,
       );
       if (candidateUrls.length === 0) {
         playChunk(chunkIdx + 1);

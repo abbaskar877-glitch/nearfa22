@@ -58,25 +58,25 @@ const HSK_TIERS = makeTiers(
 
 const JLPT_TIERS = makeTiers(
   [
-    { code: "N5", name: "JLPT N5 التأسيسي", subtitle: "هيراغانا، كاتاكانا، الأدوات الأساسية は/が/を، وأول 120 كانجي", stages: 50 },
-    { code: "N4", name: "JLPT N4 التمهيدي", subtitle: "صيغ الاحترام التمهيدية، التمكّن من て-form والمبني للمجهول", stages: 50 },
-    { code: "N3", name: "JLPT N3 المتوسط", subtitle: "جسر اللغة الواقعية، النصوص الصحفية المخفّفة، واللغة الشفوية", stages: 50 },
-    { code: "N2", name: "JLPT N2 للعمل والجامعات", subtitle: "لغة التواضع والتعظيم Keigo، المقالات النقدية، وسرعة الاستماع", stages: 50 },
-    { code: "N1", name: "JLPT N1 الإتقان الأعلى (180/180)", subtitle: "الكانجي النادر، التراكيب الأدبية، والاستدلال الدقيق للمتقدمين", stages: 50 },
+    { code: "N5", name: "JLPT N5 التأسيسي", subtitle: "هيراغانا، كاتاكانا، الأدوات الأساسية は/が/を، وأول 120 كانجي", stages: 60 },
+    { code: "N4", name: "JLPT N4 التمهيدي", subtitle: "صيغ الاحترام التمهيدية، التمكّن من て-form والمبني للمجهول", stages: 60 },
+    { code: "N3", name: "JLPT N3 المتوسط", subtitle: "جسر اللغة الواقعية، النصوص الصحفية المخفّفة، واللغة الشفوية", stages: 60 },
+    { code: "N2", name: "JLPT N2 للعمل والجامعات", subtitle: "لغة التواضع والتعظيم Keigo، المقالات النقدية، وسرعة الاستماع", stages: 60 },
+    { code: "N1", name: "JLPT N1 الإتقان الأعلى (180/180)", subtitle: "الكانجي النادر، التراكيب الأدبية، والاستدلال الدقيق للمتقدمين", stages: 60 },
   ],
-  50,
+  60,
 ).tiers;
 
 const TOPIK_TIERS = makeTiers(
   [
-    { code: "1급", name: "TOPIK I · المستوى 1", subtitle: "الهانغول، الأرقام الصينية والأصلية، والروابط الأساسية", stages: 40 },
-    { code: "2급", name: "TOPIK I · المستوى 2", subtitle: "إنهاء الجمل المهذب، الحوارات اليومية، وفهم الإعلانات", stages: 40 },
-    { code: "3급", name: "TOPIK II · المستوى 3", subtitle: "نقل الكلام غير المباشر، قراءة التقارير القصيرة، والكتابة الموجهة", stages: 40 },
-    { code: "4급", name: "TOPIK II · المستوى 4", subtitle: "لغة الجامعات الكورية، النصوص الاقتصادية، والمقارنة المنطقية", stages: 40 },
-    { code: "5급", name: "TOPIK II · المستوى 5", subtitle: "المصطلحات الصينية-الكورية Hanja، المقالات التخصصية، والتلخيص", stages: 40 },
-    { code: "6급", name: "TOPIK II · المستوى 6 (300/300)", subtitle: "الدرجة القصوى الرسمية للبحث العلمي والعمل القيادي في كوريا", stages: 40 },
+    { code: "1급", name: "TOPIK I · المستوى 1", subtitle: "الهانغول، الأرقام الصينية والأصلية، والروابط الأساسية", stages: 50 },
+    { code: "2급", name: "TOPIK I · المستوى 2", subtitle: "إنهاء الجمل المهذب، الحوارات اليومية، وفهم الإعلانات", stages: 50 },
+    { code: "3급", name: "TOPIK II · المستوى 3", subtitle: "نقل الكلام غير المباشر، قراءة التقارير القصيرة، والكتابة الموجهة", stages: 50 },
+    { code: "4급", name: "TOPIK II · المستوى 4", subtitle: "لغة الجامعات الكورية، النصوص الاقتصادية، والمقارنة المنطقية", stages: 50 },
+    { code: "5급", name: "TOPIK II · المستوى 5", subtitle: "المصطلحات الصينية-الكورية Hanja، المقالات التخصصية، والتلخيص", stages: 50 },
+    { code: "6급", name: "TOPIK II · المستوى 6 (300/300)", subtitle: "الدرجة القصوى الرسمية للبحث العلمي والعمل القيادي في كوريا", stages: 50 },
   ],
-  40,
+  50,
 ).tiers;
 
 export const CURATED_EXAMS: ExamCertSpec[] = [
@@ -319,9 +319,9 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     id: "en-ielts-gt",
     lang: "en",
     ttsLang: "en-GB",
-    shortName: "IELTS General",
-    fullName: "IELTS General Training (Migration & Work)",
-    arabicTitle: "شهادة IELTS العامة للهجرة والعمل (CLB 10)",
+    shortName: "آيلتس العمل (GT)",
+    fullName: "IELTS General Training (Work, Business & Migration)",
+    arabicTitle: "شهادة IELTS العمل والهجرة والبيئة المهنية (CLB 10)",
     issuingBody: "British Council · IDP",
     scoreScale: "Band 0.0 – 9.0",
     maxNumericScore: 9,
@@ -331,19 +331,19 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     stagesPerLevel: 30,
     stagesPerUnit: 5,
     questionsPerStage: 90,
-    isFlagship: false,
+    isFlagship: true,
     isNonLatin: false,
     phoneticLabel: "IPA",
-    sectionsLabel: ["Workplace Notices", "Official Letters", "Listening Sections", "Everyday Speaking"],
+    sectionsLabel: ["العقود والعمل", "الرسائل الرسمية", "استماع الشركات", "مقابلات الهجرة"],
     badgeColor: "from-amber-600 to-yellow-600",
     tiers: makeTiers(
       [
-        { code: "GT 6.5", name: "الخطابات التمهيدية", subtitle: "قراءة الإعلانات وسياسات العمل", stages: 30 },
-        { code: "GT 7.0", name: "الرسائل شبه الرسمية", subtitle: "رسائل الاستفسار والشكوى والطلب", stages: 30 },
-        { code: "GT 7.5", name: "المقالات العامة", subtitle: "نصوص Section 3 الطويلة في القراءة", stages: 30 },
-        { code: "GT 8.0", name: "هدف CLB 9 الهجرة", subtitle: "8777 في المهارات الأربع لكندا وأستراليا", stages: 30 },
-        { code: "GT 8.5", name: "الإتقان الشفهي", subtitle: "مرونة الخطاب المهني والنقد الاجتماعي", stages: 30 },
-        { code: "GT 9.0", name: "Band 9 الكاملة", subtitle: "إتقان تام للهجرة والإقامة الدائمة", stages: 30 },
+        { code: "GT 6.5", name: "إجراءات التوظيف والعقود", subtitle: "فهم أدلة الموظفين وفترة التجربة والإجازات", stages: 30 },
+        { code: "GT 7.0", name: "الرسائل المهنية والشكاوى", subtitle: "خطابات الاستفسار وطلب الإعفاء والعمل المرن", stages: 30 },
+        { code: "GT 7.5", name: "المناقصات واتفاقيات الخدمة", subtitle: "قراءة سياسات الشركات و SLA والمقاولين", stages: 30 },
+        { code: "GT 8.0", name: "هدف CLB 9 العمل والهجرة", subtitle: "8777 للمهارات الأربع للعمل المهني في كندا وأستراليا", stages: 30 },
+        { code: "GT 8.5", name: "حل النزاعات والتصعيد", subtitle: "مرونة التفاوض الإداري والتظلمات الوظيفية", stages: 30 },
+        { code: "GT 9.0", name: "Band 9 الكاملة للعمل", subtitle: "إتقان تام للمراسلات والقيادة التنفيذية والهجرة", stages: 30 },
       ],
       30,
     ).tiers,
@@ -540,8 +540,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 180,
     minNumericScore: 100,
     passLabel: "N1 · 180/180",
-    totalStages: 250,
-    stagesPerLevel: 50,
+    totalStages: 300,
+    stagesPerLevel: 60,
     stagesPerUnit: 5,
     questionsPerStage: 100,
     isFlagship: true,
@@ -694,8 +694,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 300,
     minNumericScore: 150,
     passLabel: "6급 · 300/300",
-    totalStages: 240,
-    stagesPerLevel: 40,
+    totalStages: 300,
+    stagesPerLevel: 50,
     stagesPerUnit: 5,
     questionsPerStage: 100,
     isFlagship: true,
@@ -815,8 +815,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 100,
     minNumericScore: 50,
     passLabel: "DALF C2 · 100",
-    totalStages: 240,
-    stagesPerLevel: 40,
+    totalStages: 300,
+    stagesPerLevel: 50,
     stagesPerUnit: 5,
     questionsPerStage: 100,
     isFlagship: true,
@@ -826,14 +826,14 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     badgeColor: "from-blue-600 to-indigo-700",
     tiers: makeTiers(
       [
-        { code: "DELF A1", name: "المستوى التأسيسي A1", subtitle: "الحاضر، الضمائر، والتعريف الشخصي الدقيق", stages: 40 },
-        { code: "DELF A2", name: "المستوى المستقل A2", subtitle: "Passé Composé مقابل Imparfait والمواقف اليومية", stages: 40 },
-        { code: "DELF B1", name: "العتبة الوسيطة B1", subtitle: "الشرط والشك والتعبير عن الرأي بوضوح", stages: 40 },
-        { code: "DELF B2", name: "بوابة الجامعات B2", subtitle: "Subjonctif، النقد الجدلي، والربط المنطقي", stages: 40 },
-        { code: "DALF C1", name: "الإتقان العالي C1", subtitle: "Synthèse النصوص الأكاديمية والاستماع الطويل", stages: 40 },
-        { code: "DALF C2", name: "الدرجة القصوى DALF C2", subtitle: "صياغة وتفنيد القضايا الكبرى كمتحدث فرنسي أكاديمي", stages: 40 },
+        { code: "DELF A1", name: "المستوى التأسيسي A1", subtitle: "الحاضر، الضمائر، والتعريف الشخصي الدقيق", stages: 50 },
+        { code: "DELF A2", name: "المستوى المستقل A2", subtitle: "Passé Composé مقابل Imparfait والمواقف اليومية", stages: 50 },
+        { code: "DELF B1", name: "العتبة الوسيطة B1", subtitle: "الشرط والشك والتعبير عن الرأي بوضوح", stages: 50 },
+        { code: "DELF B2", name: "بوابة الجامعات B2", subtitle: "Subjonctif، النقد الجدلي، والربط المنطقي", stages: 50 },
+        { code: "DALF C1", name: "الإتقان العالي C1", subtitle: "Synthèse النصوص الأكاديمية والاستماع الطويل", stages: 50 },
+        { code: "DALF C2", name: "الدرجة القصوى DALF C2", subtitle: "صياغة وتفنيد القضايا الكبرى كمتحدث فرنسي أكاديمي", stages: 50 },
       ],
-      40,
+      50,
     ).tiers,
   },
   {
@@ -938,8 +938,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 100,
     minNumericScore: 60,
     passLabel: "C2 GDS · 100",
-    totalStages: 240,
-    stagesPerLevel: 40,
+    totalStages: 300,
+    stagesPerLevel: 50,
     stagesPerUnit: 5,
     questionsPerStage: 100,
     isFlagship: true,
@@ -949,14 +949,14 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     badgeColor: "from-amber-600 to-stone-700",
     tiers: makeTiers(
       [
-        { code: "A1", name: "Start Deutsch 1", subtitle: "الأدوات der/die/das، ترتيب الفعل، والحوار اليومي", stages: 40 },
-        { code: "A2", name: "Goethe A2", subtitle: "حالات Akkusativ و Dativ والمواضيع الحياتية", stages: 40 },
-        { code: "B1", name: "Goethe B1", subtitle: "Nebensätze، المبني للمجهول Passiv، والعرض التقديمي", stages: 40 },
-        { code: "B2", name: "Goethe B2 للعمل والطب", subtitle: "Konjunktiv II، التراكيب الموصولة، والجدال المهني", stages: 40 },
-        { code: "C1", name: "Goethe C1 الأكاديمي", subtitle: "Nominalstil، الافتراض المعقد، والتلخيص الدقيق", stages: 40 },
-        { code: "C2", name: "Goethe C2 GDS (100/100)", subtitle: "أعلى شهادة ألمانية تعادل مستوى الأستاذية الجامعية", stages: 40 },
+        { code: "A1", name: "Start Deutsch 1", subtitle: "الأدوات der/die/das، ترتيب الفعل، والحوار اليومي", stages: 50 },
+        { code: "A2", name: "Goethe A2", subtitle: "حالات Akkusativ و Dativ والمواضيع الحياتية", stages: 50 },
+        { code: "B1", name: "Goethe B1", subtitle: "Nebensätze، المبني للمجهول Passiv، والعرض التقديمي", stages: 50 },
+        { code: "B2", name: "Goethe B2 للعمل والطب", subtitle: "Konjunktiv II، التراكيب الموصولة، والجدال المهني", stages: 50 },
+        { code: "C1", name: "Goethe C1 الأكاديمي", subtitle: "Nominalstil، الافتراض المعقد، والتلخيص الدقيق", stages: 50 },
+        { code: "C2", name: "Goethe C2 GDS (100/100)", subtitle: "أعلى شهادة ألمانية تعادل مستوى الأستاذية الجامعية", stages: 50 },
       ],
-      40,
+      50,
     ).tiers,
   },
   {
@@ -1095,8 +1095,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 100,
     minNumericScore: 60,
     passLabel: "DELE C2 · 100",
-    totalStages: 240,
-    stagesPerLevel: 40,
+    totalStages: 300,
+    stagesPerLevel: 50,
     stagesPerUnit: 5,
     questionsPerStage: 100,
     isFlagship: true,
@@ -1106,14 +1106,14 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     badgeColor: "from-amber-500 to-red-600",
     tiers: makeTiers(
       [
-        { code: "DELE A1", name: "الأساس الإسباني A1", subtitle: "Ser مقابل Estar والأزمنة الحاضرة والمفردات اليومية", stages: 40 },
-        { code: "DELE A2", name: "متطلبات الجنسية A2", subtitle: "الماضي المركب والبسيط والتواصل العملي", stages: 40 },
-        { code: "DELE B1", name: "المستوى الوسيط B1", subtitle: "تقديم Subjuntivo والروابط المنطقية", stages: 40 },
-        { code: "DELE B2", name: "الكفاءة المستقلة B2", subtitle: "الفرق بين Por و Para والافتراض الشرطي", stages: 40 },
-        { code: "DELE C1", name: "الأكاديمي المتقدم C1", subtitle: "استماع اللهجات الإسبانية واللاتينية المتعددة", stages: 40 },
-        { code: "DELE C2", name: "الإتقان الأعلى C2", subtitle: "التعبير المتكامل والكتابة المدمجة من صوت ونصوص", stages: 40 },
+        { code: "DELE A1", name: "الأساس الإسباني A1", subtitle: "Ser مقابل Estar والأزمنة الحاضرة والمفردات اليومية", stages: 50 },
+        { code: "DELE A2", name: "متطلبات الجنسية A2", subtitle: "الماضي المركب والبسيط والتواصل العملي", stages: 50 },
+        { code: "DELE B1", name: "المستوى الوسيط B1", subtitle: "تقديم Subjuntivo والروابط المنطقية", stages: 50 },
+        { code: "DELE B2", name: "الكفاءة المستقلة B2", subtitle: "الفرق بين Por و Para والافتراض الشرطي", stages: 50 },
+        { code: "DELE C1", name: "الأكاديمي المتقدم C1", subtitle: "استماع اللهجات الإسبانية واللاتينية المتعددة", stages: 50 },
+        { code: "DELE C2", name: "الإتقان الأعلى C2", subtitle: "التعبير المتكامل والكتابة المدمجة من صوت ونصوص", stages: 50 },
       ],
-      40,
+      50,
     ).tiers,
   },
   {
@@ -1182,8 +1182,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 100,
     minNumericScore: 66,
     passLabel: "ТРКИ-4 · 100%",
-    totalStages: 240,
-    stagesPerLevel: 40,
+    totalStages: 300,
+    stagesPerLevel: 50,
     stagesPerUnit: 5,
     questionsPerStage: 100,
     isFlagship: true,
@@ -1193,14 +1193,14 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     badgeColor: "from-blue-700 to-red-700",
     tiers: makeTiers(
       [
-        { code: "ТЭУ A1", name: "المستوى الابتدائي ТЭУ", subtitle: "السيريلية، النبر الصوتي، وأساس الحالات الإعرابية", stages: 40 },
-        { code: "ТБУ A2", name: "المستوى الأساسي ТБУ", subtitle: "الحالات الستة كاملة وأفعال الحركة", stages: 40 },
-        { code: "ТРКИ-1", name: "العتبة الجامعية B1", subtitle: "الفارق الدقيق بين أفعال الحدث المتكرر والمكتمل НСВ/СВ", stages: 40 },
-        { code: "ТРКИ-2", name: "المستوى الأكاديمي B2", subtitle: "اسم الفاعل والمفعول والتعبير الرسمي", stages: 40 },
-        { code: "ТРКИ-3", name: "المتقدم العالي C1", subtitle: "تحليل الأدب والصحافة الروسية والملخص الصوتي", stages: 40 },
-        { code: "ТРКИ-4", name: "الذروة القصوى C2 (100%)", subtitle: "كفاءة لغوية وأسلوبية بمستوى الخبراء", stages: 40 },
+        { code: "ТЭУ A1", name: "المستوى الابتدائي ТЭУ", subtitle: "السيريلية، النبر الصوتي، وأساس الحالات الإعرابية", stages: 50 },
+        { code: "ТБУ A2", name: "المستوى الأساسي ТБУ", subtitle: "الحالات الستة كاملة وأفعال الحركة", stages: 50 },
+        { code: "ТРКИ-1", name: "العتبة الجامعية B1", subtitle: "الفارق الدقيق بين أفعال الحدث المتكرر والمكتمل НСВ/СВ", stages: 50 },
+        { code: "ТРКИ-2", name: "المستوى الأكاديمي B2", subtitle: "اسم الفاعل والمفعول والتعبير الرسمي", stages: 50 },
+        { code: "ТРКИ-3", name: "المتقدم العالي C1", subtitle: "تحليل الأدب والصحافة الروسية والملخص الصوتي", stages: 50 },
+        { code: "ТРКИ-4", name: "الذروة القصوى C2 (100%)", subtitle: "كفاءة لغوية وأسلوبية بمستوى الخبراء", stages: 50 },
       ],
-      40,
+      50,
     ).tiers,
   },
   {
@@ -1250,10 +1250,10 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 100,
     minNumericScore: 55,
     passLabel: "CILS Quatro · 100",
-    totalStages: 240,
-    stagesPerLevel: 40,
+    totalStages: 300,
+    stagesPerLevel: 50,
     stagesPerUnit: 5,
-    questionsPerStage: 95,
+    questionsPerStage: 100,
     isFlagship: true,
     isNonLatin: false,
     phoneticLabel: "IPA",
@@ -1261,8 +1261,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     badgeColor: "from-emerald-600 to-red-600",
     tiers: buildCefrTiers("الإيطالية CILS", "CILS").map((t, i) => ({
       ...t,
-      startStage: i * 40 + 1,
-      endStage: (i + 1) * 40,
+      startStage: i * 50 + 1,
+      endStage: (i + 1) * 50,
     })),
   },
   {
@@ -1327,16 +1327,20 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 5,
     minNumericScore: 2,
     passLabel: "Avançado Superior · 5.0",
-    totalStages: 180,
-    stagesPerLevel: 30,
+    totalStages: 240,
+    stagesPerLevel: 40,
     stagesPerUnit: 5,
-    questionsPerStage: 90,
+    questionsPerStage: 100,
     isFlagship: true,
     isNonLatin: false,
     phoneticLabel: "IPA (BR)",
     sectionsLabel: ["Integrated Audio-Write", "Text Synthesis", "Portuguese Idioms", "Oral Debate"],
     badgeColor: "from-green-600 to-yellow-500",
-    tiers: buildCefrTiers("البرتغالية", "CELPE"),
+    tiers: buildCefrTiers("البرتغالية", "CELPE").map((t, i) => ({
+      ...t,
+      startStage: i * 40 + 1,
+      endStage: (i + 1) * 40,
+    })),
   },
   {
     id: "pt-caple",
@@ -1377,10 +1381,10 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 100,
     minNumericScore: 60,
     passLabel: "C1 / C2 · 100",
-    totalStages: 240,
-    stagesPerLevel: 40,
+    totalStages: 300,
+    stagesPerLevel: 50,
     stagesPerUnit: 5,
-    questionsPerStage: 95,
+    questionsPerStage: 100,
     isFlagship: true,
     isNonLatin: false,
     phoneticLabel: "Telaffuz",
@@ -1388,8 +1392,8 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     badgeColor: "from-red-600 to-rose-700",
     tiers: buildCefrTiers("التركية", "TÖMER").map((t, i) => ({
       ...t,
-      startStage: i * 40 + 1,
-      endStage: (i + 1) * 40,
+      startStage: i * 50 + 1,
+      endStage: (i + 1) * 50,
     })),
   },
   {
@@ -1464,16 +1468,20 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 100,
     minNumericScore: 60,
     passLabel: "C2 · 100",
-    totalStages: 180,
-    stagesPerLevel: 30,
+    totalStages: 240,
+    stagesPerLevel: 40,
     stagesPerUnit: 5,
-    questionsPerStage: 90,
-    isFlagship: false,
+    questionsPerStage: 100,
+    isFlagship: true,
     isNonLatin: true,
     phoneticLabel: "التشكيل الكامل",
     sectionsLabel: ["فهم المسموع", "فهم المقروء", "السلامة اللغوية", "التعبير الكتابي والشفهي"],
     badgeColor: "from-teal-700 to-emerald-600",
-    tiers: buildCefrTiers("اختبار همزة", "همزة"),
+    tiers: buildCefrTiers("اختبار همزة", "همزة").map((t, i) => ({
+      ...t,
+      startStage: i * 40 + 1,
+      endStage: (i + 1) * 40,
+    })),
   },
   {
     id: "fa-samfa",
@@ -1487,16 +1495,20 @@ export const CURATED_EXAMS: ExamCertSpec[] = [
     maxNumericScore: 200,
     minNumericScore: 120,
     passLabel: "C2 · 200/200",
-    totalStages: 180,
-    stagesPerLevel: 30,
+    totalStages: 240,
+    stagesPerLevel: 40,
     stagesPerUnit: 5,
-    questionsPerStage: 90,
+    questionsPerStage: 100,
     isFlagship: true,
     isNonLatin: true,
     phoneticLabel: "Transliteration",
     sectionsLabel: ["Listening", "Reading", "Ezafe & Verbs", "Academic Essay"],
     badgeColor: "from-teal-600 to-emerald-700",
-    tiers: buildCefrTiers("الفارسية SAMFA", "SAMFA"),
+    tiers: buildCefrTiers("الفارسية SAMFA", "SAMFA").map((t, i) => ({
+      ...t,
+      startStage: i * 40 + 1,
+      endStage: (i + 1) * 40,
+    })),
   },
 ];
 
@@ -2146,6 +2158,56 @@ function makeSecondaryAltCert(langCode: string, alt: NonNullable<RegionalCertSee
   };
 }
 
+export const GLOBAL_EXAM_TARGET_STAGES = 500;
+
+function scaleCertTo500Stages(cert: ExamCertSpec): ExamCertSpec {
+  if (!cert.tiers.length) {
+    return { ...cert, totalStages: GLOBAL_EXAM_TARGET_STAGES };
+  }
+  const origTotal = Math.max(
+    1,
+    cert.tiers.reduce((acc, t) => acc + Math.max(1, t.endStage - t.startStage + 1), 0),
+  );
+  const rawCounts = cert.tiers.map((t) =>
+    Math.max(1, Math.round(((Math.max(1, t.endStage - t.startStage + 1)) / origTotal) * GLOBAL_EXAM_TARGET_STAGES)),
+  );
+  let sum = rawCounts.reduce((a, b) => a + b, 0);
+  // Adjust largest tier(s) so the total is strictly 500 with every tier >= 1
+  while (sum !== GLOBAL_EXAM_TARGET_STAGES) {
+    if (sum < GLOBAL_EXAM_TARGET_STAGES) {
+      let idx = 0;
+      for (let i = 1; i < rawCounts.length; i++) {
+        if (rawCounts[i] < rawCounts[idx]) idx = i;
+      }
+      rawCounts[idx] += 1;
+      sum += 1;
+    } else {
+      let idx = 0;
+      for (let i = 1; i < rawCounts.length; i++) {
+        if (rawCounts[i] > rawCounts[idx]) idx = i;
+      }
+      if (rawCounts[idx] <= 1) break;
+      rawCounts[idx] -= 1;
+      sum -= 1;
+    }
+  }
+
+  let cursor = 1;
+  const scaledTiers: ExamLevelTier[] = cert.tiers.map((t, i) => {
+    const startStage = cursor;
+    const endStage = i === cert.tiers.length - 1 ? GLOBAL_EXAM_TARGET_STAGES : startStage + rawCounts[i] - 1;
+    cursor = endStage + 1;
+    return { ...t, index: i, startStage, endStage };
+  });
+
+  return {
+    ...cert,
+    totalStages: GLOBAL_EXAM_TARGET_STAGES,
+    stagesPerLevel: Math.round(GLOBAL_EXAM_TARGET_STAGES / scaledTiers.length),
+    tiers: scaledTiers,
+  };
+}
+
 const ALL_EXAMS_MAP: ExamCertSpec[] = (() => {
   const list: ExamCertSpec[] = [...CURATED_EXAMS];
   const coveredLangs = new Set(list.map((c) => c.lang));
@@ -2160,7 +2222,7 @@ const ALL_EXAMS_MAP: ExamCertSpec[] = (() => {
       coveredLangs.add(langCode);
     }
   }
-  return list;
+  return list.map(scaleCertTo500Stages);
 })();
 
 export function getAllExams(): ExamCertSpec[] {

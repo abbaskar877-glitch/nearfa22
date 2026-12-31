@@ -144,6 +144,7 @@ const HUB_LIST_ROUTES = new Set<string>([
   "/medical",
   "/school",
   "/places",
+  "/listen-analyze",
   "/settings",
   "/profile",
   "/review",
@@ -796,6 +797,8 @@ function AppShell() {
             <Route path="/exams" element={<LazyPages.ExamsHubPage />} />
             <Route path="/exam-mastery/:examId" element={<LazyPages.ExamMasteryPage />} />
             <Route path="/exam-mastery/:examId/:stageNumber" element={<LazyPages.ExamStagePage />} />
+            <Route path="/listen-analyze" element={<LazyPages.ListenAnalyzePage />} />
+            <Route path="/listen-analyze/:lang/:sessionId" element={<LazyPages.ListenAnalyzeSessionPage />} />
             <Route path="/room-builder" element={<LazyPages.RoomBuilderPage />} />
             <Route path="*" element={<NotFoundPage />} />
             </Routes>

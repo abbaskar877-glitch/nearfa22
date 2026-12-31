@@ -85,7 +85,7 @@ export function estimateExamScoreLabel(
 export function readExamProgress(examId: string, uid?: string | null): ExamProgressState {
   if (typeof window === "undefined") return EMPTY_STATE;
   const cert = getExamById(examId);
-  const maxStages = cert?.totalStages ?? 300;
+  const maxStages = cert?.totalStages ?? 500;
   try {
     const raw = localStorage.getItem(makeKey(examId, uid));
     if (!raw) return EMPTY_STATE;

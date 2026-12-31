@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Headphones,
+  Loader2,
   Mic,
   Pause,
   Play,
@@ -25,6 +26,7 @@ import { cn } from "../../lib/utils";
 import {
   pauseAudio,
   playAudio,
+  prefetchAudio,
   resumeAudio,
   setActiveAudioPlaybackRate,
   stopAudio,
@@ -82,25 +84,33 @@ function ExamSpeakButton({
 }) {
   const audio = useAudioEngine();
   const key = `exam-qv-${ttsLang}-${text.slice(0, 64)}`;
-  const active = audio.isPlaying && audio.activeKey === key;
+  const isCurrent = audio.activeKey === key;
+  const buffering = isCurrent && audio.isBuffering;
+  const active = isCurrent && audio.isPlaying && !audio.isBuffering;
 
   return (
     <button
       type="button"
-      aria-label={active ? "إيقاف" : label}
+      aria-label={buffering ? "جارٍ تحميل الصوت" : active ? "إيقاف" : label}
       onClick={() =>
-        active
+        isCurrent
           ? stopAudio()
           : playAudio(text, { lang: ttsLang, rate: 0.92, key })
       }
       className={cn(
         "grid size-10 shrink-0 place-items-center rounded-full transition active:scale-90",
-        active
+        isCurrent
           ? "bg-primary text-primary-foreground"
           : "bg-secondary text-secondary-foreground",
       )}
     >
-      {active ? <Square className="size-4" /> : <Volume2 className="size-5" />}
+      {buffering ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : active ? (
+        <Square className="size-4" />
+      ) : (
+        <Volume2 className="size-5" />
+      )}
     </button>
   );
 }
@@ -379,16 +389,52 @@ function ListeningBlockView({
   const audio = useAudioEngine();
   const blockAudioKey = `exam-block-${q.blockId}`;
   const [pausedKey, setPausedKey] = useState<string | null>(null);
-  const isThisPlaying = audio.isPlaying && audio.activeKey === blockAudioKey;
+  const isCurrentThis = audio.activeKey === blockAudioKey;
+  const isThisBuffering = isCurrentThis && audio.isBuffering;
+  const isThisPlaying = isCurrentThis && audio.isPlaying && !audio.isBuffering;
   const isThisPaused =
-    !audio.isPlaying && audio.lastKey === blockAudioKey && pausedKey === blockAudioKey;
+    !audio.isPlaying && !audio.isBuffering && audio.lastKey === blockAudioKey && pausedKey === blockAudioKey;
   const [speed, setSpeed] = useState<0.85 | 1 | 1.15>(1);
   const [showTranscript, setShowTranscript] = useState(false);
   const [showHint, setShowHint] = useState(false);
   const [pickedOpt, setPickedOpt] = useState<string | null>(null);
   const [typedVal, setTypedVal] = useState("");
+  const isPodcastStyle = q.script.length > 140;
+
+  useEffect(() => {
+    setShowTranscript(false);
+    setPausedKey(null);
+    prefetchAudio(
+      q.script,
+      cert.ttsLang,
+      speed,
+      undefined,
+      isPodcastStyle ? "podcast" : "default",
+    );
+  }, [q.blockId, q.script, cert.ttsLang, speed, isPodcastStyle]);
+
+  const startPlayback = () => {
+    setPausedKey(null);
+    playAudio(q.script, {
+      lang: cert.ttsLang,
+      rate: speed,
+      exactRate: true,
+      key: blockAudioKey,
+      style: isPodcastStyle ? "podcast" : "default",
+      onEnd: () => setPausedKey(null),
+      onError: () => {
+        setPausedKey(null);
+        toast.error("تعذّر تشغيل الصوت حالياً — جرّب إعادة التشغيل أو عرض النص");
+      },
+    });
+  };
 
   const togglePlay = () => {
+    if (isThisBuffering) {
+      stopAudio();
+      setPausedKey(null);
+      return;
+    }
     if (isThisPlaying) {
       pauseAudio();
       setPausedKey(blockAudioKey);
@@ -399,14 +445,7 @@ function ListeningBlockView({
       resumeAudio();
       return;
     }
-    setPausedKey(null);
-    playAudio(q.script, {
-      lang: cert.ttsLang,
-      rate: speed,
-      key: blockAudioKey,
-      onEnd: () => setPausedKey(null),
-      onError: () => setPausedKey(null),
-    });
+    startPlayback();
   };
 
   const handleSpeed = (nextSpeed: 0.85 | 1 | 1.15) => {
@@ -456,26 +495,28 @@ function ListeningBlockView({
             onClick={togglePlay}
             className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-extrabold text-primary-foreground transition active:scale-[0.98]"
           >
-            {isThisPlaying ? <Pause className="size-4" /> : <Play className="size-4 fill-current" />}
+            {isThisBuffering ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : isThisPlaying ? (
+              <Pause className="size-4" />
+            ) : (
+              <Play className="size-4 fill-current" />
+            )}
             <span>
-              {isThisPlaying ? "إيقاف مؤقت" : isThisPaused ? "متابعة الاستماع" : "استمع للمقطع"}
+              {isThisBuffering
+                ? "جارٍ تحضير الصوت..."
+                : isThisPlaying
+                  ? "إيقاف مؤقت"
+                  : isThisPaused
+                    ? "متابعة الاستماع"
+                    : "استمع للمقطع"}
             </span>
           </button>
 
           <button
             type="button"
             aria-label="إعادة التشغيل"
-            onClick={() => {
-              setPausedKey(null);
-              stopAudio();
-              playAudio(q.script, {
-                lang: cert.ttsLang,
-                rate: speed,
-                key: blockAudioKey,
-                onEnd: () => setPausedKey(null),
-                onError: () => setPausedKey(null),
-              });
-            }}
+            onClick={startPlayback}
             className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-background text-muted-foreground hover:text-foreground"
           >
             <RotateCcw className="size-4" />
@@ -496,16 +537,20 @@ function ListeningBlockView({
           </button>
         </div>
 
-        {(isThisPlaying || isThisPaused) && (
+        {(isThisBuffering || isThisPlaying || isThisPaused) && (
           <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-primary">
             <span className="font-semibold">
-              {isThisPlaying ? "جارٍ التشغيل المستمر…" : "متوقف مؤقتاً"}
+              {isThisBuffering
+                ? "جارٍ تجهيز الصوت الأصلي…"
+                : isThisPlaying
+                  ? "جارٍ التشغيل المستمر…"
+                  : "متوقف مؤقتاً"}
             </span>
             <span className="h-1.5 w-24 overflow-hidden rounded-full bg-primary/20">
               <span
                 className={cn(
                   "block h-full w-full rounded-full bg-primary transition-all",
-                  isThisPlaying && "animate-pulse",
+                  (isThisPlaying || isThisBuffering) && "animate-pulse",
                 )}
               />
             </span>

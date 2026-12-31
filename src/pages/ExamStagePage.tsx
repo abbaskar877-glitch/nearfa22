@@ -386,7 +386,7 @@ function ExamSessionView({
 
   if (phase === "start") {
     return (
-      <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 pb-8 pt-4">
+      <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-4">
         <div className="flex items-center justify-between">
           <Link
             to={`/exam-mastery/${cert.id}`}
@@ -465,7 +465,7 @@ function ExamSessionView({
     const word = bundle.vocab[wordIdx];
     const isLast = wordIdx + 1 >= bundle.vocab.length;
     return (
-      <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 pb-8 pt-4">
+      <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-4">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
@@ -602,7 +602,7 @@ function ExamSessionView({
     const nextStageNum = Math.min(cert.totalStages, stageNumber + 1);
 
     return (
-      <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 pb-8 pt-6 text-center">
+      <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col justify-between px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 text-center">
         <div className="my-auto space-y-5">
           <div className="mx-auto flex items-center justify-center gap-2">
             {[1, 2, 3].map((i) => (
@@ -676,7 +676,7 @@ function ExamSessionView({
   const pct = Math.min(100, Math.round(((pos + 1) / Math.max(1, queue.length)) * 100));
 
   return (
-    <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col pb-32">
+    <main dir="rtl" className="mx-auto flex min-h-screen max-w-md flex-col pb-48">
       <header className="sticky top-0 z-30 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur">
         <div className="flex items-center gap-3">
           <button
@@ -731,7 +731,7 @@ function ExamSessionView({
       {/* Bottom Submit / Feedback Tray */}
       <div
         className={cn(
-          "fixed inset-x-0 bottom-0 z-40 border-t px-4 py-3.5 backdrop-blur-md transition-colors",
+          "fixed inset-x-0 bottom-0 z-40 border-t px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 backdrop-blur-md transition-colors",
           feedback
             ? feedback.ok
               ? "border-success/40 bg-emerald-50/95 dark:bg-emerald-950/90"

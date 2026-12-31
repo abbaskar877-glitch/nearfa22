@@ -8,8 +8,8 @@ import type {
   IeltsStageProgressRecord,
 } from "./types";
 
-export const IELTS_TOTAL_STAGES = 300;
-export const IELTS_STAGES_PER_LEVEL = 50;
+export const IELTS_TOTAL_STAGES = 500;
+export const IELTS_STAGES_PER_LEVEL = 84;
 export const IELTS_STAGES_PER_UNIT = 5;
 
 export interface IeltsBandLevelMeta {
@@ -28,47 +28,47 @@ export const IELTS_BAND_LEVELS: IeltsBandLevelMeta[] = [
     name: "الأساس الأكاديمي والمنطقي",
     subtitle: "بناء مفردات البحث العلمي وتفادي فخاخ الاستماع الأولى",
     startStage: 1,
-    endStage: 50,
+    endStage: 80,
   },
   {
     index: 1,
     code: "Band 7.0",
     name: "البناء التحليلي وإعادة الصياغة",
     subtitle: "إتقان المتلازمات الأكاديمية وقراءة النصوص متعددة الفقرات",
-    startStage: 51,
-    endStage: 100,
+    startStage: 81,
+    endStage: 160,
   },
   {
     index: 2,
     code: "Band 7.5",
     name: "الدقة اللغوية وحجج النقاش",
     subtitle: "نقل الأسلوب إلى اللغة الأكاديمية الرصينة وتحليل الخرائط والأرقام",
-    startStage: 101,
-    endStage: 150,
+    startStage: 161,
+    endStage: 240,
   },
   {
     index: 3,
     code: "Band 8.0",
     name: "الفروق الدقيقة والتراكيب المتقدمة",
     subtitle: "الاستماع التحليلي للحوارات الجامعية وبناء الجمل المقلوبة والمعقّدة",
-    startStage: 151,
-    endStage: 200,
+    startStage: 241,
+    endStage: 320,
   },
   {
     index: 4,
     code: "Band 8.5",
     name: "الاستنتاج وكشف المعنى الضمني",
     subtitle: "أسئلة الاستدلال المتقدّمة والرد الدبلوماسي في القسم الثالث للمحادثة",
-    startStage: 201,
-    endStage: 250,
+    startStage: 321,
+    endStage: 410,
   },
   {
     index: 5,
     code: "Band 9.0",
     name: "التمكّن الكامل بمعيار الممتحن",
     subtitle: "إتقان أقصى درجات الدقة والمرونة الأسلوبية على مستوى Band 9+",
-    startStage: 251,
-    endStage: 300,
+    startStage: 411,
+    endStage: 500,
   },
 ];
 
@@ -93,7 +93,8 @@ function getKey(uid?: string | null): string {
 
 export function getIeltsLevelForStage(stageNumber: number): number {
   const safe = Math.max(1, Math.min(IELTS_TOTAL_STAGES, Math.floor(stageNumber)));
-  return Math.min(5, Math.floor((safe - 1) / IELTS_STAGES_PER_LEVEL));
+  const found = IELTS_BAND_LEVELS.findIndex((lvl) => safe >= lvl.startStage && safe <= lvl.endStage);
+  return found >= 0 ? found : 0;
 }
 
 export function computeIeltsStars(

@@ -146,6 +146,11 @@ export const ROUTE_LOADERS = {
   "/exams": makeNamedLoader(() => import("../pages/ExamsHubPage"), "ExamsHubPage"),
   "/exam-mastery": makeNamedLoader(() => import("../pages/ExamMasteryPage"), "ExamMasteryPage"),
   "/exam-mastery/stage": makeNamedLoader(() => import("../pages/ExamStagePage"), "ExamStagePage"),
+  "/listen-analyze": makeNamedLoader(() => import("../pages/ListenAnalyzePage"), "ListenAnalyzePage"),
+  "/listen-analyze/session": makeNamedLoader(
+    () => import("../pages/ListenAnalyzeSessionPage"),
+    "ListenAnalyzeSessionPage",
+  ),
   "/room-builder": makeNamedLoader(() => import("../pages/RoomBuilderPage"), "RoomBuilderPage"),
 } as const;
 
@@ -230,6 +235,8 @@ export const LazyPages = {
   ExamsHubPage: lazyWithRetry(ROUTE_LOADERS["/exams"]),
   ExamMasteryPage: lazyWithRetry(ROUTE_LOADERS["/exam-mastery"]),
   ExamStagePage: lazyWithRetry(ROUTE_LOADERS["/exam-mastery/stage"]),
+  ListenAnalyzePage: lazyWithRetry(ROUTE_LOADERS["/listen-analyze"]),
+  ListenAnalyzeSessionPage: lazyWithRetry(ROUTE_LOADERS["/listen-analyze/session"]),
   RoomBuilderPage: lazyWithRetry(ROUTE_LOADERS["/room-builder"]),
 };
 
@@ -253,6 +260,10 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
   if (clean.startsWith("/exam-mastery/")) {
     const parts = clean.split("/").filter(Boolean);
     return parts.length >= 3 ? "/exam-mastery/stage" : "/exam-mastery";
+  }
+  if (clean.startsWith("/listen-analyze/")) {
+    const parts = clean.split("/").filter(Boolean);
+    return parts.length >= 3 ? "/listen-analyze/session" : "/listen-analyze";
   }
   return null;
 }

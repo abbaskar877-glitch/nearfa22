@@ -440,6 +440,20 @@ function ExamMasteryContent({ cert }: { cert: ExamCertSpec }) {
                   </span>
                 ))}
               </div>
+              <Link
+                to={`/listen-analyze?lang=${encodeURIComponent(cert.lang)}`}
+                className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-primary/35 bg-primary/[0.06] px-3 py-2 text-start transition hover:bg-primary/12 active:scale-[0.98]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-extrabold text-foreground">
+                    استمع وحلل (200 تسجيل × 20 دقيقة)
+                  </p>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    يتوقف تلقائياً كل دقيقتين مع 20 سؤالاً تحليلياً متنوعاً
+                  </p>
+                </div>
+                <Headphones className="size-4 shrink-0 text-primary" />
+              </Link>
             </div>
 
             {/* Official Mock Exam & Writing Launcher */}

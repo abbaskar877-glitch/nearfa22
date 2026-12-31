@@ -3,7 +3,14 @@ import { getIeltsDomainForStage, getIeltsStageSummary } from "./domains";
 import type { IeltsStage } from "./types";
 import { IELTS_ACADEMIC_VOCAB_POOL } from "./vocabBank";
 
-const COMBINED_VOCAB_POOL = [...IELTS_ACADEMIC_VOCAB_POOL, ...IELTS_EXTRA_VOCAB_POOL];
+const RAW_COMBINED_VOCAB_POOL = [...IELTS_ACADEMIC_VOCAB_POOL, ...IELTS_EXTRA_VOCAB_POOL];
+const COMBINED_VOCAB_POOL = Array.from(
+  RAW_COMBINED_VOCAB_POOL.reduce((map, item) => {
+    const key = item.term.trim().toLowerCase();
+    if (!map.has(key)) map.set(key, item);
+    return map;
+  }, new Map<string, (typeof RAW_COMBINED_VOCAB_POOL)[number]>()).values(),
+);
 
 /**
  * Lazy-loaded engine serving ALL 300 intensive IELTS Mastery stages.
@@ -19,8 +26,11 @@ function buildDynamicStage(stageNumber: number): IeltsStage {
   const summary = getIeltsStageSummary(stageNumber);
   const { domain, angleIndex, angleLabel } = getIeltsDomainForStage(stageNumber);
   const poolLen = COMBINED_VOCAB_POOL.length;
-  // Deterministic stride ensures adjacent stages deliver fresh academic lexis
-  const stride = 7;
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  let stride = 7;
+  while (poolLen > 1 && gcd(stride, poolLen) !== 1) {
+    stride += 1;
+  }
   const vocabStart = ((stageNumber - 1) * 13) % poolLen;
 
   const vocab = Array.from({ length: 24 }, (_, idx) => {
@@ -373,7 +383,7 @@ function buildDynamicStage(stageNumber: number): IeltsStage {
 }
 
 export async function loadIeltsStage(stageNumber: number): Promise<IeltsStage> {
-  const safeNum = Math.max(1, Math.min(300, Math.floor(stageNumber)));
+  const safeNum = Math.max(1, Math.min(500, Math.floor(stageNumber)));
   const cached = stageCache.get(safeNum);
   if (cached) return cached;
 

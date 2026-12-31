@@ -46,7 +46,11 @@ const NAV_ITEMS: Array<{
       p.startsWith("/stories-path") ||
       p.startsWith("/specialties") ||
       p.startsWith("/medical") ||
-      p.startsWith("/sign-language"),
+      p.startsWith("/sign-language") ||
+      p.startsWith("/listen-analyze") ||
+      p.startsWith("/exams") ||
+      p.startsWith("/ielts-mastery") ||
+      p.startsWith("/exam-mastery"),
   },
   {
     id: "vocab",
@@ -96,7 +100,10 @@ export const hasBottomNav = (pathname: string) =>
   !pathname.startsWith("/kids") &&
   !pathname.startsWith("/courses/") &&
   !pathname.startsWith("/room-builder") &&
-  !/^\/(medical|specialties)\/[^/]+\/lesson/.test(pathname);
+  !/^\/(medical|specialties)\/[^/]+\/lesson/.test(pathname) &&
+  !/^\/ielts-mastery\/\d+/.test(pathname) &&
+  !/^\/exam-mastery\/[^/]+\/\d+/.test(pathname) &&
+  !/^\/listen-analyze\/[^/]+\/\d+/.test(pathname);
 
 /**
  * Refined, bespoke minimal editorial icon set replacing the old 3D dock icons.

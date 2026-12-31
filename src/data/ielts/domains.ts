@@ -1,3 +1,4 @@
+import { IELTS_TOTAL_STAGES } from "./progress";
 import type { IeltsBandTier, IeltsModuleKey, IeltsStageSummary } from "./types";
 
 export interface IeltsDomainSpec {
@@ -436,6 +437,48 @@ export const IELTS_DOMAINS: IeltsDomainSpec[] = [
     idioms: ["batten down the hatches", "a stitch in time", "rise from the ashes"],
     keyTerms: ["resilience", "mitigation", "vulnerability", "retrofit", "buffer", "contingency"],
   },
+  {
+    id: "corporate-governance",
+    title: "Corporate Governance & Workplace Ethics",
+    arabic: "حوكمة الشركات وأخلاقيات بيئة العمل",
+    anchorConcept: "fiduciary accountability and whistleblower protection",
+    policyTension: "short-term shareholder returns versus statutory compliance and probity",
+    empiricalMetric: "independent compliance audit scores and verified grievance resolution rates",
+    stakeholderA: "governance regulators",
+    stakeholderB: "executive boards",
+    coreChallenge: "opaque subcontracting chains diluting accountability for workplace safety",
+    mitigationStrategy: "verified digital audit trails paired with statutory whistleblower safeguards",
+    idioms: ["above board", "dot the i's", "level the playing field"],
+    keyTerms: ["fiduciary", "probity", "compliance", "whistleblower", "arbitration", "accountability"],
+  },
+  {
+    id: "workforce-mobility",
+    title: "Workforce Mobility & Employment Law",
+    arabic: "حراك القوى العاملة وقوانين التوظيف",
+    anchorConcept: "skills accreditation and flexible contract parity",
+    policyTension: "rapid labour flexibility versus statutory severance and probationary security",
+    empiricalMetric: "skilled attrition trends and accredited credential recognition timelines",
+    stakeholderA: "labour tribunals",
+    stakeholderB: "multinational employers",
+    coreChallenge: "prolonged credential bottlenecks trapping qualified professionals below potential",
+    mitigationStrategy: "bilateral licensing reciprocity combined with structured workplace onboarding",
+    idioms: ["learn the ropes", "get a foot in the door", "move the goalposts"],
+    keyTerms: ["remuneration", "severance", "attrition", "onboarding", "redeployment", "reciprocity"],
+  },
+  {
+    id: "sla-procurement",
+    title: "Enterprise Procurement & SLA Delivery",
+    arabic: "المشتريات المؤسسية واتفاقيات مستوى الخدمة",
+    anchorConcept: "risk-balanced vendor due diligence",
+    policyTension: "lowest-bid cost containment versus reliable quality deliverables",
+    empiricalMetric: "on-time deliverable compliance and vendor dispute escalation ratios",
+    stakeholderA: "procurement directors",
+    stakeholderB: "tier-two subcontractors",
+    coreChallenge: "uncontrolled scope creep driving chronic infrastructure cost overruns",
+    mitigationStrategy: "pre-tender financial due diligence backed by transparent penalty-rebate SLAs",
+    idioms: ["in black and white", "stay ahead of the curve", "seal the deal"],
+    keyTerms: ["procurement", "deliverable", "bottleneck", "indemnity", "streamline", "requisition"],
+  },
 ];
 
 interface AngleTemplate {
@@ -481,10 +524,10 @@ const CURATED_TITLES: Record<number, { title: string; arabicTitle: string; targe
 };
 
 export function getIeltsStageSummary(stageNumber: number): IeltsStageSummary {
-  const safeNum = Math.max(1, Math.min(300, Math.floor(stageNumber)));
-  // Organize 300 stages cleanly: 10 progressive waves of all 30 domains
-  const angleIdx = Math.floor((safeNum - 1) / IELTS_DOMAINS.length); // 0..9
-  const domainIdx = (safeNum - 1) % IELTS_DOMAINS.length; // 0..29
+  const safeNum = Math.max(1, Math.min(IELTS_TOTAL_STAGES, Math.floor(stageNumber)));
+  // Organize 500 stages cleanly: progressive waves across all IELTS domains
+  const angleIdx = Math.floor((safeNum - 1) / IELTS_DOMAINS.length);
+  const domainIdx = (safeNum - 1) % IELTS_DOMAINS.length;
   const domain = IELTS_DOMAINS[domainIdx];
   const angle = ANGLE_TEMPLATES[angleIdx % ANGLE_TEMPLATES.length];
   const curated = CURATED_TITLES[safeNum];
@@ -509,8 +552,8 @@ export function getIeltsStageSummary(stageNumber: number): IeltsStageSummary {
 let cachedAllSummaries: IeltsStageSummary[] | null = null;
 
 export function getAllIeltsStageSummaries(): IeltsStageSummary[] {
-  if (!cachedAllSummaries) {
-    cachedAllSummaries = Array.from({ length: 300 }, (_, i) => getIeltsStageSummary(i + 1));
+  if (!cachedAllSummaries || cachedAllSummaries.length !== IELTS_TOTAL_STAGES) {
+    cachedAllSummaries = Array.from({ length: IELTS_TOTAL_STAGES }, (_, i) => getIeltsStageSummary(i + 1));
   }
   return cachedAllSummaries;
 }
@@ -520,7 +563,7 @@ export function getIeltsDomainForStage(stageNumber: number): {
   angleIndex: number;
   angleLabel: string;
 } {
-  const safeNum = Math.max(1, Math.min(300, Math.floor(stageNumber)));
+  const safeNum = Math.max(1, Math.min(IELTS_TOTAL_STAGES, Math.floor(stageNumber)));
   const angleIndex = Math.floor((safeNum - 1) / IELTS_DOMAINS.length);
   const domainIndex = (safeNum - 1) % IELTS_DOMAINS.length;
   return {

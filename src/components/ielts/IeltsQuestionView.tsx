@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Headphones,
+  Loader2,
   Maximize2,
   Mic,
   Minimize2,
@@ -28,6 +29,7 @@ import { IeltsVisualDiagram } from "./IeltsVisualDiagram";
 import {
   pauseAudio,
   playAudio,
+  prefetchAudio,
   resumeAudio,
   setActiveAudioPlaybackRate,
   stopAudio,
@@ -77,25 +79,33 @@ function IeltsSpeakButton({
 }) {
   const audio = useAudioEngine();
   const key = `ielts-qv-${text.slice(0, 72)}`;
-  const active = audio.isPlaying && audio.activeKey === key;
+  const isCurrent = audio.activeKey === key;
+  const buffering = isCurrent && audio.isBuffering;
+  const active = isCurrent && audio.isPlaying && !audio.isBuffering;
 
   return (
     <button
       type="button"
-      aria-label={active ? "إيقاف" : label}
+      aria-label={buffering ? "جارٍ تحميل الصوت" : active ? "إيقاف" : label}
       onClick={() =>
-        active
+        isCurrent
           ? stopAudio()
           : playAudio(text, { lang: "en-GB", rate: 0.94, key })
       }
       className={cn(
         "grid size-10 shrink-0 place-items-center rounded-full transition active:scale-90",
-        active
+        isCurrent
           ? "bg-primary text-primary-foreground"
           : "bg-secondary text-secondary-foreground",
       )}
     >
-      {active ? <Square className="size-4" /> : <Volume2 className="size-5" />}
+      {buffering ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : active ? (
+        <Square className="size-4" />
+      ) : (
+        <Volume2 className="size-5" />
+      )}
     </button>
   );
 }
@@ -389,33 +399,51 @@ function ListeningBlockView({
   const [textVal, setTextVal] = useState("");
 
   const blockKey = `ielts-block-${q.blockId}`;
-  const isPlayingThis = audio.lastKey === blockKey && audio.isPlaying;
+  const isCurrentThis = audio.activeKey === blockKey;
+  const isBufferingThis = isCurrentThis && audio.isBuffering;
+  const isPlayingThis = isCurrentThis && audio.isPlaying && !audio.isBuffering;
   const isPausedThis =
-    audio.lastKey === blockKey && !audio.isPlaying && pausedKey === blockKey;
+    audio.lastKey === blockKey && !audio.isPlaying && !audio.isBuffering && pausedKey === blockKey;
 
   useEffect(() => {
     setPicked(null);
     setTextVal("");
   }, [q.id]);
 
+  useEffect(() => {
+    setShowTranscript(false);
+    setPausedKey(null);
+    prefetchAudio(q.script, "en-GB", rate, undefined, "podcast");
+  }, [q.blockId, q.script, rate]);
+
+  const startPlayback = () => {
+    setPausedKey(null);
+    playAudio(q.script, {
+      lang: "en-GB",
+      rate,
+      exactRate: true,
+      key: blockKey,
+      style: "podcast",
+      onEnd: () => setPausedKey(null),
+      onError: () => {
+        setPausedKey(null);
+        toast.error("تعذّر تشغيل الصوت حالياً — يمكنك إعادة المحاولة أو عرض النص");
+      },
+    });
+  };
+
   const handleTogglePlay = () => {
-    if (isPlayingThis) {
+    if (isBufferingThis) {
+      stopAudio();
+      setPausedKey(null);
+    } else if (isPlayingThis) {
       pauseAudio();
       setPausedKey(blockKey);
     } else if (isPausedThis) {
       setPausedKey(null);
       resumeAudio();
     } else {
-      setPausedKey(null);
-      playAudio(q.script, {
-        lang: "en-GB",
-        rate,
-        exactRate: true,
-        key: blockKey,
-        style: "podcast",
-        onEnd: () => setPausedKey(null),
-        onError: () => setPausedKey(null),
-      });
+      startPlayback();
     }
   };
 
@@ -470,31 +498,29 @@ function ListeningBlockView({
             onClick={handleTogglePlay}
             className="inline-flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground transition active:scale-95"
           >
-            {isPlayingThis ? <Pause className="size-4" /> : <Play className="size-4" />}
+            {isBufferingThis ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : isPlayingThis ? (
+              <Pause className="size-4" />
+            ) : (
+              <Play className="size-4" />
+            )}
             <span>
-              {isPlayingThis
-                ? "إيقاف مؤقت"
-                : isPausedThis
-                  ? "استئناف التسجيل"
-                  : "تشغيل المقطع الصوتي"}
+              {isBufferingThis
+                ? "جارٍ تحضير الصوت..."
+                : isPlayingThis
+                  ? "إيقاف مؤقت"
+                  : isPausedThis
+                    ? "استئناف التسجيل"
+                    : "تشغيل المقطع الصوتي"}
             </span>
           </button>
 
-          {(isPlayingThis || isPausedThis) && (
+          {(isBufferingThis || isPlayingThis || isPausedThis) && (
             <>
               <button
                 type="button"
-                onClick={() => {
-                  setPausedKey(null);
-                  playAudio(q.script, {
-                    lang: "en-GB",
-                    rate,
-                    exactRate: true,
-                    key: blockKey,
-                    style: "podcast",
-                    onEnd: () => setPausedKey(null),
-                  });
-                }}
+                onClick={startPlayback}
                 aria-label="إعادة من البداية"
                 className="grid size-9 place-items-center rounded-full bg-muted text-foreground"
               >
@@ -524,7 +550,7 @@ function ListeningBlockView({
           </button>
         </div>
 
-        {audio.isBuffering && audio.activeKey === blockKey && (
+        {isBufferingThis && (
           <p className="mt-2 text-[11px] font-medium text-primary">
             جارٍ تجهيز الصوت البريطاني...
           </p>

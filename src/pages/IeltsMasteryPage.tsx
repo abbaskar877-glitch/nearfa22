@@ -5,6 +5,7 @@ import {
   Award,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   GitBranch,
   Headphones,
@@ -124,10 +125,10 @@ export function IeltsMasteryPage() {
 
   const getLevelDone = React.useCallback(
     (lvlIdx: number) => {
-      const start = lvlIdx * IELTS_STAGES_PER_LEVEL + 1;
-      const end = Math.min(IELTS_TOTAL_STAGES, start + IELTS_STAGES_PER_LEVEL - 1);
+      const info = IELTS_BAND_LEVELS[lvlIdx];
+      if (!info) return 0;
       let done = 0;
-      for (let s = start; s <= end; s++) {
+      for (let s = info.startStage; s <= info.endStage; s++) {
         if (completedSet.has(s)) done++;
       }
       return done;
@@ -138,10 +139,10 @@ export function IeltsMasteryPage() {
   const stagesInView = useMemo(
     () =>
       allSummaries.slice(
-        viewLevel * IELTS_STAGES_PER_LEVEL,
-        (viewLevel + 1) * IELTS_STAGES_PER_LEVEL,
+        Math.max(0, levelInfo.startStage - 1),
+        Math.min(allSummaries.length, levelInfo.endStage),
       ),
-    [allSummaries, viewLevel],
+    [allSummaries, levelInfo.startStage, levelInfo.endStage],
   );
 
   const units = useMemo(() => {
@@ -156,7 +157,9 @@ export function IeltsMasteryPage() {
     () => stagesInView.filter((s) => completedSet.has(s.stageNumber)).length,
     [stagesInView, completedSet],
   );
-  const pctInView = Math.round((doneInView / IELTS_STAGES_PER_LEVEL) * 100);
+  const pctInView = stagesInView.length
+    ? Math.round((doneInView / stagesInView.length) * 100)
+    : 0;
   const starsInView = useMemo(
     () =>
       stagesInView.reduce(
@@ -411,6 +414,54 @@ export function IeltsMasteryPage() {
                 <Award className="size-4 shrink-0 text-primary" />
               </button>
             </div>
+
+            {/* Direct Workplace / Career English Paths Switcher */}
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <Link
+                to="/exam-mastery/en-ielts-gt"
+                className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/8 px-3 py-2 text-start transition hover:bg-amber-500/14 active:scale-[0.98]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-extrabold text-foreground">
+                    مسار آيلتس العمل والهجرة
+                  </p>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    العقود، الرسائل والموارد البشرية
+                  </p>
+                </div>
+                <ChevronLeft className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              </Link>
+
+              <Link
+                to="/exam-mastery/en-toeic"
+                className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-start transition hover:border-primary/50 active:scale-[0.98]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-extrabold text-foreground">
+                    إنجليزية الشركات والأعمال
+                  </p>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    المشتريات، التدقيق والشحن الدولي
+                  </p>
+                </div>
+                <ChevronLeft className="size-4 shrink-0 text-primary" />
+              </Link>
+            </div>
+
+            <Link
+              to="/listen-analyze?lang=en"
+              className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-primary/35 bg-primary/[0.06] px-3 py-2 text-start transition hover:bg-primary/12 active:scale-[0.98]"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-xs font-extrabold text-foreground">
+                  استمع وحلل (200 تسجيل × 20 دقيقة)
+                </p>
+                <p className="truncate text-[10px] text-muted-foreground">
+                  يتوقف كل دقيقتين مع 20 سؤالاً متنوعاً (اختيارات، إملاء، صحّح الخطأ، مطابقة)
+                </p>
+              </div>
+              <Headphones className="size-4 shrink-0 text-primary" />
+            </Link>
           </section>
 
           {/* Saved Mid-Lesson Checkpoint Banner */}
@@ -456,7 +507,7 @@ export function IeltsMasteryPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="ابحث برقم المرحلة (1–300) أو الموضوع الأكاديمي..."
+              placeholder="ابحث برقم المرحلة (1–500) أو الموضوع الأكاديمي..."
               className="h-10 w-full rounded-xl border border-border bg-card pr-10 pl-3 text-xs text-foreground outline-none transition focus:border-primary"
             />
           </div>
@@ -1067,7 +1118,7 @@ function IeltsBandPickerSheet({
           <div>
             <h2 className="text-lg font-bold">اختر مستوى IELTS</h2>
             <p className="text-xs text-muted-foreground">
-              6 مستويات متصاعدة · 300 مرحلة مكثفة حتى Band 9.0+
+              6 مستويات متصاعدة · 500 مرحلة مكثفة حتى Band 9.0+
             </p>
           </div>
           <button
@@ -1084,7 +1135,8 @@ function IeltsBandPickerSheet({
           {IELTS_BAND_LEVELS.map((info) => {
             const completed = done(info.index);
             const selected = info.index === level;
-            const pct = Math.round((completed / IELTS_STAGES_PER_LEVEL) * 100);
+            const span = Math.max(1, info.endStage - info.startStage + 1);
+            const pct = Math.round((completed / span) * 100);
             return (
               <li key={info.code}>
                 <button

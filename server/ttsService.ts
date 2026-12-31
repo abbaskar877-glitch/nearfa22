@@ -678,8 +678,8 @@ async function runSingleEdgeTurn(
 
 async function connectFreshEdge(voiceName: string): Promise<MsEdgeTTS> {
   const tts = new MsEdgeTTS({
-    connectionTimeoutMs: 4200,
-    synthesisTimeoutMs: 7000,
+    connectionTimeoutMs: 4500,
+    synthesisTimeoutMs: 11500,
   });
   await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
   return tts;
@@ -1209,7 +1209,7 @@ export async function synthesizeMaleSpeech(opts: {
     }
 
     // 2. Neural Edge TTS (generous timeout for English to guarantee crisp studio clarity)
-    const edgeTimeoutMs = isEnglish ? (podcastMode ? 6500 : 4800) : podcastMode ? 3800 : 2800;
+    const edgeTimeoutMs = isEnglish ? (podcastMode ? 10500 : 6000) : podcastMode ? 5500 : 3500;
     try {
       const result = await withTimeout(
         synthesizeWithEdge(ttsInputText, primarySpec.voice, ratePercent, primarySpec.pitch),

@@ -485,7 +485,7 @@ function IeltsLessonSessionView({
     return (
       <main
         dir="rtl"
-        className="tablet-narrow-read glow mx-auto min-h-screen max-w-md px-5 pb-12 pt-10 text-center"
+        className="tablet-narrow-read glow mx-auto min-h-screen max-w-md px-5 pb-[max(3rem,env(safe-area-inset-bottom))] pt-10 text-center"
       >
         <div className="animate-pop text-7xl">
           {passed ? (stars === 3 ? "🏆" : "🎉") : "💪"}
@@ -626,7 +626,7 @@ function IeltsLessonSessionView({
   return (
     <main
       dir="rtl"
-      className="tablet-narrow-read mx-auto flex min-h-screen max-w-md flex-col px-5 pb-44 pt-5"
+      className="tablet-narrow-read mx-auto flex min-h-screen max-w-md flex-col px-5 pb-48 pt-5"
     >
       <header className="flex items-center gap-3">
         <Link
@@ -692,7 +692,7 @@ function IeltsLessonSessionView({
 
       <footer
         className={cn(
-          "fixed inset-x-0 bottom-0 z-20 border-t border-border px-5 pb-6 pt-4 transition-colors",
+          "fixed inset-x-0 bottom-0 z-40 border-t border-border px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 transition-colors",
           feedback
             ? feedback.ok
               ? "bg-success text-success-foreground"
@@ -811,7 +811,7 @@ function LearnWordsView({
   return (
     <main
       dir="rtl"
-      className="tablet-narrow-read glow mx-auto flex min-h-screen max-w-md flex-col px-5 pb-8 pt-5"
+      className="tablet-narrow-read glow mx-auto flex min-h-screen max-w-md flex-col px-5 pb-[max(2rem,env(safe-area-inset-bottom))] pt-5"
     >
       <header className="flex items-center gap-3">
         <Link
@@ -1026,7 +1026,7 @@ function StartScreen({
   return (
     <main
       dir="rtl"
-      className="tablet-narrow-read glow mx-auto flex min-h-screen max-w-md flex-col px-5 pb-10 pt-6"
+      className="tablet-narrow-read glow mx-auto flex min-h-screen max-w-md flex-col px-5 pb-[max(2.25rem,env(safe-area-inset-bottom))] pt-6"
     >
       <Link
         to="/ielts-mastery"

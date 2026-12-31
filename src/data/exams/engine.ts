@@ -151,13 +151,16 @@ export function generateExamStageQuestions(bundle: ExamStageBundle): ExamLessonQ
   });
 
   const makePhoneticOrReverse = (v: ExamVocabItem, tag: string): ExamLessonQuestion => {
-    if (cert.isNonLatin && v.reading) {
+    const canAskPhonetics = Boolean(v.reading) && (cert.isNonLatin || out.length % 2 === 0);
+    if (canAskPhonetics && v.reading) {
       return {
         id: `${tag}-ph-${v.id}-${out.length}`,
         kind: "script_phonetics",
         sectionLabel: `${cert.phoneticLabel} · دقة النطق والكتابة`,
         item: v,
-        prompt: `ما النطق / القراءة الصوتية الصحيحة للرمز «${v.term}» (${v.arabic})؟`,
+        prompt: cert.isNonLatin
+          ? `ما النطق / القراءة الصوتية الصحيحة للرمز «${v.term}» (${v.arabic})؟`
+          : `اختر الرسم الصوتي الدقيق (IPA / Stress) للمفردة «${v.term}» (${v.arabic}):`,
         options: shuffleWithRng(
           [
             v.reading,
@@ -190,6 +193,26 @@ export function generateExamStageQuestions(bundle: ExamStageBundle): ExamLessonQ
       explanation: `المقابل المعتمد هو ${v.term}.`,
     };
   };
+
+  const makeInlineDictation = (v: ExamVocabItem, tag: string): ExamLessonQuestion => ({
+    id: `${tag}-dict-${v.id}-${out.length}`,
+    kind: "listening_block_item",
+    sectionLabel: `${cert.shortName} · إملاء سمعي دقيق`,
+    blockId: `${tag}-db`,
+    blockTitle: `${cert.shortName} · تدريب الإملاء السريع`,
+    durationLabel: "Short Audio Clip",
+    script: v.contextSentence && v.contextSentence !== v.term ? v.contextSentence : v.term,
+    keywords: [v.term],
+    itemIndexInBlock: 0,
+    blockTotal: 1,
+    subKind: "dictation",
+    prompt: `استمع إلى النطق ثم اكتب المصطلح المعتمد الذي يعني «${v.arabic}»:`,
+    answer: v.term,
+    acceptedAnswers: [v.term, v.term.toLowerCase()],
+    hint: v.reading ? `تلميح صوتي: ${v.reading}` : v.examTip,
+    dictationText: v.term,
+    explanation: `الكتابة الصحيحة هي «${v.term}» — ${v.contextArabic}`,
+  });
 
   const makeMeaning = (v: ExamVocabItem, tag: string): ExamLessonQuestion => ({
     id: `${tag}-mn-${v.id}-${out.length}`,
@@ -411,21 +434,26 @@ export function generateExamStageQuestions(bundle: ExamStageBundle): ExamLessonQ
   pushMatch(8 % Math.max(1, vocab.length), "w3m");
   pushSpeaking(1, "w3sp2");
 
-  // Wave 4: High-Density Mastery Cyclotron until exact targetTotal (80–100)
+  // Wave 4: High-Density Multi-Skill Mastery Cyclotron until exact targetTotal (80–100)
   let cycle = 0;
   while (out.length < targetTotal) {
     const v = getV(cycle);
-    const mod = cycle % 7;
+    const mod = cycle % 9;
     if (mod === 0) out.push(makeMeaning(v, `w4-${cycle}`));
     else if (mod === 1) out.push(makeCollocation(v, `w4-${cycle}`));
     else if (mod === 2) out.push(makePhoneticOrReverse(v, `w4-${cycle}`));
     else if (mod === 3) pushGrammar(cycle, `w4-${cycle}`);
     else if (mod === 4) {
-      if (cycle % 14 === 4) pushReadingBlock(`w4r-${cycle}`);
+      if (cycle % 18 === 4) pushReadingBlock(`w4r-${cycle}`);
       else out.push(makeIntro(getV(cycle + 3), `w4-${cycle}`));
     } else if (mod === 5) {
-      if (cycle % 14 === 5) pushListeningBlock(bundle.listeningRapid, `w4l-${cycle}`);
+      if (cycle % 18 === 5) pushListeningBlock(bundle.listeningRapid, `w4l-${cycle}`);
       else pushSentenceBuild(cycle, `w4-${cycle}`);
+    } else if (mod === 6) {
+      out.push(makeInlineDictation(getV(cycle + 5), `w4-${cycle}`));
+    } else if (mod === 7) {
+      if (cycle % 18 === 7) pushWritingCheck(cycle, `w4w-${cycle}`);
+      else pushSpeaking(cycle, `w4sp-${cycle}`);
     } else {
       pushMatch(cycle % Math.max(1, vocab.length), `w4-${cycle}`);
     }
