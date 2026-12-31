@@ -17,6 +17,9 @@ import {
   getListenAnalyzeAnalytics,
   useListenAnalyzeProgress,
 } from "../data/listenAnalyze/progress";
+import { useKidsPathProgress } from "../data/kidsPath/progress";
+import { KIDS_PATH_TOTAL_STAGES } from "../data/kidsPath/generator";
+import { KIDS_WORLD_IMAGES } from "../data/kidsPath/worldImages";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
 import { canUseExamPaths, usePrefs } from "../lib/prefs";
@@ -35,9 +38,10 @@ interface CosmicPathCardSpec {
   starsEarned: number;
   maxStars: number;
   useRatioDisplay?: boolean;
+  customBg?: string;
 }
 
-function AnimatedSaturnBackdrop({ index }: { index: number }) {
+function AnimatedSaturnBackdrop({ index, customBg }: { index: number; customBg?: string }) {
   const delaySec = -(index * 2.3);
   return (
     <div
@@ -46,12 +50,15 @@ function AnimatedSaturnBackdrop({ index }: { index: number }) {
       style={{ contain: "strict" }}
     >
       <img
-        src={SATURN_CARD_BG}
+        src={customBg || SATURN_CARD_BG}
         alt=""
         loading={index < 2 ? "eager" : "lazy"}
         decoding="async"
-        className="saturn-drift-img size-full object-cover object-right opacity-90"
-        style={{ animationDelay: `${delaySec}s` }}
+        className={cn(
+          "size-full opacity-90",
+          customBg ? "object-cover object-center" : "saturn-drift-img object-cover object-right",
+        )}
+        style={customBg ? undefined : { animationDelay: `${delaySec}s` }}
       />
       {/* Diagonal golden ring glint sweeping effortlessly across Saturn */}
       <div
@@ -93,6 +100,7 @@ export function CosmicPathsShowcase({
   const { isDev } = useDevUserPreview(user);
   const hasExamAccess = canUseExamPaths(user?.id, isDev);
   const ielts = useIeltsProgress(user?.id);
+  const kidsPath = useKidsPathProgress(lang, user?.id);
   const listenAnalyze = useListenAnalyzeProgress(user?.id);
   const laStats = useMemo(
     () => getListenAnalyzeAnalytics(listenAnalyze.progress, lang),
@@ -198,14 +206,14 @@ export function CosmicPathsShowcase({
 
   const listenAnalyzeCard: CosmicPathCardSpec = {
     id: "listen-analyze",
-    title: "استمع وحلل (200 صوت)",
-    cta: "ابدأ التحليل",
+    title: "استمع وحلل (500 صوت)",
+    cta: "ابدأ المقابلة",
     to: `/listen-analyze?lang=${encodeURIComponent(lang)}`,
-    current: Math.min(laStats.completedSessions, 200),
-    total: 200,
-    unitLabel: "تسجيل",
-    starsEarned: Math.min(laStats.completedSessions * 3, 600),
-    maxStars: 600,
+    current: Math.min(laStats.completedSessions, 500),
+    total: 500,
+    unitLabel: "جلسة",
+    starsEarned: Math.min(laStats.completedSessions * 3, 1500),
+    maxStars: 1500,
     useRatioDisplay: true,
   };
 
@@ -254,6 +262,19 @@ export function CosmicPathsShowcase({
       starsEarned: specialtiesCompleted * 3,
       maxStars: specialtiesTotal * 3,
     },
+    {
+      id: "kids-path",
+      title: "مسار الأطفال المصوّر",
+      cta: "العب وتعلّم",
+      to: "/kids-path",
+      current: Math.min(kidsPath.completedCount, KIDS_PATH_TOTAL_STAGES),
+      total: KIDS_PATH_TOTAL_STAGES,
+      unitLabel: "المرحلة",
+      starsEarned: kidsPath.progress.totalStars,
+      maxStars: KIDS_PATH_TOTAL_STAGES * 3,
+      useRatioDisplay: true,
+      customBg: KIDS_WORLD_IMAGES.animals,
+    },
     ...(hasExamAccess ? [flagshipCard, examsHubCard, listenAnalyzeCard] : []),
   ];
 
@@ -295,7 +316,7 @@ export function CosmicPathsShowcase({
               className="glass-path-card group relative flex aspect-[16/9] w-full items-center overflow-hidden rounded-[24px] border border-white/35 bg-[#23140A]/80 px-5 py-4 shadow-[0_16px_32px_-14px_rgba(16,10,6,0.72),inset_0_1.5px_0_rgba(255,255,255,0.45),inset_0_-1px_0_rgba(255,255,255,0.12)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F5DAA6]/80 active:scale-[0.99]"
             >
               {/* Smooth GPU-composited living Saturn backdrop + liquid glass sheen */}
-              <AnimatedSaturnBackdrop index={index} />
+              <AnimatedSaturnBackdrop index={index} customBg={card.customBg} />
 
               {/* Left frosted glass info column */}
               <div

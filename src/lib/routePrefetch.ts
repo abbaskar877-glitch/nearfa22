@@ -104,6 +104,8 @@ export const ROUTE_LOADERS = {
   "/anatomy": makeNamedLoader(() => import("../pages/Anatomy3DPage"), "Anatomy3DPage"),
   "/grammar": makeNamedLoader(() => import("../pages/GrammarPage"), "GrammarPage"),
   "/kids": makeNamedLoader(() => import("../pages/KidsLearningPage"), "KidsLearningPage"),
+  "/kids-path": makeNamedLoader(() => import("../pages/KidsPathPage"), "KidsPathPage"),
+  "/kids-path/stage": makeNamedLoader(() => import("../pages/KidsPathStagePage"), "KidsPathStagePage"),
   "/notebook": makeNamedLoader(() => import("../pages/NotebookPage"), "NotebookPage"),
   "/survival": makeNamedLoader(
     () => import("../pages/SurvivalPhrasebookPage"),
@@ -205,6 +207,8 @@ export const LazyPages = {
   Anatomy3DPage: lazyWithRetry(ROUTE_LOADERS["/anatomy"]),
   GrammarPage: lazyWithRetry(ROUTE_LOADERS["/grammar"]),
   KidsLearningPage: lazyWithRetry(ROUTE_LOADERS["/kids"]),
+  KidsPathPage: lazyWithRetry(ROUTE_LOADERS["/kids-path"]),
+  KidsPathStagePage: lazyWithRetry(ROUTE_LOADERS["/kids-path/stage"]),
   NotebookPage: lazyWithRetry(ROUTE_LOADERS["/notebook"]),
   SurvivalPhrasebookPage: lazyWithRetry(ROUTE_LOADERS["/survival"]),
   VerbsMasterLabPage: lazyWithRetry(ROUTE_LOADERS["/verbs-lab"]),
@@ -265,6 +269,7 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
     const parts = clean.split("/").filter(Boolean);
     return parts.length >= 3 ? "/listen-analyze/session" : "/listen-analyze";
   }
+  if (clean.startsWith("/kids-path/")) return "/kids-path/stage";
   return null;
 }
 

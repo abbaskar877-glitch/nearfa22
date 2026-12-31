@@ -2,7 +2,12 @@ import { createSeededRng, shuffleWithRng } from "../../lib/questions";
 import { AVAILABLE_LANGS, getLangInfo } from "../../lib/prefs";
 import { IELTS_DOMAINS } from "../ielts/domains";
 import { IELTS_ACADEMIC_VOCAB_POOL } from "../ielts/vocabBank";
-import { EN_ACADEMIC_BANK, EN_IELTS_GT_BANK, EN_OET_BANK, EN_TOEIC_BANK } from "../exams/banks/englishCertsBank";
+import {
+  EN_ACADEMIC_BANK,
+  EN_IELTS_GT_BANK,
+  EN_OET_BANK,
+  EN_TOEIC_BANK,
+} from "../exams/banks/englishCertsBank";
 import {
   FRENCH_DEEP_BANK,
   GERMAN_DEEP_BANK,
@@ -20,15 +25,18 @@ import { JLPT_VOCAB_POOL, TOPIK_VOCAB_POOL } from "../exams/banks/eastAsiaBank";
 import { HSK_VOCAB_POOL } from "../exams/banks/hskBank";
 import { getWorldLangBank } from "../exams/banks/worldLangsBank";
 import { getFlagshipExamForLanguage } from "../exams/catalog";
+import { getExaminerForLang, LISTEN_ANALYZE_CHAPTERS } from "./examiner";
 import type {
   ListenAnalyzeDifficulty,
+  ListenAnalyzeExaminerPersona,
+  ListenAnalyzePreWarmTerm,
   ListenAnalyzeQuestion,
   ListenAnalyzeSegment,
   ListenAnalyzeSessionBundle,
   ListenAnalyzeSessionSummary,
 } from "./types";
 
-export const LISTEN_ANALYZE_SESSIONS_PER_LANG = 200;
+export const LISTEN_ANALYZE_SESSIONS_PER_LANG = 500;
 export const LISTEN_ANALYZE_SEGMENTS_PER_SESSION = 10; // 10 × 2 min = 20 min
 export const LISTEN_ANALYZE_QUESTIONS_PER_SEGMENT = 20; // 200 questions per 20-min audio
 export const LISTEN_ANALYZE_SEGMENT_SECONDS = 120;
@@ -157,6 +165,17 @@ const SEGMENT_TITLES: Array<{ title: string; titleAr: string }> = [
   { title: "Final Examiner Summary", titleAr: "الخلاصة النهائية ومعيار التمكّن" },
 ];
 
+const INTERVIEW_SCENARIOS = [
+  "مقابلة لجنة القبول الأكاديمي",
+  "جلسة تقييم التوظيف القيادي",
+  "مناظرة سياسات عامة أمام خبراء",
+  "مقابلة إعلامية مباشرة مع محاور صعب",
+  "اجتماع مجلس إدارة وتدقيق قرارات",
+  "جلسة دفاع عن دراسة أو أطروحة",
+  "مفاوضات شراكة وعقود دولية",
+  "امتحان شفهي رسمي أمام ممتحن أول",
+];
+
 const EXTRA_DOMAIN_THEMES: Array<{ id: string; title: string; arabic: string }> = [
   { id: "workplace-negotiation", title: "Workplace Negotiation & Leadership", arabic: "التفاوض المهني والقيادة" },
   { id: "digital-economy", title: "Digital Markets & Platform Economics", arabic: "الأسواق الرقمية واقتصاد المنصات" },
@@ -170,8 +189,6 @@ const EXTRA_DOMAIN_THEMES: Array<{ id: string; title: string; arabic: string }> 
   { id: "education-reform", title: "Higher Education Reform", arabic: "إصلاح التعليم العالي" },
 ];
 
-const DIFFICULTIES: ListenAnalyzeDifficulty[] = ["B1–B2", "B2–C1", "C1–C2"];
-
 const ALL_THEMES: Array<{ id: string; title: string; arabic: string }> = [
   ...IELTS_DOMAINS.map((d) => ({ id: d.id, title: d.title, arabic: d.arabic })),
   ...EXTRA_DOMAIN_THEMES,
@@ -179,7 +196,16 @@ const ALL_THEMES: Array<{ id: string; title: string; arabic: string }> = [
 
 const poolCache = new Map<string, NormalizedEntry[]>();
 
-function normExamVocab(list: Array<{ term: string; arabic: string; collocation?: string; contextSentence?: string; contextArabic?: string; examTip?: string }>): NormalizedEntry[] {
+function normExamVocab(
+  list: Array<{
+    term: string;
+    arabic: string;
+    collocation?: string;
+    contextSentence?: string;
+    contextArabic?: string;
+    examTip?: string;
+  }>,
+): NormalizedEntry[] {
   const seen = new Set<string>();
   const out: NormalizedEntry[] = [];
   for (const item of list) {
@@ -252,7 +278,6 @@ function getPoolForLang(langCode: string): NormalizedEntry[] {
     }
   }
 
-  // Fallback safety net: ensure every one of the 60 languages always has a rich non-empty pool
   if (result.length < 8) {
     const info = getLangInfo(langCode);
     const supplemental: NormalizedEntry[] = IELTS_ACADEMIC_VOCAB_POOL.slice(0, 20).map((v) => ({
@@ -285,7 +310,9 @@ function formatClock(sec: number): string {
 function uniqueOptions(correct: string, candidates: string[], rng: () => number): string[] {
   const out = new Set<string>([correct]);
   const shuffled = shuffleWithRng(
-    candidates.filter((c) => c && c.trim() && c.trim().toLowerCase() !== correct.trim().toLowerCase()),
+    candidates.filter(
+      (c) => c && c.trim() && c.trim().toLowerCase() !== correct.trim().toLowerCase(),
+    ),
     rng,
   );
   for (const c of shuffled) {
@@ -318,18 +345,22 @@ export function getSessionsForLang(langCode: string): ListenAnalyzeSessionSummar
   const list: ListenAnalyzeSessionSummary[] = [];
 
   for (let i = 1; i <= LISTEN_ANALYZE_SESSIONS_PER_LANG; i++) {
+    const chapterIndex = Math.min(4, Math.floor((i - 1) / 100));
+    const chapter = LISTEN_ANALYZE_CHAPTERS[chapterIndex];
     const theme = ALL_THEMES[(i - 1) % ALL_THEMES.length];
     const wave = Math.floor((i - 1) / ALL_THEMES.length) + 1;
-    const difficulty = DIFFICULTIES[Math.min(2, Math.floor(((i - 1) / LISTEN_ANALYZE_SESSIONS_PER_LANG) * 3))];
+    const difficulty: ListenAnalyzeDifficulty = chapter.difficulty;
     const startIdx = ((i - 1) * 3) % pool.length;
     const kw = [0, 1, 2, 3].map((k) => pool[(startIdx + k) % pool.length].term);
     const sample = pool[startIdx];
+    const scenarioAr = INTERVIEW_SCENARIOS[(i - 1) % INTERVIEW_SCENARIOS.length];
 
     list.push({
       sessionId: i,
       lang: langCode,
-      title: `${theme.title} — Briefing #${i}`,
-      titleAr: `${theme.arabic} · جلسة ${i}${wave > 1 ? ` (مستوى ${wave})` : ""}`,
+      chapterIndex,
+      title: `${theme.title} — Session #${i}`,
+      titleAr: `${theme.arabic} · جلسة ${i}${wave > 1 ? ` (دفعة ${wave})` : ""}`,
       domainId: theme.id,
       domainAr: theme.arabic,
       difficulty,
@@ -340,6 +371,7 @@ export function getSessionsForLang(langCode: string): ListenAnalyzeSessionSummar
       previewText: sample.sentence,
       keywords: kw,
       examBadge: flagship.shortName,
+      scenarioAr,
     });
   }
 
@@ -354,9 +386,10 @@ function buildSegmentQuestions(opts: {
   segEntries: NormalizedEntry[];
   allPool: NormalizedEntry[];
   themeAr: string;
+  examiner: ListenAnalyzeExaminerPersona;
   rng: () => number;
 }): ListenAnalyzeQuestion[] {
-  const { langCode, sessionId, segmentIndex, segEntries, allPool, themeAr, rng } = opts;
+  const { langCode, sessionId, segmentIndex, segEntries, allPool, themeAr, examiner, rng } = opts;
   const e0 = segEntries[0];
   const e1 = segEntries[1 % segEntries.length];
   const e2 = segEntries[2 % segEntries.length];
@@ -364,11 +397,10 @@ function buildSegmentQuestions(opts: {
   const qBase = `la-${langCode}-${sessionId}-${segmentIndex}`;
   const arabicDistractors = allPool.map((x) => x.arabic);
   const termDistractors = allPool.map((x) => x.term);
-  const collDistractors = allPool.map((x) => x.collocation);
 
   const questions: ListenAnalyzeQuestion[] = [];
 
-  // Q1–Q4: Multiple Choice (mcq)
+  // Q1–Q2: Multiple Choice (mcq)
   questions.push({
     id: `${qBase}-q1`,
     number: 1,
@@ -379,6 +411,7 @@ function buildSegmentQuestions(opts: {
     options: uniqueOptions(e0.arabic, arabicDistractors, rng),
     answer: e0.arabic,
     keyword: e0.term,
+    timeLimitSec: 35,
     explanation: `«${e0.term}» تعني: ${e0.arabic}. ${e0.tip}`,
   });
 
@@ -386,214 +419,306 @@ function buildSegmentQuestions(opts: {
     id: `${qBase}-q2`,
     number: 2,
     kind: "mcq",
-    labelAr: "اختيار من متعدد · الفكرة الرئيسية",
-    prompt: `أي عبارة تلخّص الرسالة المحورية في الجملة التي ورد فيها «${e1.term}»؟`,
+    labelAr: "اختيار من متعدد · الفكرة المحورية",
+    prompt: `أي عبارة تلخّص الرسالة الرئيسية في الموضع الذي ذكر فيه المتحدث «${e1.term}»؟`,
     snippet: e1.sentence,
     options: uniqueOptions(e1.sentenceAr, allPool.map((x) => x.sentenceAr), rng),
     answer: e1.sentenceAr,
     keyword: e1.term,
-    explanation: `المعنى المقصود من المتحدث هو: «${e1.sentenceAr}».`,
+    timeLimitSec: 40,
+    explanation: `المعنى المقصود هو: «${e1.sentenceAr}».`,
   });
 
-  questions.push({
-    id: `${qBase}-q3`,
-    number: 3,
-    kind: "mcq",
-    labelAr: "اختيار من متعدد · المتلازمات اللفظية",
-    prompt: `أي متلازمة أو تركيب لفظي ورد بدقة في هذا المقطع حول «${e2.arabic}»؟`,
-    options: uniqueOptions(e2.collocation, collDistractors, rng),
-    answer: e2.collocation,
-    keyword: e2.term,
-    explanation: `التركيب الدقيق المستخدم هو: «${e2.collocation}».`,
-  });
-
-  questions.push({
-    id: `${qBase}-q4`,
-    number: 4,
-    kind: "mcq",
-    labelAr: "اختيار من متعدد · دقة التفصيل",
-    prompt: `أي مصطلح استُخدم للتعبير عن «${e3.arabic}» في نهاية هذا المقطع؟`,
-    options: uniqueOptions(e3.term, termDistractors, rng),
-    answer: e3.term,
-    keyword: e3.term,
-    explanation: `المتحدث وظّف «${e3.term}» للتعبير بدقة عن «${e3.arabic}».`,
-  });
-
-  // Q5–Q7: Fill in the blank (fill)
-  for (let i = 0; i < 3; i++) {
+  // Q3–Q4: Fill in the blank (fill)
+  for (let i = 0; i < 2; i++) {
     const entry = segEntries[i % segEntries.length];
     const blanked = replaceCaseInsensitive(entry.sentence, entry.term, "_______");
     questions.push({
-      id: `${qBase}-q${5 + i}`,
-      number: 5 + i,
+      id: `${qBase}-q${3 + i}`,
+      number: 3 + i,
       kind: "fill",
       labelAr: "أكمل الفراغ من المسموع",
-      prompt: `أكمل الجملة التالية بالمفردة الدقيقة التي نطقها المتحدث (${entry.arabic}):`,
+      prompt: `أكمل الجملة بالمفردة الدقيقة التي نطقها المتحدث (${entry.arabic}):`,
       snippet: blanked,
       options: uniqueOptions(entry.term, termDistractors, rng),
       answer: entry.term,
       acceptedAnswers: [entry.term.toLowerCase()],
       keyword: entry.term,
       hint: `التلميح: ${entry.collocation}`,
+      timeLimitSec: 35,
       explanation: `الكلمة الناقصة هي «${entry.term}» ومعناها «${entry.arabic}».`,
     });
   }
 
-  // Q8–Q10: True / False / Not Mentioned (tfng)
+  // Q5–Q6: True / False / Not Given (tfng)
+  const wrongMeaning =
+    allPool.find((x) => x.term !== e1.term && x.arabic !== e1.arabic)?.arabic || "معنى مخالف تماماً";
   questions.push({
-    id: `${qBase}-q8`,
-    number: 8,
+    id: `${qBase}-q5`,
+    number: 5,
     kind: "tfng",
     labelAr: "صح / خطأ / غير مذكور",
-    prompt: `وفقاً لما سمعته: العبارة التالية تطابق المقطع («${e0.term}» = ${e0.arabic}).`,
-    snippet: e0.sentence,
-    options: ["صح (TRUE)", "خطأ (FALSE)", "غير مذكور (NOT GIVEN)"],
-    answer: "صح (TRUE)",
-    keyword: e0.term,
-    explanation: `العبارة صحيحة وتطابق المعنى الحرفي والسياقي للمقطع حول «${e0.term}».`,
-  });
-
-  const wrongMeaning = allPool.find((x) => x.term !== e1.term && x.arabic !== e1.arabic)?.arabic || "معنى مخالف تماماً";
-  questions.push({
-    id: `${qBase}-q9`,
-    number: 9,
-    kind: "tfng",
-    labelAr: "صح / خطأ / غير مذكور",
-    prompt: `ادّعى المتحدث أن مصطلح «${e1.term}» يعني في هذا السياق: «${wrongMeaning}».`,
+    prompt: `الممتحن يتحقق: ادّعى المتحدث أن مصطلح «${e1.term}» يعني في هذا السياق «${wrongMeaning}».`,
     options: ["صح (TRUE)", "خطأ (FALSE)", "غير مذكور (NOT GIVEN)"],
     answer: "خطأ (FALSE)",
     keyword: e1.term,
+    timeLimitSec: 30,
     explanation: `خطأ! في المقطع، «${e1.term}» يعني «${e1.arabic}» وليس «${wrongMeaning}».`,
   });
 
   questions.push({
-    id: `${qBase}-q10`,
-    number: 10,
+    id: `${qBase}-q6`,
+    number: 6,
     kind: "tfng",
     labelAr: "صح / خطأ / غير مذكور",
-    prompt: `ذكر المتحدث تاريخاً محدداً في عام 2048 لتطبيق قرار رسمي يلغي جميع الدراسات المذكورة.`,
+    prompt: `ذكر المتحدث قراراً رسمياً مُلزماً يدخل حيز التنفيذ في عام 2048 ويلغي كل الدراسات السابقة.`,
     options: ["صح (TRUE)", "خطأ (FALSE)", "غير مذكور (NOT GIVEN)"],
     answer: "غير مذكور (NOT GIVEN)",
-    explanation: `هذا الادعاء التفصيلي لم يرد في المقطع المسموع إطلاقاً — انتبه لفخ إضافة التواريخ غير المذكورة.`,
+    timeLimitSec: 30,
+    explanation: `لم يُذكر هذا التاريخ أو القرار في المقطع إطلاقاً — فخ كلاسيكي في اختبارات الاستماع الدولية.`,
   });
 
-  // Q11–Q13: Spot & Correct the Error (error_correction)
-  for (let i = 0; i < 3; i++) {
+  // Q7–Q8: Spot & Correct the Error (error_correction)
+  for (let i = 0; i < 2; i++) {
     const entry = segEntries[(i + 1) % segEntries.length];
-    const decoy = allPool[(segmentIndex + i + 5) % allPool.length];
-    const altered = replaceCaseInsensitive(entry.sentence, entry.term, decoy.term !== entry.term ? decoy.term : "INVALID");
+    const decoy = allPool[(segmentIndex + i + 7) % allPool.length];
+    const altered = replaceCaseInsensitive(
+      entry.sentence,
+      entry.term,
+      decoy.term !== entry.term ? decoy.term : "INVALID",
+    );
     questions.push({
-      id: `${qBase}-q${11 + i}`,
-      number: 11 + i,
+      id: `${qBase}-q${7 + i}`,
+      number: 7 + i,
       kind: "error_correction",
-      labelAr: "صحّح الخطأ من المسموع",
-      prompt: `ورد خطأ مقصود في العبارة التالية. اختر التصحيح المطابق تماماً لما قاله المتحدث:`,
+      labelAr: "صحّح الخطأ المقصود",
+      prompt: `ورد تحريف مقصود في العبارة التالية. اختر الكلمة الصحيحة التي نطقها المتحدث فعلاً:`,
       alteredStatement: altered,
       options: uniqueOptions(entry.term, [decoy.term, ...termDistractors], rng),
       answer: entry.term,
       keyword: entry.term,
-      hint: `ابحث عن الكلمة التي تعبّر عن: ${entry.arabic}`,
-      explanation: `الخطأ هو استبدال «${entry.term}» بكلمة غير صحيحة في هذا السياق. التصحيح الدقيق هو «${entry.term}».`,
+      hint: `ابحث عن المصطلح الذي يعبّر عن: ${entry.arabic}`,
+      timeLimitSec: 40,
+      explanation: `الخطأ هو استبدال «${entry.term}». التصحيح المطابق للمقطع هو «${entry.term}».`,
     });
   }
 
-  // Q14–Q15: Audio Dictation (dictation)
-  for (let i = 0; i < 2; i++) {
-    const entry = segEntries[i % segEntries.length];
-    questions.push({
-      id: `${qBase}-q${14 + i}`,
-      number: 14 + i,
-      kind: "dictation",
-      labelAr: "إملاء سمعي دقيق",
-      prompt: `اكتب المصطلح الذي سمعته في المقطع والذي يعني «${entry.arabic}»:`,
-      answer: entry.term,
-      acceptedAnswers: [entry.term.toLowerCase(), entry.term.replace(/[.,;:!?]/g, "").toLowerCase()],
-      keyword: entry.term,
-      hint: `يبدأ بـ «${entry.term.slice(0, 2)}…» (${entry.term.length} حرف)`,
-      explanation: `الإملاء الصحيح للمصطلح هو: «${entry.term}».`,
-    });
-  }
-
-  // Q16–Q17: Sequence Ordering (sequence)
-  const correctOrder1 = `${e0.term} ← ${e1.term} ← ${e2.term}`;
-  const orderOpts1 = uniqueOptions(
-    correctOrder1,
-    [
-      `${e2.term} ← ${e0.term} ← ${e1.term}`,
-      `${e1.term} ← ${e2.term} ← ${e0.term}`,
-      `${e0.term} ← ${e2.term} ← ${e1.term}`,
-    ],
-    rng,
-  );
+  // Q9–Q10: Paraphrase Trap (NEW — authentic Band 8/C1 challenge!)
+  const paraCorrect1 = `يتعامل التحليل مع «${e0.arabic}» باعتباره عنصراً مؤثراً يخضع لقيود الواقع والبيانات.`;
   questions.push({
-    id: `${qBase}-q16`,
-    number: 16,
-    kind: "sequence",
-    labelAr: "الترتيب المنطقي للأفكار",
-    prompt: `بأي ترتيب وردت المصطلحات التالية داخل المقطع المسموع (من الأول إلى الأخير)؟`,
-    options: orderOpts1,
-    answer: correctOrder1,
-    explanation: `الترتيب الصحيح لورود الأفكار في المقطع هو: ${correctOrder1}.`,
+    id: `${qBase}-q9`,
+    number: 9,
+    kind: "paraphrase_trap",
+    labelAr: "فخ إعادة الصياغة",
+    prompt: `أي إعادة صياغة تنقل موقف المتحدث حول «${e0.term}» بدقة دون مبالغة أو تحريف؟`,
+    snippet: e0.sentence,
+    options: shuffleWithRng(
+      [
+        paraCorrect1,
+        `يثبت المتحدث أن «${e0.arabic}» يحل جميع المشكلات بشكل فوري ومطلق دون أي مخاطر.`,
+        `يرفض المتحدث فكرة «${e0.arabic}» كلياً ويعتبرها عديمة القيمة في كل السياقات.`,
+        `يجزم المتحدث بأن أحداً لم يدرس «${e0.arabic}» من قبل إطلاقاً.`,
+      ],
+      rng,
+    ),
+    answer: paraCorrect1,
+    keyword: e0.term,
+    timeLimitSec: 45,
+    explanation: `الصياغة الدقيقة تحافظ على نبرة التحفظ الواقعي وتتجنب التعميم المطلق مثل (دائماً / مطلقاً / كلياً).`,
   });
 
-  const correctOrder2 = `مقدمة السياق ← ${e1.arabic.slice(0, 18)} ← الخلاصة`;
+  const paraCorrect2 = `تتطلب الاستفادة من «${e2.arabic}» توازناً بين الأدلة المقارنة وتفادي الأخطاء التنفيذية.`;
   questions.push({
-    id: `${qBase}-q17`,
-    number: 17,
+    id: `${qBase}-q10`,
+    number: 10,
+    kind: "paraphrase_trap",
+    labelAr: "فخ إعادة الصياغة المتقدمة",
+    prompt: `اختر البديل الأقرب للمعنى الضمني بشأن «${e2.term}» في سياق المقطع:`,
+    options: shuffleWithRng(
+      [
+        paraCorrect2,
+        `التقيد الحرفي بالنظريات دون مقارنة البيانات يضمن النجاح الدائم.`,
+        `لا توجد أي صلة بين «${e2.arabic}» والنتائج طويلة المدى.`,
+        `أخطاء التنفيذ لا تؤثر نهائياً على جودة النتائج العملية.`,
+      ],
+      rng,
+    ),
+    answer: paraCorrect2,
+    keyword: e2.term,
+    timeLimitSec: 45,
+    explanation: `تعتمد الأسئلة العليا على الربط بين الأدلة المقارنة والقيود العملية لا على التبسيط المخل.`,
+  });
+
+  // Q11–Q12: Audio Dictation (dictation)
+  for (let i = 0; i < 2; i++) {
+    const entry = segEntries[(i + 2) % segEntries.length];
+    questions.push({
+      id: `${qBase}-q${11 + i}`,
+      number: 11 + i,
+      kind: "dictation",
+      labelAr: "إملاء سمعي دقيق",
+      prompt: `استمع جيداً واكتب المصطلح الذي نُطق في المقطع والذي يعني «${entry.arabic}»:`,
+      answer: entry.term,
+      acceptedAnswers: [
+        entry.term.toLowerCase(),
+        entry.term.replace(/[.,;:!?]/g, "").toLowerCase(),
+      ],
+      keyword: entry.term,
+      hint: `يبدأ بـ «${entry.term.slice(0, 2)}…» (${entry.term.length} حرف)`,
+      timeLimitSec: 45,
+      explanation: `الإملاء الدقيق هو: «${entry.term}».`,
+    });
+  }
+
+  // Q13–Q14: Sequence Ordering (sequence)
+  const correctOrder1 = `${e0.term} ← ${e1.term} ← ${e2.term}`;
+  questions.push({
+    id: `${qBase}-q13`,
+    number: 13,
     kind: "sequence",
-    labelAr: "الترتيب الهيكلي للخطاب",
-    prompt: `كيف بنى المتحدث تسلسل عرضه خلال هذه الدقيقتين؟`,
+    labelAr: "الترتيب المنطقي للأفكار",
+    prompt: `بأي ترتيب وردت المصطلحات التالية داخل هذا المقطع (من البداية إلى النهاية)؟`,
+    options: uniqueOptions(
+      correctOrder1,
+      [
+        `${e2.term} ← ${e0.term} ← ${e1.term}`,
+        `${e1.term} ← ${e2.term} ← ${e0.term}`,
+        `${e0.term} ← ${e2.term} ← ${e1.term}`,
+      ],
+      rng,
+    ),
+    answer: correctOrder1,
+    timeLimitSec: 35,
+    explanation: `الترتيب الزمني الدقيق في المقطع هو: ${correctOrder1}.`,
+  });
+
+  const correctOrder2 = `مقدمة السياق ← ${e1.arabic.slice(0, 18)} ← استدراك نقدي ← الخلاصة`;
+  questions.push({
+    id: `${qBase}-q14`,
+    number: 14,
+    kind: "sequence",
+    labelAr: "الهيكل الخطابي للمقطع",
+    prompt: `كيف تدرّجت حجة المتحدث خلال الدقيقتين؟`,
     options: uniqueOptions(
       correctOrder2,
       [
-        `الخلاصة ← مقدمة السياق ← ${e1.arabic.slice(0, 18)}`,
-        `${e1.arabic.slice(0, 18)} ← الخلاصة ← مقدمة السياق`,
-        `قصة جانبية ← سؤال مفتوح ← إغلاق مفاجئ`,
+        `الخلاصة ← مقدمة السياق ← استدراك نقدي ← ${e1.arabic.slice(0, 18)}`,
+        `استدراك نقدي ← الخلاصة ← مقدمة السياق ← ${e1.arabic.slice(0, 18)}`,
+        `قصة شخصية ← إعلان تجاري ← إنهاء مفاجئ`,
       ],
       rng,
     ),
     answer: correctOrder2,
-    explanation: `بدأ المتحدث بالتمهيد للسياق ثم عرض المحور التحليلي ثم أنهى بالخلاصة المركّزة.`,
+    timeLimitSec: 40,
+    explanation: `اتّبع المتحدث البنية الأكاديمية القياسية: تمهيد ثم محور ثم استدراك ثم خلاصة.`,
   });
 
-  // Q18–Q19: Speaker Tone / Attitude / Purpose (tone)
+  // Q15: Speaker Tone (tone)
+  questions.push({
+    id: `${qBase}-q15`,
+    number: 15,
+    kind: "tone",
+    labelAr: "نبرة المتحدث وموقفه",
+    prompt: `كيف تصف موقف المتحدث ونبرته عند عرض الفروقات في البيانات؟`,
+    options: shuffleWithRng(
+      [
+        "تحليلية متوازنة وحذرة من التعميم",
+        "انفعالية هجومية ترفض كل الأدلة",
+        "ساخرة وغير مهتمة بالموضوع",
+        "دعائية تبالغ في الوعود المطلقة",
+      ],
+      rng,
+    ),
+    answer: "تحليلية متوازنة وحذرة من التعميم",
+    timeLimitSec: 30,
+    explanation: `يوازن المتحدث بين الأدلة والمخاطر التنفيذية دون انحياز انفعالي.`,
+  });
+
+  // Q16–Q17: Interviewer Interruption & Follow-Up (NEW — live board exam tension!)
+  const followCorrect1 = `الاعتراف بالمخاطر التنفيذية وربط الرأي بدليل مقارن حول «${e0.arabic}» وتجنّب الجزم المطلق.`;
+  questions.push({
+    id: `${qBase}-q16`,
+    number: 16,
+    kind: "interviewer_followup",
+    labelAr: "مقاطعة الممتحن المباشرة",
+    interviewerLine: examiner.interruptLineAr,
+    prompt: `قاطعك الممتحن (${examiner.name}) فجأة بخصوص «${e0.term}». أي رد يُثبت تماسكك وحضورك في المقابلة؟`,
+    options: shuffleWithRng(
+      [
+        followCorrect1,
+        `التمسك بالرأي بصوت مرتفع وتكرار نفس الجملة دون أي دليل إضافي.`,
+        `القول إن المقطع غير واضح والانتقال إلى موضوع شخصي خارج النقاش.`,
+        `الموافقة العمياء على اعتراض الممتحن والتراجع الكامل عن الفكرة.`,
+      ],
+      rng,
+    ),
+    answer: followCorrect1,
+    keyword: e0.term,
+    timeLimitSec: 45,
+    explanation: `في المقابلات الحقيقية، الممتحن يختبر مرونتك تحت الضغط: اعترف بالاستدراك ثم أعد ربط إجابتك بالدليل السمعي.`,
+  });
+
+  const followCorrect2 = `توضيح التوازن بين الجانب النظري وواقع التنفيذ عند مناقشة «${e3.arabic}».`;
+  questions.push({
+    id: `${qBase}-q17`,
+    number: 17,
+    kind: "interviewer_followup",
+    labelAr: "سؤال المتابعة الضاغط",
+    interviewerLine: `ممتاز، لكن ما أضعف نقطة قد يستغلها منتقدو الطرح حول «${e3.term}»؟`,
+    prompt: `اختر الإجابة الأكثر إقناعاً للجنة التقييم عند توجيه هذا السؤال المحرج:`,
+    options: shuffleWithRng(
+      [
+        followCorrect2,
+        `ادّعاء عدم وجود أي نقطة ضعف على الإطلاق لأن الفكرة مثالية.`,
+        `الانسحاب من الإجابة وترك القرار للمستمع وحده دون تحليل.`,
+        `توجيه اللوم للجهات الأخرى بدلاً من معالجة الحجة المطروحة.`,
+      ],
+      rng,
+    ),
+    answer: followCorrect2,
+    keyword: e3.term,
+    timeLimitSec: 45,
+    explanation: `تُكافئ لجان التقييم العليا المرشّح الذي يستبق الحجة المضادة ويشرح التوازن بوضوح وهدوء.`,
+  });
+
+  // Q18: Live Interview Spoken / Typed Response (NEW — microphone + rubric!)
   questions.push({
     id: `${qBase}-q18`,
     number: 18,
-    kind: "tone",
-    labelAr: "نبرة المتحدث وموقفه",
-    prompt: `كيف يمكن وصف نبرة المتحدث عند طرح التحديات في هذا المقطع؟`,
-    options: [
-      "تحليلية متوازنة وحذرة من التعميم",
-      "انفعالية هجومية ترفض كل الأدلة",
-      "ساخرة وغير مهتمة بالموضوع",
-      "دعائية تبالغ في الوعود المطلقة",
-    ],
-    answer: "تحليلية متوازنة وحذرة من التعميم",
-    explanation: `يستخدم المتحدث لغة تحفّظ وتوازن مهني لعرض المؤيدات والتحذير من مخاطر التنفيذ المتسرّع.`,
+    kind: "interview_response",
+    labelAr: "مقابلة حية (تحدث أو اكتب)",
+    interviewerLine: examiner.greetingAr,
+    prompt: `ردّ الآن كما لو كنت أمام اللجنة مباشرةً: ما رأيك في طرح المتحدث حول «${e0.term}» و«${e1.term}»؟ (استخدم المصطلحين أو أحدهما مع رابط منطقي مثل however / néanmoins / ومع ذلك)`,
+    rubricKeywords: [e0.term, e1.term, e2.term],
+    answer: `${e0.term} — ${e1.term}`,
+    keyword: e0.term,
+    hint: `حاول دمج: «${e0.collocation}» أو «${e1.collocation}» مع عبارة استدراك وتبرير عملي.`,
+    timeLimitSec: 60,
+    explanation: `يتم تقييم إجابتك بمعيار المقابلة الحقيقية: توظيف المصطلحات (40%)، الروابط الحجاجية (25%)، العمق (20%)، وبنية الجملة (15%).`,
   });
 
+  // Q19: Executive Summary Write (NEW — compact synthesis + rubric!)
   questions.push({
     id: `${qBase}-q19`,
     number: 19,
-    kind: "tone",
-    labelAr: "الغرض الخطابي للفقرة",
-    prompt: `ما الهدف الأساسي من إضافة المتحدث للعبارة التحذيرية قبل نهاية المقطع؟`,
-    options: [
-      "تنبيه المستمع إلى القيود الواقعية وعدم الاكتفاء بالنظرية",
-      "إنهاء الحديث بسبب ضيق الوقت فقط",
-      "الإعلان عن منتج تجاري غير مرتبط",
-      "تغيير الموضوع كلياً إلى قضية شخصية",
-    ],
-    answer: "تنبيه المستمع إلى القيود الواقعية وعدم الاكتفاء بالنظرية",
-    explanation: `العبارات التحذيرية في الاختبارات الدولية تهدف دائماً إلى اختبار قدرة المستمع على تمييز الاستدراك والفروق الدقيقة.`,
+    kind: "summary_write",
+    labelAr: "تلخيص تحريري مضغوط",
+    prompt: `اكتب ملخصاً من جملة أو جملتين للمقطع المسموع يضمّ اثنين من المصطلحات التالية: ${segEntries
+      .slice(0, 3)
+      .map((e) => `«${e.term}»`)
+      .join("، ")}.`,
+    rubricKeywords: segEntries.slice(0, 3).map((e) => e.term),
+    answer: `${e0.term} · ${e1.term}`,
+    keyword: e1.term,
+    hint: `اجمع بين الفكرة الرئيسية والاستدراك في نهاية المقطع باستخدام رابط مثل although / رغم / غير أن.`,
+    timeLimitSec: 60,
+    explanation: `التلخيص المضغوط يختبر قدرتك على استخلاص الجوهر دون حشو — وهو عنصر حاسم في اختبارات DALF وHSK 6 وIELTS وTOEFL.`,
   });
 
-  // Q20: Match 4 Key Terms with Arabic Meanings (match)
-  const matchItems = [e0, e1, e2, e3];
+  // Q20: Interactive Match 4 Key Terms with Arabic Meanings (match)
   const uniqueMatch: NormalizedEntry[] = [];
   const seenMatch = new Set<string>();
-  for (const m of [...matchItems, ...allPool]) {
+  for (const m of [...segEntries, ...allPool]) {
     if (seenMatch.has(m.term.toLowerCase())) continue;
     seenMatch.add(m.term.toLowerCase());
     uniqueMatch.push(m);
@@ -605,9 +730,10 @@ function buildSegmentQuestions(opts: {
     number: 20,
     kind: "match",
     labelAr: "مطابقة المصطلحات بالمعاني",
-    prompt: `طابق كل مصطلح مسموع في هذا المقطع بمعناه العربي الدقيق:`,
+    prompt: `طابق كل مصطلح ورد في هذا المقطع بمعناه العربي الدقيق:`,
     matchPairs: uniqueMatch.map((m) => ({ left: m.term, right: m.arabic })),
     answer: uniqueMatch.map((m) => `${m.term}=${m.arabic}`).join("|"),
+    timeLimitSec: 45,
     explanation: `المطابقات الصحيحة هي: ${uniqueMatch.map((m) => `${m.term} (${m.arabic})`).join(" · ")}.`,
   });
 
@@ -630,6 +756,7 @@ export function buildListenAnalyzeSession(
   const allPool = getPoolForLang(langCode);
   const discourse = getDiscourse(langCode);
   const flagship = getFlagshipExamForLanguage(langCode);
+  const examiner = getExaminerForLang(langCode);
 
   const segments: ListenAnalyzeSegment[] = [];
 
@@ -646,7 +773,6 @@ export function buildListenAnalyzeSession(
     const endSec = startSec + LISTEN_ANALYZE_SEGMENT_SECONDS;
     const timeLabel = `${formatClock(startSec)} – ${formatClock(endSec)}`;
 
-    // Build a realistic ~2-minute spoken script integrating real exam sentences & connectors
     const script = [
       discourse.intro(summary.domainAr, sIdx + 1),
       segEntries[0].sentence,
@@ -659,7 +785,14 @@ export function buildListenAnalyzeSession(
       discourse.conclusion(segEntries[0].term),
     ].join(" ");
 
-    const arabicSummary = `يغطي هذا المقطع (${timeLabel}) محور «${segTitleMeta.titleAr}» ضمن موضوع ${summary.domainAr} مع تركيز على المفردات: ${segEntries.map((e) => e.term).join("، ")}.`;
+    const arabicSummary = `يغطي هذا المقطع (${timeLabel}) محور «${segTitleMeta.titleAr}» ضمن سيناريو ${summary.scenarioAr}.`;
+
+    const preWarmTerms: ListenAnalyzePreWarmTerm[] = segEntries.map((e) => ({
+      term: e.term,
+      arabic: e.arabic,
+      collocation: e.collocation,
+      tip: e.tip,
+    }));
 
     const questions = buildSegmentQuestions({
       langCode,
@@ -668,6 +801,7 @@ export function buildListenAnalyzeSession(
       segEntries,
       allPool,
       themeAr: summary.domainAr,
+      examiner,
       rng,
     });
 
@@ -681,6 +815,7 @@ export function buildListenAnalyzeSession(
       script,
       arabicSummary,
       keywords: segEntries.map((e) => e.term),
+      preWarmTerms,
       questions,
     });
   }
@@ -688,6 +823,7 @@ export function buildListenAnalyzeSession(
   const bundle: ListenAnalyzeSessionBundle = {
     ...summary,
     ttsLang: flagship.ttsLang,
+    examiner,
     segments,
   };
 

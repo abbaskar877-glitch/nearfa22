@@ -50,7 +50,8 @@ const NAV_ITEMS: Array<{
       p.startsWith("/listen-analyze") ||
       p.startsWith("/exams") ||
       p.startsWith("/ielts-mastery") ||
-      p.startsWith("/exam-mastery"),
+      p.startsWith("/exam-mastery") ||
+      p.startsWith("/kids-path"),
   },
   {
     id: "vocab",

@@ -8,7 +8,7 @@ import type {
 
 const STORAGE_PREFIX = "nearfa-listen-analyze-v1";
 const CHANGE_EVENT = "nearfa-listen-analyze-change";
-const MAX_ERROR_LOG = 320;
+const MAX_ERROR_LOG = 360;
 
 const EMPTY_STATE: ListenAnalyzeProgressState = {
   sessions: {},
@@ -17,6 +17,7 @@ const EMPTY_STATE: ListenAnalyzeProgressState = {
   totalAnswered: 0,
   totalCorrect: 0,
   totalWrong: 0,
+  interviewSessionsDone: 0,
 };
 
 export function makeSessionKey(lang: string, sessionId: number): string {
@@ -40,6 +41,8 @@ export function readListenAnalyzeProgress(uid?: string | null): ListenAnalyzePro
       totalAnswered: typeof parsed.totalAnswered === "number" ? parsed.totalAnswered : 0,
       totalCorrect: typeof parsed.totalCorrect === "number" ? parsed.totalCorrect : 0,
       totalWrong: typeof parsed.totalWrong === "number" ? parsed.totalWrong : 0,
+      interviewSessionsDone:
+        typeof parsed.interviewSessionsDone === "number" ? parsed.interviewSessionsDone : 0,
     };
   } catch {
     return EMPTY_STATE;
@@ -59,12 +62,27 @@ function writeListenAnalyzeProgress(next: ListenAnalyzeProgressState, uid?: stri
 export function getListenAnalyzeAnalytics(state: ListenAnalyzeProgressState, langFilter?: string) {
   let completedSessions = 0;
   let completedSegments = 0;
+  let notesCount = 0;
+  const savedNotes: Array<{ lang: string; sessionId: number; notes: string; updatedAt: number }> = [];
+
   for (const [key, rec] of Object.entries(state.sessions)) {
-    if (langFilter && !key.startsWith(`${langFilter}:`)) continue;
+    const [kLang, kIdRaw] = key.split(":");
+    if (langFilter && kLang !== langFilter) continue;
     const segCount = rec.completedSegments?.length ?? 0;
     completedSegments += segCount;
     if (segCount >= 10) completedSessions += 1;
+    if (rec.notes && rec.notes.trim().length > 0) {
+      notesCount += 1;
+      savedNotes.push({
+        lang: kLang,
+        sessionId: Number(kIdRaw) || 1,
+        notes: rec.notes,
+        updatedAt: rec.updatedAt || 0,
+      });
+    }
   }
+  savedNotes.sort((a, b) => b.updatedAt - a.updatedAt);
+
   const bookmarkedCount = langFilter
     ? state.bookmarks.filter((b) => b.startsWith(`${langFilter}:`)).length
     : state.bookmarks.length;
@@ -79,8 +97,11 @@ export function getListenAnalyzeAnalytics(state: ListenAnalyzeProgressState, lan
     completedSegments,
     bookmarkedCount,
     errorCount,
+    notesCount,
+    savedNotes,
     accuracyPct,
     totalAnswered: state.totalAnswered,
+    interviewSessionsDone: state.interviewSessionsDone,
   };
 }
 
@@ -112,6 +133,30 @@ export function useListenAnalyzeProgress(uid?: string | null) {
     [uid],
   );
 
+  const saveSessionNotes = useCallback(
+    (lang: string, sessionId: number, notes: string) => {
+      const current = readListenAnalyzeProgress(uid);
+      const key = makeSessionKey(lang, sessionId);
+      const existing: ListenAnalyzeSessionProgress = current.sessions[key] ?? {
+        completedSegments: [],
+        segmentScores: {},
+        lastSegmentIndex: 0,
+        updatedAt: Date.now(),
+      };
+      writeListenAnalyzeProgress(
+        {
+          ...current,
+          sessions: {
+            ...current.sessions,
+            [key]: { ...existing, notes, updatedAt: Date.now() },
+          },
+        },
+        uid,
+      );
+    },
+    [uid],
+  );
+
   const recordSegmentCompletion = useCallback(
     (opts: {
       lang: string;
@@ -119,6 +164,8 @@ export function useListenAnalyzeProgress(uid?: string | null) {
       segmentIndex: number;
       correct: number;
       total: number;
+      mode: "practice" | "interview";
+      bandLabel: string;
       errors: Array<{
         kind: ListenAnalyzeQuestionKind;
         labelAr: string;
@@ -141,16 +188,19 @@ export function useListenAnalyzeProgress(uid?: string | null) {
       const accuracyPct = opts.total > 0 ? Math.round((opts.correct / opts.total) * 100) : 0;
       const prevScore = existing.segmentScores[opts.segmentIndex];
       const nextScore =
-        prevScore && prevScore.accuracyPct > accuracyPct
+        prevScore && prevScore.accuracyPct > accuracyPct && prevScore.mode === "interview"
           ? prevScore
           : {
               correct: opts.correct,
               total: opts.total,
               accuracyPct,
+              mode: opts.mode,
+              bandLabel: opts.bandLabel,
               completedAt: Date.now(),
             };
 
       const updatedSession: ListenAnalyzeSessionProgress = {
+        ...existing,
         completedSegments: Array.from(segSet).sort((a, b) => a - b),
         segmentScores: { ...existing.segmentScores, [opts.segmentIndex]: nextScore },
         lastSegmentIndex: Math.min(9, opts.segmentIndex + 1),
@@ -176,6 +226,8 @@ export function useListenAnalyzeProgress(uid?: string | null) {
           totalAnswered: current.totalAnswered + opts.total,
           totalCorrect: current.totalCorrect + opts.correct,
           totalWrong: current.totalWrong + wrongCount,
+          interviewSessionsDone:
+            current.interviewSessionsDone + (opts.mode === "interview" ? 1 : 0),
         },
         uid,
       );
@@ -222,6 +274,7 @@ export function useListenAnalyzeProgress(uid?: string | null) {
   return {
     progress: state,
     toggleBookmark,
+    saveSessionNotes,
     recordSegmentCompletion,
     setLastSegmentIndex,
     clearErrors,

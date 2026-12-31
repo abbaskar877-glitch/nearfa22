@@ -454,10 +454,10 @@ export function IeltsMasteryPage() {
             >
               <div className="min-w-0">
                 <p className="truncate text-xs font-extrabold text-foreground">
-                  استمع وحلل (200 تسجيل × 20 دقيقة)
+                  استمع وحلل (500 جلسة × 20 دقيقة)
                 </p>
                 <p className="truncate text-[10px] text-muted-foreground">
-                  يتوقف كل دقيقتين مع 20 سؤالاً متنوعاً (اختيارات، إملاء، صحّح الخطأ، مطابقة)
+                  مقابلات حية بـ12 نمط أسئلة، تصحيح بالصوت، وتقييم ممتحن فوري
                 </p>
               </div>
               <Headphones className="size-4 shrink-0 text-primary" />
