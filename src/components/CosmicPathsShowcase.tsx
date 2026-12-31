@@ -217,6 +217,20 @@ export function CosmicPathsShowcase({
     useRatioDisplay: true,
   };
 
+  const kidsPathCard: CosmicPathCardSpec = {
+    id: "kids-path",
+    title: "مسار الأطفال المصوّر",
+    cta: "العب وتعلّم",
+    to: "/kids-path",
+    current: Math.min(kidsPath.completedCount, KIDS_PATH_TOTAL_STAGES),
+    total: KIDS_PATH_TOTAL_STAGES,
+    unitLabel: "المرحلة",
+    starsEarned: kidsPath.progress.totalStars,
+    maxStars: KIDS_PATH_TOTAL_STAGES * 3,
+    useRatioDisplay: true,
+    customBg: KIDS_WORLD_IMAGES.animals,
+  };
+
   const cards: CosmicPathCardSpec[] = [
     {
       id: "oxford",
@@ -262,20 +276,7 @@ export function CosmicPathsShowcase({
       starsEarned: specialtiesCompleted * 3,
       maxStars: specialtiesTotal * 3,
     },
-    {
-      id: "kids-path",
-      title: "مسار الأطفال المصوّر",
-      cta: "العب وتعلّم",
-      to: "/kids-path",
-      current: Math.min(kidsPath.completedCount, KIDS_PATH_TOTAL_STAGES),
-      total: KIDS_PATH_TOTAL_STAGES,
-      unitLabel: "المرحلة",
-      starsEarned: kidsPath.progress.totalStars,
-      maxStars: KIDS_PATH_TOTAL_STAGES * 3,
-      useRatioDisplay: true,
-      customBg: KIDS_WORLD_IMAGES.animals,
-    },
-    ...(hasExamAccess ? [flagshipCard, examsHubCard, listenAnalyzeCard] : []),
+    ...(hasExamAccess ? [kidsPathCard, flagshipCard, examsHubCard, listenAnalyzeCard] : []),
   ];
 
   return (

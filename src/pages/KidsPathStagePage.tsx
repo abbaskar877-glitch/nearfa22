@@ -10,7 +10,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { KidsPathIllustration } from "../components/kids/KidsPathIllustration";
 import {
   KIDS_PATH_TOTAL_STAGES,
@@ -20,6 +20,7 @@ import { useKidsPathProgress } from "../data/kidsPath/progress";
 import { getKidsMotifStyle } from "../data/kidsPath/themes";
 import { KIDS_WORLD_IMAGES } from "../data/kidsPath/worldImages";
 import { useAuth } from "../lib/auth";
+import { useDevUserPreview } from "../lib/communityStories";
 import {
   isKidSfxMuted,
   playGentleRetry,
@@ -28,7 +29,7 @@ import {
   playSuccessChime,
   setKidSfxMuted,
 } from "../lib/kidSounds";
-import { getTargetTextDir, usePrefs } from "../lib/prefs";
+import { canUseExamPaths, getTargetTextDir, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import { playAudio, stopAudio } from "../utils/audioEngine";
 
@@ -49,7 +50,9 @@ const KIND_BADGE_AR: Record<string, string> = {
 export function KidsPathStagePage() {
   const { stageNumber: stageParam } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, ready: authReady } = useAuth();
+  const { isDev } = useDevUserPreview(user);
+  const hasExamAccess = canUseExamPaths(user?.id, isDev);
   const [prefs] = usePrefs();
   const lang = prefs.active || "en";
   const targetDir = getTargetTextDir(lang);
@@ -108,27 +111,34 @@ export function KidsPathStagePage() {
   const speakWord = useCallback(
     (word: string) => {
       if (!word) return;
-      playAudio(word, { lang: bundle.ttsLang, rate: 0.82, isVocab: true });
+      playAudio(word, {
+        lang: bundle.ttsLang,
+        rate: 0.85,
+        exactRate: true,
+        isVocab: true,
+        key: `kids-${bundle.lang}-${word}-${Date.now()}`,
+      });
     },
-    [bundle.ttsLang],
+    [bundle.lang, bundle.ttsLang],
   );
 
   // Gently auto-speak on new visual question
   useEffect(() => {
-    if (finished || !currentQuestion) return;
+    if (!authReady || !hasExamAccess || finished || !currentQuestion) return;
     const key = `${lang}:${stageNum}:${currentQuestion.id}`;
     if (autoPlayedRef.current === key) return;
     autoPlayedRef.current = key;
     if (
       currentQuestion.kind === "learn_card" ||
       currentQuestion.kind === "listen_pick_pic" ||
-      currentQuestion.kind === "memory_flash"
+      currentQuestion.kind === "memory_flash" ||
+      currentQuestion.kind === "match_pair"
     ) {
       const t = window.setTimeout(() => speakWord(currentQuestion.target.word), 260);
       return () => window.clearTimeout(t);
     }
     return undefined;
-  }, [currentQuestion, finished, lang, stageNum, speakWord]);
+  }, [authReady, currentQuestion, finished, hasExamAccess, lang, stageNum, speakWord]);
 
   useEffect(() => () => stopAudio(), []);
 
@@ -155,15 +165,18 @@ export function KidsPathStagePage() {
         currentQuestion.kind === "odd_one_out" ||
         currentQuestion.kind === "big_small"
       ) {
-        speakWord(currentQuestion.target.word);
+        window.setTimeout(() => speakWord(currentQuestion.target.word), 140);
       } else if (spokenWord) {
-        window.setTimeout(() => speakWord(spokenWord), 160);
+        window.setTimeout(() => speakWord(spokenWord), 140);
       }
     } else {
       playGentleRetry();
       setMistakes((m) => m + 1);
       setStreak(0);
       setWrongIds((prev) => (prev.includes(optionId) ? prev : [...prev, optionId]));
+      if (spokenWord) {
+        window.setTimeout(() => speakWord(spokenWord), 220);
+      }
     }
   };
 
@@ -199,6 +212,9 @@ export function KidsPathStagePage() {
 
   const earnedStars = mistakes <= 3 ? 3 : mistakes <= 7 ? 2 : 1;
   const canGoNext = currentQuestion?.kind === "learn_card" || solved;
+
+  if (!authReady) return null;
+  if (!hasExamAccess) return <Navigate to="/paths" replace />;
 
   if (finished) {
     return (
@@ -508,15 +524,34 @@ export function KidsPathStagePage() {
                       type="button"
                       onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
-                        "flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px] sm:min-h-[172px]",
+                        "relative flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px] sm:min-h-[172px]",
                         isPicked
                           ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70 scale-[1.02]"
                           : isWrong
-                            ? "border-[#F97316] bg-[#FFEDD5] opacity-65"
+                            ? "border-[#F97316] bg-[#FFEDD5] opacity-75"
                             : "bg-white hover:scale-[1.02]",
                       )}
                       style={!isPicked && !isWrong ? { borderColor: theme.borderHex } : undefined}
                     >
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`استمع إلى ${opt.word}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          speakWord(opt.word);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            speakWord(opt.word);
+                          }
+                        }}
+                        className="absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full shadow-sm active:scale-90"
+                        style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                      >
+                        <Volume2 className="size-4" />
+                      </span>
                       <KidsPathIllustration
                         artId={opt.artId}
                         size={102}
@@ -537,16 +572,25 @@ export function KidsPathStagePage() {
           {/* 3. PICTURE -> PICK WORD */}
           {currentQuestion.kind === "pic_pick_word" && (
             <div className="w-full space-y-5">
-              <div
-                className="mx-auto grid size-44 place-items-center rounded-[34px] border-2 border-b-[6px] bg-white shadow-md sm:size-48"
+              <button
+                type="button"
+                onClick={() => speakWord(currentQuestion.target.word)}
+                aria-label={`استمع إلى ${currentQuestion.target.word}`}
+                className="relative mx-auto grid size-44 place-items-center rounded-[34px] border-2 border-b-[6px] bg-white shadow-md transition hover:scale-105 active:scale-95 sm:size-48"
                 style={{ borderColor: theme.borderHex }}
               >
+                <span
+                  className="absolute left-3 top-3 grid size-9 place-items-center rounded-full shadow-sm"
+                  style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                >
+                  <Volume2 className="size-4.5" />
+                </span>
                 <KidsPathIllustration
                   artId={currentQuestion.target.artId}
                   size={134}
                   accentHex={currentQuestion.target.accentHex}
                 />
-              </div>
+              </button>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {currentQuestion.options.map((opt) => {
@@ -610,7 +654,11 @@ export function KidsPathStagePage() {
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => playPopSound()}
+                    onClick={() => {
+                      playPopSound();
+                      speakWord(currentQuestion.target.word);
+                    }}
+                    aria-label={`استمع إلى ${currentQuestion.target.word}`}
                     className="rounded-2xl p-2 transition hover:scale-110 active:scale-90"
                     style={{ backgroundColor: theme.accentSoftHex }}
                   >
@@ -632,7 +680,7 @@ export function KidsPathStagePage() {
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => handleChooseOption(opt.id)}
+                      onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
                         "flex min-h-[96px] flex-col items-center justify-center rounded-[26px] border-2 border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
                         isPicked
@@ -663,9 +711,16 @@ export function KidsPathStagePage() {
                 <button
                   type="button"
                   onClick={() => speakWord(currentQuestion.target.word)}
-                  className="grid size-36 place-items-center rounded-[30px] border-4 bg-white shadow-md transition active:scale-95"
+                  aria-label={`استمع إلى ${currentQuestion.target.word}`}
+                  className="relative grid size-36 place-items-center rounded-[30px] border-4 bg-white shadow-md transition active:scale-95"
                   style={{ borderColor: theme.accentHex }}
                 >
+                  <span
+                    className="absolute left-2 top-2 grid size-8 place-items-center rounded-full shadow-sm"
+                    style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                  >
+                    <Volume2 className="size-4" />
+                  </span>
                   <KidsPathIllustration
                     artId={currentQuestion.target.artId}
                     size={104}
@@ -685,15 +740,34 @@ export function KidsPathStagePage() {
                       type="button"
                       onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
-                        "flex min-h-[144px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
+                        "relative flex min-h-[144px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
                         isPicked
                           ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70"
                           : isWrong
-                            ? "border-[#F97316] bg-[#FFEDD5] opacity-65"
+                            ? "border-[#F97316] bg-[#FFEDD5] opacity-75"
                             : "bg-white",
                       )}
                       style={!isPicked && !isWrong ? { borderColor: theme.borderHex } : undefined}
                     >
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`استمع إلى ${opt.word}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          speakWord(opt.word);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            speakWord(opt.word);
+                          }
+                        }}
+                        className="absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full shadow-sm active:scale-90"
+                        style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                      >
+                        <Volume2 className="size-4" />
+                      </span>
                       <KidsPathIllustration
                         artId={opt.artId}
                         size={96}
@@ -713,13 +787,21 @@ export function KidsPathStagePage() {
           {currentQuestion.kind === "shadow_match" && (
             <div className="w-full space-y-5">
               <div className="flex flex-col items-center gap-2">
-                <div
+                <button
+                  type="button"
+                  onClick={() => speakWord(currentQuestion.target.word)}
+                  aria-label="استمع لتلميح الظل"
                   className={cn(
-                    "grid size-40 place-items-center rounded-[32px] border-4 shadow-md transition-all duration-500",
+                    "relative grid size-40 place-items-center rounded-[32px] border-4 shadow-md transition-all duration-500 active:scale-95",
                     solved ? "bg-white" : "bg-[#E2E8F0]",
                   )}
                   style={{ borderColor: solved ? "#16A34A" : "#334155" }}
                 >
+                  <span
+                    className="absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full bg-white/90 text-[#334155] shadow-sm"
+                  >
+                    <Volume2 className="size-4" />
+                  </span>
                   <KidsPathIllustration
                     artId={currentQuestion.target.artId}
                     size={112}
@@ -729,7 +811,7 @@ export function KidsPathStagePage() {
                       solved ? "brightness-100" : "brightness-0 opacity-85 drop-shadow",
                     )}
                   />
-                </div>
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
@@ -743,15 +825,34 @@ export function KidsPathStagePage() {
                       type="button"
                       onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
-                        "flex min-h-[144px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
+                        "relative flex min-h-[144px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
                         isPicked
                           ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70"
                           : isWrong
-                            ? "border-[#F97316] bg-[#FFEDD5] opacity-65"
+                            ? "border-[#F97316] bg-[#FFEDD5] opacity-75"
                             : "bg-white",
                       )}
                       style={!isPicked && !isWrong ? { borderColor: theme.borderHex } : undefined}
                     >
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`استمع إلى ${opt.word}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          speakWord(opt.word);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            speakWord(opt.word);
+                          }
+                        }}
+                        className="absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full shadow-sm active:scale-90"
+                        style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                      >
+                        <Volume2 className="size-4" />
+                      </span>
                       <KidsPathIllustration
                         artId={opt.artId}
                         size={96}
@@ -783,15 +884,34 @@ export function KidsPathStagePage() {
                       type="button"
                       onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
-                        "flex min-h-[156px] flex-col items-center justify-center gap-2 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
+                        "relative flex min-h-[156px] flex-col items-center justify-center gap-2 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
                         isPicked
                           ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70 scale-[1.03]"
                           : isWrong
-                            ? "border-[#F97316] bg-[#FFEDD5] opacity-65"
+                            ? "border-[#F97316] bg-[#FFEDD5] opacity-75"
                             : "bg-white hover:scale-[1.02]",
                       )}
                       style={!isPicked && !isWrong ? { borderColor: theme.borderHex } : undefined}
                     >
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`استمع إلى ${opt.word}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          speakWord(opt.word);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            speakWord(opt.word);
+                          }
+                        }}
+                        className="absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full shadow-sm active:scale-90"
+                        style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                      >
+                        <Volume2 className="size-4" />
+                      </span>
                       <KidsPathIllustration
                         artId={opt.artId}
                         size={98}
@@ -821,15 +941,34 @@ export function KidsPathStagePage() {
                     type="button"
                     onClick={() => handleChooseOption(opt.id, opt.word)}
                     className={cn(
-                      "flex min-h-[210px] flex-col items-center justify-center gap-3 rounded-[32px] border-[3px] border-b-[7px] p-4 transition active:translate-y-[2px] active:border-b-[2px]",
+                      "relative flex min-h-[210px] flex-col items-center justify-center gap-3 rounded-[32px] border-[3px] border-b-[7px] p-4 transition active:translate-y-[2px] active:border-b-[2px]",
                       isPicked
                         ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70"
                         : isWrong
-                          ? "border-[#F97316] bg-[#FFEDD5] opacity-65"
+                          ? "border-[#F97316] bg-[#FFEDD5] opacity-75"
                           : "bg-white hover:scale-[1.02]",
                     )}
                     style={!isPicked && !isWrong ? { borderColor: theme.borderHex } : undefined}
                   >
+                    <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`استمع إلى ${opt.word}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        speakWord(opt.word);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.stopPropagation();
+                          speakWord(opt.word);
+                        }
+                      }}
+                      className="absolute left-3 top-3 grid size-8 place-items-center rounded-full shadow-sm active:scale-90"
+                      style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                    >
+                      <Volume2 className="size-4" />
+                    </span>
                     <KidsPathIllustration
                       artId={opt.artId}
                       size={pxSize}
@@ -850,9 +989,12 @@ export function KidsPathStagePage() {
                 style={{ borderColor: theme.borderHex }}
               >
                 {(currentQuestion.patternItems ?? []).map((item, idx) => (
-                  <div
+                  <button
                     key={`${item.artId}-${idx}`}
-                    className="grid size-16 place-items-center rounded-2xl border-2 bg-[#FFFBF2] sm:size-[72px]"
+                    type="button"
+                    onClick={() => speakWord(item.word)}
+                    aria-label={`استمع إلى ${item.word}`}
+                    className="grid size-16 place-items-center rounded-2xl border-2 bg-[#FFFBF2] transition hover:scale-105 active:scale-95 sm:size-[72px]"
                     style={{ borderColor: theme.borderHex }}
                   >
                     <KidsPathIllustration
@@ -860,11 +1002,14 @@ export function KidsPathStagePage() {
                       size={50}
                       accentHex={item.accentHex}
                     />
-                  </div>
+                  </button>
                 ))}
-                <div
+                <button
+                  type="button"
+                  onClick={() => speakWord(currentQuestion.target.word)}
+                  aria-label="استمع للصورة المطلوبة"
                   className={cn(
-                    "grid size-16 place-items-center rounded-2xl border-2 border-dashed sm:size-[72px]",
+                    "grid size-16 place-items-center rounded-2xl border-2 border-dashed transition active:scale-95 sm:size-[72px]",
                     solved ? "border-[#16A34A] bg-[#DCFCE7]" : "animate-pulse",
                   )}
                   style={!solved ? { borderColor: theme.accentHex, backgroundColor: theme.accentSoftHex } : undefined}
@@ -878,7 +1023,7 @@ export function KidsPathStagePage() {
                   ) : (
                     <HelpCircle className="size-8" style={{ color: theme.accentHex }} />
                   )}
-                </div>
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
@@ -892,15 +1037,34 @@ export function KidsPathStagePage() {
                       type="button"
                       onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
-                        "flex min-h-[136px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
+                        "relative flex min-h-[136px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
                         isPicked
                           ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70"
                           : isWrong
-                            ? "border-[#F97316] bg-[#FFEDD5] opacity-65"
+                            ? "border-[#F97316] bg-[#FFEDD5] opacity-75"
                             : "bg-white",
                       )}
                       style={!isPicked && !isWrong ? { borderColor: theme.borderHex } : undefined}
                     >
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`استمع إلى ${opt.word}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          speakWord(opt.word);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.stopPropagation();
+                            speakWord(opt.word);
+                          }
+                        }}
+                        className="absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full shadow-sm active:scale-90"
+                        style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                      >
+                        <Volume2 className="size-4" />
+                      </span>
                       <KidsPathIllustration
                         artId={opt.artId}
                         size={88}
@@ -923,8 +1087,16 @@ export function KidsPathStagePage() {
                 <button
                   type="button"
                   onClick={() => speakWord(currentQuestion.target.word)}
-                  className="transition hover:scale-105 active:scale-95"
+                  aria-label={`استمع إلى ${currentQuestion.target.word}`}
+                  className="relative rounded-3xl p-2 transition hover:scale-105 active:scale-95"
+                  style={{ backgroundColor: theme.accentSoftHex }}
                 >
+                  <span
+                    className="absolute left-2 top-2 grid size-8 place-items-center rounded-full bg-white shadow-sm"
+                    style={{ color: theme.accentHex }}
+                  >
+                    <Volume2 className="size-4" />
+                  </span>
                   <KidsPathIllustration
                     artId={currentQuestion.target.artId}
                     size={112}
@@ -968,7 +1140,7 @@ export function KidsPathStagePage() {
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => handleChooseOption(opt.id)}
+                      onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
                         "flex min-h-[84px] items-center justify-center rounded-[24px] border-2 border-b-[6px] font-display text-4xl font-black transition active:translate-y-[2px] active:border-b-[2px]",
                         isPicked
@@ -1002,11 +1174,25 @@ export function KidsPathStagePage() {
                     <Eye className="size-4" />
                     <span>احفظ هذه الصورة!</span>
                   </span>
-                  <KidsPathIllustration
-                    artId={currentQuestion.target.artId}
-                    size={140}
-                    accentHex={currentQuestion.target.accentHex}
-                  />
+                  <button
+                    type="button"
+                    onClick={() => speakWord(currentQuestion.target.word)}
+                    aria-label={`استمع إلى ${currentQuestion.target.word}`}
+                    className="relative transition hover:scale-105 active:scale-95"
+                  >
+                    <KidsPathIllustration
+                      artId={currentQuestion.target.artId}
+                      size={140}
+                      accentHex={currentQuestion.target.accentHex}
+                    />
+                    <span
+                      className="mx-auto mt-1 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-black"
+                      style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                    >
+                      <Volume2 className="size-3.5" />
+                      <span>اسمع</span>
+                    </span>
+                  </button>
                   <p dir={targetDir} className="font-display text-2xl font-black text-[#2E1B0E]">
                     {currentQuestion.target.word}
                   </p>
@@ -1048,15 +1234,34 @@ export function KidsPathStagePage() {
                           type="button"
                           onClick={() => handleChooseOption(opt.id, opt.word)}
                           className={cn(
-                            "flex min-h-[144px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
+                            "relative flex min-h-[144px] flex-col items-center justify-center gap-1 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px]",
                             isPicked
                               ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70"
                               : isWrong
-                                ? "border-[#F97316] bg-[#FFEDD5] opacity-65"
+                                ? "border-[#F97316] bg-[#FFEDD5] opacity-75"
                                 : "bg-white",
                           )}
                           style={!isPicked && !isWrong ? { borderColor: theme.borderHex } : undefined}
                         >
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`استمع إلى ${opt.word}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              speakWord(opt.word);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.stopPropagation();
+                                speakWord(opt.word);
+                              }
+                            }}
+                            className="absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full shadow-sm active:scale-90"
+                            style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                          >
+                            <Volume2 className="size-4" />
+                          </span>
                           <KidsPathIllustration
                             artId={opt.artId}
                             size={96}

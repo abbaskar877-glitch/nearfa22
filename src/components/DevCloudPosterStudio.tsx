@@ -3,11 +3,13 @@ import {
   Check,
   Cloud,
   Download,
+  ImagePlus,
   Move,
   RefreshCw,
   RotateCcw,
   Share2,
   Sparkles,
+  Trash2,
   Type,
   Upload,
   UserRound,
@@ -35,6 +37,155 @@ type StudioBgId = "transparent" | "cream" | "white" | "dark";
 type StudioFrameStyle = "sign" | "cloud" | "banner" | "none";
 type AspectRatioId = "16:9" | "9:16" | "1:1";
 type StudioTabId = "content" | "type" | "scene";
+
+const POSTER_SETTINGS_KEY = "nearfa-dev-poster-settings-v1";
+
+interface PersistedPosterSettings {
+  actor: StudioActorId;
+  pose: StudioPoseId;
+  frameStyle: StudioFrameStyle;
+  bg: StudioBgId;
+  aspectRatio: AspectRatioId;
+  fontScale: number;
+  widthScale: number;
+  fontPresetId: string;
+  customFontInput: string;
+  activeFontFamily: string;
+  showMeaning: boolean;
+  showExamples: boolean;
+  frameOffset: { x: number; y: number };
+  charOffset: { x: number; y: number };
+  genLang: string;
+  bgImageDataUrl: string;
+  bgDim: number;
+  bgBlur: number;
+}
+
+const DEFAULT_POSTER_SETTINGS: PersistedPosterSettings = {
+  actor: "ni",
+  pose: "hold",
+  frameStyle: "sign",
+  bg: "transparent",
+  aspectRatio: "16:9",
+  fontScale: 1.25,
+  widthScale: 1.0,
+  fontPresetId: "cairo",
+  customFontInput: "",
+  activeFontFamily: '"Cairo", sans-serif',
+  showMeaning: true,
+  showExamples: true,
+  frameOffset: { x: 0, y: 0 },
+  charOffset: { x: 0, y: 0 },
+  genLang: "en",
+  bgImageDataUrl: "",
+  bgDim: 0.25,
+  bgBlur: 0,
+};
+
+function loadPersistedPosterSettings(fallbackLang: string): PersistedPosterSettings {
+  if (typeof window === "undefined") return { ...DEFAULT_POSTER_SETTINGS, genLang: fallbackLang || "en" };
+  try {
+    const raw = localStorage.getItem(POSTER_SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_POSTER_SETTINGS, genLang: fallbackLang || "en" };
+    const parsed = JSON.parse(raw) as Partial<PersistedPosterSettings>;
+    return {
+      actor: parsed.actor ?? DEFAULT_POSTER_SETTINGS.actor,
+      pose: parsed.pose ?? DEFAULT_POSTER_SETTINGS.pose,
+      frameStyle: parsed.frameStyle ?? DEFAULT_POSTER_SETTINGS.frameStyle,
+      bg: parsed.bg ?? DEFAULT_POSTER_SETTINGS.bg,
+      aspectRatio: parsed.aspectRatio ?? DEFAULT_POSTER_SETTINGS.aspectRatio,
+      fontScale:
+        typeof parsed.fontScale === "number" && Number.isFinite(parsed.fontScale)
+          ? Math.max(0.55, Math.min(3.2, parsed.fontScale))
+          : DEFAULT_POSTER_SETTINGS.fontScale,
+      widthScale:
+        typeof parsed.widthScale === "number" && Number.isFinite(parsed.widthScale)
+          ? Math.max(0.55, Math.min(1.4, parsed.widthScale))
+          : DEFAULT_POSTER_SETTINGS.widthScale,
+      fontPresetId: parsed.fontPresetId || DEFAULT_POSTER_SETTINGS.fontPresetId,
+      customFontInput: typeof parsed.customFontInput === "string" ? parsed.customFontInput : "",
+      activeFontFamily: parsed.activeFontFamily || DEFAULT_POSTER_SETTINGS.activeFontFamily,
+      showMeaning: typeof parsed.showMeaning === "boolean" ? parsed.showMeaning : true,
+      showExamples: typeof parsed.showExamples === "boolean" ? parsed.showExamples : true,
+      frameOffset:
+        parsed.frameOffset && typeof parsed.frameOffset.x === "number" && typeof parsed.frameOffset.y === "number"
+          ? parsed.frameOffset
+          : { x: 0, y: 0 },
+      charOffset:
+        parsed.charOffset && typeof parsed.charOffset.x === "number" && typeof parsed.charOffset.y === "number"
+          ? parsed.charOffset
+          : { x: 0, y: 0 },
+      genLang: parsed.genLang || fallbackLang || "en",
+      bgImageDataUrl: typeof parsed.bgImageDataUrl === "string" ? parsed.bgImageDataUrl : "",
+      bgDim:
+        typeof parsed.bgDim === "number" && Number.isFinite(parsed.bgDim)
+          ? Math.max(0, Math.min(0.75, parsed.bgDim))
+          : DEFAULT_POSTER_SETTINGS.bgDim,
+      bgBlur:
+        typeof parsed.bgBlur === "number" && Number.isFinite(parsed.bgBlur)
+          ? Math.max(0, Math.min(16, parsed.bgBlur))
+          : DEFAULT_POSTER_SETTINGS.bgBlur,
+    };
+  } catch {
+    return { ...DEFAULT_POSTER_SETTINGS, genLang: fallbackLang || "en" };
+  }
+}
+
+function savePersistedPosterSettings(settings: PersistedPosterSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(POSTER_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // If bgImageDataUrl exceeds quota, still persist all other settings safely!
+    try {
+      localStorage.setItem(
+        POSTER_SETTINGS_KEY,
+        JSON.stringify({ ...settings, bgImageDataUrl: "" }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+const FALLBACK_EXAMPLES_BY_WORD: Record<string, { text: string; meaning: string }> = {
+  serendipity: {
+    text: "Finding this quiet café was pure serendipity.",
+    meaning: "العثور على هذا المقهى الهادئ كان صدفة جميلة.",
+  },
+  resilience: {
+    text: "Her resilience helped her bounce back even stronger.",
+    meaning: "ساعدتها مرونتها على العودة أقوى من قبل.",
+  },
+  eloquent: {
+    text: "He gave an eloquent speech that moved the whole room.",
+    meaning: "ألقى خطاباً بليغاً أثّر في جميع الحاضرين.",
+  },
+  milestone: {
+    text: "Finishing this course is a major milestone in your journey.",
+    meaning: "إنهاء هذا المسار إنجاز مهم جداً في رحلتك.",
+  },
+  breakthrough: {
+    text: "Scientists announced a major breakthrough in medicine.",
+    meaning: "أعلن العلماء عن قفزة نوعية كبيرة في الطب.",
+  },
+  perspective: {
+    text: "Traveling gives you a fresh perspective on daily life.",
+    meaning: "السفر يمنحك منظوراً جديداً للحياة اليومية.",
+  },
+  fluency: {
+    text: "Daily speaking builds real fluency over time.",
+    meaning: "التحدث اليومي يبني طلاقة حقيقية مع الوقت.",
+  },
+  komorebi: {
+    text: "木漏れ日が森の道を優しく照らしていた。",
+    meaning: "كانت أشعة الشمس المتسللة بين الشجر تضيء طريق الغابة بلطف.",
+  },
+  épanouissement: {
+    text: "La lecture contribue à l'épanouissement personnel.",
+    meaning: "القراءة تساهم في الازدهار والتطوّر الشخصي.",
+  },
+};
 
 interface FontPreset {
   id: string;
@@ -574,12 +725,18 @@ async function buildPosterPngBlob(opts: {
   actor: StudioActorId;
   pose: StudioPoseId;
   bg: StudioBgId;
+  bgImageDataUrl: string;
+  bgDim: number;
+  bgBlur: number;
   frameStyle: StudioFrameStyle;
   mainText: string;
   meaningText: string;
   pronunciationText: string;
+  exampleText: string;
+  exampleMeaning: string;
   focusWord: string;
   showMeaning: boolean;
+  showExamples: boolean;
   aspectRatio: AspectRatioId;
   fontScale: number;
   widthScale: number;
@@ -609,7 +766,43 @@ async function buildPosterPngBlob(opts: {
   if (!ctx) throw new Error("Canvas unavailable");
 
   // Background
-  if (opts.bg === "cream") {
+  if (opts.bgImageDataUrl) {
+    try {
+      const bgImg = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("bg load failed"));
+        el.src = opts.bgImageDataUrl;
+      });
+      const imgRatio = bgImg.width / Math.max(1, bgImg.height);
+      const canvasRatio = W / H;
+      let drawW = W;
+      let drawH = H;
+      let drawX = 0;
+      let drawY = 0;
+      if (imgRatio > canvasRatio) {
+        drawW = H * imgRatio;
+        drawX = (W - drawW) / 2;
+      } else {
+        drawH = W / imgRatio;
+        drawY = (H - drawH) / 2;
+      }
+      ctx.save();
+      if (opts.bgBlur > 0) {
+        ctx.filter = `blur(${Math.round(opts.bgBlur * (W / 600))}px)`;
+      }
+      const pad = opts.bgBlur > 0 ? Math.round(opts.bgBlur * (W / 300)) : 0;
+      ctx.drawImage(bgImg, drawX - pad, drawY - pad, drawW + pad * 2, drawH + pad * 2);
+      ctx.restore();
+      if (opts.bgDim > 0) {
+        ctx.fillStyle = `rgba(18, 12, 8, ${opts.bgDim})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+    } catch {
+      ctx.fillStyle = "#FAF6EE";
+      ctx.fillRect(0, 0, W, H);
+    }
+  } else if (opts.bg === "cream") {
     ctx.fillStyle = "#FAF6EE";
     ctx.fillRect(0, 0, W, H);
   } else if (opts.bg === "white") {
@@ -703,7 +896,33 @@ async function buildPosterPngBlob(opts: {
     if (pronClean) subBlockH += pronLineHeight;
   }
 
-  const totalTextH = mainBlockH + subGapFromMain + subBlockH;
+  const exampleClean = opts.showExamples ? opts.exampleText.trim() : "";
+  const exampleMeaningClean = opts.showExamples && exampleClean ? opts.exampleMeaning.trim() : "";
+  const exampleFontSize = Math.round(44 * opts.fontScale * (W / 2400));
+  const exampleFont = `700 ${exampleFontSize}px ${opts.fontFamily}`;
+  const exampleLineHeight = Math.round(exampleFontSize * 1.38);
+  const exampleMeaningFontSize = Math.round(38 * opts.fontScale * (W / 2400));
+  const exampleMeaningFont = `600 ${exampleMeaningFontSize}px ${opts.fontFamily}`;
+  const exampleMeaningLineHeight = Math.round(exampleMeaningFontSize * 1.35);
+
+  const exampleLines = exampleClean
+    ? wrapTextLines(ctx, exampleClean, Math.max(200, maxTextW - 56), exampleFont)
+    : [];
+  const exampleMeaningLines = exampleMeaningClean
+    ? wrapTextLines(ctx, exampleMeaningClean, Math.max(200, maxTextW - 56), exampleMeaningFont)
+    : [];
+  const exampleGapTop = exampleLines.length > 0 ? Math.max(28, Math.round(mainFontSize * 0.24)) : 0;
+  const exampleBoxPadY = exampleLines.length > 0 ? Math.round(28 * (W / 2400)) : 0;
+  const exampleBlockH =
+    exampleLines.length > 0
+      ? exampleLines.length * exampleLineHeight +
+        (exampleMeaningLines.length > 0
+          ? Math.round(10 * (W / 2400)) + exampleMeaningLines.length * exampleMeaningLineHeight
+          : 0) +
+        exampleBoxPadY * 2
+      : 0;
+
+  const totalTextH = mainBlockH + subGapFromMain + subBlockH + exampleGapTop + exampleBlockH;
   const vertPad = opts.frameStyle === "cloud" ? 130 : 96;
   const minFrameH = opts.frameStyle === "cloud" ? 460 : 340;
   const frameH = Math.max(minFrameH, totalTextH + vertPad * 2);
@@ -875,6 +1094,53 @@ async function buildPosterPngBlob(opts: {
     }
   }
 
+  // Draw optional example sentence card inside the frame
+  if (exampleLines.length > 0) {
+    const useDarkText = !(opts.frameStyle === "none" && (opts.bg === "dark" || Boolean(opts.bgImageDataUrl)));
+    const boxTop =
+      (meaningClean || pronClean ? curY + exampleGapTop : frameCenterY - totalTextH / 2 + mainBlockH + exampleGapTop);
+    const boxW = Math.min(maxTextW, Math.round(maxTextW * 0.96));
+    const boxX = Math.round(frameCenterX - boxW / 2);
+
+    ctx.save();
+    ctx.fillStyle = useDarkText ? "rgba(158, 110, 70, 0.11)" : "rgba(255, 255, 255, 0.16)";
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxTop, boxW, exampleBlockH, 26);
+    ctx.fill();
+    ctx.strokeStyle = useDarkText ? "rgba(158, 110, 70, 0.32)" : "rgba(255, 255, 255, 0.35)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+
+    let exY = boxTop + exampleBoxPadY + exampleFontSize * 0.85;
+    for (const exLine of exampleLines) {
+      drawHighlightedLine(
+        ctx,
+        exLine,
+        frameCenterX,
+        exY,
+        exampleFont,
+        exampleFontSize,
+        useDarkText ? "#3B2518" : "#FAF6EE",
+        opts.focusWord,
+        "rgba(247, 185, 134, 0.55)",
+        "#B5763D",
+      );
+      exY += exampleLineHeight;
+    }
+    if (exampleMeaningLines.length > 0) {
+      exY += Math.round(10 * (W / 2400));
+      ctx.font = exampleMeaningFont;
+      ctx.fillStyle = useDarkText ? "#6E523D" : "#EFE1CA";
+      ctx.textAlign = "center";
+      for (const emLine of exampleMeaningLines) {
+        ctx.direction = hasArabicOrRtl(emLine) ? "rtl" : "ltr";
+        ctx.fillText(emLine, frameCenterX, exY);
+        exY += exampleMeaningLineHeight;
+      }
+    }
+  }
+
   // Draw character on top of frame edge so hands appear gripping the bottom of the sign/cloud
   if (hasActor && opts.svgEl) {
     const charImg = await svgElementToHighResImage(opts.svgEl, charW * 2, charH * 2);
@@ -900,20 +1166,26 @@ export function DevCloudPosterStudio({
   defaultLang?: string;
   initialPayload?: DevPosterPayload | null;
 }) {
-  const [actor, setActor] = useState<StudioActorId>("ni");
-  const [pose, setPose] = useState<StudioPoseId>("hold");
-  const [frameStyle, setFrameStyle] = useState<StudioFrameStyle>("sign");
-  const [bg, setBg] = useState<StudioBgId>("transparent");
-  const [aspectRatio, setAspectRatio] = useState<AspectRatioId>("16:9");
+  const initialSettings = useMemo(
+    () => loadPersistedPosterSettings(initialPayload?.lang || defaultLang || "en"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
-  const [fontScale, setFontScale] = useState<number>(1.25);
-  const [widthScale, setWidthScale] = useState<number>(1.0);
-  const [fontPresetId, setFontPresetId] = useState<string>("cairo");
-  const [customFontInput, setCustomFontInput] = useState<string>("");
-  const [activeFontFamily, setActiveFontFamily] = useState<string>('"Cairo", sans-serif');
+  const [actor, setActor] = useState<StudioActorId>(initialSettings.actor);
+  const [pose, setPose] = useState<StudioPoseId>(initialSettings.pose);
+  const [frameStyle, setFrameStyle] = useState<StudioFrameStyle>(initialSettings.frameStyle);
+  const [bg, setBg] = useState<StudioBgId>(initialSettings.bg);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioId>(initialSettings.aspectRatio);
+
+  const [fontScale, setFontScale] = useState<number>(initialSettings.fontScale);
+  const [widthScale, setWidthScale] = useState<number>(initialSettings.widthScale);
+  const [fontPresetId, setFontPresetId] = useState<string>(initialSettings.fontPresetId);
+  const [customFontInput, setCustomFontInput] = useState<string>(initialSettings.customFontInput);
+  const [activeFontFamily, setActiveFontFamily] = useState<string>(initialSettings.activeFontFamily);
   const [uploadedFontName, setUploadedFontName] = useState<string>("");
 
-  const [genLang, setGenLang] = useState<string>(initialPayload?.lang || defaultLang || "en");
+  const [genLang, setGenLang] = useState<string>(initialPayload?.lang || initialSettings.genLang || defaultLang || "en");
   const [mainText, setMainText] = useState<string>(
     initialPayload?.text || "Serendipity",
   );
@@ -926,16 +1198,32 @@ export function DevCloudPosterStudio({
   const [meaningText, setMeaningText] = useState<string>(
     initialPayload?.meaning ?? "الصدفة الجميلة أو التوفيق غير المتوقع",
   );
-  const [showMeaning, setShowMeaning] = useState<boolean>(true);
+  const [showMeaning, setShowMeaning] = useState<boolean>(initialSettings.showMeaning);
+
+  const [showExamples, setShowExamples] = useState<boolean>(initialSettings.showExamples);
+  const [exampleText, setExampleText] = useState<string>(() => {
+    const key = stripTokenPunctuation(initialPayload?.text || "Serendipity").toLowerCase();
+    return FALLBACK_EXAMPLES_BY_WORD[key]?.text || "";
+  });
+  const [exampleMeaning, setExampleMeaning] = useState<string>(() => {
+    const key = stripTokenPunctuation(initialPayload?.text || "Serendipity").toLowerCase();
+    return FALLBACK_EXAMPLES_BY_WORD[key]?.meaning || "";
+  });
+
+  const [bgImageDataUrl, setBgImageDataUrl] = useState<string>(initialSettings.bgImageDataUrl);
+  const [bgDim, setBgDim] = useState<number>(initialSettings.bgDim);
+  const [bgBlur, setBgBlur] = useState<number>(initialSettings.bgBlur);
 
   const [activeTab, setActiveTab] = useState<StudioTabId>("content");
-  const [inlineEditField, setInlineEditField] = useState<null | "main" | "meaning" | "pron">(null);
+  const [inlineEditField, setInlineEditField] = useState<
+    null | "main" | "meaning" | "pron" | "example" | "exampleMeaning"
+  >(null);
 
   // Free drag offsets (normalized stage ratios -0.4..+0.4)
-  const [frameOffset, setFrameOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [charOffset, setCharOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [frameOffset, setFrameOffset] = useState<{ x: number; y: number }>(initialSettings.frameOffset);
+  const [charOffset, setCharOffset] = useState<{ x: number; y: number }>(initialSettings.charOffset);
 
-  const [busyGen, setBusyGen] = useState<null | "sentence" | "word" | "lookup">(null);
+  const [busyGen, setBusyGen] = useState<null | "sentence" | "word" | "lookup" | "example">(null);
   const [exporting, setExporting] = useState<boolean>(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -943,23 +1231,203 @@ export function DevCloudPosterStudio({
 
   const actorSvgRef = useRef<SVGSVGElement | null>(null);
   const fontFileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgImageInputRef = useRef<HTMLInputElement | null>(null);
   const cachedWordsRef = useRef<Record<string, WordTuple[]>>({});
   const cachedSentencesRef = useRef<Record<string, SentencesResponse["items"]>>({});
+  const lastFetchedExampleKeyRef = useRef<string>("");
 
-  // Sync incoming payload whenever parent updates initialPayload
+  // Persist ALL studio visual & layout settings so the next poster starts right where you left off
+  useEffect(() => {
+    savePersistedPosterSettings({
+      actor,
+      pose,
+      frameStyle,
+      bg,
+      aspectRatio,
+      fontScale,
+      widthScale,
+      fontPresetId: fontPresetId === "uploaded" ? "cairo" : fontPresetId,
+      customFontInput,
+      activeFontFamily: fontPresetId === "uploaded" ? '"Cairo", sans-serif' : activeFontFamily,
+      showMeaning,
+      showExamples,
+      frameOffset,
+      charOffset,
+      genLang,
+      bgImageDataUrl,
+      bgDim,
+      bgBlur,
+    });
+  }, [
+    activeFontFamily,
+    actor,
+    aspectRatio,
+    bg,
+    bgBlur,
+    bgDim,
+    bgImageDataUrl,
+    charOffset,
+    customFontInput,
+    fontPresetId,
+    fontScale,
+    frameOffset,
+    frameStyle,
+    genLang,
+    pose,
+    showExamples,
+    showMeaning,
+    widthScale,
+  ]);
+
+  // Reload saved Google font on mount so typography immediately matches last session
+  useEffect(() => {
+    if (initialSettings.fontPresetId === "custom" && initialSettings.customFontInput.trim()) {
+      ensureGoogleFontLoaded(`${initialSettings.customFontInput.trim()}:wght@400;600;700;800;900`);
+    } else if (initialSettings.fontPresetId && initialSettings.fontPresetId !== "cairo") {
+      const preset = FONT_PRESETS.find((p) => p.id === initialSettings.fontPresetId);
+      if (preset?.googleName) {
+        ensureGoogleFontLoaded(preset.googleName);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleFetchExampleForWord = useCallback(
+    async (wordOverride?: string, langOverride?: string, silent = false) => {
+      const clean = stripTokenPunctuation(wordOverride ?? (focusWord || mainText)).trim();
+      const targetLang = langOverride || genLang;
+      if (!clean) return;
+      const fb = FALLBACK_EXAMPLES_BY_WORD[clean.toLowerCase()];
+      setBusyGen("example");
+      try {
+        const qs = new URLSearchParams({
+          lang: targetLang,
+          uiLang: "ar",
+          level: "-1",
+          search: clean,
+          page: "0",
+          sort: "default",
+          mode: "smart",
+        });
+        const res = await fetch(`/api/sentences?${qs.toString()}`);
+        if (res.ok) {
+          const data = (await res.json()) as SentencesResponse;
+          if (Array.isArray(data.items) && data.items.length > 0) {
+            const picked = data.items[0];
+            setExampleText(picked.text || "");
+            setExampleMeaning(picked.meaning || "");
+            if (!silent) toast.success(`تم جلب مثال على «${clean}»`);
+            return;
+          }
+        }
+        if (fb) {
+          setExampleText(fb.text);
+          setExampleMeaning(fb.meaning);
+          if (!silent) toast.success(`تم جلب مثال على «${clean}»`);
+        } else if (!silent) {
+          toast.info("لا يوجد مثال محفوظ لهذه الكلمة حالياً، يمكنك كتابته مباشرة");
+        }
+      } catch {
+        if (fb) {
+          setExampleText(fb.text);
+          setExampleMeaning(fb.meaning);
+        } else if (!silent) {
+          toast.error("تعذّر جلب المثال الآن");
+        }
+      } finally {
+        setBusyGen(null);
+      }
+    },
+    [focusWord, genLang, mainText],
+  );
+
+  const handleUploadBgImage = useCallback((file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!rawUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 1600;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxSide || h > maxSide) {
+          const scale = maxSide / Math.max(w, h);
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+        }
+        const c = document.createElement("canvas");
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext("2d");
+        if (!ctx) {
+          setBgImageDataUrl(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = c.toDataURL("image/jpeg", 0.82);
+        setBgImageDataUrl(compressed);
+        toast.success("تم تطبيق صورة الخلفية وحفظها");
+      };
+      img.onerror = () => {
+        toast.error("تعذّر قراءة صورة الخلفية");
+      };
+      img.src = rawUrl;
+    };
+    reader.onerror = () => toast.error("تعذّر قراءة ملف الصورة");
+    reader.readAsDataURL(file);
+  }, []);
+
+  const handleResetSettings = useCallback(() => {
+    setActor(DEFAULT_POSTER_SETTINGS.actor);
+    setPose(DEFAULT_POSTER_SETTINGS.pose);
+    setFrameStyle(DEFAULT_POSTER_SETTINGS.frameStyle);
+    setBg(DEFAULT_POSTER_SETTINGS.bg);
+    setAspectRatio(DEFAULT_POSTER_SETTINGS.aspectRatio);
+    setFontScale(DEFAULT_POSTER_SETTINGS.fontScale);
+    setWidthScale(DEFAULT_POSTER_SETTINGS.widthScale);
+    setFontPresetId(DEFAULT_POSTER_SETTINGS.fontPresetId);
+    setCustomFontInput(DEFAULT_POSTER_SETTINGS.customFontInput);
+    setActiveFontFamily(DEFAULT_POSTER_SETTINGS.activeFontFamily);
+    setUploadedFontName("");
+    setShowMeaning(DEFAULT_POSTER_SETTINGS.showMeaning);
+    setShowExamples(DEFAULT_POSTER_SETTINGS.showExamples);
+    setFrameOffset({ x: 0, y: 0 });
+    setCharOffset({ x: 0, y: 0 });
+    setBgImageDataUrl("");
+    setBgDim(DEFAULT_POSTER_SETTINGS.bgDim);
+    setBgBlur(DEFAULT_POSTER_SETTINGS.bgBlur);
+    toast.success("تمت إعادة الإعدادات للوضع الافتراضي");
+  }, []);
+
+  // Sync incoming payload ONLY for text fields — preserve ALL saved layout/font/actor/bg/example toggle settings!
   useEffect(() => {
     if (!initialPayload) return;
-    setMainText(initialPayload.text || "");
+    const nextText = initialPayload.text || "";
+    const nextLang = initialPayload.lang || genLang;
+    setMainText(nextText);
     setMeaningText(initialPayload.meaning ?? "");
     setPronunciationText(initialPayload.pronunciation ?? "");
-    setShowMeaning(Boolean(initialPayload.meaning));
     if (initialPayload.lang) setGenLang(initialPayload.lang);
-    const words = tokenizeDisplayWords(initialPayload.text || "");
-    setFocusWord(
+    const words = tokenizeDisplayWords(nextText);
+    const nextFocus =
       initialPayload.focusWord ??
-        (words.length === 1 ? stripTokenPunctuation(words[0]) : ""),
-    );
+      (words.length === 1 ? stripTokenPunctuation(words[0]) : "");
+    setFocusWord(nextFocus);
     setInlineEditField(null);
+
+    const lookupWord = stripTokenPunctuation(nextFocus || (words.length === 1 ? words[0] : "")).trim();
+    const fb = lookupWord ? FALLBACK_EXAMPLES_BY_WORD[lookupWord.toLowerCase()] : undefined;
+    setExampleText(fb?.text || "");
+    setExampleMeaning(fb?.meaning || "");
+
+    const fetchKey = `${nextLang}:${lookupWord}`;
+    if (showExamples && lookupWord && lastFetchedExampleKeyRef.current !== fetchKey) {
+      lastFetchedExampleKeyRef.current = fetchKey;
+      void handleFetchExampleForWord(lookupWord, nextLang, true);
+    }
+    // Intentionally omit showExamples/genLang/handleFetchExampleForWord from deps so toggling settings never overwrites text
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPayload]);
 
   // Observe live preview container dimensions so preview font size matches canvas ratio accurately
@@ -1095,7 +1563,9 @@ export function DevCloudPosterStudio({
     setFocusWord(pick.focusWord);
     setPronunciationText(pick.pronunciation || "");
     setMeaningText(pick.meaning);
-    setShowMeaning(true);
+    const fb = FALLBACK_EXAMPLES_BY_WORD[stripTokenPunctuation(pick.focusWord).toLowerCase()];
+    setExampleText(fb?.text || "");
+    setExampleMeaning(fb?.meaning || "");
   }, []);
 
   const handleRandomSentence = useCallback(async () => {
@@ -1169,7 +1639,12 @@ export function DevCloudPosterStudio({
         setFocusWord(stripTokenPunctuation(word));
         setPronunciationText(pron);
         setMeaningText(meaning);
-        setShowMeaning(Boolean(meaning));
+        const fb = FALLBACK_EXAMPLES_BY_WORD[stripTokenPunctuation(word).toLowerCase()];
+        setExampleText(fb?.text || "");
+        setExampleMeaning(fb?.meaning || "");
+        if (showExamples && word) {
+          void handleFetchExampleForWord(word, genLang, true);
+        }
       } else {
         const fbList = FALLBACK_WORDS_BY_LANG[genLang] ?? FALLBACK_WORDS_BY_LANG.en;
         const picked = fbList[Math.floor(Math.random() * fbList.length)];
@@ -1177,7 +1652,9 @@ export function DevCloudPosterStudio({
         setFocusWord(stripTokenPunctuation(picked[0]));
         setPronunciationText(picked[2] || "");
         setMeaningText(picked[1]);
-        setShowMeaning(true);
+        const fb = FALLBACK_EXAMPLES_BY_WORD[stripTokenPunctuation(picked[0]).toLowerCase()];
+        setExampleText(fb?.text || "");
+        setExampleMeaning(fb?.meaning || "");
       }
     } catch {
       const fbList = FALLBACK_WORDS_BY_LANG[genLang] ?? FALLBACK_WORDS_BY_LANG.en;
@@ -1186,11 +1663,13 @@ export function DevCloudPosterStudio({
       setFocusWord(stripTokenPunctuation(picked[0]));
       setPronunciationText(picked[2] || "");
       setMeaningText(picked[1]);
-      setShowMeaning(true);
+      const fb = FALLBACK_EXAMPLES_BY_WORD[stripTokenPunctuation(picked[0]).toLowerCase()];
+      setExampleText(fb?.text || "");
+      setExampleMeaning(fb?.meaning || "");
     } finally {
       setBusyGen(null);
     }
-  }, [genLang]);
+  }, [genLang, handleFetchExampleForWord, showExamples]);
 
   const handleLookupFocusedWord = useCallback(
     async (wordOverride?: string) => {
@@ -1239,12 +1718,18 @@ export function DevCloudPosterStudio({
           actor,
           pose,
           bg,
+          bgImageDataUrl,
+          bgDim,
+          bgBlur,
           frameStyle,
           mainText,
           meaningText,
           pronunciationText,
+          exampleText,
+          exampleMeaning,
           focusWord,
           showMeaning,
+          showExamples,
           aspectRatio,
           fontScale,
           widthScale,
@@ -1295,8 +1780,13 @@ export function DevCloudPosterStudio({
       actor,
       aspectRatio,
       bg,
+      bgBlur,
+      bgDim,
+      bgImageDataUrl,
       charOffset.x,
       charOffset.y,
+      exampleMeaning,
+      exampleText,
       focusWord,
       fontScale,
       frameOffset.x,
@@ -1306,6 +1796,7 @@ export function DevCloudPosterStudio({
       meaningText,
       pose,
       pronunciationText,
+      showExamples,
       showMeaning,
       widthScale,
     ],
@@ -1330,6 +1821,8 @@ export function DevCloudPosterStudio({
   const previewMainPx = Math.max(18, Math.round(exportBaseMain * fontScale * previewRatio));
   const previewMeaningPx = Math.max(12, Math.round(62 * fontScale * previewRatio));
   const previewPronPx = Math.max(11, Math.round(54 * fontScale * previewRatio));
+  const previewExamplePx = Math.max(11, Math.round(44 * fontScale * previewRatio));
+  const previewExampleMeaningPx = Math.max(10, Math.round(38 * fontScale * previewRatio));
 
   const frameLeftPct = Math.max(15, Math.min(85, (coords.frameCenterX + frameOffset.x) * 100));
   const frameTopPct = Math.max(15, Math.min(85, (coords.frameCenterY + frameOffset.y) * 100));
@@ -1340,9 +1833,10 @@ export function DevCloudPosterStudio({
   const previewCharPx = Math.max(64, Math.round(coords.charSize * Math.min(stageDims.w, stageDims.h)));
 
   const cleanFocusLower = stripTokenPunctuation(focusWord).toLowerCase();
-  const textInkMain = frameStyle === "none" && bg === "dark" ? "#FAF6EE" : "#2D1B10";
-  const textInkMeaning = frameStyle === "none" && bg === "dark" ? "#E8DAC4" : "#5D4230";
-  const textInkPron = frameStyle === "none" && bg === "dark" ? "#F7B986" : "#A6632D";
+  const useLightTextOnStage = frameStyle === "none" && (bg === "dark" || Boolean(bgImageDataUrl));
+  const textInkMain = useLightTextOnStage ? "#FAF6EE" : "#2D1B10";
+  const textInkMeaning = useLightTextOnStage ? "#E8DAC4" : "#5D4230";
+  const textInkPron = useLightTextOnStage ? "#F7B986" : "#A6632D";
 
   return (
     <section
@@ -1381,6 +1875,15 @@ export function DevCloudPosterStudio({
           )}
           <button
             type="button"
+            onClick={handleResetSettings}
+            title="إعادة ضبط الإعدادات المحفوظة"
+            className="inline-flex h-7 items-center gap-1 rounded-full border border-[#9E6E46]/40 bg-[#FAF6EE] px-2 text-[10px] font-bold text-[#4A3222] hover:bg-[#EFE5D2]"
+          >
+            <RotateCcw className="size-3" />
+            <span>افتراضي</span>
+          </button>
+          <button
+            type="button"
             onClick={() => speakText(focusWord || mainText, genLang)}
             title="استماع النطق"
             className="grid size-8 place-items-center rounded-full border border-[#9E6E46]/40 bg-[#FAF6EE] text-[#4A3222] hover:bg-[#EFE5D2]"
@@ -1404,6 +1907,29 @@ export function DevCloudPosterStudio({
           aspectRatio === "9:16" ? "max-w-[330px]" : aspectRatio === "1:1" ? "max-w-[440px]" : "w-full",
         )}
       >
+        {/* Optional Developer Custom Background Image */}
+        {bgImageDataUrl && (
+          <>
+            <img
+              src={bgImageDataUrl}
+              alt=""
+              aria-hidden="true"
+              style={{
+                filter: bgBlur > 0 ? `blur(${bgBlur}px)` : undefined,
+                transform: bgBlur > 0 ? "scale(1.06)" : undefined,
+              }}
+              className="pointer-events-none absolute inset-0 size-full object-cover"
+            />
+            {bgDim > 0 && (
+              <div
+                aria-hidden="true"
+                style={{ backgroundColor: `rgba(18, 12, 8, ${bgDim})` }}
+                className="pointer-events-none absolute inset-0"
+              />
+            )}
+          </>
+        )}
+
         {/* Draggable Frame + Word (Top) + Meaning & Pronunciation Side-by-Side (Bottom) */}
         <div
           dir="rtl"
@@ -1594,6 +2120,104 @@ export function DevCloudPosterStudio({
                 )}
               </div>
             )}
+
+            {/* OPTIONAL EXAMPLE SENTENCE INSIDE THE FRAME */}
+            {showExamples &&
+              (exampleText.trim() || inlineEditField === "example" || inlineEditField === "exampleMeaning") && (
+                <div
+                  style={{
+                    marginTop: `${Math.max(8, Math.round(previewMainPx * 0.2))}px`,
+                    backgroundColor: useLightTextOnStage
+                      ? "rgba(255,255,255,0.16)"
+                      : "rgba(158,110,70,0.10)",
+                    borderColor: useLightTextOnStage
+                      ? "rgba(255,255,255,0.34)"
+                      : "rgba(158,110,70,0.32)",
+                  }}
+                  className="w-full max-w-[96%] rounded-xl border px-3 py-2 text-center"
+                >
+                  {inlineEditField === "example" ? (
+                    <textarea
+                      data-no-drag="true"
+                      autoFocus
+                      rows={2}
+                      value={exampleText}
+                      onChange={(e) => setExampleText(e.target.value)}
+                      onBlur={() => setInlineEditField(null)}
+                      dir="auto"
+                      placeholder="اكتب جملة مثال..."
+                      className="w-full resize-none rounded-lg border border-[#9E6E46] bg-white/95 px-2 py-1 text-center text-[12px] font-bold text-[#2D1B10] outline-none"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      data-no-drag="true"
+                      onClick={() => setInlineEditField("example")}
+                      dir={hasArabicOrRtl(exampleText) ? "rtl" : "ltr"}
+                      style={{
+                        fontSize: `${previewExamplePx}px`,
+                        fontFamily: activeFontFamily,
+                        lineHeight: 1.38,
+                        color: useLightTextOnStage ? "#FAF6EE" : "#3B2518",
+                      }}
+                      title="اضغط لتعديل المثال"
+                      className="max-w-full cursor-text break-words font-bold hover:opacity-85"
+                    >
+                      {tokenizeDisplayWords(exampleText).map((tok, i, arr) => {
+                        const isFocus =
+                          cleanFocusLower.length > 0 &&
+                          stripTokenPunctuation(tok).toLowerCase() === cleanFocusLower;
+                        return (
+                          <React.Fragment key={`ex-${tok}-${i}`}>
+                            <span
+                              className={cn(
+                                isFocus &&
+                                  "inline-block rounded bg-[#F7B986]/55 px-1 text-[#4A3222] underline decoration-[#B5763D]",
+                              )}
+                            >
+                              {tok}
+                            </span>
+                            {i < arr.length - 1 ? " " : ""}
+                          </React.Fragment>
+                        );
+                      })}
+                    </button>
+                  )}
+
+                  {inlineEditField === "exampleMeaning" ? (
+                    <input
+                      data-no-drag="true"
+                      autoFocus
+                      type="text"
+                      value={exampleMeaning}
+                      onChange={(e) => setExampleMeaning(e.target.value)}
+                      onBlur={() => setInlineEditField(null)}
+                      dir="auto"
+                      placeholder="ترجمة المثال..."
+                      className="mt-1 w-full rounded-lg border border-[#9E6E46] bg-white/95 px-2 py-0.5 text-center text-[11px] font-semibold text-[#5D4230] outline-none"
+                    />
+                  ) : (
+                    exampleMeaning.trim() && (
+                      <button
+                        type="button"
+                        data-no-drag="true"
+                        onClick={() => setInlineEditField("exampleMeaning")}
+                        dir={hasArabicOrRtl(exampleMeaning) ? "rtl" : "ltr"}
+                        style={{
+                          fontSize: `${previewExampleMeaningPx}px`,
+                          fontFamily: activeFontFamily,
+                          lineHeight: 1.35,
+                          color: useLightTextOnStage ? "#EFE1CA" : "#6E523D",
+                        }}
+                        title="اضغط لتعديل ترجمة المثال"
+                        className="mt-0.5 block w-full cursor-text break-words font-semibold hover:opacity-85"
+                      >
+                        {exampleMeaning}
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
           </div>
         </div>
 
@@ -1773,6 +2397,61 @@ export function DevCloudPosterStudio({
                   {busyGen === "lookup" ? "..." : "جلب تلقائي"}
                 </button>
               </div>
+            </div>
+
+            {/* Optional Example Sentence Controls */}
+            <div className="space-y-1.5 rounded-xl border border-[#9E6E46]/25 bg-[#EFE5D2]/45 p-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[11px] font-extrabold text-[#4A3222]">
+                  مثال على الكلمة داخل الصورة:
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyGen !== null}
+                    onClick={() => {
+                      setShowExamples(true);
+                      void handleFetchExampleForWord();
+                    }}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#9E6E46]/40 bg-[#FAF6EE] px-2.5 text-[10.5px] font-extrabold text-[#4A3222] hover:bg-[#EFE5D2]"
+                  >
+                    <RefreshCw className={cn("size-3", busyGen === "example" && "animate-spin")} />
+                    <span>{busyGen === "example" ? "جارٍ..." : "جلب مثال"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowExamples((v) => !v)}
+                    className={cn(
+                      "h-7 rounded-lg border px-2.5 text-[10.5px] font-extrabold transition",
+                      showExamples
+                        ? "border-[#4A3222] bg-[#4A3222] text-[#FAF6EE]"
+                        : "border-[#9E6E46]/35 bg-[#FAF6EE] text-[#755B4A]",
+                    )}
+                  >
+                    {showExamples ? "مع أمثلة" : "بدون أمثلة"}
+                  </button>
+                </div>
+              </div>
+              {showExamples && (
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={exampleText}
+                    onChange={(e) => setExampleText(e.target.value)}
+                    dir="auto"
+                    placeholder="جملة المثال (مثال: Finding this café was pure serendipity.)"
+                    className="h-9 min-w-0 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[11.5px] font-semibold text-[#3B2518] outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={exampleMeaning}
+                    onChange={(e) => setExampleMeaning(e.target.value)}
+                    dir="auto"
+                    placeholder="ترجمة المثال بالعربي (اختياري)..."
+                    className="h-9 min-w-0 rounded-xl border border-[#9E6E46]/35 bg-[#FAF6EE] px-3 text-[11.5px] font-semibold text-[#5C4537] outline-none"
+                  />
+                </div>
+              )}
             </div>
 
             {tokens.length > 1 && (
@@ -2041,6 +2720,81 @@ export function DevCloudPosterStudio({
                   );
                 })}
               </div>
+            </div>
+
+            {/* Developer Custom Background Image */}
+            <div className="space-y-2 rounded-xl border border-[#9E6E46]/25 bg-[#EFE5D2]/45 p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-extrabold text-[#4A3222]">
+                  صورة خلفية مخصصة:
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={bgImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleUploadBgImage(file);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => bgImageInputRef.current?.click()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[#4A3222]/40 bg-[#FAF6EE] px-3 text-[11px] font-extrabold text-[#3B2518] hover:bg-[#EFE5D2]"
+                  >
+                    <ImagePlus className="size-3.5 text-[#9E6E46]" />
+                    <span>{bgImageDataUrl ? "تغيير الخلفية" : "رفع صورة خلفية"}</span>
+                  </button>
+                  {bgImageDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setBgImageDataUrl("")}
+                      aria-label="حذف صورة الخلفية"
+                      className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#DC2626]/35 bg-[#FEE2E2]/80 px-2.5 text-[10.5px] font-extrabold text-[#991B1B]"
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>إزالة</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+              {bgImageDataUrl && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10.5px] font-bold text-[#5C4537]">
+                      <span>التعتيم</span>
+                      <span className="tabular-nums">{Math.round(bgDim * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="0.75"
+                      step="0.05"
+                      value={bgDim}
+                      onChange={(e) => setBgDim(parseFloat(e.target.value))}
+                      className="h-2 w-full cursor-pointer accent-[#4A3222]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10.5px] font-bold text-[#5C4537]">
+                      <span>الضبابية</span>
+                      <span className="tabular-nums">{bgBlur}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="16"
+                      step="1"
+                      value={bgBlur}
+                      onChange={(e) => setBgBlur(parseInt(e.target.value, 10))}
+                      className="h-2 w-full cursor-pointer accent-[#4A3222]"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
