@@ -42,6 +42,7 @@ import {
   Vibrate,
   Volume2,
   X,
+  Youtube,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -77,6 +78,7 @@ import {
   WHATS_NEW_UPDATES,
 } from "../components/WhatsNewModal";
 import { Button } from "../components/ui/button";
+import { canAccessYoutubeVideos } from "../data/youtubeCoursesData";
 import { useAchievements } from "../lib/achievements";
 import {
   refreshAdminFirestoreStatsNow,
@@ -216,6 +218,7 @@ export function SettingsPage() {
   const userLocation = useUserLocation();
   const [locating, setLocating] = useState(false);
   const { isDev: isPrimaryDev } = useDevUserPreview(user);
+  const canSeeYoutubeVideos = canAccessYoutubeVideos(user, isPrimaryDev, profile?.name);
   const hasGlassAccess = canUseGlassMode(user?.id, isPrimaryDev);
   const reportsOnlyMod = isReportsOnlyModerator(user);
   const { publishedForAll: nirPublishedForAll } = useNirPassVisibility(user);
@@ -518,6 +521,25 @@ export function SettingsPage() {
             value={modChatUnread > 0 ? `${modChatUnread} رسالة جديدة` : "قناة مباشرة"}
             onClick={() => setSheet("dev-mod-chat")}
           />
+        </SettingsGroup>
+      )}
+
+      {/* Standalone YouTube Videos Section — Developer & Exempted Account Only */}
+      {canSeeYoutubeVideos && (
+        <SettingsGroup title="مقاطع يوتيوب">
+          <Link
+            to="/youtube-videos"
+            className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 py-2.5 text-right transition hover:bg-muted/40 active:bg-muted"
+          >
+            <IconBox>
+              <Youtube className="text-[#CC2929]" />
+            </IconBox>
+            <span className="flex-1 text-[13px] font-medium">مقاطع يوتيوب</span>
+            <span className="max-w-[42%] truncate text-[11px] text-muted-foreground">
+              قناة @study_en04 · خاص
+            </span>
+            <ChevronLeft className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
         </SettingsGroup>
       )}
 

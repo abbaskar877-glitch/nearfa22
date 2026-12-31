@@ -1249,14 +1249,6 @@ function YoutubeVideosPageInner() {
                   </button>
                 )}
                 <Link
-                  to="/courses"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-right hover:bg-black/5 dark:hover:bg-white/5"
-                >
-                  <ArrowLeft className="size-4.5" />
-                  <span>قسم الكورسات</span>
-                </Link>
-                <Link
                   to="/"
                   onClick={() => setMenuOpen(false)}
                   className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-right hover:bg-black/5 dark:hover:bg-white/5"
