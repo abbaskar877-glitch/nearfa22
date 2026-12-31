@@ -5,21 +5,23 @@ import { Link } from "react-router-dom";
 import { readMedProgress } from "../lib/activeSpecialty";
 import { oxfordLevelsQuery, useOxfordProgress } from "../lib/oxfordData";
 import { getTotalPathStars, usePathProgress } from "../lib/path";
-import { usePrefs } from "../lib/prefs";
 import { medicalSpecialtiesQuery, storiesQuery } from "../lib/queries";
 import { prefetchRoute } from "../lib/routePrefetch";
 import { useStoryPathState } from "../lib/storyPath";
 import { cn } from "../lib/utils";
 
+import { getExamsForLanguage, getFlagshipExamForLanguage } from "../data/exams/catalog";
+import { getTotalExamStars, readExamProgress } from "../data/exams/progress";
 import { useIeltsProgress } from "../data/ielts/progress";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
+import { canUseExamPaths, usePrefs } from "../lib/prefs";
 import { assetUrl } from "../lib/assetUrl";
 
 const SATURN_CARD_BG = assetUrl("/assets/aistudio/1798474237910_ac913c58.jpg");
 
 interface CosmicPathCardSpec {
-  id: "oxford" | "learn" | "stories" | "specialties" | "ielts";
+  id: string;
   title: string;
   cta: string;
   to: string;
@@ -28,6 +30,7 @@ interface CosmicPathCardSpec {
   unitLabel: string;
   starsEarned: number;
   maxStars: number;
+  useRatioDisplay?: boolean;
 }
 
 function AnimatedSaturnBackdrop({ index }: { index: number }) {
@@ -84,6 +87,7 @@ export function CosmicPathsShowcase({
   const { progressByStory, unlockedSet } = useStoryPathState(lang);
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
+  const hasExamAccess = canUseExamPaths(user?.id, isDev);
   const ielts = useIeltsProgress(user?.id);
 
   const oxfordMeta = useQuery(oxfordLevelsQuery());
@@ -127,6 +131,61 @@ export function CosmicPathsShowcase({
     if (!list.length) return 300;
     return list.length;
   }, [specialtiesMeta.data]);
+
+  const flagshipCert = useMemo(() => getFlagshipExamForLanguage(lang), [lang]);
+  const langCertsCount = useMemo(() => getExamsForLanguage(lang).length, [lang]);
+  const isEnglishFlagship = flagshipCert.id === "en-ielts";
+  const flagshipState = useMemo(
+    () => (isEnglishFlagship ? null : readExamProgress(flagshipCert.id, user?.id)),
+    [isEnglishFlagship, flagshipCert.id, user?.id],
+  );
+
+  const flagshipCard: CosmicPathCardSpec = isEnglishFlagship
+    ? {
+        id: "ielts",
+        title: "مسار IELTS الاحترافي",
+        cta: "ابدأ المسار",
+        to: "/ielts-mastery",
+        current: Math.min(ielts.completedCount, ielts.totalStages),
+        total: ielts.totalStages,
+        unitLabel: "المرحلة",
+        starsEarned: ielts.totalStars,
+        maxStars: ielts.totalStages * 3,
+        useRatioDisplay: true,
+      }
+    : {
+        id: `exam-${flagshipCert.id}`,
+        title:
+          flagshipCert.id === "zh-hsk"
+            ? "مسار HSK (1–9) الصيني"
+            : `مسار ${flagshipCert.shortName} الدولي`,
+        cta: "ابدأ الشهادة",
+        to: `/exam-mastery/${flagshipCert.id}`,
+        current: Math.min(flagshipState?.completedStages.length ?? 0, flagshipCert.totalStages),
+        total: flagshipCert.totalStages,
+        unitLabel: "المرحلة",
+        starsEarned: flagshipState ? getTotalExamStars(flagshipState) : 0,
+        maxStars: flagshipCert.totalStages * 3,
+        useRatioDisplay: true,
+      };
+
+  const examsHubCard: CosmicPathCardSpec = {
+    id: "exams-hub",
+    title:
+      lang === "zh"
+        ? "الشهادات الصينية الدولية"
+        : lang === "en" || lang === "en-gb"
+          ? "الشهادات الدولية للغة"
+          : "بوابة الشهادات الدولية",
+    cta: `استكشف (${langCertsCount})`,
+    to: `/exams?lang=${encodeURIComponent(lang)}`,
+    current: Math.min(flagshipCard.current, flagshipCard.total),
+    total: flagshipCard.total,
+    unitLabel: "شهادات",
+    starsEarned: flagshipCard.starsEarned,
+    maxStars: flagshipCard.maxStars,
+    useRatioDisplay: false,
+  };
 
   const cards: CosmicPathCardSpec[] = [
     {
@@ -173,21 +232,7 @@ export function CosmicPathsShowcase({
       starsEarned: specialtiesCompleted * 3,
       maxStars: specialtiesTotal * 3,
     },
-    ...(isDev
-      ? [
-          {
-            id: "ielts" as const,
-            title: "IELTS Mastery",
-            cta: "ابدأ المسار",
-            to: "/ielts-mastery",
-            current: Math.min(ielts.completedCount, ielts.totalStages),
-            total: ielts.totalStages,
-            unitLabel: "Stage",
-            starsEarned: ielts.completedCount * 3,
-            maxStars: ielts.totalStages * 3,
-          },
-        ]
-      : []),
+    ...(hasExamAccess ? [flagshipCard, examsHubCard] : []),
   ];
 
   return (
@@ -262,7 +307,12 @@ export function CosmicPathsShowcase({
                 </h3>
 
                 <span className="text-[11.5px] font-bold text-[#F0DFC2] tabular-nums drop-shadow-[0_1px_4px_rgba(12,6,2,0.75)] sm:text-[12.5px]">
-                  {card.id === "ielts" ? (
+                  {card.id === "exams-hub" ? (
+                    <>
+                      {langCertsCount.toLocaleString("en-US")} شهادة للغتك ·{" "}
+                      {60} لغة دولية
+                    </>
+                  ) : card.useRatioDisplay ? (
                     <span dir="ltr">
                       {card.current.toLocaleString("en-US")} / {card.total.toLocaleString("en-US")}
                     </span>

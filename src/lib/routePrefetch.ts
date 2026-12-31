@@ -143,6 +143,9 @@ export const ROUTE_LOADERS = {
   ),
   "/ielts-mastery": makeNamedLoader(() => import("../pages/IeltsMasteryPage"), "IeltsMasteryPage"),
   "/ielts-mastery/stage": makeNamedLoader(() => import("../pages/IeltsStagePage"), "IeltsStagePage"),
+  "/exams": makeNamedLoader(() => import("../pages/ExamsHubPage"), "ExamsHubPage"),
+  "/exam-mastery": makeNamedLoader(() => import("../pages/ExamMasteryPage"), "ExamMasteryPage"),
+  "/exam-mastery/stage": makeNamedLoader(() => import("../pages/ExamStagePage"), "ExamStagePage"),
   "/room-builder": makeNamedLoader(() => import("../pages/RoomBuilderPage"), "RoomBuilderPage"),
 } as const;
 
@@ -224,6 +227,9 @@ export const LazyPages = {
   SpeakingVideoPlayerPage: lazyWithRetry(ROUTE_LOADERS["/speaking-videos/detail"]),
   IeltsMasteryPage: lazyWithRetry(ROUTE_LOADERS["/ielts-mastery"]),
   IeltsStagePage: lazyWithRetry(ROUTE_LOADERS["/ielts-mastery/stage"]),
+  ExamsHubPage: lazyWithRetry(ROUTE_LOADERS["/exams"]),
+  ExamMasteryPage: lazyWithRetry(ROUTE_LOADERS["/exam-mastery"]),
+  ExamStagePage: lazyWithRetry(ROUTE_LOADERS["/exam-mastery/stage"]),
   RoomBuilderPage: lazyWithRetry(ROUTE_LOADERS["/room-builder"]),
 };
 
@@ -244,6 +250,10 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
   if (clean.startsWith("/courses/")) return "/courses/detail";
   if (clean.startsWith("/speaking-videos/")) return "/speaking-videos/detail";
   if (clean.startsWith("/ielts-mastery/")) return "/ielts-mastery/stage";
+  if (clean.startsWith("/exam-mastery/")) {
+    const parts = clean.split("/").filter(Boolean);
+    return parts.length >= 3 ? "/exam-mastery/stage" : "/exam-mastery";
+  }
   return null;
 }
 

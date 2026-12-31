@@ -500,9 +500,9 @@ export function getIeltsStageSummary(stageNumber: number): IeltsStageSummary {
     bandTier: curated ? curated.tier : angle.tier,
     targetBand: curated ? curated.targetBand : angle.targetBand,
     focusSkill: angle.focusSkill,
-    vocabCount: 22,
-    listeningQuestionCount: 10,
-    readingQuestionCount: 10,
+    vocabCount: 24,
+    listeningQuestionCount: 20,
+    readingQuestionCount: 20,
   };
 }
 

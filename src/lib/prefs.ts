@@ -679,6 +679,16 @@ export function canUseGlassMode(uid: string | null | undefined, isDev: boolean):
   return GLASS_MODE_ALLOWED_UIDS.has(uid);
 }
 
+export const EXAM_PATHS_ALLOWED_UIDS = new Set<string>([
+  "tmTZl7HbuqcRh1NjDglYvUQQXOw2",
+]);
+
+export function canUseExamPaths(uid: string | null | undefined, isDev: boolean): boolean {
+  if (isDev) return true;
+  if (!uid) return false;
+  return EXAM_PATHS_ALLOWED_UIDS.has(uid);
+}
+
 export function clampGlassClarity(value: unknown): number {
   const num = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(num)) return 70;

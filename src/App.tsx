@@ -150,6 +150,7 @@ const HUB_LIST_ROUTES = new Set<string>([
   "/oxford-path",
   "/grammar",
   "/sign-language",
+  "/exams",
   "/guide",
 ]);
 
@@ -792,6 +793,9 @@ function AppShell() {
             <Route path="/store" element={<LazyPages.DevStorePage />} />
             <Route path="/ielts-mastery" element={<LazyPages.IeltsMasteryPage />} />
             <Route path="/ielts-mastery/:stageNumber" element={<LazyPages.IeltsStagePage />} />
+            <Route path="/exams" element={<LazyPages.ExamsHubPage />} />
+            <Route path="/exam-mastery/:examId" element={<LazyPages.ExamMasteryPage />} />
+            <Route path="/exam-mastery/:examId/:stageNumber" element={<LazyPages.ExamStagePage />} />
             <Route path="/room-builder" element={<LazyPages.RoomBuilderPage />} />
             <Route path="*" element={<NotFoundPage />} />
             </Routes>

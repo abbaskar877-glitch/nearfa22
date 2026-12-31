@@ -1,13 +1,16 @@
+import { IELTS_EXTRA_VOCAB_POOL } from "./advancedBank";
 import { getIeltsDomainForStage, getIeltsStageSummary } from "./domains";
 import type { IeltsStage } from "./types";
 import { IELTS_ACADEMIC_VOCAB_POOL } from "./vocabBank";
+
+const COMBINED_VOCAB_POOL = [...IELTS_ACADEMIC_VOCAB_POOL, ...IELTS_EXTRA_VOCAB_POOL];
 
 /**
  * Lazy-loaded engine serving ALL 300 intensive IELTS Mastery stages.
  * Stages 1–3 load bespoke hand-crafted flagship content from `curatedStages.ts`.
  * Stages 4–300 dynamically assemble rich, domain-authentic Band 6.5–9.0 academic
- * modules (22 vocab/collocation upgrades, 1m+3m listening scripts & 10 trap-analysed Qs,
- * 5-paragraph academic reading passage & 10 evidence-highlighted Qs, and full P1/P2/P3
+ * modules (24 vocab/collocation upgrades, 1m+3m listening scripts & trap-analysed Qs,
+ * 5-paragraph academic reading passage & evidence-highlighted Qs, and full P1/P2/P3
  * Speaking simulation with Band 9 model answers) with zero main-bundle bloat.
  */
 const stageCache = new Map<number, IeltsStage>();
@@ -15,13 +18,13 @@ const stageCache = new Map<number, IeltsStage>();
 function buildDynamicStage(stageNumber: number): IeltsStage {
   const summary = getIeltsStageSummary(stageNumber);
   const { domain, angleIndex, angleLabel } = getIeltsDomainForStage(stageNumber);
-  const poolLen = IELTS_ACADEMIC_VOCAB_POOL.length;
+  const poolLen = COMBINED_VOCAB_POOL.length;
   // Deterministic stride ensures adjacent stages deliver fresh academic lexis
   const stride = 7;
-  const vocabStart = ((stageNumber - 1) * 11) % poolLen;
+  const vocabStart = ((stageNumber - 1) * 13) % poolLen;
 
-  const vocab = Array.from({ length: 22 }, (_, idx) => {
-    const base = IELTS_ACADEMIC_VOCAB_POOL[(vocabStart + idx * stride) % poolLen];
+  const vocab = Array.from({ length: 24 }, (_, idx) => {
+    const base = COMBINED_VOCAB_POOL[(vocabStart + idx * stride) % poolLen];
     return {
       ...base,
       id: `ielts-s${stageNumber}-v${idx + 1}`,
