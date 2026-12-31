@@ -16,9 +16,11 @@ import { toast } from "sonner";
 import type { AuthUser } from "../lib/auth";
 import {
   compressChannelAdCover,
+  compressChannelAdGalleryImage,
   deleteChannelAd,
   listChannelAds,
   sanitizeChannelCoverImage,
+  sanitizeChannelGalleryImage,
   sanitizeChannelUrl,
   saveChannelAd,
   type ChannelAd,
@@ -50,15 +52,19 @@ export function ChannelAdsManagerModal({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadingGallery, setUploadingGallery] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const galleryFileRef = useRef<HTMLInputElement | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
+  const [description, setDescription] = useState("");
   const [channelUrl, setChannelUrl] = useState("");
   const [ctaLabel, setCtaLabel] = useState("انضم للقناة");
   const [coverImage, setCoverImage] = useState("");
+  const [galleryImages, setGalleryImages] = useState<string[]>([]);
   const [status, setStatus] = useState<ChannelAdStatus>("published");
   const [placement, setPlacement] = useState<ChannelAdPlacement>(defaultPlacement);
   const [sortOrder, setSortOrder] = useState("1");
@@ -72,9 +78,11 @@ export function ChannelAdsManagerModal({
     setEditingId(null);
     setTitle("");
     setSubtitle("");
+    setDescription("");
     setChannelUrl("");
     setCtaLabel("انضم للقناة");
     setCoverImage("");
+    setGalleryImages([]);
     setStatus("published");
     setPlacement(defaultPlacement);
     setSortOrder(String(Math.max(1, ads.length + 1)));
@@ -111,9 +119,11 @@ export function ChannelAdsManagerModal({
     setEditingId(ad.id);
     setTitle(ad.title);
     setSubtitle(ad.subtitle);
+    setDescription(ad.description || "");
     setChannelUrl(ad.channelUrl);
     setCtaLabel(ad.ctaLabel || "انضم للقناة");
     setCoverImage(ad.coverImage);
+    setGalleryImages(Array.isArray(ad.galleryImages) ? ad.galleryImages : []);
     setStatus(ad.status);
     setPlacement(ad.placement);
     setSortOrder(String(ad.sortOrder));
@@ -131,6 +141,34 @@ export function ChannelAdsManagerModal({
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const handlePickGalleryImages = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const remaining = 5 - galleryImages.length;
+    if (remaining <= 0) {
+      toast.info("الحد الأقصى 5 صور توضيحية للقناة.");
+      return;
+    }
+    const batch = Array.from(files).slice(0, remaining);
+    setUploadingGallery(true);
+    try {
+      const added: string[] = [];
+      for (const file of batch) {
+        const compressed = await compressChannelAdGalleryImage(file);
+        const safe = sanitizeChannelGalleryImage(compressed);
+        if (safe) added.push(safe);
+      }
+      if (added.length > 0) {
+        setGalleryImages((prev) => [...prev, ...added].slice(0, 5));
+        toast.success(`تمت إضافة ${added.length} صورة توضيحية.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "تعذّر رفع بعض الصور.");
+    } finally {
+      setUploadingGallery(false);
+      if (galleryFileRef.current) galleryFileRef.current.value = "";
     }
   };
 
@@ -162,9 +200,14 @@ export function ChannelAdsManagerModal({
         id: editingId ?? undefined,
         title: title.trim(),
         subtitle: subtitle.trim(),
+        description: description.trim(),
         channelUrl: safeUrl,
         ctaLabel: ctaLabel.trim() || "انضم للقناة",
         coverImage: cleanCover,
+        galleryImages: galleryImages
+          .map((g) => sanitizeChannelGalleryImage(g))
+          .filter(Boolean)
+          .slice(0, 5),
         status,
         placement,
         sortOrder: Number.parseInt(sortOrder, 10) || 1,
@@ -355,16 +398,91 @@ export function ChannelAdsManagerModal({
 
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11px] font-bold text-[#5E4332]">
-                  وصف مختصر (اختياري)
+                  سطر مختصر للبطاقة (اختياري)
                 </label>
-                <textarea
-                  rows={2}
+                <input
+                  type="text"
                   maxLength={180}
                   value={subtitle}
                   onChange={(e) => setSubtitle(e.target.value)}
-                  placeholder="ملخص قصير يشجّع المتعلّمين على الانضمام..."
-                  className="w-full rounded-xl border border-[#DFCEB1] bg-[#FAF6EE] px-3 py-2 text-[12px] font-medium text-[#3B2518] placeholder:text-[#A08A73] focus:border-[#C98A2E] focus:outline-none"
+                  placeholder="سطر سريع يظهر في الرئيسية..."
+                  className="h-9 w-full rounded-xl border border-[#DFCEB1] bg-[#FAF6EE] px-3 text-[12px] font-medium text-[#3B2518] placeholder:text-[#A08A73] focus:border-[#C98A2E] focus:outline-none"
                 />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-[11px] font-bold text-[#5E4332]">
+                  وصف القناة التفصيلي (يظهر في صفحة «إطلاع»)
+                </label>
+                <textarea
+                  rows={4}
+                  maxLength={2500}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="اشرح ماذا تقدّم القناة، لمن تناسب، ومحتواها اليومي..."
+                  className="w-full rounded-xl border border-[#DFCEB1] bg-[#FAF6EE] px-3 py-2 text-[12px] font-medium leading-relaxed text-[#3B2518] placeholder:text-[#A08A73] focus:border-[#C98A2E] focus:outline-none"
+                />
+              </div>
+
+              {/* Gallery images for detail page */}
+              <div className="sm:col-span-2 space-y-2 rounded-2xl border border-dashed border-[#D4A657]/55 bg-[#FAF6EE] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#5E4332]">
+                    صور توضيحية للقناة ({galleryImages.length}/5)
+                  </span>
+                  <input
+                    ref={galleryFileRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => void handlePickGalleryImages(e.target.files)}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingGallery || galleryImages.length >= 5}
+                    onClick={() => galleryFileRef.current?.click()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#C99B63]/60 bg-[#FFFCF6] px-3 text-[11px] font-extrabold text-[#3B2518] transition hover:bg-[#F3E6CE] disabled:opacity-50"
+                  >
+                    {uploadingGallery ? (
+                      <LoaderCircle className="size-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="size-3.5" />
+                    )}
+                    <span>إضافة صور</span>
+                  </button>
+                </div>
+
+                {galleryImages.length > 0 ? (
+                  <div className="grid grid-cols-5 gap-2">
+                    {galleryImages.map((img, idx) => (
+                      <div
+                        key={`${idx}-${img.slice(-12)}`}
+                        className="relative aspect-square overflow-hidden rounded-xl border border-[#DFCEB1] bg-[#F4E9D6]"
+                      >
+                        <img
+                          src={img}
+                          alt={`صورة ${idx + 1}`}
+                          className="size-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGalleryImages((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label="حذف الصورة"
+                          className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-[#3B2518]/80 text-white"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[10.5px] font-medium text-[#8C725D]">
+                    اختياري — تظهر هذه الصور داخل صفحة «إطلاع» لتعريف المتعلّم بالقناة قبل الانضمام.
+                  </p>
+                )}
               </div>
 
               <div className="sm:col-span-2">
@@ -385,7 +503,7 @@ export function ChannelAdsManagerModal({
 
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-[#5E4332]">
-                  نص الزر
+                  نص زر الانضمام (داخل صفحة إطلاع)
                 </label>
                 <input
                   type="text"
@@ -450,7 +568,7 @@ export function ChannelAdsManagerModal({
 
               <button
                 type="submit"
-                disabled={saving || uploading}
+                disabled={saving || uploading || uploadingGallery}
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#4A3222] px-4 text-[12px] font-extrabold text-[#FAF6EE] transition hover:bg-[#3B2518] active:scale-[0.98] disabled:opacity-60"
               >
                 {saving ? (

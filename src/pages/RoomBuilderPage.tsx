@@ -6,6 +6,7 @@ import {
   BookmarkCheck,
   LayoutGrid,
   Lightbulb,
+  Lock,
   Menu,
   Play,
   RotateCcw,
@@ -14,7 +15,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
   buildJigsawGrid,
   type JigsawPieceGeometry,
@@ -26,16 +27,21 @@ import {
 } from "../data/artVocabularyBank";
 import {
   LOCAL_PUZZLE_STAGES,
+  PUZZLE_GOLDEN_KEY_COST,
+  PUZZLE_NORMAL_KEY_COST,
   PUZZLE_PROGRESS_EVENT,
   canAccessRoomBuilder,
   clearPuzzleDraft,
   computeStarsForPlaced,
   getLastPuzzleInfo,
   getPuzzleTotals,
+  isPuzzleBypassUnlocked,
+  isPuzzleStageUnlocked,
   loadPuzzleProgress,
   savePuzzleDraft,
   savePuzzleStageComplete,
   subscribePuzzleStages,
+  unlockPuzzleStage,
   type MuseumStageDef,
   type PuzzleProgressMap,
 } from "../data/roomBuilderData";
@@ -54,6 +60,8 @@ import {
   stopAllSpeech,
   usePrefs,
 } from "../lib/prefs";
+import { REWARD_ASSETS } from "../lib/rewardAssets";
+import { useStageKeys } from "../lib/stageKeys";
 import { formatReadablePron } from "../lib/ipaToArabic";
 import { playAudio } from "../utils/audioEngine";
 import { focusSoundEngine } from "../utils/focusSounds";
@@ -1214,9 +1222,11 @@ export function RoomBuilderPage() {
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
   const allowed = canAccessRoomBuilder(user?.id, isDev);
+  const hasFreePuzzleAccess = isPuzzleBypassUnlocked(user?.id, isDev);
   const [prefs] = usePrefs();
   const activeLang = prefs.active || "en";
   const activeLangInfo = useMemo(() => getLangInfo(activeLang), [activeLang]);
+  const stageKeys = useStageKeys(activeLang);
 
   const [allStages, setAllStages] = useState<MuseumStageDef[]>(LOCAL_PUZZLE_STAGES);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
@@ -1224,6 +1234,9 @@ export function RoomBuilderPage() {
     loadPuzzleProgress()
   );
   const [activeStageNumber, setActiveStageNumber] = useState<number | null>(null);
+  const [pendingUnlockStage, setPendingUnlockStage] = useState<MuseumStageDef | null>(null);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState<GalleryFilter>("all");
   const [search, setSearch] = useState("");
   const [visibleCount, setVisibleCount] = useState(GALLERY_BATCH_SIZE);
@@ -1232,6 +1245,26 @@ export function RoomBuilderPage() {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!allowed) return;
@@ -1347,10 +1380,60 @@ export function RoomBuilderPage() {
     return allStages.find((s) => s.stageNumber === activeStageNumber) ?? null;
   }, [activeStageNumber, allStages]);
 
+  const requestOpenStage = useCallback(
+    (stage: MuseumStageDef) => {
+      if (isPuzzleStageUnlocked(progress, stage.id, hasFreePuzzleAccess)) {
+        setActiveStageNumber(stage.stageNumber);
+        return;
+      }
+      setUnlockError(null);
+      setPendingUnlockStage(stage);
+    },
+    [hasFreePuzzleAccess, progress]
+  );
+
+  const handleConfirmUnlock = useCallback(
+    (method: "normal" | "golden") => {
+      if (!pendingUnlockStage) return;
+      const result = unlockPuzzleStage(pendingUnlockStage.id, method);
+      if (!result.ok) {
+        setUnlockError(
+          method === "golden"
+            ? `تحتاج ${PUZZLE_GOLDEN_KEY_COST} مفتاح ذهبي (رصيدك الحالي ${stageKeys.goldenKeys}).`
+            : `تحتاج ${PUZZLE_NORMAL_KEY_COST} مفتاح عادي (رصيدك الحالي ${stageKeys.keys}).`
+        );
+        return;
+      }
+      setProgress(result.progress);
+      stageKeys.refresh();
+      const targetStageNumber = pendingUnlockStage.stageNumber;
+      const targetTitle = pendingUnlockStage.titleAr;
+      setPendingUnlockStage(null);
+      setUnlockError(null);
+      showToast(`تم فتح لوحة «${targetTitle}» بنجاح`);
+      setActiveStageNumber(targetStageNumber);
+    },
+    [pendingUnlockStage, showToast, stageKeys]
+  );
+
+  useEffect(() => {
+    if (!pendingUnlockStage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPendingUnlockStage(null);
+        setUnlockError(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingUnlockStage]);
+
   const handleResumeLast = useCallback(() => {
     const targetNum = lastInfo?.stageNumber ?? 1;
-    setActiveStageNumber(targetNum);
-  }, [lastInfo]);
+    const stage = allStages.find((s) => s.stageNumber === targetNum) ?? allStages[0];
+    if (!stage) return;
+    requestOpenStage(stage);
+  }, [allStages, lastInfo, requestOpenStage]);
 
   if (!allowed) {
     return <Navigate to="/" replace />;
@@ -1373,7 +1456,18 @@ export function RoomBuilderPage() {
             activeStage.stageNumber < allStages.length
               ? activeStage.stageNumber + 1
               : 1;
-          setActiveStageNumber(nextNum);
+          const nextStage = allStages.find((s) => s.stageNumber === nextNum);
+          if (!nextStage) {
+            setActiveStageNumber(null);
+            return;
+          }
+          if (isPuzzleStageUnlocked(progress, nextStage.id, hasFreePuzzleAccess)) {
+            setActiveStageNumber(nextStage.stageNumber);
+          } else {
+            setActiveStageNumber(null);
+            setUnlockError(null);
+            setPendingUnlockStage(nextStage);
+          }
         }}
         onProgressUpdated={setProgress}
       />
@@ -1414,13 +1508,47 @@ export function RoomBuilderPage() {
             </div>
           </div>
 
-          <div
-            dir="ltr"
-            aria-label={`مجموع النجوم: ${totals.totalStars}`}
-            className="flex items-center gap-1.5 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-3 py-1.5 text-[12px] font-extrabold text-[#3A2618] tabular-nums"
-          >
-            <Star className="size-3.5 fill-[#D4A455] text-[#B88435]" />
-            <span>{totals.totalStars.toLocaleString("en-US")}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!hasFreePuzzleAccess && (
+              <>
+                <Link
+                  to="/store"
+                  dir="ltr"
+                  aria-label={`المفاتيح العادية: ${stageKeys.keys}`}
+                  className="flex items-center gap-1 rounded-full border border-[#C8B79E]/75 bg-[#FFFDF8] px-2.5 py-1.5 text-[11.5px] font-extrabold text-[#3A2618] tabular-nums transition active:scale-95"
+                >
+                  <img
+                    src={REWARD_ASSETS.keyNormal}
+                    alt=""
+                    aria-hidden="true"
+                    className="size-3.5 object-contain"
+                  />
+                  <span>{stageKeys.keys}</span>
+                </Link>
+                <Link
+                  to="/store"
+                  dir="ltr"
+                  aria-label={`المفاتيح الذهبية: ${stageKeys.goldenKeys}`}
+                  className="flex items-center gap-1 rounded-full border border-[#C59B42]/55 bg-[#FBF3DE] px-2.5 py-1.5 text-[11.5px] font-extrabold text-[#6E4909] tabular-nums transition active:scale-95"
+                >
+                  <img
+                    src={REWARD_ASSETS.keyGolden}
+                    alt=""
+                    aria-hidden="true"
+                    className="size-3.5 object-contain"
+                  />
+                  <span>{stageKeys.goldenKeys}</span>
+                </Link>
+              </>
+            )}
+            <div
+              dir="ltr"
+              aria-label={`مجموع النجوم: ${totals.totalStars}`}
+              className="flex items-center gap-1.5 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-3 py-1.5 text-[12px] font-extrabold text-[#3A2618] tabular-nums"
+            >
+              <Star className="size-3.5 fill-[#D4A455] text-[#B88435]" />
+              <span>{totals.totalStars.toLocaleString("en-US")}</span>
+            </div>
           </div>
         </div>
 
@@ -1538,6 +1666,24 @@ export function RoomBuilderPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {!hasFreePuzzleAccess && (
+              <>
+                <div
+                  dir="ltr"
+                  className="flex items-center gap-1 rounded-full border border-[#C8B79E]/75 bg-[#FFFDF8] px-2 py-1 text-[11px] font-extrabold text-[#3A2618] tabular-nums"
+                >
+                  <img src={REWARD_ASSETS.keyNormal} alt="" aria-hidden="true" className="size-3.5 object-contain" />
+                  <span>{stageKeys.keys}</span>
+                </div>
+                <div
+                  dir="ltr"
+                  className="flex items-center gap-1 rounded-full border border-[#C59B42]/55 bg-[#FBF3DE] px-2 py-1 text-[11px] font-extrabold text-[#6E4909] tabular-nums"
+                >
+                  <img src={REWARD_ASSETS.keyGolden} alt="" aria-hidden="true" className="size-3.5 object-contain" />
+                  <span>{stageKeys.goldenKeys}</span>
+                </div>
+              </>
+            )}
             <div
               dir="ltr"
               className="flex items-center gap-1 rounded-full border border-[#C5A26E]/45 bg-[#FFFDF8] px-2.5 py-1 text-[11.5px] font-extrabold text-[#3A2618] tabular-nums"
@@ -1644,13 +1790,14 @@ export function RoomBuilderPage() {
               const rec = progress.completed[stage.id];
               const draft = progress.drafts?.[stage.id];
               const isLast = lastInfo?.stageId === stage.id;
+              const isUnlocked = isPuzzleStageUnlocked(progress, stage.id, hasFreePuzzleAccess);
               const draftPct = draft ? Math.min(99, Math.round(draft.placed.length)) : 0;
 
               return (
                 <button
                   key={stage.id}
                   type="button"
-                  onClick={() => setActiveStageNumber(stage.stageNumber)}
+                  onClick={() => requestOpenStage(stage)}
                   className={`group flex flex-col overflow-hidden rounded-[18px] p-1.5 text-start transition-transform duration-150 active:scale-[0.98] [content-visibility:auto] [contain-intrinsic-size:190px] ${
                     isLast
                       ? "border-2 border-[#C58A2C] bg-[#FBF2E0] shadow-[0_12px_26px_-16px_rgba(197,138,44,0.52)]"
@@ -1672,7 +1819,9 @@ export function RoomBuilderPage() {
                           img.src = stage.image;
                         }, 1100);
                       }}
-                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      className={`size-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                        !isUnlocked ? "brightness-[0.82] saturate-[0.88]" : ""
+                      }`}
                     />
                     <span
                       dir="ltr"
@@ -1684,6 +1833,23 @@ export function RoomBuilderPage() {
                     >
                       {String(stage.stageNumber).padStart(3, "0")}
                     </span>
+
+                    {!isUnlocked && (
+                      <>
+                        <div className="pointer-events-none absolute inset-0 bg-[#23150A]/26" />
+                        <span
+                          dir="ltr"
+                          className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[#2B1B0F]/86 px-2 py-0.5 text-[9.5px] font-extrabold text-[#FDF6E9] shadow-sm backdrop-blur-[2px]"
+                        >
+                          <Lock className="size-2.5 text-[#E8C170]" strokeWidth={2.5} />
+                          <img src={REWARD_ASSETS.keyNormal} alt="" aria-hidden="true" className="size-3 object-contain" />
+                          <span>{PUZZLE_NORMAL_KEY_COST}</span>
+                          <span className="opacity-55">/</span>
+                          <img src={REWARD_ASSETS.keyGolden} alt="" aria-hidden="true" className="size-3 object-contain" />
+                          <span>{PUZZLE_GOLDEN_KEY_COST}</span>
+                        </span>
+                      </>
+                    )}
 
                     {isLast ? (
                       <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#C58A2C] px-2 py-0.5 text-[9.5px] font-extrabold text-white shadow-sm">
@@ -1743,6 +1909,173 @@ export function RoomBuilderPage() {
           </div>
         )}
       </div>
+
+      {/* Unlock confirmation modal */}
+      {pendingUnlockStage && (
+        <div
+          dir="rtl"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="puzzle-unlock-title"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#23160C]/55 p-3 sm:items-center sm:p-6 backdrop-blur-[3px]"
+          onClick={() => {
+            setPendingUnlockStage(null);
+            setUnlockError(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md overflow-hidden rounded-[26px] border border-[#CBB69A] bg-[#FAF4E9] p-4 text-[#3A2618] shadow-[0_28px_60px_-20px_rgba(32,18,6,0.55)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full border border-[#C59B42]/55 bg-[#F6E8C8] text-[#7D520A]">
+                  <Lock className="size-4.5" strokeWidth={2.2} />
+                </span>
+                <div className="min-w-0">
+                  <h2
+                    id="puzzle-unlock-title"
+                    className="truncate font-display text-[16px] font-black leading-tight text-[#3A2618]"
+                  >
+                    فتح اللوحة #{String(pendingUnlockStage.stageNumber).padStart(3, "0")}
+                  </h2>
+                  <p className="truncate text-[11.5px] font-semibold text-[#8C725D]">
+                    {pendingUnlockStage.titleAr} · {pendingUnlockStage.artistAr}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingUnlockStage(null);
+                  setUnlockError(null);
+                }}
+                aria-label="إغلاق"
+                className="grid size-8 shrink-0 place-items-center rounded-full border border-[#D4C5AE] bg-[#FFFDF8] text-[#5C4430] transition active:scale-95"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 overflow-hidden rounded-[16px] border border-[#D4C5AE] bg-[#E8DEC9]">
+              <img
+                src={pendingUnlockStage.image}
+                alt={pendingUnlockStage.titleAr}
+                referrerPolicy="no-referrer"
+                className="aspect-[16/10] w-full object-cover"
+              />
+            </div>
+
+            <p className="mt-3 text-center text-[12.5px] font-semibold leading-relaxed text-[#5E4634]">
+              تُفتح كل لوحة بشكل دائم عند الدفع بـ{" "}
+              <strong className="font-extrabold text-[#3A2618]">
+                {PUZZLE_NORMAL_KEY_COST} مفاتيح عادية
+              </strong>{" "}
+              أو{" "}
+              <strong className="font-extrabold text-[#7D520A]">
+                {PUZZLE_GOLDEN_KEY_COST} مفتاح ذهبي
+              </strong>
+              .
+            </p>
+
+            {unlockError && (
+              <div className="mt-2.5 rounded-[14px] border border-[#C7725D]/50 bg-[#FBEAE4] px-3 py-2 text-center text-[12px] font-bold text-[#8A2F1C]">
+                {unlockError}
+              </div>
+            )}
+
+            <div className="mt-3.5 grid gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleConfirmUnlock("normal")}
+                className={`flex w-full items-center justify-between rounded-[16px] border px-4 py-3 text-[13px] font-extrabold transition active:scale-[0.985] ${
+                  stageKeys.keys >= PUZZLE_NORMAL_KEY_COST
+                    ? "border-[#3A2618] bg-[#3A2618] text-[#FAF5EB]"
+                    : "border-[#D4C5AE] bg-[#EFE6D7] text-[#8C725D]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <img
+                    src={REWARD_ASSETS.keyNormal}
+                    alt=""
+                    aria-hidden="true"
+                    className="size-5 object-contain"
+                  />
+                  <span>فتح بـ {PUZZLE_NORMAL_KEY_COST} مفتاح عادي</span>
+                </span>
+                <span
+                  dir="ltr"
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    stageKeys.keys >= PUZZLE_NORMAL_KEY_COST
+                      ? "bg-white/15 text-[#FAF5EB]"
+                      : "bg-[#DFD2BD] text-[#6B523E]"
+                  }`}
+                >
+                  لديك {stageKeys.keys}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleConfirmUnlock("golden")}
+                className={`flex w-full items-center justify-between rounded-[16px] border px-4 py-3 text-[13px] font-extrabold transition active:scale-[0.985] ${
+                  stageKeys.goldenKeys >= PUZZLE_GOLDEN_KEY_COST
+                    ? "border-[#B88424] bg-gradient-to-l from-[#D4A042] to-[#B87C22] text-white shadow-[0_10px_22px_-12px_rgba(184,124,34,0.65)]"
+                    : "border-[#D8C294] bg-[#F5EAD2] text-[#8B6A2B]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <img
+                    src={REWARD_ASSETS.keyGolden}
+                    alt=""
+                    aria-hidden="true"
+                    className="size-5 object-contain"
+                  />
+                  <span>فتح بـ {PUZZLE_GOLDEN_KEY_COST} مفتاح ذهبي</span>
+                </span>
+                <span
+                  dir="ltr"
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    stageKeys.goldenKeys >= PUZZLE_GOLDEN_KEY_COST
+                      ? "bg-white/22 text-white"
+                      : "bg-[#EADAB4] text-[#7A591E]"
+                  }`}
+                >
+                  لديك {stageKeys.goldenKeys}
+                </span>
+              </button>
+            </div>
+
+            {(stageKeys.keys < PUZZLE_NORMAL_KEY_COST ||
+              stageKeys.goldenKeys < PUZZLE_GOLDEN_KEY_COST) && (
+              <div className="mt-3 flex items-center justify-center gap-2 text-[11.5px] font-bold">
+                <Link
+                  to="/store"
+                  className="rounded-full border border-[#C8B79E] bg-[#FFFDF8] px-3.5 py-1.5 text-[#3A2618] transition active:scale-95"
+                >
+                  احصل على مفاتيح من المتجر
+                </Link>
+                <Link
+                  to="/events"
+                  className="rounded-full border border-[#C8B79E] bg-[#FFFDF8] px-3.5 py-1.5 text-[#6B523E] transition active:scale-95"
+                >
+                  الفعاليات
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toastMsg && (
+        <div
+          dir="rtl"
+          role="status"
+          className="pointer-events-none fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-full border border-[#C59B42]/60 bg-[#3A2618] px-4 py-2 text-[12.5px] font-bold text-[#FAF5EB] shadow-lg"
+        >
+          {toastMsg}
+        </div>
+      )}
     </main>
   );
 }

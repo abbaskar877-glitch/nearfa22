@@ -1332,6 +1332,15 @@ service cloud.firestore {
     // CHANNEL ADS (DEVELOPER-MANAGED PROMOTIONAL CAROUSEL)
     // =========================================================================
 
+    function isValidChannelImageStr(img, maxLen) {
+      return img is string && img.size() <= maxLen
+        && (
+          img == ''
+          || img.matches('^data:image/(jpeg|png|webp);base64,.*')
+          || img.matches('^https?://.+')
+        );
+    }
+
     function isValidChannelAd(data, adId) {
       return data.keys().hasAll([
           'id', 'title', 'subtitle', 'channelUrl', 'ctaLabel', 'coverImage',
@@ -1339,23 +1348,28 @@ service cloud.firestore {
           'createdAtMs', 'updatedAtMs', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'title', 'subtitle', 'channelUrl', 'ctaLabel', 'coverImage',
-          'status', 'placement', 'sortOrder', 'createdBy',
-          'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
+          'id', 'title', 'subtitle', 'description', 'channelUrl', 'ctaLabel',
+          'coverImage', 'galleryImages', 'status', 'placement', 'sortOrder',
+          'createdBy', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt'
         ])
         && data.id == adId
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
         && data.subtitle is string && data.subtitle.size() <= 180
+        && (!('description' in data) || (data.description is string && data.description.size() <= 2500))
         && data.channelUrl is string
         && data.channelUrl.size() >= 8 && data.channelUrl.size() <= 320
         && data.channelUrl.matches('^https?://.+')
         && data.ctaLabel is string && data.ctaLabel.size() >= 1 && data.ctaLabel.size() <= 32
-        && data.coverImage is string && data.coverImage.size() <= 300000
-        && (
-          data.coverImage == ''
-          || data.coverImage.matches('^data:image/(jpeg|png|webp);base64,.*')
-          || data.coverImage.matches('^https?://.+')
-        )
+        && isValidChannelImageStr(data.coverImage, 300000)
+        && (!('galleryImages' in data) || (
+          data.galleryImages is list
+          && data.galleryImages.size() <= 5
+          && (data.galleryImages.size() < 1 || (data.galleryImages[0] != '' && isValidChannelImageStr(data.galleryImages[0], 160000)))
+          && (data.galleryImages.size() < 2 || (data.galleryImages[1] != '' && isValidChannelImageStr(data.galleryImages[1], 160000)))
+          && (data.galleryImages.size() < 3 || (data.galleryImages[2] != '' && isValidChannelImageStr(data.galleryImages[2], 160000)))
+          && (data.galleryImages.size() < 4 || (data.galleryImages[3] != '' && isValidChannelImageStr(data.galleryImages[3], 160000)))
+          && (data.galleryImages.size() < 5 || (data.galleryImages[4] != '' && isValidChannelImageStr(data.galleryImages[4], 160000)))
+        ))
         && data.status in ['published', 'draft']
         && data.placement in ['both', 'home', 'school']
         && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 9999

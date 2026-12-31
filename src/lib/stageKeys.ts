@@ -299,6 +299,24 @@ export function spendNormalKeys(
   return { ok: true, state: nextState };
 }
 
+export function spendGoldenKeys(
+  amount: number,
+  now = Date.now(),
+): { ok: true; state: StageKeysStoreState } | { ok: false; state: StageKeysStoreState; reason: "insufficient_golden_keys" } {
+  const cost = Math.max(0, Math.floor(amount));
+  const current = readAndSyncStageKeys(now);
+  if (cost === 0) return { ok: true, state: current };
+  if (current.goldenKeys < cost) {
+    return { ok: false, state: current, reason: "insufficient_golden_keys" };
+  }
+  const nextState: StageKeysStoreState = {
+    ...current,
+    goldenKeys: current.goldenKeys - cost,
+  };
+  saveStageKeys(nextState);
+  return { ok: true, state: nextState };
+}
+
 export function addGoldenKeys(amount: number, now = Date.now()): {
   state: StageKeysStoreState;
   added: number;

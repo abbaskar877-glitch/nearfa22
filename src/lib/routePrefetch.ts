@@ -154,6 +154,7 @@ export const ROUTE_LOADERS = {
     "ListenAnalyzeSessionPage",
   ),
   "/room-builder": makeNamedLoader(() => import("../pages/RoomBuilderPage"), "RoomBuilderPage"),
+  "/channels/detail": makeNamedLoader(() => import("../pages/ChannelDetailPage"), "ChannelDetailPage"),
 } as const;
 
 export type PrefetchRouteKey = keyof typeof ROUTE_LOADERS;
@@ -242,6 +243,7 @@ export const LazyPages = {
   ListenAnalyzePage: lazyWithRetry(ROUTE_LOADERS["/listen-analyze"]),
   ListenAnalyzeSessionPage: lazyWithRetry(ROUTE_LOADERS["/listen-analyze/session"]),
   RoomBuilderPage: lazyWithRetry(ROUTE_LOADERS["/room-builder"]),
+  ChannelDetailPage: lazyWithRetry(ROUTE_LOADERS["/channels/detail"]),
 };
 
 function resolveLoaderKey(path: string): PrefetchRouteKey | null {
@@ -270,6 +272,7 @@ function resolveLoaderKey(path: string): PrefetchRouteKey | null {
     return parts.length >= 3 ? "/listen-analyze/session" : "/listen-analyze";
   }
   if (clean.startsWith("/kids-path/")) return "/kids-path/stage";
+  if (clean.startsWith("/channels/")) return "/channels/detail";
   return null;
 }
 

@@ -673,10 +673,8 @@ export const GLASS_MODE_ALLOWED_UIDS = new Set<string>([
   "tmTZl7HbuqcRh1NjDglYvUQQXOw2",
 ]);
 
-export function canUseGlassMode(uid: string | null | undefined, isDev: boolean): boolean {
-  if (isDev) return true;
-  if (!uid) return false;
-  return GLASS_MODE_ALLOWED_UIDS.has(uid);
+export function canUseGlassMode(_uid: string | null | undefined, _isDev: boolean): boolean {
+  return true;
 }
 
 export const EXAM_PATHS_ALLOWED_UIDS = new Set<string>([

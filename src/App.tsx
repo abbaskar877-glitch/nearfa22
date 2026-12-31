@@ -803,6 +803,7 @@ function AppShell() {
             <Route path="/listen-analyze" element={<LazyPages.ListenAnalyzePage />} />
             <Route path="/listen-analyze/:lang/:sessionId" element={<LazyPages.ListenAnalyzeSessionPage />} />
             <Route path="/room-builder" element={<LazyPages.RoomBuilderPage />} />
+            <Route path="/channels/:adId" element={<LazyPages.ChannelDetailPage />} />
             <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </FeatureLockGate>

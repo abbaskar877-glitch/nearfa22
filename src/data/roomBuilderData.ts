@@ -1,3 +1,5 @@
+import { spendGoldenKeys, spendNormalKeys } from "../lib/stageKeys";
+
 export const TOTAL_PUZZLE_STAGES = 25000;
 export const CATALOG_MANIFEST_URL = "/assets/masterworks/chunks/manifest.json";
 
@@ -52,17 +54,29 @@ export interface MuseumStageDef {
   hotspots?: VerifiedHotspot[];
 }
 
+export const PUZZLE_NORMAL_KEY_COST = 2;
+export const PUZZLE_GOLDEN_KEY_COST = 1;
+
 export const ROOM_BUILDER_ALLOWED_UIDS = new Set<string>([
   "tmTZl7HbuqcRh1NjDglYvUQQXOw2",
 ]);
 
-export function canAccessRoomBuilder(
+/** Returns true for developer or allowlisted bypass accounts that unlock all puzzles free. */
+export function isPuzzleBypassUnlocked(
   uid?: string | null,
   isDev = false
 ): boolean {
   if (isDev) return true;
   if (!uid) return false;
   return ROOM_BUILDER_ALLOWED_UIDS.has(uid);
+}
+
+/** Art Puzzle is published to all users; key locking is checked separately. */
+export function canAccessRoomBuilder(
+  _uid?: string | null,
+  _isDev = false
+): boolean {
+  return true;
 }
 
 function hs(
@@ -613,6 +627,7 @@ export interface StageDraftRecord {
 export interface PuzzleProgressMap {
   completed: Record<string, StageProgressRecord>;
   drafts?: Record<string, StageDraftRecord>;
+  unlockedIds?: string[];
   lastStageId?: string;
   lastStageNumber?: number;
   lastUpdatedAt?: number;
@@ -725,16 +740,74 @@ export function loadPuzzleProgress(): PuzzleProgressMap {
         ? parsed.lastUpdatedAt
         : undefined;
 
+    const cleanUnlockedIds = Array.isArray(parsed.unlockedIds)
+      ? Array.from(
+          new Set(
+            parsed.unlockedIds.filter(
+              (id): id is string =>
+                typeof id === "string" && id.length > 0 && !REMOVED_STAGE_IDS.has(id)
+            )
+          )
+        )
+      : [];
+
     return {
       completed: cleanCompleted,
       drafts: cleanDrafts,
+      unlockedIds: cleanUnlockedIds,
       lastStageId,
       lastStageNumber,
       lastUpdatedAt,
     };
   } catch {
-    return { completed: {}, drafts: {} };
+    return { completed: {}, drafts: {}, unlockedIds: [] };
   }
+}
+
+export function isPuzzleStageUnlocked(
+  progress: PuzzleProgressMap,
+  stageId: string,
+  isBypass = false
+): boolean {
+  if (isBypass) return true;
+  if (progress.unlockedIds?.includes(stageId)) return true;
+  if (progress.completed[stageId]) return true;
+  if (progress.drafts?.[stageId]) return true;
+  return false;
+}
+
+export function unlockPuzzleStage(
+  stageId: string,
+  method: "normal" | "golden"
+): {
+  ok: boolean;
+  reason?: "already_unlocked" | "insufficient_keys" | "insufficient_golden_keys";
+  progress: PuzzleProgressMap;
+} {
+  const current = loadPuzzleProgress();
+  if (isPuzzleStageUnlocked(current, stageId, false)) {
+    return { ok: true, reason: "already_unlocked", progress: current };
+  }
+
+  if (method === "golden") {
+    const spend = spendGoldenKeys(PUZZLE_GOLDEN_KEY_COST);
+    if (!spend.ok) {
+      return { ok: false, reason: "insufficient_golden_keys", progress: current };
+    }
+  } else {
+    const spend = spendNormalKeys(PUZZLE_NORMAL_KEY_COST);
+    if (!spend.ok) {
+      return { ok: false, reason: "insufficient_keys", progress: current };
+    }
+  }
+
+  const nextUnlocked = Array.from(new Set([...(current.unlockedIds ?? []), stageId]));
+  const updated: PuzzleProgressMap = {
+    ...current,
+    unlockedIds: nextUnlocked,
+  };
+  persistPuzzleProgress(updated);
+  return { ok: true, progress: updated };
 }
 
 export interface SavePuzzleDraftResult {
@@ -798,6 +871,7 @@ export function savePuzzleDraft(
   const updated: PuzzleProgressMap = {
     completed: nextCompleted,
     drafts: pruneDrafts(nextDrafts),
+    unlockedIds: current.unlockedIds ?? [],
     lastStageId: stageId,
     lastStageNumber: stageNumber,
     lastUpdatedAt: now,
@@ -855,6 +929,7 @@ export function savePuzzleStageComplete(
       [stageId]: nextRecord,
     },
     drafts: nextDrafts,
+    unlockedIds: current.unlockedIds ?? [],
     lastStageId: stageId,
     lastStageNumber: stageNumber ?? current.lastStageNumber,
     lastUpdatedAt: now,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Megaphone, Plus, Settings2 } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Megaphone, Plus, Settings2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import {
   CHANNEL_ADS_CHANGE_EVENT,
@@ -16,6 +17,8 @@ interface ChannelAdsCarouselProps {
   placement: "home" | "school";
   className?: string;
 }
+
+const AUTO_ROTATE_MS = 4000;
 
 function ChannelCover({
   ad,
@@ -41,7 +44,7 @@ function ChannelCover({
         className={cn(
           "w-full overflow-hidden bg-[#F7EFE1]",
           featured
-            ? "aspect-[16/10] rounded-[16px] sm:aspect-[16/9]"
+            ? "aspect-[16/9] rounded-[16px]"
             : "aspect-[4/3] rounded-[14px]",
         )}
       >
@@ -62,7 +65,7 @@ function ChannelCover({
       className={cn(
         "relative grid w-full place-items-center bg-gradient-to-br from-[#F7EBD5] via-[#EFE0C3] to-[#E6CFA6] text-[#5B3A21]",
         featured
-          ? "aspect-[16/10] rounded-[16px] sm:aspect-[16/9]"
+          ? "aspect-[16/9] rounded-[16px]"
           : "aspect-[4/3] rounded-[14px]",
       )}
     >
@@ -94,8 +97,9 @@ function ChannelCover({
 }
 
 /**
- * 3-card spotlight carousel for developer-managed channel ads, styled to match
- * the warm cream & gold spotlight cards ("المحادثة والتطوير").
+ * Peeking spotlight carousel for developer-managed channel ads.
+ * Keeps the featured center card spacious and legible regardless of how many
+ * channels exist, auto-rotates every 4 seconds, and opens the channel detail page.
  */
 export function ChannelAdsCarousel({ placement, className }: ChannelAdsCarouselProps) {
   const { user } = useAuth();
@@ -103,6 +107,7 @@ export function ChannelAdsCarousel({ placement, className }: ChannelAdsCarouselP
   const [ads, setAds] = useState<ChannelAd[]>(() => getCachedChannelAds(placement, false));
   const [activeIndex, setActiveIndex] = useState(0);
   const [managerOpen, setManagerOpen] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
@@ -128,12 +133,23 @@ export function ChannelAdsCarousel({ placement, className }: ChannelAdsCarouselP
     }
   }, [ads.length, activeIndex]);
 
+  const count = ads.length;
+
+  // Auto-advance every 4 seconds (resets timer cleanly whenever activeIndex changes)
+  useEffect(() => {
+    if (count < 2 || managerOpen || isPaused) return undefined;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      setActiveIndex((i) => (i + 1) % count);
+    }, AUTO_ROTATE_MS);
+    return () => window.clearInterval(timer);
+  }, [count, managerOpen, isPaused, activeIndex]);
+
   // If no published ads exist: stay invisible for regular learners; show sleek dev prompt for admins
-  if (ads.length === 0 && !isDev) {
+  if (count === 0 && !isDev) {
     return null;
   }
 
-  const count = ads.length;
   const goPrev = () => {
     if (count < 2) return;
     setActiveIndex((i) => (i - 1 + count) % count);
@@ -179,15 +195,19 @@ export function ChannelAdsCarousel({ placement, className }: ChannelAdsCarouselP
             أضف أول إعلان قناة
           </p>
           <p className="max-w-xs text-[11.5px] font-medium text-[#755B4A]">
-            اضغط هنا لنشر قناتك مع صورة الغلاف والوصف ورابط القناة — يظهر للمتعلّمين مباشرة.
+            اضغط هنا لنشر قناتك مع صورة الغلاف والوصف والصور التوضيحية ورابط القناة.
           </p>
         </button>
       ) : (
         <div
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
           onTouchStart={(e) => {
+            setIsPaused(true);
             touchStartX.current = e.touches[0]?.clientX ?? null;
           }}
           onTouchEnd={(e) => {
+            setIsPaused(false);
             if (touchStartX.current === null) return;
             const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
             const dx = endX - touchStartX.current;
@@ -197,111 +217,132 @@ export function ChannelAdsCarousel({ placement, className }: ChannelAdsCarouselP
             if (dx > 0) goPrev();
             else goNext();
           }}
+          onTouchCancel={() => {
+            setIsPaused(false);
+            touchStartX.current = null;
+          }}
         >
-          <div className="flex items-center justify-center gap-2 sm:gap-3">
-            {/* Right side peeking card (in RTL: first visual item sits on right) */}
-            {count >= 2 && rightAd && (
+          {/* Peeking spotlight stage: center card ALWAYS stays large & spacious */}
+          <div className="relative -mx-2 overflow-hidden px-2 py-1 sm:mx-0 sm:px-0">
+            <div className="relative flex min-h-[252px] items-center justify-center sm:min-h-[268px]">
+              {/* Right peeking card (in RTL: previous item) */}
+              {count >= 2 && rightAd && (
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  aria-label={`عرض قناة ${rightAd.title}`}
+                  className="group absolute -right-12 top-1/2 z-0 flex w-[132px] -translate-y-1/2 scale-[0.88] flex-col items-center rounded-[18px] border border-[#E2D6C3] bg-[#FAF6EE]/95 p-2 text-center opacity-70 shadow-[0_6px_16px_-12px_rgba(59,37,24,0.22)] transition duration-300 hover:opacity-95 sm:right-0 sm:w-[152px] sm:scale-90 sm:opacity-80"
+                >
+                  <ChannelCover ad={rightAd} featured={false} />
+                  <p className="mt-1.5 w-full truncate text-[11px] font-extrabold text-[#3B2518]">
+                    {rightAd.title}
+                  </p>
+                </button>
+              )}
+
+              {/* Center Featured Card — ALWAYS spacious (76% width on mobile, max 320px) */}
+              {centerAd && (
+                <article
+                  key={centerAd.id}
+                  className={cn(
+                    "group relative z-10 flex min-w-0 flex-col items-center rounded-[24px] border-2 border-[#D4A657] bg-[#FFFCF6] p-3 text-center shadow-[0_14px_30px_-18px_rgba(140,98,38,0.4)] animate-fade-in sm:p-4",
+                    count === 1
+                      ? "w-full max-w-[330px]"
+                      : "w-[78%] max-w-[310px] sm:w-[62%] sm:max-w-[330px]",
+                  )}
+                >
+                  <ChannelCover
+                    ad={centerAd}
+                    featured
+                    isDev={isDev}
+                    onFixCover={() => setManagerOpen(true)}
+                  />
+
+                  <h3 className="mt-2.5 line-clamp-2 w-full font-display text-[15px] font-black leading-snug text-[#3B2518] sm:text-[16px]">
+                    {centerAd.title}
+                  </h3>
+
+                  {centerAd.subtitle ? (
+                    <p className="mt-0.5 line-clamp-2 w-full text-[11.5px] font-semibold leading-relaxed text-[#755B4A]">
+                      {centerAd.subtitle}
+                    </p>
+                  ) : null}
+
+                  {/* Warm golden accent bar */}
+                  <span
+                    aria-hidden="true"
+                    className="mx-auto mt-2.5 block h-[5px] w-[62%] rounded-full bg-[#C98A2E]"
+                  />
+
+                  <Link
+                    to={`/channels/${centerAd.id}`}
+                    className="mt-2.5 inline-flex h-10 w-full max-w-[186px] items-center justify-center gap-1.5 rounded-[14px] border border-[#D9BB8E] bg-[#F3E7D4] px-4 text-[13px] font-extrabold text-[#3B2518] transition hover:border-[#C98A2E] hover:bg-[#ECE0C9] active:scale-[0.97]"
+                  >
+                    <span>إطلاع</span>
+                    <ArrowLeft className="size-4 shrink-0" strokeWidth={2.4} />
+                  </Link>
+                </article>
+              )}
+
+              {/* Left peeking card (in RTL: next item) */}
+              {count >= 3 && leftAd && (
+                <button
+                  type="button"
+                  onClick={goNext}
+                  aria-label={`عرض قناة ${leftAd.title}`}
+                  className="group absolute -left-12 top-1/2 z-0 flex w-[132px] -translate-y-1/2 scale-[0.88] flex-col items-center rounded-[18px] border border-[#E2D6C3] bg-[#FAF6EE]/95 p-2 text-center opacity-70 shadow-[0_6px_16px_-12px_rgba(59,37,24,0.22)] transition duration-300 hover:opacity-95 sm:left-0 sm:w-[152px] sm:scale-90 sm:opacity-80"
+                >
+                  <ChannelCover ad={leftAd} featured={false} />
+                  <p className="mt-1.5 w-full truncate text-[11px] font-extrabold text-[#3B2518]">
+                    {leftAd.title}
+                  </p>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Pagination Dots & Subtle Arrows */}
+          {count >= 2 && (
+            <div className="mt-2.5 flex items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={goPrev}
-                aria-label={`عرض قناة ${rightAd.title}`}
-                className={cn(
-                  "group flex min-w-0 flex-col items-center rounded-[18px] border border-[#E2D6C3] bg-[#FAF6EE] px-2 py-2.5 text-center shadow-[0_6px_16px_-12px_rgba(59,37,24,0.2)] transition duration-200 hover:border-[#D4A657]/75 active:scale-[0.98]",
-                  count === 2 ? "w-[33%]" : "w-[25%] sm:w-[26%]",
-                )}
+                aria-label="القناة السابقة"
+                className="grid size-7 place-items-center rounded-full border border-[#DFCEB1] bg-[#FFFCF6] text-[#5B3A21] transition hover:border-[#C98A2E] active:scale-90"
               >
-                <ChannelCover ad={rightAd} featured={false} />
-                <p className="mt-2 w-full truncate text-[11px] font-extrabold text-[#3B2518] sm:text-[12px]">
-                  {rightAd.title}
-                </p>
+                <ChevronRight className="size-3.5" />
               </button>
-            )}
 
-            {/* Center Featured Card */}
-            {centerAd && (
-              <article
-                className={cn(
-                  "group relative flex min-w-0 flex-col items-center rounded-[22px] border-2 border-[#D4A657] bg-[#FFFCF6] p-2.5 text-center shadow-[0_12px_26px_-18px_rgba(140,98,38,0.34)] transition duration-200 sm:p-3.5",
-                  count === 1
-                    ? "w-full max-w-[300px]"
-                    : count === 2
-                      ? "w-[62%] sm:w-[56%]"
-                      : "w-[48%] sm:w-[44%]",
-                )}
-              >
-                <ChannelCover
-                  ad={centerAd}
-                  featured
-                  isDev={isDev}
-                  onFixCover={() => setManagerOpen(true)}
-                />
+              <div className="flex items-center gap-2" role="tablist" aria-label="التنقّل بين القنوات">
+                {ads.map((ad, idx) => {
+                  const isActive = idx === activeIndex;
+                  return (
+                    <button
+                      key={ad.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-label={ad.title}
+                      onClick={() => setActiveIndex(idx)}
+                      className={cn(
+                        "h-2 rounded-full transition-all duration-300",
+                        isActive
+                          ? "w-6 bg-[#C98A2E]"
+                          : "w-2 border border-[#B98643] bg-transparent hover:bg-[#D4A657]/35",
+                      )}
+                    />
+                  );
+                })}
+              </div>
 
-                <h3 className="mt-2 line-clamp-1 w-full font-display text-[13.5px] font-black leading-snug text-[#3B2518] sm:text-[14.5px]">
-                  {centerAd.title}
-                </h3>
-
-                {centerAd.subtitle ? (
-                  <p className="mt-0.5 line-clamp-2 w-full text-[10.5px] font-semibold leading-relaxed text-[#755B4A]">
-                    {centerAd.subtitle}
-                  </p>
-                ) : null}
-
-                {/* Warm golden accent bar */}
-                <span
-                  aria-hidden="true"
-                  className="mx-auto mt-2 block h-[5px] w-[70%] rounded-full bg-[#C98A2E]"
-                />
-
-                <a
-                  href={centerAd.channelUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2.5 inline-flex h-9 w-full max-w-[164px] items-center justify-center gap-1.5 rounded-[13px] border border-[#D9BB8E] bg-[#F3E7D4] px-3 text-[12px] font-extrabold text-[#3B2518] transition hover:border-[#C98A2E] hover:bg-[#ECE0C9] active:scale-[0.97]"
-                >
-                  <span className="truncate">{centerAd.ctaLabel || "انضم للقناة"}</span>
-                  <ArrowLeft className="size-3.5 shrink-0" strokeWidth={2.4} />
-                </a>
-              </article>
-            )}
-
-            {/* Left side peeking card (in RTL: last visual item sits on left) */}
-            {count >= 3 && leftAd && (
               <button
                 type="button"
                 onClick={goNext}
-                aria-label={`عرض قناة ${leftAd.title}`}
-                className="group flex w-[25%] min-w-0 flex-col items-center rounded-[18px] border border-[#E2D6C3] bg-[#FAF6EE] px-2 py-2.5 text-center shadow-[0_6px_16px_-12px_rgba(59,37,24,0.2)] transition duration-200 hover:border-[#D4A657]/75 active:scale-[0.98] sm:w-[26%]"
+                aria-label="القناة التالية"
+                className="grid size-7 place-items-center rounded-full border border-[#DFCEB1] bg-[#FFFCF6] text-[#5B3A21] transition hover:border-[#C98A2E] active:scale-90"
               >
-                <ChannelCover ad={leftAd} featured={false} />
-                <p className="mt-2 w-full truncate text-[11px] font-extrabold text-[#3B2518] sm:text-[12px]">
-                  {leftAd.title}
-                </p>
+                <ChevronLeft className="size-3.5" />
               </button>
-            )}
-          </div>
-
-          {/* Pagination Dots */}
-          {count >= 2 && (
-            <div className="mt-3 flex items-center justify-center gap-2" role="tablist" aria-label="التنقّل بين القنوات">
-              {ads.map((ad, idx) => {
-                const isActive = idx === activeIndex;
-                return (
-                  <button
-                    key={ad.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    aria-label={ad.title}
-                    onClick={() => setActiveIndex(idx)}
-                    className={cn(
-                      "h-2 rounded-full transition-all duration-200",
-                      isActive
-                        ? "w-6 bg-[#C98A2E]"
-                        : "w-2 border border-[#B98643] bg-transparent hover:bg-[#D4A657]/35",
-                    )}
-                  />
-                );
-              })}
             </div>
           )}
         </div>

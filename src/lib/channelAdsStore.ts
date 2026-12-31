@@ -37,9 +37,11 @@ export interface ChannelAd {
   id: string;
   title: string;
   subtitle: string;
+  description: string;
   channelUrl: string;
   ctaLabel: string;
   coverImage: string;
+  galleryImages: string[];
   status: ChannelAdStatus;
   placement: ChannelAdPlacement;
   sortOrder: number;
@@ -77,6 +79,21 @@ export function sanitizeChannelCoverImage(raw: unknown): string {
   return "";
 }
 
+export function sanitizeChannelGalleryImage(raw: unknown): string {
+  const s = String(raw ?? "").trim();
+  if (!s || s.length > 160_000) return "";
+  if (/^data:image\/(jpeg|png|webp);base64,/i.test(s)) return s;
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString().slice(0, 160_000);
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
 function safeId(raw: unknown): string {
   const cleaned = String(raw ?? "")
     .trim()
@@ -101,13 +118,21 @@ export function normalizeChannelAd(raw: Partial<ChannelAd>): ChannelAd {
   const status: ChannelAdStatus = raw.status === "draft" ? "draft" : "published";
   const placement: ChannelAdPlacement =
     raw.placement === "home" || raw.placement === "school" ? raw.placement : "both";
+  const galleryImages = Array.isArray(raw.galleryImages)
+    ? raw.galleryImages
+        .map((img) => sanitizeChannelGalleryImage(img))
+        .filter((img) => Boolean(img))
+        .slice(0, 5)
+    : [];
   return {
     id: safeId(raw.id),
     title: String(raw.title ?? "").trim().slice(0, 80) || "قناة مميّزة",
     subtitle: String(raw.subtitle ?? "").trim().slice(0, 180),
+    description: String(raw.description ?? "").trim().slice(0, 2500),
     channelUrl: sanitizeChannelUrl(raw.channelUrl),
     ctaLabel: String(raw.ctaLabel ?? "").trim().slice(0, 32) || "انضم للقناة",
     coverImage: sanitizeChannelCoverImage(raw.coverImage),
+    galleryImages,
     status,
     placement,
     sortOrder: clampInt(raw.sortOrder, 0, 9999, 10),
@@ -232,6 +257,34 @@ export async function listChannelAds(
   }
 }
 
+export async function getChannelAdById(
+  user: AuthUser | null,
+  adId: string,
+): Promise<ChannelAd | null> {
+  const cleanId = safeId(adId);
+  const isDev = isDeveloperAdmin(user);
+  const cached = readCachedRaw().find((a) => a.id === cleanId);
+  if (cached && (isDev || cached.status === "published")) {
+    return cached;
+  }
+  if (!canReadChannelAds()) return null;
+  try {
+    const snap = await getDoc(doc(db, CHANNEL_ADS_COLLECTION, cleanId));
+    if (!snap.exists()) return null;
+    const normalized = normalizeChannelAd({ ...(snap.data() as Partial<ChannelAd>), id: snap.id });
+    if (!isDev && normalized.status !== "published") return null;
+    const nextCache = [
+      normalized,
+      ...readCachedRaw().filter((a) => a.id !== normalized.id),
+    ].sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
+    writeCachedRaw(nextCache);
+    return normalized;
+  } catch (err) {
+    recordFirestoreError(err, "channel_ads");
+    return cached && (isDev || cached.status === "published") ? cached : null;
+  }
+}
+
 export async function compressChannelAdCover(file: File): Promise<string> {
   const isImageMime = file.type && /^image\//i.test(file.type);
   const isImageExt = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || "");
@@ -270,6 +323,51 @@ export async function compressChannelAdCover(file: File): Promise<string> {
         if (jpeg.length <= 240_000) return jpeg;
         w = Math.max(220, Math.round(w * 0.8));
         h = Math.max(160, Math.round(h * 0.8));
+      }
+      throw new Error("حجم الصورة لا يزال كبيراً — اختر صورة أصغر.");
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
+
+export async function compressChannelAdGalleryImage(file: File): Promise<string> {
+  const isImageMime = file.type && /^image\//i.test(file.type);
+  const isImageExt = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(file.name || "");
+  if (!isImageMime && !isImageExt) {
+    throw new Error("اختر ملف صورة صالح من الهاتف.");
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error("حجم الصورة كبير جداً (الحد الأقصى 20MB).");
+  }
+  try {
+    return await compressEventBannerImage(file, 720, 125_000);
+  } catch {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error("تعذّر قراءة الصورة — جرّب JPG أو PNG."));
+        el.src = objectUrl;
+      });
+      const maxSide = 680;
+      const ratio = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+      let w = Math.max(1, Math.round((img.width || 1) * ratio));
+      let h = Math.max(1, Math.round((img.height || 1) * ratio));
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("تعذّر ضغط الصورة في هذا المتصفح.");
+      for (let i = 0; i < 6; i++) {
+        canvas.width = w;
+        canvas.height = h;
+        ctx.fillStyle = "#FAF6EE";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const jpeg = canvas.toDataURL("image/jpeg", Math.max(0.4, 0.78 - i * 0.08));
+        if (jpeg.length <= 145_000) return jpeg;
+        w = Math.max(240, Math.round(w * 0.8));
+        h = Math.max(180, Math.round(h * 0.8));
       }
       throw new Error("حجم الصورة لا يزال كبيراً — اختر صورة أصغر.");
     } finally {
@@ -344,9 +442,11 @@ export async function saveChannelAd(
       id: normalized.id,
       title: normalized.title,
       subtitle: normalized.subtitle,
+      description: normalized.description,
       channelUrl: normalized.channelUrl,
       ctaLabel: normalized.ctaLabel,
       coverImage: normalized.coverImage,
+      galleryImages: normalized.galleryImages,
       status: normalized.status,
       placement: normalized.placement,
       sortOrder: normalized.sortOrder,
