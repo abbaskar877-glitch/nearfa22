@@ -37,6 +37,7 @@ import { emitNiEvent } from "../lib/niCompanion";
 import { canUseExamPaths, usePrefs } from "../lib/prefs";
 import { PRAISES, sfx } from "../lib/questions";
 import { recordTodayStudiedBatch } from "../lib/reviewStore";
+import { formatReadablePron } from "../lib/ipaToArabic";
 import { cn } from "../lib/utils";
 import {
   getAudioEngineState,
@@ -247,6 +248,21 @@ function ExamSessionView({
     }
   }, [phase, currentQ]);
 
+  const learnWord = phase === "learn" ? bundle.vocab[wordIdx] : undefined;
+  useEffect(() => {
+    if (phase !== "learn" || !learnWord?.term) return undefined;
+    const t = window.setTimeout(() => {
+      playAudio(learnWord.term, {
+        lang: cert.ttsLang,
+        rate: 0.92,
+        exactRate: true,
+        isVocab: true,
+        key: `exam-learn-auto-${cert.id}-${learnWord.id}-${Date.now()}`,
+      });
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [phase, learnWord?.id, learnWord?.term, cert.id, cert.ttsLang]);
+
   const firstTryCount = questions.length - missed.length;
   const accuracy = Math.round((stats.correct / Math.max(1, stats.correct + stats.wrong)) * 100);
   const passed = firstTryCount >= required;
@@ -333,7 +349,7 @@ function ExamSessionView({
         kind: "word" as const,
         target: w.term,
         meaningAr: w.arabic,
-        pron: w.reading,
+        pron: formatReadablePron(w.reading, w.term, cert.lang),
         lang: cert.lang,
         sourceType: "path" as const,
         sourceLabelAr: `${cert.shortName} · مرحلة ${stageNumber}`,
@@ -488,7 +504,7 @@ function ExamSessionView({
               kind: "word",
               target: word.term,
               meaningAr: word.arabic,
-              pron: word.reading,
+              pron: formatReadablePron(word.reading, word.term, cert.lang),
               lang: cert.lang,
               sourceType: "path",
               sourceLabelAr: `${cert.shortName} · مرحلة ${stageNumber}`,
@@ -504,16 +520,27 @@ function ExamSessionView({
           <h2 dir={targetDir} className="mt-2 text-3xl font-black text-foreground">
             {word.term}
           </h2>
-          {word.reading && (
-            <p dir="ltr" className="mt-1 text-sm font-semibold text-muted-foreground">
-              {word.reading}
-            </p>
-          )}
+          {(() => {
+            const cleanPron = formatReadablePron(word.reading, word.term, cert.lang);
+            return cleanPron ? (
+              <p dir="auto" className="mt-1.5 text-sm font-bold text-primary">
+                اللفظ: {cleanPron}
+              </p>
+            ) : null;
+          })()}
 
           <div className="mt-4 flex items-center justify-center gap-2.5">
             <button
               type="button"
-              onClick={() => playAudio(word.term, { lang: cert.ttsLang, rate: 0.94, key: `learn-norm-${word.id}` })}
+              onClick={() =>
+                playAudio(word.term, {
+                  lang: cert.ttsLang,
+                  rate: 0.94,
+                  exactRate: true,
+                  isVocab: true,
+                  key: `learn-norm-${word.id}-${Date.now()}`,
+                })
+              }
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-extrabold text-primary-foreground"
             >
               <Volume2 className="size-4" />
@@ -521,7 +548,15 @@ function ExamSessionView({
             </button>
             <button
               type="button"
-              onClick={() => playAudio(word.term, { lang: cert.ttsLang, rate: 0.65, key: `learn-slow-${word.id}` })}
+              onClick={() =>
+                playAudio(word.term, {
+                  lang: cert.ttsLang,
+                  rate: 0.65,
+                  exactRate: true,
+                  isVocab: true,
+                  key: `learn-slow-${word.id}-${Date.now()}`,
+                })
+              }
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-bold"
             >
               <Snail className="size-4" />

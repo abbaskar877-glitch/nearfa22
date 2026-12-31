@@ -1154,12 +1154,6 @@ function RuleDetailPanel({
                             >
                               {card.grapheme}
                             </bdi>
-                            <span
-                              dir="ltr"
-                              className="rounded-md bg-card px-2 py-0.5 font-mono text-xs font-semibold text-primary"
-                            >
-                              {card.ipa}
-                            </span>
                           </div>
 
                           <p className="text-xs leading-relaxed text-muted-foreground">

@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { MarkDifficultButton } from "../MarkDifficultButton";
 import { isExamQuestionCorrect } from "../../data/exams/engine";
 import type { ExamCertSpec, ExamLessonQuestion, ExamVocabItem } from "../../data/exams/types";
+import { formatReadablePron } from "../../lib/ipaToArabic";
 import { createSeededRng, shuffleWithRng } from "../../lib/questions";
 import { cn } from "../../lib/utils";
 import {
@@ -93,9 +94,15 @@ function ExamSpeakButton({
       type="button"
       aria-label={buffering ? "جارٍ تحميل الصوت" : active ? "إيقاف" : label}
       onClick={() =>
-        isCurrent
+        isCurrent && !audio.isBuffering
           ? stopAudio()
-          : playAudio(text, { lang: ttsLang, rate: 0.92, key })
+          : playAudio(text, {
+              lang: ttsLang,
+              rate: 0.92,
+              exactRate: true,
+              isVocab: true,
+              key,
+            })
       }
       className={cn(
         "grid size-10 shrink-0 place-items-center rounded-full transition active:scale-90",
@@ -253,11 +260,13 @@ function BuildSentenceView({
 
 function MatchPairsView({
   q,
+  lang,
   targetDir,
   seed,
   onDone,
 }: {
   q: Extract<ExamLessonQuestion, { kind: "match_pairs" }>;
+  lang: string;
   targetDir: "rtl" | "ltr";
   seed: string;
   onDone: (mistakes: number) => void;
@@ -331,11 +340,14 @@ function MatchPairsView({
                 <span dir={targetDir} className="text-sm font-bold text-foreground break-words">
                   {item.term}
                 </span>
-                {item.reading && (
-                  <span dir="ltr" className="mt-0.5 text-[10px] text-muted-foreground">
-                    {item.reading}
-                  </span>
-                )}
+                {(() => {
+                  const cleanPron = formatReadablePron(item.reading, item.term, lang);
+                  return cleanPron ? (
+                    <span dir="auto" className="mt-0.5 text-[10px] font-semibold text-muted-foreground">
+                      {cleanPron}
+                    </span>
+                  ) : null;
+                })()}
               </button>
             );
           })}
@@ -926,10 +938,27 @@ export function ExamQuestionView({
     setPicked(null);
   }, [q.id, seed]);
 
+  const autoVocabTerm =
+    q.kind === "intro_word" || q.kind === "vocab_meaning" ? q.item.term : "";
+  useEffect(() => {
+    if (!autoVocabTerm) return undefined;
+    const t = window.setTimeout(() => {
+      playAudio(autoVocabTerm, {
+        lang: cert.ttsLang,
+        rate: 0.92,
+        exactRate: true,
+        isVocab: true,
+        key: `exam-auto-${q.id}-${Date.now()}`,
+      });
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [q.id, autoVocabTerm, cert.ttsLang]);
+
   if (q.kind === "match_pairs") {
     return (
       <MatchPairsView
         q={q}
+        lang={cert.lang}
         targetDir={targetDir}
         seed={seed}
         onDone={onMatchDone}
@@ -1061,7 +1090,7 @@ export function ExamQuestionView({
             kind: "word",
             target: v.term,
             meaningAr: v.arabic,
-            pron: v.reading,
+            pron: formatReadablePron(v.reading, v.term, cert.lang),
             lang: cert.lang,
             sourceType: "path",
             sourceLabelAr: `${cert.shortName} · مرحلة ${stageNumber}`,
@@ -1076,11 +1105,14 @@ export function ExamQuestionView({
             <p dir={targetDir} className="text-2xl font-black text-foreground">
               {v.term}
             </p>
-            {v.reading && (
-              <p dir="ltr" className="mt-0.5 text-xs font-semibold text-primary">
-                {v.reading}
-              </p>
-            )}
+            {(() => {
+              const cleanPron = formatReadablePron(v.reading, v.term, cert.lang);
+              return cleanPron ? (
+                <p dir="auto" className="mt-0.5 text-xs font-bold text-primary">
+                  اللفظ: {cleanPron}
+                </p>
+              ) : null;
+            })()}
             {v.toneOrTag && (
               <p dir="ltr" className="mt-0.5 text-[11px] text-muted-foreground">
                 {v.toneOrTag}
@@ -1097,11 +1129,15 @@ export function ExamQuestionView({
             <p dir={targetDir} className="text-xl font-black text-foreground">
               {v.term}
             </p>
-            {v.reading && q.kind !== "script_phonetics" && (
-              <p dir="ltr" className="text-xs text-muted-foreground">
-                {v.reading}
-              </p>
-            )}
+            {(() => {
+              if (q.kind === "script_phonetics") return null;
+              const cleanPron = formatReadablePron(v.reading, v.term, cert.lang);
+              return cleanPron ? (
+                <p dir="auto" className="text-xs font-semibold text-muted-foreground">
+                  اللفظ: {cleanPron}
+                </p>
+              ) : null;
+            })()}
           </div>
           <ExamSpeakButton text={v.term} ttsLang={cert.ttsLang} />
         </div>

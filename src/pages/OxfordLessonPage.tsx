@@ -993,11 +993,6 @@ export function OxfordLessonPage() {
                 <h1 className="font-display text-3xl font-bold tracking-tight text-foreground">
                   {activeWord.target}
                 </h1>
-                {activeWord.ipa && (
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {activeWord.ipa}
-                  </span>
-                )}
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                 <span>{activeWord.posAr}</span>

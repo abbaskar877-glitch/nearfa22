@@ -54,6 +54,7 @@ import {
   stopAllSpeech,
   usePrefs,
 } from "../lib/prefs";
+import { formatReadablePron } from "../lib/ipaToArabic";
 import { playAudio } from "../utils/audioEngine";
 import { focusSoundEngine } from "../utils/focusSounds";
 
@@ -442,7 +443,7 @@ function UnifiedJigsawPlayer({
           kind: "word",
           target: item.word,
           meaningAr: item.arabic,
-          pron: item.ipa || undefined,
+          pron: formatReadablePron(item.ipa, item.word, activeLang) || undefined,
           lang: activeLang,
           sourceType: "dictionary",
           sourceLabelAr: "متحف البازل",
@@ -912,11 +913,18 @@ function UnifiedJigsawPlayer({
                     <h2 className="font-display text-[22px] font-black leading-tight text-[#3A2618]">
                       {latestRevealed.word}
                     </h2>
-                    {latestRevealed.ipa && (
-                      <span className="font-serif text-[13.5px] italic text-[#8C725D]">
-                        {latestRevealed.ipa}
-                      </span>
-                    )}
+                    {(() => {
+                      const cleanPron = formatReadablePron(
+                        latestRevealed.ipa,
+                        latestRevealed.word,
+                        activeLang
+                      );
+                      return cleanPron ? (
+                        <span className="text-[13px] font-bold text-[#8C725D]" dir="auto">
+                          اللفظ: {cleanPron}
+                        </span>
+                      ) : null;
+                    })()}
                   </div>
 
                   <p className="mt-1 text-[14.5px] font-bold text-[#5E4634]">
@@ -1023,11 +1031,18 @@ function UnifiedJigsawPlayer({
                           <span className="truncate text-[13.5px] font-extrabold text-[#3A2618]">
                             {item.word}
                           </span>
-                          {item.ipa && (
-                            <span className="truncate font-serif text-[11px] italic text-[#8C725D]">
-                              {item.ipa}
-                            </span>
-                          )}
+                          {(() => {
+                            const cleanPron = formatReadablePron(
+                              item.ipa,
+                              item.word,
+                              activeLang
+                            );
+                            return cleanPron ? (
+                              <span className="truncate text-[11px] font-semibold text-[#8C725D]" dir="auto">
+                                {cleanPron}
+                              </span>
+                            ) : null;
+                          })()}
                         </div>
                         <p className="mt-0.5 truncate text-[12px] font-semibold text-[#6F5744]">
                           {item.arabic}

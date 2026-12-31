@@ -28,6 +28,7 @@ import type {
   IeltsSpeakingSimulation,
   IeltsVocabItem,
 } from "../../data/ielts/types";
+import { formatReadablePron } from "../../lib/ipaToArabic";
 import { cn } from "../../lib/utils";
 import {
   pauseAudio,
@@ -162,8 +163,8 @@ export function IeltsVocabModule({
                       {item.partOfSpeech}
                     </span>
                   </div>
-                  <p className="mt-0.5 font-mono text-[10.5px] text-muted-foreground">
-                    {item.ipa}
+                  <p className="mt-0.5 text-[11px] font-bold text-primary/85" dir="rtl">
+                    اللفظ: {formatReadablePron(item.ipa, item.term, "en")}
                   </p>
                 </div>
 

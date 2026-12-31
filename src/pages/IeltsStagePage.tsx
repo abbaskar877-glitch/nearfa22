@@ -39,6 +39,7 @@ import {
 import type { IeltsLessonQuestion, IeltsStage } from "../data/ielts/types";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
+import { formatReadablePron } from "../lib/ipaToArabic";
 import { emitNiEvent } from "../lib/niCompanion";
 import { canUseExamPaths, usePrefs } from "../lib/prefs";
 import { PRAISES, sfx } from "../lib/questions";
@@ -379,7 +380,7 @@ function IeltsLessonSessionView({
         kind: "word" as const,
         target: w.term,
         meaningAr: w.arabic,
-        pron: w.ipa,
+        pron: formatReadablePron(w.ipa, w.term, "en"),
         lang: "en",
         sourceType: "path" as const,
         sourceLabelAr,
@@ -560,7 +561,7 @@ function IeltsLessonSessionView({
                     {w.term}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {w.arabic} · <span dir="ltr">{w.ipa}</span>
+                    {w.arabic} · <span>{formatReadablePron(w.ipa, w.term, "en")}</span>
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -570,7 +571,7 @@ function IeltsLessonSessionView({
                       kind: "word",
                       target: w.term,
                       meaningAr: w.arabic,
-                      pron: w.ipa,
+                      pron: formatReadablePron(w.ipa, w.term, "en"),
                       lang: "en",
                       sourceType: "path",
                       sourceLabelAr: `IELTS Band ${stage.targetBand} · مرحلة ${stage.stageNumber}`,
@@ -790,6 +791,24 @@ function LearnWordsView({
   const safeIdx = Math.min(Math.max(0, wordIdx), Math.max(0, words.length - 1));
   const word = words[safeIdx];
   const audio = useAudioEngine();
+  const autoPlayedWordRef = useRef<string>("");
+
+  useEffect(() => {
+    if (!word?.term) return undefined;
+    const playKey = `${word.id}:${safeIdx}`;
+    if (autoPlayedWordRef.current === playKey) return undefined;
+    autoPlayedWordRef.current = playKey;
+    const t = window.setTimeout(() => {
+      playAudio(word.term, {
+        lang: "en-GB",
+        rate: 0.92,
+        exactRate: true,
+        isVocab: true,
+        key: `ielts-teach-${word.id}-${Date.now()}`,
+      });
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [safeIdx, word?.id, word?.term]);
 
   useEffect(() => {
     return () => stopAudio();
@@ -867,8 +886,8 @@ function LearnWordsView({
                   {word.partOfSpeech}
                 </span>
               </div>
-              <p className="mt-1 font-mono text-xs text-muted-foreground">
-                {word.ipa}
+              <p className="mt-1 text-sm font-bold text-primary/85" dir="rtl">
+                اللفظ: {formatReadablePron(word.ipa, word.term, "en")}
               </p>
             </div>
 
@@ -878,7 +897,7 @@ function LearnWordsView({
                 kind: "word",
                 target: word.term,
                 meaningAr: word.arabic,
-                pron: word.ipa,
+                pron: formatReadablePron(word.ipa, word.term, "en"),
                 lang: "en",
                 sourceType: "path",
                 sourceLabelAr: `IELTS Band ${stage.targetBand} · مرحلة ${stage.stageNumber}`,
@@ -895,14 +914,15 @@ function LearnWordsView({
                 onClick={() =>
                   playAudio(word.term, {
                     lang: "en-GB",
-                    key: `ielts-teach-${word.id}`,
+                    rate: 0.92,
+                    exactRate: true,
+                    isVocab: true,
+                    key: `ielts-teach-${word.id}-${Date.now()}`,
                   })
                 }
                 className={cn(
-                  "flex h-10 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition active:scale-95",
-                  audio.isPlaying && audio.activeKey === `ielts-teach-${word.id}`
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-primary text-primary-foreground",
+                  "flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition active:scale-95",
+                  audio.isPlaying && audio.activeKey?.startsWith(`ielts-teach-${word.id}`) && "ring-2 ring-primary/40",
                 )}
               >
                 <Volume2 className="size-4" />
@@ -913,9 +933,10 @@ function LearnWordsView({
                 onClick={() =>
                   playAudio(word.term, {
                     lang: "en-GB",
-                    rate: 0.78,
+                    rate: 0.75,
                     exactRate: true,
-                    key: `ielts-teach-slow-${word.id}`,
+                    isVocab: true,
+                    key: `ielts-teach-slow-${word.id}-${Date.now()}`,
                   })
                 }
                 aria-label="نطق بطيء"

@@ -29,6 +29,7 @@ import {
   playSuccessChime,
   setKidSfxMuted,
 } from "../lib/kidSounds";
+import { formatReadablePron } from "../lib/ipaToArabic";
 import { canUseExamPaths, getTargetTextDir, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 import { playAudio, stopAudio } from "../utils/audioEngine";
@@ -134,7 +135,7 @@ export function KidsPathStagePage() {
       currentQuestion.kind === "memory_flash" ||
       currentQuestion.kind === "match_pair"
     ) {
-      const t = window.setTimeout(() => speakWord(currentQuestion.target.word), 260);
+      const t = window.setTimeout(() => speakWord(currentQuestion.target.word), 160);
       return () => window.clearTimeout(t);
     }
     return undefined;
@@ -212,6 +213,7 @@ export function KidsPathStagePage() {
 
   const earnedStars = mistakes <= 3 ? 3 : mistakes <= 7 ? 2 : 1;
   const canGoNext = currentQuestion?.kind === "learn_card" || solved;
+  const getPron = (word: string) => formatReadablePron("", word, bundle.lang);
 
   if (!authReady) return null;
   if (!hasExamAccess) return <Navigate to="/paths" replace />;
@@ -466,13 +468,21 @@ export function KidsPathStagePage() {
                 />
               </button>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <p
                   dir={targetDir}
                   className="font-display text-4xl font-black tracking-tight text-[#2E1B0E]"
                 >
                   {currentQuestion.target.word}
                 </p>
+                {getPron(currentQuestion.target.word) && (
+                  <p
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-sm font-black"
+                    style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                  >
+                    <span>اللفظ: {getPron(currentQuestion.target.word)}</span>
+                  </p>
+                )}
                 <p className="text-xl font-extrabold" style={{ color: theme.accentHex }}>
                   {currentQuestion.target.labelAr}
                 </p>
@@ -496,24 +506,46 @@ export function KidsPathStagePage() {
 
           {/* 2. LISTEN & PICK PICTURE */}
           {currentQuestion.kind === "listen_pick_pic" && (
-            <div className="w-full space-y-5">
-              <div className="flex justify-center">
+            <div className="w-full space-y-3.5">
+              <div className="flex flex-col items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => speakWord(currentQuestion.target.word)}
-                  className="flex h-20 items-center gap-3 rounded-[28px] border-4 border-b-[7px] px-8 shadow-lg transition hover:scale-105 active:translate-y-[2px] active:border-b-[3px]"
+                  className="flex h-16 items-center gap-3 rounded-[26px] border-4 border-b-[6px] px-7 shadow-lg transition hover:scale-105 active:translate-y-[2px] active:border-b-[3px] sm:h-18"
                   style={{
                     background: theme.buttonGradient,
                     borderColor: theme.buttonBorderHex,
                     color: theme.buttonTextHex,
                   }}
                 >
-                  <Volume2 className="size-9" strokeWidth={2.6} />
+                  <Volume2 className="size-8" strokeWidth={2.6} />
                   <span className="font-display text-xl font-black">اضغط للاستماع</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => speakWord(currentQuestion.target.word)}
+                  className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-0.5 rounded-2xl border-2 bg-white/95 px-4 py-2 shadow-sm transition active:scale-95"
+                  style={{ borderColor: theme.borderHex }}
+                >
+                  <span
+                    dir={targetDir}
+                    className="font-display text-2xl font-black leading-none text-[#2E1B0E]"
+                  >
+                    {currentQuestion.target.word}
+                  </span>
+                  {getPron(currentQuestion.target.word) && (
+                    <span
+                      className="rounded-full px-2.5 py-0.5 text-sm font-black"
+                      style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                    >
+                      اللفظ: {getPron(currentQuestion.target.word)}
+                    </span>
+                  )}
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 {currentQuestion.options.map((opt) => {
                   const isCorrect = opt.id === currentQuestion.correctId;
                   const isWrong = wrongIds.includes(opt.id);
@@ -524,7 +556,7 @@ export function KidsPathStagePage() {
                       type="button"
                       onClick={() => handleChooseOption(opt.id, opt.word)}
                       className={cn(
-                        "relative flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-[28px] border-[3px] border-b-[6px] p-3 transition active:translate-y-[2px] active:border-b-[2px] sm:min-h-[172px]",
+                        "relative flex min-h-[132px] flex-col items-center justify-center gap-1.5 rounded-[26px] border-[3px] border-b-[6px] p-2.5 transition active:translate-y-[2px] active:border-b-[2px] sm:min-h-[156px]",
                         isPicked
                           ? "border-[#16A34A] bg-[#DCFCE7] ring-4 ring-[#86EFAC]/70 scale-[1.02]"
                           : isWrong
@@ -554,12 +586,12 @@ export function KidsPathStagePage() {
                       </span>
                       <KidsPathIllustration
                         artId={opt.artId}
-                        size={102}
+                        size={90}
                         accentHex={opt.accentHex}
                       />
                       {isPicked && (
                         <span className="text-sm font-black text-[#15803D]">
-                          {opt.labelAr} · {opt.word} ✓
+                          {opt.labelAr} ✓
                         </span>
                       )}
                     </button>
@@ -630,6 +662,11 @@ export function KidsPathStagePage() {
                         >
                           {opt.word}
                         </span>
+                        {getPron(opt.word) && (
+                          <span className="text-xs font-extrabold text-[#7A5D46]">
+                            اللفظ: {getPron(opt.word)}
+                          </span>
+                        )}
                         {isPicked && (
                           <span className="text-xs font-black text-[#15803D]">
                             {opt.labelAr} ✓
@@ -727,6 +764,16 @@ export function KidsPathStagePage() {
                     accentHex={currentQuestion.target.accentHex}
                   />
                 </button>
+                <div className="inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-2xl border-2 bg-white/95 px-3.5 py-1.5 shadow-sm" style={{ borderColor: theme.borderHex }}>
+                  <span dir={targetDir} className="font-display text-lg font-black text-[#2E1B0E]">
+                    {currentQuestion.target.word}
+                  </span>
+                  {getPron(currentQuestion.target.word) && (
+                    <span className="rounded-full px-2 py-0.5 text-xs font-black" style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}>
+                      اللفظ: {getPron(currentQuestion.target.word)}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3.5 sm:gap-4">
@@ -859,9 +906,16 @@ export function KidsPathStagePage() {
                         accentHex={opt.accentHex}
                       />
                       {isPicked && (
-                        <span className="text-xs font-black text-[#15803D]">
-                          {opt.labelAr} · {opt.word} ✓
-                        </span>
+                        <div className="flex flex-col items-center">
+                          <span className="text-xs font-black text-[#15803D]">
+                            {opt.labelAr} · {opt.word} ✓
+                          </span>
+                          {getPron(opt.word) && (
+                            <span className="text-[11px] font-bold text-[#15803D]/85">
+                              اللفظ: {getPron(opt.word)}
+                            </span>
+                          )}
+                        </div>
                       )}
                     </button>
                   );
@@ -920,6 +974,10 @@ export function KidsPathStagePage() {
                       <span className="text-xs font-extrabold text-[#6E543E]">
                         {opt.labelAr}
                       </span>
+                      <span className="text-[11px] font-black text-[#4B3423]" dir="auto">
+                        <span dir={targetDir}>{opt.word}</span>
+                        {getPron(opt.word) ? ` · ${getPron(opt.word)}` : ""}
+                      </span>
                     </button>
                   );
                 })}
@@ -975,6 +1033,10 @@ export function KidsPathStagePage() {
                       accentHex={opt.accentHex}
                     />
                     <span className="text-sm font-black text-[#4B3423]">{opt.labelAr}</span>
+                    <span className="text-[11px] font-extrabold text-[#7A5D46]" dir="auto">
+                      <span dir={targetDir}>{opt.word}</span>
+                      {getPron(opt.word) ? ` · ${getPron(opt.word)}` : ""}
+                    </span>
                   </button>
                 );
               })}
@@ -1103,9 +1165,19 @@ export function KidsPathStagePage() {
                     accentHex={currentQuestion.target.accentHex}
                   />
                 </button>
-                <p className="text-sm font-black text-[#7A5D46]">
-                  {currentQuestion.target.labelAr}
-                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <p className="text-sm font-black text-[#7A5D46]">
+                    {currentQuestion.target.labelAr}
+                  </p>
+                  {getPron(currentQuestion.target.word) && (
+                    <span
+                      className="rounded-full px-2.5 py-0.5 text-xs font-black"
+                      style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                    >
+                      اللفظ: {getPron(currentQuestion.target.word)}
+                    </span>
+                  )}
+                </div>
                 <div
                   dir={targetDir}
                   className="flex flex-wrap items-center justify-center gap-1.5 text-3xl font-black tracking-wider sm:text-4xl"
@@ -1193,9 +1265,22 @@ export function KidsPathStagePage() {
                       <span>اسمع</span>
                     </span>
                   </button>
-                  <p dir={targetDir} className="font-display text-2xl font-black text-[#2E1B0E]">
-                    {currentQuestion.target.word}
-                  </p>
+                  <div className="space-y-0.5 text-center">
+                    <p dir={targetDir} className="font-display text-2xl font-black text-[#2E1B0E]">
+                      {currentQuestion.target.word}
+                    </p>
+                    {getPron(currentQuestion.target.word) && (
+                      <p
+                        className="inline-flex rounded-full px-2.5 py-0.5 text-xs font-black"
+                        style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                      >
+                        اللفظ: {getPron(currentQuestion.target.word)}
+                      </p>
+                    )}
+                    <p className="text-sm font-extrabold" style={{ color: theme.accentHex }}>
+                      {currentQuestion.target.labelAr}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setMemoryPhase("guess")}
@@ -1211,16 +1296,34 @@ export function KidsPathStagePage() {
                 </div>
               ) : (
                 <>
-                  <div className="flex justify-center">
+                  <div className="flex flex-col items-center gap-2">
                     <button
                       type="button"
                       onClick={() => speakWord(currentQuestion.target.word)}
-                      className="flex h-16 items-center gap-2 rounded-2xl border-2 border-b-[5px] bg-white px-6 text-base font-black text-[#2E1B0E] shadow"
+                      className="flex h-14 items-center gap-2 rounded-2xl border-2 border-b-[5px] bg-white px-5 text-base font-black text-[#2E1B0E] shadow"
                       style={{ borderColor: theme.accentHex }}
                     >
                       <HelpCircle className="size-6" style={{ color: theme.accentHex }} />
                       <span>أي صورة كانت هنا؟</span>
                       <Volume2 className="size-5" style={{ color: theme.accentHex }} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => speakWord(currentQuestion.target.word)}
+                      className="inline-flex flex-wrap items-center justify-center gap-2 rounded-full border-2 bg-white/95 px-3.5 py-1 shadow-sm active:scale-95"
+                      style={{ borderColor: theme.borderHex }}
+                    >
+                      <span dir={targetDir} className="font-display text-lg font-black text-[#2E1B0E]">
+                        {currentQuestion.target.word}
+                      </span>
+                      {getPron(currentQuestion.target.word) && (
+                        <span
+                          className="rounded-full px-2 py-0.5 text-xs font-black"
+                          style={{ backgroundColor: theme.accentSoftHex, color: theme.accentHex }}
+                        >
+                          اللفظ: {getPron(currentQuestion.target.word)}
+                        </span>
+                      )}
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-3.5 sm:gap-4">

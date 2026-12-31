@@ -50,6 +50,7 @@ import {
 } from "../lib/prefs";
 import { markDailyRoutineStep } from "../lib/dailyRoutine";
 import { emitNiEvent } from "../lib/niCompanion";
+import { formatReadablePron } from "../lib/ipaToArabic";
 import { storiesQuery, storyQuery, type StoryFull } from "../lib/queries";
 import { RTL_LANGS } from "../lib/questions";
 import {
@@ -2458,11 +2459,16 @@ function AiStoryCoachInner({
                               · {ERROR_TYPE_LABELS[w.errorType]}
                             </span>
                           )}
-                          {w.ipa && (
-                            <span className="font-mono text-[10px] text-muted-foreground" dir="ltr">
-                              {w.ipa}
-                            </span>
-                          )}
+                          {(() => {
+                            const cleanPron =
+                              w.phoneticArabic ||
+                              formatReadablePron(w.ipa, w.cleanWord, lang);
+                            return cleanPron ? (
+                              <span className="text-[11px] font-semibold text-muted-foreground" dir="auto">
+                                اللفظ: {cleanPron}
+                              </span>
+                            ) : null;
+                          })()}
                         </div>
                         <div className="flex items-center gap-1">
                           {!drillWord && (

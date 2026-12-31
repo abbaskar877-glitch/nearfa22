@@ -43,6 +43,7 @@ import type {
 } from "../data/ielts/types";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
+import { formatReadablePron } from "../lib/ipaToArabic";
 import { canUseExamPaths, usePrefs } from "../lib/prefs";
 import { cn } from "../lib/utils";
 
@@ -1049,7 +1050,7 @@ function IeltsStagePreviewSheet({
                       kind: "word",
                       target: w.term,
                       meaningAr: w.arabic,
-                      pron: w.ipa,
+                      pron: formatReadablePron(w.ipa, w.term, "en"),
                       lang: "en",
                       sourceType: "path",
                       sourceLabelAr: `IELTS Band ${stageSummary.targetBand} · مرحلة ${stageSummary.stageNumber}`,

@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { MarkDifficultButton } from "../MarkDifficultButton";
 import { isIeltsQuestionAnswerCorrect } from "../../data/ielts/questionEngine";
 import type { IeltsLessonQuestion, IeltsVocabItem } from "../../data/ielts/types";
+import { formatReadablePron } from "../../lib/ipaToArabic";
 import { createSeededRng, shuffleWithRng } from "../../lib/questions";
 import { cn } from "../../lib/utils";
 import { IeltsVisualDiagram } from "./IeltsVisualDiagram";
@@ -88,9 +89,15 @@ function IeltsSpeakButton({
       type="button"
       aria-label={buffering ? "جارٍ تحميل الصوت" : active ? "إيقاف" : label}
       onClick={() =>
-        isCurrent
+        isCurrent && !audio.isBuffering
           ? stopAudio()
-          : playAudio(text, { lang: "en-GB", rate: 0.94, key })
+          : playAudio(text, {
+              lang: "en-GB",
+              rate: 0.92,
+              exactRate: true,
+              isVocab: text.trim().split(/\s+/).length <= 3,
+              key,
+            })
       }
       className={cn(
         "grid size-10 shrink-0 place-items-center rounded-full transition active:scale-90",
@@ -1011,11 +1018,28 @@ export function IeltsQuestionView({
     setRevealed(false);
   }, [q.id, seed]);
 
+  // Auto-play English pronunciation once whenever a new vocab card appears
+  useEffect(() => {
+    if (q.kind !== "intro_word" && q.kind !== "vocab_meaning") return undefined;
+    const term = q.item?.term?.trim();
+    if (!term) return undefined;
+    const t = window.setTimeout(() => {
+      playAudio(term, {
+        lang: "en-GB",
+        rate: 0.92,
+        exactRate: true,
+        isVocab: true,
+        key: `ielts-qv-auto-${q.id}-${Date.now()}`,
+      });
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
   const makeVocabDraft = (item: IeltsVocabItem) => ({
     kind: "word" as const,
     target: item.term,
     meaningAr: item.arabic,
-    pron: item.ipa,
+    pron: formatReadablePron(item.ipa, item.term, "en"),
     lang: "en",
     sourceType: "path" as const,
     sourceLabelAr: `IELTS Band ${targetBand} · مرحلة ${stageNumber}`,
@@ -1167,8 +1191,11 @@ export function IeltsQuestionView({
               <p className="text-2xl font-extrabold tracking-tight text-foreground">
                 {q.item.term}
               </p>
-              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                {q.item.partOfSpeech} · {q.item.ipa}
+              <p className="mt-0.5 text-xs font-semibold text-muted-foreground" dir="rtl">
+                <span dir="ltr">{q.item.partOfSpeech}</span> · اللفظ:{" "}
+                <span className="font-bold text-primary/90">
+                  {formatReadablePron(q.item.ipa, q.item.term, "en")}
+                </span>
               </p>
             </div>
           </div>
@@ -1221,7 +1248,9 @@ export function IeltsQuestionView({
           <IeltsSpeakButton text={q.item.term} />
           <div className="min-w-0 flex-1" dir="ltr">
             <p className="text-2xl font-extrabold text-foreground">{q.item.term}</p>
-            <p className="mt-0.5 font-mono text-xs text-muted-foreground">{q.item.ipa}</p>
+            <p className="mt-0.5 text-xs font-bold text-primary/90" dir="rtl">
+              اللفظ: {formatReadablePron(q.item.ipa, q.item.term, "en")}
+            </p>
             {q.sentenceContext && (
               <p className="mt-2 rounded-xl bg-muted/60 p-2.5 text-xs leading-relaxed text-foreground/90">
                 “{q.sentenceContext}”
