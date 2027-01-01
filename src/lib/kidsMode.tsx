@@ -46,6 +46,7 @@ export function isKidsSafePath(pathname: string): boolean {
 export function hasKidsBottomNav(pathname: string): boolean {
   const clean = pathname.replace(/\/+$/, "") || "/";
   if (clean.startsWith("/real-cartoon/")) return false;
+  if (clean.startsWith("/animation")) return false;
   if (clean.startsWith("/story/")) return false;
   if (clean.startsWith("/illustrated-stories/")) return false;
   if (clean.startsWith("/sign-language/lesson/")) return false;

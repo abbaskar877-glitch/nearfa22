@@ -1664,6 +1664,14 @@ function VideoCartoonPlayerImpl({
       ? `/api/real-cartoons/${encodeURIComponent(episodeId)}/stream${lang && lang !== "en" ? `?lang=${encodeURIComponent(lang)}` : ""}`
       : videoUrl;
   const streamSrc = useDirectUrl ? videoUrl : proxySrc;
+  const isCrossOriginStream = useMemo(() => {
+    if (!streamSrc || typeof window === "undefined") return false;
+    try {
+      return new URL(streamSrc, window.location.href).origin !== window.location.origin;
+    } catch {
+      return false;
+    }
+  }, [streamSrc]);
 
   // --- Shared Line / Word Calculation ---
   const activeLineIndex = useMemo(() => {
@@ -1924,11 +1932,17 @@ function VideoCartoonPlayerImpl({
     [durationSec, effectiveSegments, lang, lines, stopTtsSequence, videoFailedFallback],
   );
 
-  // --- Web Audio Isolator for native video audio ---
+  // --- Web Audio Isolator for native video audio (same-origin streams only to avoid CORS silence) ---
   const ensureAudioGraph = useCallback(
     (enabled: boolean) => {
-      if (!enabled || audioGraphFailedRef.current || useDirectUrl || ttsVoiceMode) {
-        isolatorGraphRef.current?.setEnabled(false);
+      if (!enabled || audioGraphFailedRef.current || useDirectUrl || isCrossOriginStream || ttsVoiceMode) {
+        if (isCrossOriginStream && attachedGraphToVideoRef.current) {
+          isolatorGraphRef.current?.destroy();
+          isolatorGraphRef.current = null;
+          attachedGraphToVideoRef.current = false;
+        } else {
+          isolatorGraphRef.current?.setEnabled(false);
+        }
         return;
       }
       const v = videoRef.current;
@@ -1946,7 +1960,7 @@ function VideoCartoonPlayerImpl({
         audioGraphFailedRef.current = true;
       }
     },
-    [ttsVoiceMode, useDirectUrl],
+    [isCrossOriginStream, ttsVoiceMode, useDirectUrl],
   );
 
   useEffect(() => {
@@ -2325,6 +2339,8 @@ function VideoCartoonPlayerImpl({
       return;
     }
     unlockAudioPlayback();
+    v.volume = 1;
+    v.muted = !audioEnabled;
     ensureAudioGraph(musicIsolation);
     const startFrom = absTime >= durationSec - 0.2 ? 0 : absTime;
     void seekAndPlay(startFrom, true);
@@ -2445,12 +2461,12 @@ function VideoCartoonPlayerImpl({
             )}
 
             <video
-              key={videoResetSeq}
+              key={`${videoResetSeq}-${isCrossOriginStream ? "xo" : "so"}`}
               ref={videoRef}
               poster={posterUrl}
               preload="auto"
               playsInline
-              crossOrigin={useDirectUrl ? undefined : "anonymous"}
+              crossOrigin={useDirectUrl || isCrossOriginStream ? undefined : "anonymous"}
               muted={ttsVoiceMode || !audioEnabled}
               // @ts-expect-error referrerPolicy is valid on HTMLMediaElement in Chromium
               referrerPolicy="no-referrer"
@@ -2495,7 +2511,7 @@ function VideoCartoonPlayerImpl({
               onPlay={(e) => {
                 e.currentTarget.volume = 1;
                 e.currentTarget.muted = ttsVoiceMode ? true : !audioEnabled;
-                if (!ttsVoiceMode && musicIsolation && !useDirectUrl) {
+                if (!ttsVoiceMode && musicIsolation && !useDirectUrl && !isCrossOriginStream) {
                   isolatorGraphRef.current?.resume();
                 }
               }}
@@ -2504,7 +2520,7 @@ function VideoCartoonPlayerImpl({
                 if (!wantPlayRef.current && e.currentTarget.paused) return;
                 e.currentTarget.volume = 1;
                 e.currentTarget.muted = !audioEnabled;
-                if (musicIsolation && !useDirectUrl) {
+                if (musicIsolation && !useDirectUrl && !isCrossOriginStream) {
                   isolatorGraphRef.current?.resume();
                 }
                 playbackStartedAtRef.current = Date.now();
@@ -2635,15 +2651,30 @@ function VideoCartoonPlayerImpl({
         autoAdvance={autoAdvance}
         ttsVoiceMode={ttsVoiceMode}
         canToggleTtsVoice={!videoFailedFallback}
-        musicIsolation={musicIsolation}
-        showMusicIsolation={!ttsVoiceMode && !videoFailedFallback}
+        musicIsolation={musicIsolation && !isCrossOriginStream}
+        showMusicIsolation={!ttsVoiceMode && !videoFailedFallback && !isCrossOriginStream}
         selectedWordInfo={selectedWordInfo}
         onSeekSlider={handleSliderSeek}
         onTogglePlay={togglePlay}
         onCycleSpeed={cycleSpeed}
         onToggleLoop={() => setLoopMode((m) => (m === "scene" ? "off" : "scene"))}
         onSkipNext={handleSkipNext}
-        onToggleAudio={() => setAudioEnabled((v) => !v)}
+        onToggleAudio={() => {
+          setAudioEnabled((prev) => {
+            const next = !prev;
+            if (videoRef.current) {
+              videoRef.current.volume = 1;
+              videoRef.current.muted = ttsVoiceMode ? true : !next;
+            }
+            if (next) {
+              unlockAudioPlayback();
+              if (!isCrossOriginStream && !useDirectUrl) {
+                isolatorGraphRef.current?.resume();
+              }
+            }
+            return next;
+          });
+        }}
         onToggleWordGlosses={() => setShowWordGlosses((v) => !v)}
         onToggleTranslation={onToggleTranslation}
         onTogglePronunciation={onTogglePronunciation}

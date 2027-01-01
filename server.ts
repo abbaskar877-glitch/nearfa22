@@ -8683,6 +8683,25 @@ async function startServer() {
     return next();
   });
 
+  app.get(
+    ["/static-api/animation-clips.gzbin", "/nearfa22/static-api/animation-clips.gzbin"],
+    (_req, res, next) => {
+      const candidates = [
+        path.join(__dirname, "public", "static-api", "animation-clips.gzbin"),
+        path.join(distDir, "static-api", "animation-clips.gzbin"),
+      ];
+      for (const filePath of candidates) {
+        if (fs.existsSync(filePath)) {
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.setHeader("Cache-Control", "public, max-age=300");
+          res.sendFile(filePath);
+          return;
+        }
+      }
+      next();
+    },
+  );
+
   if (!isProd) {
     app.use("/api", (_req, res) => {
       res.status(404).json({ error: "API route not found" });

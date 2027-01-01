@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -9,7 +9,6 @@ import {
   LoaderCircle,
   Lock,
   MessageSquareQuote,
-  Search,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { RealCartoonThumbnail } from "../components/RealCartoonVideoPlayer";
@@ -53,20 +52,15 @@ export function AnimationPage() {
   const uiLang = prefs.uiLang || "ar";
 
   const initialResume = useMemo(() => loadAnimationResume(), []);
-  const [seriesFilter, setSeriesFilter] = useState<string>(initialResume.series);
   const [level, setLevel] = useState<number>(initialResume.level);
   const [page, setPage] = useState<number>(initialResume.page);
-  const [search, setSearch] = useState("");
-  const deferredSearch = useDeferredValue(search.trim());
-  const isSearching = deferredSearch.length > 0;
-  const effectivePage = isSearching ? 0 : page;
 
   const query = useQuery({
     ...animationListQuery({
-      series: seriesFilter,
+      series: "all",
       level,
-      search: deferredSearch,
-      page: effectivePage,
+      search: "",
+      page,
       pageSize: ANIMATION_PAGE_SIZE,
       uiLang,
       enabled: !loading && isDev,
@@ -78,25 +72,21 @@ export function AnimationPage() {
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const totalEpisodes = data?.totalEpisodes ?? 0;
-  const totalClips = data?.totalClips ?? 0;
-  const totalLines = data?.totalLines ?? 0;
-  const seriesList = data?.series ?? [];
   const levelCounts = data?.levelCounts;
   const pageSize = data?.pageSize ?? ANIMATION_PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const busy = query.isFetching || deferredSearch !== search.trim();
 
   useEffect(() => {
-    if (!isSearching && totalEpisodes > 0) {
-      saveAnimationResume({ series: seriesFilter, level, page });
+    if (totalEpisodes > 0) {
+      saveAnimationResume({ series: "all", level, page });
     }
-  }, [isSearching, level, page, seriesFilter, totalEpisodes]);
+  }, [level, page, totalEpisodes]);
 
   useEffect(() => {
-    if (!isSearching && data && page >= totalPages) {
+    if (data && page >= totalPages) {
       setPage(Math.max(0, totalPages - 1));
     }
-  }, [data, isSearching, page, totalPages]);
+  }, [data, page, totalPages]);
 
   const pageWindow = useMemo(() => {
     const count = Math.min(6, totalPages);
@@ -132,98 +122,18 @@ export function AnimationPage() {
 
   return (
     <main className="mx-auto min-h-screen max-w-4xl px-4 pb-14 pt-4 sm:px-6">
-      {/* Header */}
-      <header className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Button asChild variant="secondary" size="icon" className="size-10 shrink-0 rounded-xl">
-            <Link to="/" aria-label="رجوع">
-              <ChevronRight className="size-4" />
-            </Link>
-          </Button>
-          <div className="min-w-0 flex-1">
-            <h1 className="flex items-center gap-1.5 text-base font-bold leading-snug">
-              <Clapperboard className="size-4.5 shrink-0 text-primary" />
-              <span className="truncate">تعلم عن طريق الانميشن</span>
-            </h1>
-            {totalEpisodes > 0 && (
-              <p className="truncate text-[11px] text-muted-foreground">
-                {totalEpisodes.toLocaleString("en")} فيلم/حلقة · {totalClips.toLocaleString("en")} مشهد ·{" "}
-                {totalLines.toLocaleString("en")} جملة حوارية حقيقية
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="relative w-full shrink-0 sm:w-56">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            aria-label="بحث في الأنميشن"
-            placeholder="بحث…"
-            value={search}
-            maxLength={120}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-xl border border-border bg-card pe-9 ps-9 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50"
-          />
-          {busy && (
-            <LoaderCircle
-              aria-label="جارِ التحميل"
-              className="pointer-events-none absolute end-3 top-1/2 size-3.5 -translate-y-1/2 animate-spin text-muted-foreground"
-            />
-          )}
-        </div>
+      {/* Minimal Header */}
+      <header className="flex items-center gap-2.5">
+        <Button asChild variant="secondary" size="icon" className="size-10 shrink-0 rounded-xl">
+          <Link to="/" aria-label="رجوع">
+            <ChevronRight className="size-4" />
+          </Link>
+        </Button>
+        <h1 className="flex min-w-0 items-center gap-1.5 text-base font-bold leading-snug">
+          <Clapperboard className="size-4.5 shrink-0 text-primary" />
+          <span className="truncate">تعلم عن طريق الانميشن</span>
+        </h1>
       </header>
-
-      {/* Series Filter Strip */}
-      {seriesList.length > 0 && (
-        <nav
-          aria-label="سلاسل الأنميشن"
-          className="no-scrollbar mt-4 flex items-center gap-1.5 overflow-x-auto pb-1"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setSeriesFilter("all");
-              setPage(0);
-            }}
-            className={cn(
-              "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition whitespace-nowrap",
-              seriesFilter === "all"
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-foreground hover:border-foreground/25",
-            )}
-          >
-            <span>الكل</span>
-            <span className="font-display text-[10px] tabular-nums opacity-80">
-              {totalEpisodes}
-            </span>
-          </button>
-          {seriesList.map((s) => {
-            const active = seriesFilter === s.id;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  setSeriesFilter(s.id);
-                  setPage(0);
-                }}
-                className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition whitespace-nowrap",
-                  active
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-foreground hover:border-foreground/25",
-                )}
-              >
-                <span>{s.nameAr}</span>
-                <span className="font-display text-[10px] tabular-nums opacity-75">
-                  {s.episodeCount}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-      )}
 
       {/* CEFR Level Filter Tabs */}
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -299,7 +209,7 @@ export function AnimationPage() {
             لا توجد مقاطع مطابقة حالياً
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            جرّب تغيير البحث أو المستوى أو اختيار سلسلة أخرى.
+            جرّب اختيار مستوى آخر.
           </p>
         </div>
       ) : (
@@ -358,7 +268,7 @@ export function AnimationPage() {
           </section>
 
           {/* Pagination */}
-          {!isSearching && totalPages > 1 && (
+          {totalPages > 1 && (
             <nav
               aria-label="صفحات الأنميشن"
               className="mt-6 flex items-center justify-center gap-1.5"

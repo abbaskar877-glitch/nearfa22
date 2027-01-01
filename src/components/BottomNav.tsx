@@ -93,6 +93,7 @@ export const hasBottomNav = (pathname: string) =>
   !pathname.startsWith("/cartoons") &&
   !pathname.startsWith("/cartoon/") &&
   !pathname.startsWith("/real-cartoon/") &&
+  !pathname.startsWith("/animation") &&
   !pathname.startsWith("/school/lesson/") &&
   !pathname.startsWith("/ai-coach") &&
   !pathname.startsWith("/ni-na-call") &&

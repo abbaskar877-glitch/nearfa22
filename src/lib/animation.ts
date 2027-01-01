@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { auth } from "./firebase";
-import { isKnownStaticHost, LIVE_API_ORIGIN } from "./staticApiFallback";
+import { isKnownStaticHost } from "./staticApiFallback";
 import type {
   RealCartoonEpisodeFull,
   RealCartoonEpisodeSummary,
@@ -34,6 +34,260 @@ export interface AnimationListResponse {
   pageSize: number;
   series: AnimationSeriesMeta[];
   levelCounts?: [number, number, number, number];
+}
+
+interface AnimationStaticDataset {
+  generatedAt?: string;
+  totalEpisodes?: number;
+  totalClips?: number;
+  totalLines?: number;
+  levelCounts?: [number, number, number, number];
+  series?: AnimationSeriesMeta[];
+  episodes?: AnimationEpisodeFull[];
+}
+
+const RAW_BASE = (import.meta.env.BASE_URL || "./").replace(/\/$/, "");
+const STATIC_ANIMATION_URL = RAW_BASE
+  ? `${RAW_BASE}/static-api/animation-clips.gzbin`
+  : "./static-api/animation-clips.gzbin";
+
+let cachedStaticDatasetPromise: Promise<AnimationStaticDataset> | null = null;
+const clientTranslationCache = new Map<string, string>();
+
+async function loadStaticAnimationDataset(): Promise<AnimationStaticDataset> {
+  if (cachedStaticDatasetPromise) return cachedStaticDatasetPromise;
+  const promise = (async () => {
+    const candidates = [STATIC_ANIMATION_URL];
+    if (STATIC_ANIMATION_URL !== "/static-api/animation-clips.gzbin") {
+      candidates.push("/static-api/animation-clips.gzbin");
+    }
+    let lastError = "STATIC_FETCH_FAILED";
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+        if (!res.ok) {
+          lastError = `STATIC_HTTP_${res.status}`;
+          continue;
+        }
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (ct.includes("text/html")) {
+          lastError = "STATIC_HTML_FALLBACK";
+          continue;
+        }
+        const buf = await res.arrayBuffer();
+        const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+        // Check gzip magic bytes 0x1f 0x8b
+        if (head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b) {
+          if (typeof DecompressionStream === "function") {
+            const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+            const text = await new Response(stream).text();
+            return JSON.parse(text) as AnimationStaticDataset;
+          }
+          throw new Error("DECOMPRESS_UNAVAILABLE");
+        }
+        const rawText = new TextDecoder().decode(buf);
+        if (rawText.trimStart().startsWith("<")) {
+          lastError = "STATIC_HTML_FALLBACK";
+          continue;
+        }
+        return JSON.parse(rawText) as AnimationStaticDataset;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "STATIC_FETCH_FAILED";
+      }
+    }
+    throw new Error(lastError);
+  })();
+  promise.catch(() => {
+    cachedStaticDatasetPromise = null;
+  });
+  cachedStaticDatasetPromise = promise;
+  return promise;
+}
+
+async function translateLinesClientBatch(lines: string[], targetLang: string): Promise<string[]> {
+  if (lines.length === 0) return [];
+  const joined = lines.map((l) => l.replace(/\r?\n/g, " ")).join("\n");
+  const tl = (targetLang || "ar").split("-")[0] || "ar";
+
+  const splitAndAlign = (translatedFull: string): string[] | null => {
+    const clean = translatedFull.trim();
+    if (!clean) return null;
+    const splitLines = clean.split(/\r?\n/);
+    if (splitLines.length === lines.length) {
+      return splitLines.map((l, i) => l.trim() || lines[i]);
+    }
+    return null;
+  };
+
+  try {
+    const c5 = await fetch(
+      `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=${encodeURIComponent(tl)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: new URLSearchParams({ q: joined }),
+        signal: AbortSignal.timeout(7000),
+      },
+    );
+    if (c5.ok) {
+      const data = (await c5.json()) as unknown;
+      let translatedFull = "";
+      if (Array.isArray(data)) {
+        if (typeof data[0] === "string") {
+          translatedFull = data.filter((v): v is string => typeof v === "string").join("\n");
+        } else if (Array.isArray(data[0])) {
+          translatedFull = data
+            .map((row) => (Array.isArray(row) && typeof row[0] === "string" ? row[0] : ""))
+            .join("");
+        }
+      }
+      const aligned = splitAndAlign(translatedFull);
+      if (aligned) return aligned;
+      if (lines.length === 1 && translatedFull.trim()) return [translatedFull.trim()];
+    }
+  } catch {
+    // ignore transient translation error
+  }
+  return lines.map(() => "");
+}
+
+async function fillEpisodeTranslationsClient(
+  ep: AnimationEpisodeFull,
+  uiLang: string,
+): Promise<void> {
+  const tl = (uiLang || "ar").split("-")[0] || "ar";
+  if (tl === "en") return;
+  const missing: Array<{ line: { en: string; ar: string }; key: string }> = [];
+  for (const part of ep.parts ?? []) {
+    for (const line of part.lines ?? []) {
+      const hasTrans = tl === "ar" ? /[\u0600-\u06FF]/.test(line.ar || "") : Boolean(line.ar?.trim());
+      if (hasTrans) continue;
+      const key = `${tl}::${line.en}`;
+      const cached = clientTranslationCache.get(key);
+      if (cached) {
+        line.ar = cached;
+      } else if (line.en?.trim()) {
+        missing.push({ line, key });
+      }
+    }
+  }
+  if (missing.length === 0) return;
+
+  const CHUNK = 40;
+  // Translate first 120 lines quickly so subtitles appear right away without blocking
+  const limit = Math.min(missing.length, 160);
+  for (let i = 0; i < limit; i += CHUNK) {
+    const slice = missing.slice(i, i + CHUNK);
+    const out = await translateLinesClientBatch(
+      slice.map((m) => m.line.en),
+      tl,
+    );
+    for (let k = 0; k < slice.length; k++) {
+      const t = out[k]?.trim();
+      if (t) {
+        slice[k].line.ar = t;
+        clientTranslationCache.set(slice[k].key, t);
+      }
+    }
+  }
+}
+
+async function getStaticAnimationList(opts: {
+  series?: string;
+  level?: number;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<AnimationListResponse> {
+  const dataset = await loadStaticAnimationDataset();
+  const episodes = dataset.episodes ?? [];
+  const summaries: AnimationEpisodeSummary[] = episodes.map(({ parts: _parts, ...rest }) => rest);
+
+  const seriesFilter = (opts.series ?? "all").trim();
+  const level = typeof opts.level === "number" ? opts.level : -1;
+  const search = (opts.search ?? "").trim().toLowerCase();
+  const page = Math.max(0, opts.page ?? 0);
+  const pageSize = Math.min(40, Math.max(6, opts.pageSize ?? ANIMATION_PAGE_SIZE));
+
+  let pool = summaries;
+  if (seriesFilter && seriesFilter !== "all") {
+    pool = pool.filter((ep) => ep.seriesId === seriesFilter);
+  }
+  if (search) {
+    const numQuery = search.replace(/^#/, "");
+    pool = pool.filter(
+      (ep) =>
+        String(ep.index) === numQuery ||
+        ep.id.toLowerCase() === search ||
+        ep.title.toLowerCase().includes(search) ||
+        (ep.arabicTitle ?? "").toLowerCase().includes(search) ||
+        (ep.seriesAr ?? "").toLowerCase().includes(search) ||
+        (ep.seriesEn ?? "").toLowerCase().includes(search),
+    );
+  }
+
+  const levelCounts: [number, number, number, number] = [0, 0, 0, 0];
+  for (const ep of pool) {
+    if (ep.level >= 0 && ep.level <= 3) levelCounts[ep.level] += 1;
+  }
+
+  if (level >= 0 && level <= 3) {
+    pool = pool.filter((ep) => ep.level === level);
+  }
+
+  const total = pool.length;
+  const items = pool.slice(page * pageSize, (page + 1) * pageSize);
+
+  return {
+    items,
+    total,
+    totalEpisodes: dataset.totalEpisodes ?? episodes.length,
+    totalClips: dataset.totalClips ?? 0,
+    totalLines: dataset.totalLines ?? 0,
+    page,
+    pageSize,
+    series: dataset.series ?? [],
+    levelCounts,
+  };
+}
+
+async function getStaticAnimationEpisode(
+  id: string,
+  uiLang: string,
+): Promise<AnimationEpisodeFull> {
+  const dataset = await loadStaticAnimationDataset();
+  const episodes = dataset.episodes ?? [];
+  const idx = episodes.findIndex((item) => item.id === id);
+  if (idx === -1) {
+    throw new Error("HTTP_404");
+  }
+  const ep = episodes[idx];
+  const cloned: AnimationEpisodeFull = {
+    ...ep,
+    nativeAudioMatchesLang: true,
+    // Directly stream the verified Archive.org MP4 URL on static hosts (no backend proxy needed)
+    signedStreamUrl: ep.videoUrl,
+    prevId: idx > 0 ? episodes[idx - 1].id : null,
+    nextId: idx + 1 < episodes.length ? episodes[idx + 1].id : null,
+    parts: (ep.parts ?? []).map((part) => ({
+      ...part,
+      hasSynthesizedLines: false,
+      lines: (part.lines ?? []).map((l) => ({ ...l })),
+    })),
+  };
+  await fillEpisodeTranslationsClient(cloned, uiLang).catch(() => {});
+  return cloned;
+}
+
+function shouldFallbackToStatic(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : "";
+  return (
+    msg.startsWith("NETWORK_ERR") ||
+    msg.startsWith("HTTP_404") ||
+    msg === "NON_JSON" ||
+    msg.startsWith("HTTP_502") ||
+    msg.startsWith("HTTP_503")
+  );
 }
 
 async function waitForAuthUser() {
@@ -71,7 +325,7 @@ async function fetchWithAnimationAuth(url: string, uiLang?: string): Promise<Res
     };
     if (uiLang) headers["X-UI-Lang"] = uiLang;
     try {
-      return await fetch(url, { headers, cache: "no-store", credentials: "omit" });
+      return await fetch(url, { headers, cache: "no-store", credentials: "same-origin" });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err || "network");
       throw new Error(`NETWORK_ERR:${msg}`);
@@ -116,6 +370,9 @@ export async function fetchAnimationList(opts: {
   pageSize?: number;
   uiLang?: string;
 }): Promise<AnimationListResponse> {
+  if (isKnownStaticHost()) {
+    return getStaticAnimationList(opts);
+  }
   const params = new URLSearchParams();
   if (opts.series && opts.series !== "all") params.set("series", opts.series);
   if (typeof opts.level === "number" && opts.level >= 0) params.set("level", String(opts.level));
@@ -123,24 +380,33 @@ export async function fetchAnimationList(opts: {
   params.set("page", String(Math.max(0, opts.page ?? 0)));
   params.set("pageSize", String(opts.pageSize ?? ANIMATION_PAGE_SIZE));
 
-  const res = await fetchWithAnimationAuth(`/api/animation?${params.toString()}`, opts.uiLang);
-  return (await res.json()) as AnimationListResponse;
+  try {
+    const res = await fetchWithAnimationAuth(`/api/animation?${params.toString()}`, opts.uiLang);
+    return (await res.json()) as AnimationListResponse;
+  } catch (err) {
+    if (shouldFallbackToStatic(err)) {
+      return getStaticAnimationList(opts);
+    }
+    throw err;
+  }
 }
 
 export async function fetchAnimationEpisode(
   id: string,
   uiLang?: string,
 ): Promise<AnimationEpisodeFull> {
-  const res = await fetchWithAnimationAuth(`/api/animation/${encodeURIComponent(id)}`, uiLang);
-  const data = (await res.json()) as AnimationEpisodeFull;
-  if (
-    data.signedStreamUrl &&
-    data.signedStreamUrl.startsWith("/api/") &&
-    isKnownStaticHost()
-  ) {
-    data.signedStreamUrl = `${LIVE_API_ORIGIN}${data.signedStreamUrl}`;
+  if (isKnownStaticHost()) {
+    return getStaticAnimationEpisode(id, uiLang || "ar");
   }
-  return data;
+  try {
+    const res = await fetchWithAnimationAuth(`/api/animation/${encodeURIComponent(id)}`, uiLang);
+    return (await res.json()) as AnimationEpisodeFull;
+  } catch (err) {
+    if (shouldFallbackToStatic(err)) {
+      return getStaticAnimationEpisode(id, uiLang || "ar");
+    }
+    throw err;
+  }
 }
 
 function shouldRetryAnimationError(failureCount: number, error: unknown): boolean {

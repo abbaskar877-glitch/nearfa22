@@ -780,6 +780,33 @@ async function main() {
     console.warn('[static-api] real-cartoons skipped:', err);
   }
 
+  // 13b. Developer-Only Animation Clips (473 episodes, 1,547 scenes, 50,602 spoken English lines)
+  try {
+    const anim = readJsonCompressedStrict<{
+      generatedAt?: string;
+      totalEpisodes?: number;
+      totalClips?: number;
+      totalLines?: number;
+      levelCounts?: [number, number, number, number];
+      series?: unknown[];
+      episodes?: Array<{ id?: string; [k: string]: unknown }>;
+    }>(path.join(DATA_DIR, 'animation-clips.json'));
+    const episodes = Array.isArray(anim.episodes) ? anim.episodes : [];
+    track(
+      writeGzJson('animation-clips.gzbin', {
+        generatedAt: anim.generatedAt ?? '',
+        totalEpisodes: anim.totalEpisodes ?? episodes.length,
+        totalClips: anim.totalClips ?? 0,
+        totalLines: anim.totalLines ?? 0,
+        levelCounts: anim.levelCounts ?? [0, 0, 0, 0],
+        series: anim.series ?? [],
+        episodes,
+      }),
+    );
+  } catch (err) {
+    console.warn('[static-api] animation-clips skipped:', err);
+  }
+
   try {
     const full = await getListeningEpisodesForLang('en');
     const levelCounts: [number, number, number, number] = [0, 0, 0, 0];
