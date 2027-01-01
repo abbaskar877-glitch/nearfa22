@@ -35,21 +35,60 @@ export interface AnimationListResponse {
   levelCounts?: [number, number, number, number];
 }
 
-async function getAuthHeaders(uiLang?: string): Promise<Record<string, string>> {
-  const headers: Record<string, string> = {};
-  if (uiLang) headers["X-UI-Lang"] = uiLang;
-  const fbUser = auth.currentUser;
-  if (fbUser) {
+async function waitForAuthUser() {
+  await Promise.race([
+    auth.authStateReady().catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, 2500)),
+  ]);
+  return auth.currentUser;
+}
+
+async function fetchWithAnimationAuth(url: string, uiLang?: string): Promise<Response> {
+  const fbUser = await waitForAuthUser();
+  if (!fbUser) {
+    throw new Error("NO_AUTH");
+  }
+
+  const doFetch = async (forceRefresh: boolean) => {
+    const token = await fbUser.getIdToken(forceRefresh);
+    if (!token) {
+      throw new Error("NO_AUTH");
+    }
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    };
+    if (uiLang) headers["X-UI-Lang"] = uiLang;
+    return fetch(url, { headers, cache: "no-store" });
+  };
+
+  let res = await doFetch(false);
+  if (res.status === 401 || res.status === 403) {
     try {
-      const token = await fbUser.getIdToken();
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
+      res = await doFetch(true);
     } catch {
-      // let server reject with 403
+      // keep original auth response
     }
   }
-  return headers;
+
+  if (!res.ok) {
+    let serverError = "";
+    try {
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct.includes("application/json")) {
+        const body = (await res.json()) as { error?: string };
+        if (typeof body?.error === "string") serverError = body.error.trim();
+      }
+    } catch {
+      // ignore parse failure
+    }
+    throw new Error(serverError ? `HTTP_${res.status}:${serverError}` : `HTTP_${res.status}`);
+  }
+
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  if (!contentType.includes("application/json")) {
+    throw new Error("NON_JSON");
+  }
+  return res;
 }
 
 export async function fetchAnimationList(opts: {
@@ -67,11 +106,7 @@ export async function fetchAnimationList(opts: {
   params.set("page", String(Math.max(0, opts.page ?? 0)));
   params.set("pageSize", String(opts.pageSize ?? ANIMATION_PAGE_SIZE));
 
-  const headers = await getAuthHeaders(opts.uiLang);
-  const res = await fetch(`/api/animation?${params.toString()}`, { headers });
-  if (!res.ok) {
-    throw new Error(`HTTP_${res.status}`);
-  }
+  const res = await fetchWithAnimationAuth(`/api/animation?${params.toString()}`, opts.uiLang);
   return (await res.json()) as AnimationListResponse;
 }
 
@@ -79,12 +114,17 @@ export async function fetchAnimationEpisode(
   id: string,
   uiLang?: string,
 ): Promise<AnimationEpisodeFull> {
-  const headers = await getAuthHeaders(uiLang);
-  const res = await fetch(`/api/animation/${encodeURIComponent(id)}`, { headers });
-  if (!res.ok) {
-    throw new Error(`HTTP_${res.status}`);
-  }
+  const res = await fetchWithAnimationAuth(`/api/animation/${encodeURIComponent(id)}`, uiLang);
   return (await res.json()) as AnimationEpisodeFull;
+}
+
+function shouldRetryAnimationError(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 1) return false;
+  const msg = error instanceof Error ? error.message : "";
+  if (msg === "NO_AUTH" || msg.startsWith("HTTP_403") || msg.startsWith("HTTP_404")) {
+    return false;
+  }
+  return true;
 }
 
 export function animationListQuery(opts: {
@@ -109,7 +149,7 @@ export function animationListQuery(opts: {
     queryFn: () => fetchAnimationList(opts),
     enabled: opts.enabled,
     staleTime: 60_000,
-    retry: false,
+    retry: shouldRetryAnimationError,
   });
 }
 
@@ -119,7 +159,7 @@ export function animationEpisodeQuery(id: string, uiLang: string, enabled: boole
     queryFn: () => fetchAnimationEpisode(id, uiLang),
     enabled: Boolean(id) && enabled,
     staleTime: 5 * 60_000,
-    retry: false,
+    retry: shouldRetryAnimationError,
   });
 }
 

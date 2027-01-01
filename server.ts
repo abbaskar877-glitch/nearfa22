@@ -4037,31 +4037,36 @@ async function startServer() {
 
   // --- Developer-Only Animation Learning Section (PRIMARY_ADMIN_EMAILS only) ---
   app.get("/api/animation", async (req, res) => {
-    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
-    if (!admin) {
-      res.status(403).json({ error: "صلاحية حصرية للمطوّر فقط." });
-      return;
+    try {
+      const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+      if (!admin) {
+        res.status(403).json({ error: "صلاحية حصرية للمطوّر فقط." });
+        return;
+      }
+      const uiLang = getRequestUiLang(req);
+      const series = String(req.query.series ?? "all");
+      const level = Number(req.query.level ?? -1);
+      const search = String(req.query.search ?? "");
+      const page = Math.max(0, Number(req.query.page ?? 0) || 0);
+      const pageSize = Math.min(40, Math.max(6, Number(req.query.pageSize ?? 12) || 12));
+      res.setHeader("Vary", "X-UI-Lang, Authorization");
+      res.setHeader("Cache-Control", "private, no-store");
+      const list = getAnimationList({
+        series,
+        level: Number.isFinite(level) ? level : -1,
+        search,
+        page,
+        pageSize,
+      });
+      res.json(
+        uiLang !== "ar"
+          ? await localizeRealCartoonsListForUiLang(list, "en", uiLang)
+          : list,
+      );
+    } catch (err) {
+      console.error("[api/animation] list error:", err);
+      res.status(500).json({ error: "تعذّر تحميل قائمة مقاطع الأنميشن." });
     }
-    const uiLang = getRequestUiLang(req);
-    const series = String(req.query.series ?? "all");
-    const level = Number(req.query.level ?? -1);
-    const search = String(req.query.search ?? "");
-    const page = Math.max(0, Number(req.query.page ?? 0) || 0);
-    const pageSize = Math.min(40, Math.max(6, Number(req.query.pageSize ?? 12) || 12));
-    res.setHeader("Vary", "X-UI-Lang, Authorization");
-    res.setHeader("Cache-Control", "private, no-store");
-    const list = getAnimationList({
-      series,
-      level: Number.isFinite(level) ? level : -1,
-      search,
-      page,
-      pageSize,
-    });
-    res.json(
-      uiLang !== "ar"
-        ? await localizeRealCartoonsListForUiLang(list, "en", uiLang)
-        : list,
-    );
   });
 
   app.get("/api/animation/:id/stream", async (req, res) => {
@@ -4079,35 +4084,40 @@ async function startServer() {
   });
 
   app.get("/api/animation/:id", async (req, res) => {
-    const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
-    if (!admin) {
-      res.status(403).json({ error: "صلاحية حصرية للمطوّر فقط." });
-      return;
+    try {
+      const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+      if (!admin) {
+        res.status(403).json({ error: "صلاحية حصرية للمطوّر فقط." });
+        return;
+      }
+      const uiLang = getRequestUiLang(req);
+      const glossDeps = {
+        enHelper: englishDictHelper,
+        getForeignWords: (targetLang: Parameters<typeof getLocalizedWords>[1]) =>
+          getLocalizedWords(rawWords, targetLang),
+      };
+      res.setHeader("Vary", "X-UI-Lang, Authorization");
+      res.setHeader("Cache-Control", "private, no-store");
+      const ep = await getAnimationEpisodeById(req.params.id);
+      if (!ep) {
+        res.status(404).json({ error: "مقطع الأنميشن غير موجود" });
+        return;
+      }
+      warmCartoonVideoStream(ep.videoUrl, {
+        startSec: ep.parts[0]?.startSec,
+        fullDurationSec: ep.fullEpisodeDurationSec,
+      });
+      const uiLocalized = await localizeRealCartoonEpisodeForUiLang(ep, "en", uiLang);
+      const enriched = await enrichCartoonEpisodeWithGlosses(uiLocalized, "en", uiLang, glossDeps);
+      res.json({
+        ...enriched,
+        spokenLineCount: ep.spokenLineCount,
+        signedStreamUrl: ep.signedStreamUrl,
+      });
+    } catch (err) {
+      console.error("[api/animation/:id] detail error:", err);
+      res.status(500).json({ error: "تعذّر تحميل تفاصيل مقطع الأنميشن." });
     }
-    const uiLang = getRequestUiLang(req);
-    const glossDeps = {
-      enHelper: englishDictHelper,
-      getForeignWords: (targetLang: Parameters<typeof getLocalizedWords>[1]) =>
-        getLocalizedWords(rawWords, targetLang),
-    };
-    res.setHeader("Vary", "X-UI-Lang, Authorization");
-    res.setHeader("Cache-Control", "private, no-store");
-    const ep = await getAnimationEpisodeById(req.params.id);
-    if (!ep) {
-      res.status(404).json({ error: "مقطع الأنميشن غير موجود" });
-      return;
-    }
-    warmCartoonVideoStream(ep.videoUrl, {
-      startSec: ep.parts[0]?.startSec,
-      fullDurationSec: ep.fullEpisodeDurationSec,
-    });
-    const uiLocalized = await localizeRealCartoonEpisodeForUiLang(ep, "en", uiLang);
-    const enriched = await enrichCartoonEpisodeWithGlosses(uiLocalized, "en", uiLang, glossDeps);
-    res.json({
-      ...enriched,
-      spokenLineCount: ep.spokenLineCount,
-      signedStreamUrl: ep.signedStreamUrl,
-    });
   });
 
   app.get("/api/real-cartoons", async (req, res) => {

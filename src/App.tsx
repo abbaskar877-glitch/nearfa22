@@ -9,6 +9,14 @@ import { FeatureLockGate } from "./components/FeatureLockGate";
 import { GiftClaimModal } from "./components/GiftClaimModal";
 import { IntroSplash } from "./components/IntroSplash";
 import { IosHomeScreenAutoPrompt } from "./components/IosHomeScreenGuide";
+import { KidsModeBottomNav, KidsModeHome } from "./components/KidsModeShell";
+import {
+  hasKidsBottomNav,
+  KidsModeProvider,
+  KidsModeRouteGuard,
+  KidsParentExitModal,
+  useKidsMode,
+} from "./lib/kidsMode";
 import { MandatoryAuthScreen } from "./components/MandatoryAuthScreen";
 import { SupportLiveAlertBanner } from "./components/SupportLiveAlertBanner";
 import { UiTranslator } from "./components/UiTranslator";
@@ -308,6 +316,7 @@ function NotFoundPage() {
 function AppShell() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { isKidsMode } = useKidsMode();
   const { user, profile, ready: authReady } = useAuth();
   const [showSplash, setShowSplash] = useState(true);
   const [onboardingVersion, setOnboardingVersion] = useState(0);
@@ -660,12 +669,15 @@ function AppShell() {
       )}
       <UiTranslator />
       {showSplash && <IntroSplash onDone={() => setShowSplash(false)} />}
-      <Suspense fallback={null}>
-        <LazyLocationPermissionPrompt user={user} />
-      </Suspense>
+      {!isKidsMode && (
+        <Suspense fallback={null}>
+          <LazyLocationPermissionPrompt user={user} />
+        </Suspense>
+      )}
       <SmartNavigationController />
       <ScrollToTop />
-      {isDevIphonePreview && (
+      <KidsModeRouteGuard />
+      {!isKidsMode && isDevIphonePreview && (
         <button
           type="button"
           onClick={() => {
@@ -677,7 +689,7 @@ function AppShell() {
           إنهاء معاينة الآيفون
         </button>
       )}
-      {isRealDev && previewingAsUser && (
+      {!isKidsMode && isRealDev && previewingAsUser && (
         <button
           type="button"
           onClick={() => {
@@ -693,12 +705,16 @@ function AppShell() {
         className={
           [
             "w-full overflow-x-clip pt-[env(safe-area-inset-top)]",
-            hasBottomNav(pathname)
-              ? prefs.deviceMode === "tablet"
-                ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
-                : "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
-              : "",
-            isDevIphonePreview
+            isKidsMode
+              ? hasKidsBottomNav(pathname)
+                ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+                : ""
+              : hasBottomNav(pathname)
+                ? prefs.deviceMode === "tablet"
+                  ? "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"
+                  : "pb-[calc(4.5rem+env(safe-area-inset-bottom))]"
+                : "",
+            !isKidsMode && isDevIphonePreview
               ? "md:pt-4 md:mx-auto md:my-5 md:min-h-[calc(100dvh-2.5rem)] md:max-w-[430px] md:overflow-x-clip md:rounded-[50px] md:border-[8px] md:border-[#2C2C2E] md:shadow-[0_30px_80px_-20px_rgba(0,0,0,0.65)] md:ring-1 md:ring-white/15"
               : "",
           ]
@@ -706,11 +722,11 @@ function AppShell() {
             .join(" ")
         }
       >
-        <IosHomeScreenAutoPrompt blocked={showSplash || Boolean(compGift)} />
+        <IosHomeScreenAutoPrompt blocked={isKidsMode || showSplash || Boolean(compGift)} />
         <Suspense fallback={<RouteLoadingBar />}>
           <FeatureLockGate>
             <Routes>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={isKidsMode ? <KidsModeHome /> : <HomePage />} />
             <Route path="/paths" element={<LazyPages.PathsHubPage />} />
             <Route path="/reading-listening" element={<LazyPages.ReadingListeningPage />} />
             <Route path="/vocab-sentences" element={<LazyPages.VocabSentencesHubPage />} />
@@ -813,13 +829,13 @@ function AppShell() {
           </FeatureLockGate>
         </Suspense>
       </div>
-      <BottomNav />
-      {mountCompanion && (
+      {isKidsMode ? <KidsModeBottomNav /> : <BottomNav />}
+      {!isKidsMode && mountCompanion && (
         <Suspense fallback={null}>
           <LazyNiCompanion />
         </Suspense>
       )}
-      {isDevIphonePreview && (
+      {!isKidsMode && isDevIphonePreview && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed inset-x-0 bottom-1.5 z-[105] flex justify-center"
@@ -827,7 +843,8 @@ function AppShell() {
           <div className="h-[5px] w-32 rounded-full bg-foreground/35" />
         </div>
       )}
-      {compGift && !showSplash && (
+      <KidsParentExitModal />
+      {!isKidsMode && compGift && !showSplash && (
         <div
           role="dialog"
           aria-modal="true"
@@ -887,7 +904,7 @@ function AppShell() {
           </div>
         </div>
       )}
-      {launchNoticeOpen && !showSplash && !compGift && (
+      {!isKidsMode && launchNoticeOpen && !showSplash && !compGift && (
         <div
           role="dialog"
           aria-modal="true"
@@ -953,9 +970,9 @@ function AppShell() {
           </div>
         </div>
       )}
-      <GiftClaimModal blocked={showSplash || Boolean(compGift) || launchNoticeOpen} />
-      <SupportLiveAlertBanner blocked={showSplash} />
-      {isDevUser && (
+      <GiftClaimModal blocked={isKidsMode || showSplash || Boolean(compGift) || launchNoticeOpen} />
+      <SupportLiveAlertBanner blocked={isKidsMode || showSplash} />
+      {!isKidsMode && isDevUser && (
         <Suspense fallback={null}>
           <LazyDevCloudPosterModal />
         </Suspense>
@@ -982,7 +999,9 @@ export default function App() {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <HashRouter>
-            <AppShell />
+            <KidsModeProvider>
+              <AppShell />
+            </KidsModeProvider>
           </HashRouter>
         </AuthProvider>
       </QueryClientProvider>

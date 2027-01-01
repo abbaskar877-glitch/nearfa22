@@ -54,10 +54,11 @@ import {
   X,
   Youtube,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { canAccessYoutubeVideos } from "../data/youtubeCoursesData";
 import { useAuth } from "../lib/auth";
+import { useKidsMode } from "../lib/kidsMode";
 import { useDevUserPreview, useNirPassVisibility } from "../lib/communityStories";
 import {
   DEVELOPER_CHAT_PAUSED_FOR_USERS,
@@ -189,6 +190,8 @@ export interface AppDirectoryDrawerProps {
  * mapped directly to each real app feature.
  */
 export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
+  const navigate = useNavigate();
+  const { isKidsMode, enterKidsMode, openExitGate } = useKidsMode();
   const { user, profile } = useAuth();
   const { isRealDev, previewingAsUser, isDev, togglePreview } = useDevUserPreview(user);
   const canSeeYoutubeVideos = canAccessYoutubeVideos(user, isDev, profile?.name);
@@ -426,6 +429,40 @@ export function AppDirectoryDrawer({ open, onClose }: AppDirectoryDrawerProps) {
                     </button>
                   )}
                 </div>
+
+                {/* Row 3 (First under Message Developer, Developer-only): Kids Mode */}
+                {isDev && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      if (isKidsMode) {
+                        openExitGate();
+                      } else {
+                        enterKidsMode();
+                        navigate("/", { replace: true });
+                      }
+                    }}
+                    className="glass-3d-tile group relative flex h-[56px] w-full items-center gap-3 rounded-[18px] border border-amber-200/90 bg-[linear-gradient(180deg,#FFFDF6_0%,#FFF0C8_100%)] px-3.5 text-start text-[#3A2408] shadow-[0_5px_0_#D8B467,0_10px_18px_-8px_rgba(120,76,12,0.22),inset_0_1.5px_0_#FFFFFF] transition active:translate-y-[3px] active:shadow-[0_2px_0_#D8B467] dark:border-amber-300/30 dark:bg-[linear-gradient(180deg,rgba(120,88,28,0.68)_0%,rgba(74,52,16,0.78)_100%)] dark:text-[#FFF6E5] dark:shadow-[0_5px_0_#291B07,0_10px_18px_-8px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.25)]"
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-[linear-gradient(180deg,#FFE27A_0%,#F59E0B_100%)] text-[#3F2103] shadow-[0_3px_0_#B45309,inset_0_1px_0_rgba(255,255,255,0.75)]">
+                      <Baby className="size-4.5" strokeWidth={2.3} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-black leading-tight">
+                        {isAr ? "وضع الأطفال" : "Kids Mode"}
+                      </span>
+                      <span className="block truncate text-[10px] font-semibold text-[#7A5416] dark:text-[#FDE68A]/85">
+                        {isAr
+                          ? "تحويل التطبيق بالكامل لتعلّم الأطفال"
+                          : "Switch the entire app to kids learning"}
+                      </span>
+                    </div>
+                    <span className="shrink-0 text-[11px] font-extrabold text-[#9A5B06] dark:text-[#FCD34D]">
+                      {isKidsMode ? (isAr ? "مُفعّل" : "Active") : isAr ? "تشغيل" : "Start"}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 

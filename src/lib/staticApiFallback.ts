@@ -189,7 +189,7 @@ export const LIVE_API_ORIGIN =
   'https://ais-pre-ax3ywggljgrispzvkt7if6-328205364334.europe-west1.run.app';
 
 const LIVE_ONLY_API_RE =
-  /^\/api\/(admin|support|auth|progress|analytics|leaderboard\/me|translate-media|story-reports|community-stories|subscriptions|gifts|broadcasts|dev-mod-chat|live-users|app-config|user|ai|vision-vocab|sign-language)(\/|$)/i;
+  /^\/api\/(admin|animation|support|auth|progress|analytics|leaderboard\/me|translate-media|story-reports|community-stories|subscriptions|gifts|broadcasts|dev-mod-chat|live-users|app-config|user|ai|vision-vocab|sign-language)(\/|$)/i;
 
 const LIVE_FIRST_EXCLUDED_RE =
   /^\/api\/(download-app-zip|story-cover)(\/|$)/i;

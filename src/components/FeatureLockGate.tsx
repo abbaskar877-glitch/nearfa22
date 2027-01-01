@@ -3,6 +3,7 @@ import { ArrowRight, Compass, Lock, Sparkles, Unlock } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useDevUserPreview } from "../lib/communityStories";
+import { isKidsSafePath, useKidsMode } from "../lib/kidsMode";
 import {
   FEATURE_UNLOCK_RULES,
   useDevUnlockBypass,
@@ -13,6 +14,7 @@ import { cn } from "../lib/utils";
 
 export function FeatureLockGate({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
+  const { isKidsMode } = useKidsMode();
   const { user } = useAuth();
   const { isDev } = useDevUserPreview(user);
   const hasFullLearningAccess = useSpecialFullLearningAccess(user);
@@ -27,7 +29,7 @@ export function FeatureLockGate({ children }: { children: React.ReactNode }) {
     isUnlocked,
   } = useRouteUnlockStatus(pathname);
 
-  if (isUnlocked || isDev || hasFullLearningAccess || !rule) {
+  if ((isKidsMode && isKidsSafePath(pathname)) || isUnlocked || isDev || hasFullLearningAccess || !rule) {
     return <>{children}</>;
   }
 

@@ -637,17 +637,24 @@ async function fetchGoogleSecureTokenCerts(): Promise<Record<string, string>> {
   if (cachedCertsExpiresAt > Date.now() && Object.keys(cachedGoogleCerts).length > 0) {
     return cachedGoogleCerts;
   }
-  const res = await fetch(GOOGLE_CERTS_URL);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch Firebase public certs (${res.status})`);
+  try {
+    const res = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch Firebase public certs (${res.status})`);
+    }
+    const certs = (await res.json()) as Record<string, string>;
+    const cacheControl = res.headers.get("cache-control") || "";
+    const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+    const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
+    cachedGoogleCerts = certs;
+    cachedCertsExpiresAt = Date.now() + Math.max(60, maxAgeSec) * 1000;
+    return certs;
+  } catch (err) {
+    if (Object.keys(cachedGoogleCerts).length > 0) {
+      return cachedGoogleCerts;
+    }
+    throw err;
   }
-  const certs = (await res.json()) as Record<string, string>;
-  const cacheControl = res.headers.get("cache-control") || "";
-  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
-  const maxAgeSec = maxAgeMatch ? Number(maxAgeMatch[1]) : 3600;
-  cachedGoogleCerts = certs;
-  cachedCertsExpiresAt = Date.now() + Math.max(60, maxAgeSec) * 1000;
-  return certs;
 }
 
 function decodeBase64UrlJson<T>(segment: string): T {

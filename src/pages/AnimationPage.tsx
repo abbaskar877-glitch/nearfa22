@@ -133,17 +133,17 @@ export function AnimationPage() {
   return (
     <main className="mx-auto min-h-screen max-w-4xl px-4 pb-14 pt-4 sm:px-6">
       {/* Header */}
-      <header className="flex items-center justify-between gap-2">
+      <header className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-2.5">
           <Button asChild variant="secondary" size="icon" className="size-10 shrink-0 rounded-xl">
             <Link to="/" aria-label="رجوع">
               <ChevronRight className="size-4" />
             </Link>
           </Button>
-          <div className="min-w-0">
-            <h1 className="flex items-center gap-1.5 truncate text-sm font-bold sm:text-base">
-              <Clapperboard className="size-4 shrink-0 text-primary" />
-              <span>تعلم عن طريق الانميشن</span>
+          <div className="min-w-0 flex-1">
+            <h1 className="flex items-center gap-1.5 text-base font-bold leading-snug">
+              <Clapperboard className="size-4.5 shrink-0 text-primary" />
+              <span className="truncate">تعلم عن طريق الانميشن</span>
             </h1>
             {totalEpisodes > 0 && (
               <p className="truncate text-[11px] text-muted-foreground">
@@ -154,7 +154,7 @@ export function AnimationPage() {
           </div>
         </div>
 
-        <label className="flex w-36 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 sm:w-56">
+        <label className="flex w-full shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3 sm:w-56">
           <Search className="size-3.5 shrink-0 text-muted-foreground" />
           <input
             aria-label="بحث في الأنميشن"
@@ -267,7 +267,21 @@ export function AnimationPage() {
       ) : query.isError ? (
         <div className="surface mt-6 rounded-2xl p-8 text-center">
           <p className="text-sm font-semibold text-foreground">تعذّر تحميل مقاطع الأنميشن</p>
-          <p className="mt-1 text-xs text-muted-foreground">تأكد من تسجيل الدخول بحساب المطوّر وحاول مجدداً.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {(() => {
+              const raw = query.error instanceof Error ? query.error.message : "";
+              if (raw === "NO_AUTH" || raw.startsWith("HTTP_401") || raw.startsWith("HTTP_403")) {
+                return "انتهت صلاحية الجلسة أو الحساب غير مصرح له. جرّب إعادة المحاولة أو تحديث الصفحة.";
+              }
+              if (raw.startsWith("HTTP_404") || raw === "NON_JSON") {
+                return "الخدمة غير متاحة على هذه النسخة بعد. افتح نسخة التطوير أو أعد نشر التطبيق.";
+              }
+              if (raw.startsWith("HTTP_5")) {
+                return "حدث خطأ مؤقت في الخادم أثناء جلب المقاطع. حاول مجدداً بعد قليل.";
+              }
+              return "تحقق من الاتصال بالإنترنت وحاول مجدداً.";
+            })()}
+          </p>
           <Button size="sm" className="mt-4 h-9 rounded-xl" onClick={() => void query.refetch()}>
             إعادة المحاولة
           </Button>
