@@ -22,6 +22,9 @@ export function splitStorySentences(raw: string): string[] {
 
   const protectedText = cleaned
     .replace(/\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e)\./gi, "$1\u0000")
+    .replace(/\b([A-Z])\.(\s*)([A-Z])\./g, "$1\u0000$2$3\u0000")
+    .replace(/(^|[\s"'“‘«(])([A-HJ-Z])\.(?=\s+[A-Z]\.|\s+[A-Z][a-z]|\s*['"”’»),;:])/g, "$1$2\u0000")
+    .replace(/(^|[\s"'“‘«(])([أابتثجحخدذرزسشصضطظعغفقكلمنهوي])\.(?=\s*[أابتثجحخدذرزسشصضطظعغفقكلمنهوي]|\s*['"”’»)،,;:])/g, "$1$2\u0000")
     .replace(/(^|\s)(د|أ|م|ص|ت)\./g, "$1$2\u0000")
     .replace(/(\d)\.(\d)/g, "$1\u0000$2");
 
@@ -75,6 +78,7 @@ export function splitStorySentences(raw: string): string[] {
 /**
  * Aligns two sentence arrays of lengths M and N into K = min(M, N) paired groups
  * using dynamic programming over cumulative character-length ratios.
+ * Whole sentences are NEVER cut mid-sentence.
  */
 function alignSentencesDP(longer: string[], shorter: string[]): Array<{ longText: string; shortText: string }> {
   const M = longer.length;
@@ -130,74 +134,14 @@ function alignSentencesDP(longer: string[], shorter: string[]): Array<{ longText
   return result;
 }
 
-function splitAtMinorPunct(raw: string, minChunkLen: number): string[] {
-  const s = (raw || "").trim();
-  if (!s) return [];
-  const rawParts: string[] = [];
-  let start = 0;
-  const re = /[,،、;؛:—–]+(?:\s+)?/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(s)) !== null) {
-    const endIdx = match.index + match[0].length;
-    const chunk = s.slice(start, endIdx).trim();
-    if (chunk) rawParts.push(chunk);
-    start = endIdx;
-  }
-  const rest = s.slice(start).trim();
-  if (rest) rawParts.push(rest);
-  if (rawParts.length <= 1) return [s];
-
-  const merged: string[] = [];
-  for (const part of rawParts) {
-    if (merged.length > 0 && part.length < minChunkLen) {
-      merged[merged.length - 1] = `${merged[merged.length - 1]} ${part}`.replace(/\s+/g, " ").trim();
-    } else if (merged.length > 0 && merged[merged.length - 1].length < minChunkLen) {
-      merged[merged.length - 1] = `${merged[merged.length - 1]} ${part}`.replace(/\s+/g, " ").trim();
-    } else {
-      merged.push(part);
-    }
-  }
-  return merged.length ? merged : [s];
-}
-
-function expandArabicSentencesIfNeeded(arabicSents: string[], targetCount: number): string[] {
-  if (arabicSents.length === 0 || arabicSents.length >= targetCount) return arabicSents;
-  const out = [...arabicSents];
-  while (out.length < targetCount) {
-    let bestIdx = -1;
-    let bestLen = 0;
-    for (let i = 0; i < out.length; i++) {
-      if (out[i].length > 52 && out[i].length > bestLen) {
-        const parts = splitAtMinorPunct(out[i], 16);
-        if (parts.length > 1) {
-          bestIdx = i;
-          bestLen = out[i].length;
-        }
-      }
-    }
-    if (bestIdx === -1) break;
-    const parts = splitAtMinorPunct(out[bestIdx], 16);
-    out.splice(bestIdx, 1, ...parts);
-  }
-  return out;
-}
-
 function splitPronByRatios(
   pron: string,
   weights: number[],
   targetChunks?: string[],
-  allowCommaSplit = true,
 ): string[] {
   const cleanPron = (pron || "").trim();
   if (!cleanPron) return weights.map(() => "");
   if (weights.length <= 1) return [cleanPron];
-
-  if (allowCommaSplit) {
-    const clauses = splitAtMinorPunct(cleanPron, 8);
-    if (clauses.length === weights.length) {
-      return clauses;
-    }
-  }
 
   const words = cleanPron.split(/\s+/).filter(Boolean);
   if (words.length <= weights.length) {
@@ -238,183 +182,6 @@ function splitPronByRatios(
   return out;
 }
 
-function splitTargetNearMidpoint(text: string): [string, string] | null {
-  const s = text.trim();
-  const isCjkNoSpace = CJK_KANA_HAN_RE.test(s) && !/\s/.test(s);
-
-  if (isCjkNoSpace) {
-    if (s.length <= 28) return null;
-    const mid = Math.floor(s.length / 2);
-    const minPos = Math.max(8, Math.floor(s.length * 0.34));
-    const maxPos = Math.min(s.length - 8, Math.ceil(s.length * 0.66));
-    const breakChars = new Set(["、", "，", "は", "が", "を", "に", "で", "と", "も", "の", "て", "的", "了", "在", "和", "而"]);
-    let bestPos = -1;
-    let bestDist = Infinity;
-    for (let i = minPos; i <= maxPos; i++) {
-      if (breakChars.has(s[i])) {
-        const d = Math.abs(i + 1 - mid);
-        if (d < bestDist) {
-          bestDist = d;
-          bestPos = i + 1;
-        }
-      }
-    }
-    if (bestPos === -1) bestPos = mid;
-    const a = s.slice(0, bestPos).trim();
-    const b = s.slice(bestPos).trim();
-    if (a.length >= 7 && b.length >= 7) return [a, b];
-    return null;
-  }
-
-  const maxLen = HANGUL_RE.test(s) ? 30 : 48;
-  if (s.length <= maxLen) return null;
-  const words = s.split(/\s+/).filter(Boolean);
-  if (words.length < 4) return null;
-
-  const connectors = new Set([
-    "and", "but", "so", "or", "yet", "that", "which", "who", "when", "while", "because", "although", "if",
-    "to", "for", "with", "without", "from", "into", "after", "before", "until",
-    "y", "pero", "que", "cuando", "porque", "para", "con", "sin",
-    "et", "mais", "que", "quand", "pour", "avec", "sans",
-    "und", "aber", "dass", "wenn", "weil", "mit", "für",
-    "e", "ma", "che", "quando", "per", "con",
-    "ve", "ama", "için", "ile",
-    "и", "но", "что", "когда", "чтобы", "для",
-  ]);
-
-  let bestWordIdx = -1;
-  let bestScore = Infinity;
-  const totalLen = s.length;
-  let running = 0;
-  for (let i = 0; i < words.length - 1; i++) {
-    running += words[i].length + (i > 0 ? 1 : 0);
-    const ratio = running / totalLen;
-    if (ratio < 0.3 || ratio > 0.72) continue;
-    const nextClean = words[i + 1].toLowerCase().replace(/[^\p{L}]/gu, "");
-    const bonus = connectors.has(nextClean) ? -0.14 : 0;
-    const score = Math.abs(ratio - 0.5) + bonus;
-    if (score < bestScore) {
-      bestScore = score;
-      bestWordIdx = i + 1;
-    }
-  }
-  if (bestWordIdx === -1) return null;
-  const a = words.slice(0, bestWordIdx).join(" ").trim();
-  const b = words.slice(bestWordIdx).join(" ").trim();
-  if (a.length >= 10 && b.length >= 10) return [a, b];
-  return null;
-}
-
-function splitArabicNearMidpoint(arabic: string): [string, string] | null {
-  const s = (arabic || "").trim();
-  if (s.length < 24) return null;
-
-  const punctClauses = splitAtMinorPunct(s, 10);
-  if (punctClauses.length === 2) return [punctClauses[0], punctClauses[1]];
-  if (punctClauses.length > 2) {
-    const mid = Math.ceil(punctClauses.length / 2);
-    return [punctClauses.slice(0, mid).join(" "), punctClauses.slice(mid).join(" ")];
-  }
-
-  const words = s.split(/\s+/).filter(Boolean);
-  if (words.length < 4) return null;
-
-  const arConnectors = new Set(["ثم", "لكن", "لأن", "عندما", "بينما", "حتى", "التي", "الذي", "إذ", "حيث", "قبل", "بعد", "مع", "بدون"]);
-  let bestWordIdx = -1;
-  let bestScore = Infinity;
-  let running = 0;
-  for (let i = 0; i < words.length - 1; i++) {
-    running += words[i].length + (i > 0 ? 1 : 0);
-    const ratio = running / s.length;
-    if (ratio < 0.32 || ratio > 0.7) continue;
-    const w = words[i + 1];
-    const startsWithWaOrFa = (w.startsWith("و") || w.startsWith("ف")) && w.length >= 3;
-    const bonus = arConnectors.has(w) ? -0.18 : startsWithWaOrFa ? -0.1 : 0;
-    const score = Math.abs(ratio - 0.5) + bonus;
-    if (score < bestScore) {
-      bestScore = score;
-      bestWordIdx = i + 1;
-    }
-  }
-  if (bestWordIdx === -1) return null;
-  const a = words.slice(0, bestWordIdx).join(" ").trim();
-  const b = words.slice(bestWordIdx).join(" ").trim();
-  if (a.length >= 8 && b.length >= 8) return [a, b];
-  return null;
-}
-
-function refineClauseChunks(
-  text: string,
-  pron: string,
-  arabic: string,
-  depth = 0,
-): Array<{ text: string; pron: string; arabic: string }> {
-  const t = text.trim();
-  const p = pron.trim();
-  const a = arabic.trim();
-
-  const isCjk = CJK_KANA_HAN_RE.test(t);
-  const isHangul = HANGUL_RE.test(t);
-  const limit = isCjk ? 22 : isHangul ? 28 : 44;
-
-  if (t.length <= limit || depth >= 2) {
-    return [{ text: t, pron: p, arabic: a }];
-  }
-
-  // First try splitting along minor punctuation clauses when Arabic also breaks into clauses
-  if (depth === 0) {
-    const minT = isCjk ? 7 : 12;
-    const tClauses = splitAtMinorPunct(t, minT);
-    const aClauses = splitAtMinorPunct(a, 12);
-    if (tClauses.length >= 2 && aClauses.length >= 2) {
-      const paired =
-        tClauses.length === aClauses.length
-          ? tClauses.map((tc, i) => ({ text: tc, arabic: aClauses[i] }))
-          : tClauses.length > aClauses.length
-            ? alignSentencesDP(tClauses, aClauses).map((pair) => ({
-                text: pair.longText,
-                arabic: pair.shortText,
-              }))
-            : alignSentencesDP(aClauses, tClauses).map((pair) => ({
-                text: pair.shortText,
-                arabic: pair.longText,
-              }));
-      const pAligned = splitPronByRatios(
-        p,
-        paired.map((x) => x.text.length),
-        paired.map((x) => x.text),
-        true,
-      );
-      const out: Array<{ text: string; pron: string; arabic: string }> = [];
-      for (let i = 0; i < paired.length; i++) {
-        out.push(...refineClauseChunks(paired[i].text, pAligned[i] ?? "", paired[i].arabic, depth + 1));
-      }
-      return out;
-    }
-  }
-
-  // If sentence/clause is still long and both target & Arabic split cleanly near midpoint, split once more
-  const hardLimit = isCjk ? 28 : isHangul ? 34 : 56;
-  if (t.length > hardLimit) {
-    const tSplit = splitTargetNearMidpoint(t);
-    const aSplit = splitArabicNearMidpoint(a);
-    if (tSplit && aSplit) {
-      const pSplit = splitPronByRatios(
-        p,
-        [tSplit[0].length, tSplit[1].length],
-        [tSplit[0], tSplit[1]],
-        false,
-      );
-      return [
-        ...refineClauseChunks(tSplit[0], pSplit[0] ?? "", aSplit[0], depth + 1),
-        ...refineClauseChunks(tSplit[1], pSplit[1] ?? "", aSplit[1], depth + 1),
-      ];
-    }
-  }
-
-  return [{ text: t, pron: p, arabic: a }];
-}
-
 export function splitStoryIntoLines(story: StoryFull): StoryLineItem[] {
   const lines = story.version?.lines ?? [];
   const prons = story.version?.pron ?? [];
@@ -429,8 +196,7 @@ export function splitStoryIntoLines(story: StoryFull): StoryLineItem[] {
     const targetSents = splitStorySentences(rawTarget);
     if (targetSents.length === 0) continue;
 
-    const baseArabicSents = splitStorySentences(rawArabic);
-    const arabicSents = expandArabicSentencesIfNeeded(baseArabicSents, targetSents.length);
+    const arabicSents = splitStorySentences(rawArabic);
     const pronSents = splitStorySentences(rawPron);
 
     let paired: Array<{ text: string; arabic: string }>;
@@ -464,25 +230,19 @@ export function splitStoryIntoLines(story: StoryFull): StoryLineItem[] {
       pronForPaired = splitPronByRatios(
         cleanEscapedText(rawPron),
         paired.map((p) => p.text.length),
+        paired.map((p) => p.text),
       );
     }
 
     for (let i = 0; i < paired.length; i++) {
-      const refined = refineClauseChunks(
-        paired[i].text,
-        pronForPaired[i] ?? "",
-        paired[i].arabic,
-      );
-      for (const chunk of refined) {
-        if (!chunk.text) continue;
-        out.push({
-          index: out.length,
-          paragraphIndex: pIdx,
-          text: chunk.text,
-          arabic: chunk.arabic,
-          pron: chunk.pron,
-        });
-      }
+      if (!paired[i].text) continue;
+      out.push({
+        index: out.length,
+        paragraphIndex: pIdx,
+        text: paired[i].text,
+        arabic: paired[i].arabic,
+        pron: pronForPaired[i] ?? "",
+      });
     }
   }
 

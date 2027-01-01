@@ -850,7 +850,7 @@ export function PlaceDetailPage() {
                   {currentQ.word}
                 </p>
                 {currentQ.pron && (
-                  <p className="mt-1 text-xs text-muted-foreground">({currentQ.pron})</p>
+                  <p data-no-ui-translate="true" className="mt-1 text-xs text-muted-foreground">({currentQ.pron})</p>
                 )}
                 <button
                   type="button"

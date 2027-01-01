@@ -246,14 +246,22 @@ export function setStoryReadingStatus(
   return nextStatus;
 }
 
+export function buildAppShareUrl(to: string): string {
+  if (typeof window === "undefined") return to;
+  if (/^https?:\/\//i.test(to)) return to;
+  const origin = window.location.origin;
+  const normalized = to.startsWith("/") ? to : `/${to}`;
+  if (normalized.startsWith("/#")) return `${origin}${normalized}`;
+  return `${origin}/#${normalized}`;
+}
+
 export async function shareStoryLink(meta: {
   title: string;
   arabicTitle?: string;
   authorName?: string;
   to: string;
 }): Promise<"shared" | "copied" | "failed"> {
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const url = meta.to.startsWith("http") ? meta.to : `${origin}${meta.to}`;
+  const url = buildAppShareUrl(meta.to);
   const displayTitle = meta.arabicTitle && meta.arabicTitle !== meta.title
     ? `${meta.arabicTitle} (${meta.title})`
     : meta.title;
@@ -274,6 +282,7 @@ export async function shareStoryLink(meta: {
     if (err instanceof DOMException && err.name === "AbortError") {
       return "shared";
     }
+    // Otherwise fall through cleanly to clipboard copy
   }
 
   try {
@@ -288,13 +297,17 @@ export async function shareStoryLink(meta: {
   try {
     const ta = document.createElement("textarea");
     ta.value = `${shareText}\n${url}`;
+    ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    ta.style.top = "0";
     ta.style.opacity = "0";
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
-    document.execCommand("copy");
+    const ok = document.execCommand("copy");
     document.body.removeChild(ta);
-    return "copied";
+    return ok ? "copied" : "failed";
   } catch {
     return "failed";
   }

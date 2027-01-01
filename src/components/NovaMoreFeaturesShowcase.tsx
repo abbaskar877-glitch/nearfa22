@@ -33,6 +33,7 @@ import { prefetchRoute } from "../lib/routePrefetch";
 import { cn } from "../lib/utils";
 import { TileIcon3D } from "./Icon3D";
 import { CartoonsHeroArtwork } from "./CartoonsHeroArtwork";
+import { AnimationHeroArtwork } from "./AnimationHeroArtwork";
 import { ConversationsGrowthShowcase } from "./ConversationsGrowthShowcase";
 import { LeaderboardGaugeCard } from "./LeaderboardGaugeCard";
 
@@ -293,6 +294,11 @@ export const NovaMoreFeaturesShowcase = React.memo(function NovaMoreFeaturesShow
       {(!hideCartoons || visibleBranches.length > 0) && (
       <div>
         {!hideCartoons && <CartoonsHeroArtwork isAr={isAr} />}
+        {!hideCartoons && isDev && (
+          <div className="mt-3">
+            <AnimationHeroArtwork isAr={isAr} />
+          </div>
+        )}
 
         {/* Live Branching Curved Connector down to Interactive Links */}
         <div className="px-1 sm:px-2">

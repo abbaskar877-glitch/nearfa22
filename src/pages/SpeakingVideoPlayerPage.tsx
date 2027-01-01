@@ -924,7 +924,7 @@ export function SpeakingVideoPlayerPage() {
                         {line.text}
                       </p>
                       {showPron && line.pron && (
-                        <p dir="auto" className="mt-1 text-[11px] text-primary/90">{line.pron}</p>
+                        <p dir="auto" data-no-ui-translate="true" className="mt-1 text-[11px] text-primary/90">{line.pron}</p>
                       )}
                       {showAr && (
                         <p dir="auto" className="mt-1 text-xs text-muted-foreground">{line.ar}</p>
@@ -1000,7 +1000,7 @@ export function SpeakingVideoPlayerPage() {
                 {currentShadowLine.text}
               </p>
               {currentShadowLine.pron && (
-                <p dir="auto" className="mt-1.5 text-xs text-primary/90">{currentShadowLine.pron}</p>
+                <p dir="auto" data-no-ui-translate="true" className="mt-1.5 text-xs text-primary/90">{currentShadowLine.pron}</p>
               )}
               <p dir="auto" className="mt-1 text-xs text-muted-foreground">{currentShadowLine.ar}</p>
             </div>
@@ -1487,7 +1487,7 @@ function SpeakingStageCanvas({
               {activeLine.text}
             </p>
             {showPron && activeLine.pron && (
-              <p dir="auto" className="mt-1 text-[11px] text-emerald-200">{activeLine.pron}</p>
+              <p dir="auto" data-no-ui-translate="true" className="mt-1 text-[11px] text-emerald-200">{activeLine.pron}</p>
             )}
             {showAr && (
               <p dir="auto" className="mt-1 text-xs opacity-85">{activeLine.ar}</p>

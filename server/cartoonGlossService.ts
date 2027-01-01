@@ -682,7 +682,11 @@ export async function enrichCartoonEpisodeWithGlosses(
             (l) =>
               Boolean(l.ar?.trim()) &&
               l.ar.trim() !== l.en.trim() &&
-              (arabicScriptUi || !/[\u0600-\u06FF]/.test(l.ar)),
+              (arabicScriptUi || !/[\u0600-\u06FF]/.test(l.ar)) &&
+              (arabicScriptUi || !/[\u0600-\u06FF]/.test(l.pron || "")) &&
+              (arabicScriptUi ||
+                !Array.isArray(l.tokens) ||
+                l.tokens.every((t) => !/[\u0600-\u06FF]/.test(t.pron || ""))),
           ),
         );
       if (
@@ -922,7 +926,9 @@ export async function enrichCartoonEpisodeWithGlosses(
       const curEn = (line.en || "").trim();
       const nextAr =
         sentenceBatchResults.get(curEn) ||
-        (!sameSrcAndUi && curAr === curEn ? curAr : curAr);
+        (!sameSrcAndUi && (curAr === curEn || (!arabicScriptUi && /[\u0600-\u06FF]/.test(curAr)))
+          ? ""
+          : curAr);
 
       return {
         ...line,

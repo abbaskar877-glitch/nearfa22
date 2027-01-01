@@ -117,8 +117,9 @@ export function applyTranscriptToEpisode(
 
   const parts: RealCartoonClipPart[] = episode.parts.map((part) => {
     const existing = Array.isArray(part.lines) ? part.lines : [];
+    const hasRealExisting = existing.length > 0 && !part.hasSynthesizedLines;
     const cached = byPart.get(part.partNumber);
-    const chosen = existing.length > 0 ? existing : (cached ?? []);
+    const chosen = hasRealExisting ? existing : (cached ?? []);
     return {
       ...part,
       hasSynthesizedLines: false,
@@ -361,16 +362,19 @@ export async function transcribeCartoonEpisodeAudio(opts: {
 
   const cached = getCachedCartoonTranscript(normLang, episode.id);
   if (requestedPart) {
-    const existingPartLines =
-      requestedPart.lines?.length > 0
-        ? requestedPart.lines
-        : cached?.parts.find((p) => p.partNumber === requestedPart.partNumber)?.lines ?? [];
+    const hasRealRequestedLines =
+      Array.isArray(requestedPart.lines) &&
+      requestedPart.lines.length > 0 &&
+      !requestedPart.hasSynthesizedLines;
+    const existingPartLines = hasRealRequestedLines
+      ? requestedPart.lines
+      : cached?.parts.find((p) => p.partNumber === requestedPart.partNumber)?.lines ?? [];
     if (existingPartLines.length > 0) {
       return cached ? applyTranscriptToEpisode(episode, cached) : { ...episode, nativeAudioMatchesLang: true };
     }
   } else {
     const existingAllCount = parts.reduce(
-      (sum, p) => sum + (Array.isArray(p.lines) ? p.lines.length : 0),
+      (sum, p) => sum + (Array.isArray(p.lines) && !p.hasSynthesizedLines ? p.lines.length : 0),
       0,
     );
     if (existingAllCount > 0) {

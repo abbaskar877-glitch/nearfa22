@@ -12,6 +12,7 @@ import { STORY_PATH_KEY_COST, useStoryPathState } from "../lib/storyPath";
 import { cn } from "../lib/utils";
 import { AudioCover } from "./AudioCover";
 import { CartoonsHeroArtwork } from "./CartoonsHeroArtwork";
+import { AnimationHeroArtwork } from "./AnimationHeroArtwork";
 import { PodcastCapsulePlayer } from "./PodcastCapsulePlayer";
 import { StoryCapsulePlayer } from "./StoryCapsulePlayer";
 import { StoryCover } from "./StoryCover";
@@ -112,6 +113,26 @@ export function ReadingListeningShowcase({
         </div>
         <CartoonsHeroArtwork isAr={isAr} />
       </section>
+
+      {/* 1b. Developer-Only Animation Clips — standalone section directly under Cartoon Clips */}
+      {isDev && (
+        <section aria-label={isAr ? "تعلم عن طريق الانميشن" : "Learn with Animation"}>
+          <div className="mb-2.5 flex items-center justify-between px-0.5">
+            <h3 className="font-display text-[15px] font-extrabold text-[#3B2518]">
+              {isAr ? "تعلم عن طريق الانميشن" : "Learn with Animation"}
+            </h3>
+            <Link
+              to="/animation"
+              onMouseEnter={() => prefetchRoute("/animation")}
+              className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-[#755B4A] transition hover:text-[#3B2518]"
+            >
+              <span>{isAr ? "عرض الكل" : "See all"}</span>
+              <ChevronLeft className="size-3.5" />
+            </Link>
+          </div>
+          <AnimationHeroArtwork isAr={isAr} />
+        </section>
+      )}
 
       {/* 2. Stories Shelf + Live Story Listening Capsule Player (NO 5-min/short-sec clips!) */}
       <section

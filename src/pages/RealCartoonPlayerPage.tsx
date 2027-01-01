@@ -130,7 +130,9 @@ function RealCartoonPlayerPageInner() {
       const attemptKey = `${lang}:${uiLang}:${targetEp.id}:p${partNum}`;
       if (!force && transcribedAttemptRef.current === attemptKey) return;
       transcribedAttemptRef.current = attemptKey;
-      const alreadyHasAnyLines = targetEp.parts.some((p) => p.lines?.length > 0);
+      const alreadyHasAnyLines = targetEp.parts.some(
+        (p) => p.lines?.length > 0 && !p.hasSynthesizedLines,
+      );
       if (!alreadyHasAnyLines) {
         setTranscribeStatus("loading");
       }
@@ -394,7 +396,7 @@ function RealCartoonPlayerPageInner() {
         durationSec={timeline.totalDurationSec}
         segments={timeline.segments}
         lines={timeline.lines}
-        hasSynthesizedLines={false}
+        hasSynthesizedLines={timeline.allSynthesized}
         nativeAudioMatchesLang={true}
         mode={episode.mode}
         scene={episode.scene}

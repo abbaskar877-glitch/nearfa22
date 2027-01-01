@@ -268,7 +268,7 @@ export function IosHomeScreenAutoPrompt({ blocked }: { blocked?: boolean }) {
     <>
       {showBanner && !blocked && !modalOpen && (
         <div
-          className="keep-cream-ink mx-auto mt-[calc(0.5rem+env(safe-area-inset-top))] mb-1 max-w-2xl px-3"
+          className="keep-cream-ink mx-auto mt-2 mb-1 max-w-2xl px-3"
         >
           <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#C99B63]/55 bg-[#F7F1E3] px-3.5 py-2.5 text-[#3B2518] shadow-[0_8px_24px_-14px_rgba(59,37,24,0.35)]">
             <button

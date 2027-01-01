@@ -372,14 +372,47 @@ export function ipaToReadableArabic(rawIpa: string): string {
  * - Converts IPA ("/.../") accurately into Arabic letters (never displays ugly slashes!)
  * - Falls back to client phonetic engine for all 60 languages
  */
+function getActiveUiLangSafe(explicit?: string): string {
+  if (explicit && explicit.trim()) return explicit.trim().toLowerCase().split("-")[0];
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem("lugha-prefs");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { uiLang?: string };
+        if (typeof parsed?.uiLang === "string" && parsed.uiLang.trim()) {
+          return parsed.uiLang.trim().toLowerCase().split("-")[0];
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return "ar";
+}
+
 export function formatReadablePron(
   rawPron: string | undefined | null,
   term: string,
   lang = "en",
+  uiLang?: string,
 ): string {
   const cleanTerm = (term || "").trim();
   const cleanRaw = (rawPron || "").trim();
   const baseLang = (lang || "en").split("-")[0].toLowerCase();
+  const uiBase = getActiveUiLangSafe(uiLang);
+  const isArabicUi = uiBase === "ar" || uiBase === "fa" || uiBase === "ur" || uiBase === "ckb" || uiBase === "ps";
+
+  // Non-Arabic UI: NEVER emit Arabic phonetic guide — use client phonetic localizer
+  if (!isArabicUi) {
+    if (cleanRaw && !ARABIC_RE.test(cleanRaw) && !cleanRaw.includes("/")) {
+      return localizeClientPhonetic(cleanRaw, cleanTerm, lang, { uiLang: uiBase })
+        .replace(/[\/\[\]]/g, "")
+        .trim();
+    }
+    return localizeClientPhonetic("", cleanTerm, lang, { uiLang: uiBase })
+      .replace(/[\/\[\]]/g, "")
+      .trim();
+  }
 
   // If already clean Arabic with no slashes/IPA brackets, return it directly
   if (cleanRaw && ARABIC_RE.test(cleanRaw) && !cleanRaw.includes("/")) {

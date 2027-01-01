@@ -343,7 +343,7 @@ function MatchPairsView({
                 {(() => {
                   const cleanPron = formatReadablePron(item.reading, item.term, lang);
                   return cleanPron ? (
-                    <span dir="auto" className="mt-0.5 text-[10px] font-semibold text-muted-foreground">
+                    <span dir="auto" data-no-ui-translate="true" className="mt-0.5 text-[10px] font-semibold text-muted-foreground">
                       {cleanPron}
                     </span>
                   ) : null;
@@ -1109,7 +1109,8 @@ export function ExamQuestionView({
               const cleanPron = formatReadablePron(v.reading, v.term, cert.lang);
               return cleanPron ? (
                 <p dir="auto" className="mt-0.5 text-xs font-bold text-primary">
-                  اللفظ: {cleanPron}
+                  <span>اللفظ: </span>
+                  <span data-no-ui-translate="true">{cleanPron}</span>
                 </p>
               ) : null;
             })()}
@@ -1134,7 +1135,8 @@ export function ExamQuestionView({
               const cleanPron = formatReadablePron(v.reading, v.term, cert.lang);
               return cleanPron ? (
                 <p dir="auto" className="text-xs font-semibold text-muted-foreground">
-                  اللفظ: {cleanPron}
+                  <span>اللفظ: </span>
+                  <span data-no-ui-translate="true">{cleanPron}</span>
                 </p>
               ) : null;
             })()}

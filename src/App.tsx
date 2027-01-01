@@ -744,6 +744,8 @@ function AppShell() {
             <Route path="/cartoons" element={<LazyPages.CartoonsPage />} />
             <Route path="/cartoon/*" element={<Navigate to="/cartoons" replace />} />
             <Route path="/real-cartoon/:id" element={<LazyPages.RealCartoonPlayerPage />} />
+            <Route path="/animation" element={<LazyPages.AnimationPage />} />
+            <Route path="/animation/:id" element={<LazyPages.AnimationPlayerPage />} />
             <Route path="/school" element={<LazyPages.SchoolHubPage />} />
             <Route path="/school/grade/:gradeId" element={<LazyPages.SchoolGradePage />} />
             <Route path="/school/lesson/:lessonId" element={<LazyPages.SchoolLessonPage />} />
@@ -958,7 +960,18 @@ function AppShell() {
           <LazyDevCloudPosterModal />
         </Suspense>
       )}
-      <Toaster position="top-center" />
+      <Toaster
+        position="top-center"
+        offset="calc(0.75rem + env(safe-area-inset-top))"
+        mobileOffset="calc(0.75rem + env(safe-area-inset-top))"
+        toastOptions={{
+          style: {
+            background: "#F7F1E3",
+            color: "#3B2518",
+            border: "1px solid rgba(158, 110, 70, 0.4)",
+          },
+        }}
+      />
     </>
   );
 }

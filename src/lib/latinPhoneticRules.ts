@@ -109,51 +109,105 @@ export function europeanTargetToLatinPhonetic(lBaseRaw: string, text: string): s
   switch (lBase) {
     case "fr":
       return adapt((word) => {
-        const w = word.toLowerCase();
-        return w
-          .replace(/eaux?/g, "oh")
-          .replace(/au/g, "oh")
+        const low = word.toLowerCase();
+        const frDict: Record<string, string> = {
+          bonjour: "bon-zhoor",
+          bonsoir: "bon-swahr",
+          merci: "mehr-see",
+          oui: "wee",
+          non: "non",
+          salut: "sah-loo",
+          comment: "koh-mahn",
+          allez: "ah-lay",
+          vous: "voo",
+          nous: "noo",
+          je: "zheu",
+          tu: "too",
+          il: "eel",
+          elle: "ehl",
+          suis: "swee",
+          est: "eh",
+          et: "ay",
+          sont: "son",
+          très: "treh",
+          tres: "treh",
+          heureux: "eu-reu",
+          heureuse: "eu-reuz",
+          bien: "byahn",
+          avec: "ah-vehk",
+          pour: "poor",
+          dans: "dahn",
+          pas: "pah",
+          plus: "ploo",
+          tout: "too",
+          tous: "toos",
+          fait: "feh",
+          faire: "fehr",
+          être: "ehtr",
+          avoir: "ah-vwahr",
+          maison: "may-zon",
+          eau: "oh",
+          beaucoup: "boh-koo",
+          pardon: "pahr-don",
+          revoir: "reu-vwahr",
+        };
+        if (frDict[low]) return frDict[low];
+        // Use placeholders so removing silent French 'h' never strips 'h' from sh/zh/oh/ah
+        return low
+          .replace(/eaux?\b/g, "OH_")
+          .replace(/au/g, "OH_")
           .replace(/ou/g, "oo")
-          .replace(/oi/g, "wah")
+          .replace(/oi/g, "WAH_")
+          .replace(/ai|ei/g, "eh")
           .replace(/eu|œu/g, "eu")
-          .replace(/ch/g, "sh")
+          .replace(/ch/g, "SH_")
           .replace(/gn/g, "ny")
           .replace(/ph/g, "f")
           .replace(/qu/g, "k")
           .replace(/th/g, "t")
-          .replace(/j/g, "zh")
-          .replace(/g(?=[eiyéèê])/g, "zh")
+          .replace(/j/g, "ZH_")
+          .replace(/g(?=[eiyéèê])/g, "ZH_")
           .replace(/c(?=[eiyéèê])/g, "s")
           .replace(/ç/g, "s")
           .replace(/c/g, "k")
           .replace(/h/g, "")
-          .replace(/(?<=\w{2})[stdpxz]\b/g, "")
-          .replace(/(?<=\w{2})e\b/g, "");
+          .replace(/SH_/g, "sh")
+          .replace(/ZH_/g, "zh")
+          .replace(/OH_/g, "oh")
+          .replace(/WAH_/g, "wah")
+          .replace(/er\b/g, "ay")
+          .replace(/ez\b/g, "ay")
+          .replace(/(?<=[a-zà-ÿ]{2})[stdpxz]\b/g, "")
+          .replace(/(?<=[a-zà-ÿ]{2})e\b/g, "");
       });
     case "es":
       return adapt((word) =>
         word
           .toLowerCase()
+          .normalize("NFD")
+          .replace(/n\u0303/g, "NY_")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/NY_/g, "ny")
           .replace(/ll/g, "y")
-          .replace(/ñ/g, "ny")
-          .replace(/qu(?=[eiéí])/g, "k")
-          .replace(/gu(?=[eiéí])/g, "g")
-          .replace(/ch/g, "ch")
-          .replace(/j/g, "kh")
-          .replace(/g(?=[eiéí])/g, "kh")
+          .replace(/qu(?=[ei])/g, "k")
+          .replace(/gu(?=[ei])/g, "g")
+          .replace(/ch/g, "CH_")
+          .replace(/j/g, "KH_")
+          .replace(/g(?=[ei])/g, "KH_")
           .replace(/z/g, "s")
-          .replace(/c(?=[eiéí])/g, "s")
+          .replace(/c(?=[ei])/g, "s")
           .replace(/c/g, "k")
           .replace(/h/g, "")
-          .replace(/v/g, "b"),
+          .replace(/CH_/g, "ch")
+          .replace(/KH_/g, "kh"),
       );
     case "de":
       return adapt((word) =>
         word
           .toLowerCase()
-          .replace(/tsch/g, "ch")
-          .replace(/sch/g, "sh")
-          .replace(/ch/g, "kh")
+          .replace(/tsch/g, "CH_")
+          .replace(/sch/g, "SH_")
+          .replace(/ch/g, "KH_")
           .replace(/qu/g, "kv")
           .replace(/ß/g, "ss")
           .replace(/äu|eu/g, "oy")
@@ -162,12 +216,15 @@ export function europeanTargetToLatinPhonetic(lBaseRaw: string, text: string): s
           .replace(/ä/g, "eh")
           .replace(/ö/g, "oe")
           .replace(/ü/g, "ue")
-          .replace(/^sp/g, "shp")
-          .replace(/^st/g, "sht")
-          .replace(/w/g, "v")
+          .replace(/^sp/g, "SH_p")
+          .replace(/^st/g, "SH_t")
           .replace(/v/g, "f")
+          .replace(/w/g, "v")
           .replace(/z/g, "ts")
-          .replace(/j/g, "y"),
+          .replace(/j/g, "y")
+          .replace(/CH_/g, "ch")
+          .replace(/SH_/g, "sh")
+          .replace(/KH_/g, "kh"),
       );
     case "it":
       return adapt((word) =>
@@ -824,6 +881,8 @@ function stripArabicParentheticalLatin(raw: string): string {
 
 function latinSimpleToCyrillicClient(raw: string): string {
   return (raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/shch/g, "щ")
     .replace(/zh/g, "ж")
@@ -832,12 +891,22 @@ function latinSimpleToCyrillicClient(raw: string): string {
     .replace(/kh/g, "х")
     .replace(/th/g, "с")
     .replace(/dh/g, "з")
+    .replace(/ah(?![aeiouy])/g, "а")
+    .replace(/eh(?![aeiouy])/g, "е")
+    .replace(/oh(?![aeiouy])/g, "о")
+    .replace(/uh(?![aeiouy])/g, "а")
     .replace(/ng/g, "нг")
     .replace(/ts/g, "ц")
     .replace(/yu/g, "ю")
     .replace(/ya/g, "я")
+    .replace(/yeo/g, "ё")
+    .replace(/yae/g, "е")
     .replace(/ye/g, "е")
     .replace(/yo/g, "ё")
+    .replace(/eo/g, "о")
+    .replace(/eu/g, "ы")
+    .replace(/oo/g, "у")
+    .replace(/ee/g, "и")
     .replace(/ş/g, "ш")
     .replace(/ç/g, "ч")
     .replace(/ğ/g, "г")
@@ -882,18 +951,23 @@ function adaptNeutralLatinToUiClient(rawLat: string, uiBase: string): string {
   switch (uiBase) {
     case "de":
       return clean
-        .replace(/sh/gi, "sch")
-        .replace(/zh/gi, "dsch")
-        .replace(/ch/gi, "tsch")
+        .replace(/sh/gi, "\uE001")
+        .replace(/zh/gi, "\uE002")
+        .replace(/ch/gi, "\uE003")
+        .replace(/\uE001/g, "sch")
+        .replace(/\uE002/g, "dsch")
+        .replace(/\uE003/g, "tsch")
         .replace(/oo/gi, "u")
         .replace(/ee/gi, "ih")
         .replace(/eye/gi, "ei")
         .replace(/oy/gi, "eu");
     case "fr":
       return clean
-        .replace(/ch/gi, "tch")
-        .replace(/sh/gi, "ch")
+        .replace(/ch/gi, "\uE001")
+        .replace(/sh/gi, "\uE002")
         .replace(/zh/gi, "j")
+        .replace(/\uE001/g, "tch")
+        .replace(/\uE002/g, "ch")
         .replace(/oo/gi, "ou")
         .replace(/ee/gi, "i")
         .replace(/eye/gi, "aï");
@@ -1107,7 +1181,13 @@ export function localizeClientPhonetic(
   // Non-Arabic UI OR CJK (zh, yue, ja, ko): compute phonetic spelling then adapt to UI script
   const applyUiScript = (lat: string) => {
     if (!lat) return "";
-    if (arabicUi) return lat; // CJK inside Arabic UI stays pure Latin
+    if (arabicUi || alwaysLatin) {
+      // Keep Pinyin/Romaji/Jyutping intact for Latin/CJK UIs, only transliterate to Cyrillic if Cyrillic UI
+      if (!arabicUi && CYRILLIC_UI_BASES.has(uiBase)) {
+        return adaptNeutralLatinToUiClient(lat, uiBase);
+      }
+      return lat;
+    }
     return adaptNeutralLatinToUiClient(lat, uiBase);
   };
 

@@ -941,7 +941,7 @@ export function PlacementTestPage() {
                         {currentQuestion.prompt}
                       </p>
                       {currentQuestion.pron && (
-                        <p className="mt-1 text-xs text-muted-foreground">{currentQuestion.pron}</p>
+                        <p data-no-ui-translate="true" className="mt-1 text-xs text-muted-foreground">{currentQuestion.pron}</p>
                       )}
                     </div>
                   )}

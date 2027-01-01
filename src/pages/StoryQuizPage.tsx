@@ -732,7 +732,7 @@ export function StoryQuizPage() {
                           {card.word}
                         </span>
                         {card.pron && (
-                          <span dir="auto" className="text-[11px] font-semibold text-primary">
+                          <span dir="auto" data-no-ui-translate="true" className="text-[11px] font-semibold text-primary">
                             {card.pron}
                           </span>
                         )}
@@ -846,7 +846,7 @@ export function StoryQuizPage() {
                       </button>
                     </div>
                     {sent.pron && (
-                      <p dir="auto" className="text-[11px] font-medium text-primary/90">
+                      <p dir="auto" data-no-ui-translate="true" className="text-[11px] font-medium text-primary/90">
                         {sent.pron}
                       </p>
                     )}

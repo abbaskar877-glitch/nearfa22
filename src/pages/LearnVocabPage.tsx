@@ -307,7 +307,7 @@ function StageVocabSection({
                     {item.target}
                   </p>
                   {item.pron && (
-                    <p className="mt-0.5 break-words text-xs text-muted-foreground">{item.pron}</p>
+                    <p data-no-ui-translate="true" className="mt-0.5 break-words text-xs text-muted-foreground">{item.pron}</p>
                   )}
                   <p className="mt-0.5 break-words text-xs text-muted-foreground">{item.gloss}</p>
                 </div>

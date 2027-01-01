@@ -1025,7 +1025,7 @@ function DuelArenaInner() {
   ]);
 
   const handleCopyInvite = async (kind: "code" | "link") => {
-    const shareUrl = `${window.location.origin}/duel?room=${roomCode}`;
+    const shareUrl = `${window.location.origin}/#/duel?room=${roomCode}`;
     const value = kind === "code" ? roomCode : shareUrl;
     try {
       await navigator.clipboard.writeText(value);
@@ -1036,7 +1036,7 @@ function DuelArenaInner() {
   };
 
   const handleShareNative = async () => {
-    const shareUrl = `${window.location.origin}/duel?room=${roomCode}`;
+    const shareUrl = `${window.location.origin}/#/duel?room=${roomCode}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -1045,8 +1045,10 @@ function DuelArenaInner() {
           url: shareUrl,
         });
         return;
-      } catch {
-        // cancelled
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
       }
     }
     void handleCopyInvite("link");

@@ -7,7 +7,6 @@
 
 import { localizeClientPhonetic } from './latinPhoneticRules';
 import { buildDefaultSpecialtyLabPayload } from './specialtyLabsData';
-import { buildFallbackSceneSeeds, buildTimedFallbackCues } from './cartoonDialogueFallback';
 
 type WordTuple = [string, string, string, number];
 interface SentenceItem {
@@ -3736,34 +3735,12 @@ export async function resolveStaticApiFallback(
       const idx = data.episodes.findIndex((e) => e.id === id);
       if (idx < 0) return jsonResponse({ error: 'المقطع غير موجود' }, 404);
       const ep = data.episodes[idx];
-      const epIndex = Number(ep.index ?? idx + 1) || idx + 1;
       const rawParts = ep.parts ?? [];
-      const hasAnyEmptyPart = rawParts.some((p) => !Array.isArray(p.lines) || p.lines.length === 0);
-
-      let targetTrans: CompactTransMap | null = null;
-      let liveTrMap = new Map<string, string>();
-      if (hasAnyEmptyPart && lang !== 'en' && lang !== 'en-gb') {
-        targetTrans = await loadLangTranslations(nativeFetch, lang);
-        const baseLang = lang.split('-')[0].toLowerCase();
-        const missingEn: string[] = [];
-        for (const p of rawParts) {
-          if (Array.isArray(p.lines) && p.lines.length > 0) continue;
-          const seeds = buildFallbackSceneSeeds(epIndex, Number(p.partNumber ?? 1));
-          for (const s of seeds) {
-            if (!s.presets?.[baseLang] && !s.presets?.[lang] && !translateLineWithDict(s.en, targetTrans)) {
-              missingEn.push(s.en);
-            }
-          }
-        }
-        if (missingEn.length > 0 && lang !== 'ar') {
-          liveTrMap = await translateMapClientSide(nativeFetch, missingEn, lang, 40);
-        }
-      }
 
       return jsonResponse({
         ...ep,
         nativeAudioMatchesLang: true,
-        parts: rawParts.map((p, pIdx) => {
+        parts: rawParts.map((p) => {
           const existingLines = Array.isArray(p.lines) ? p.lines : [];
           if (existingLines.length > 0) {
             return {
@@ -3781,30 +3758,10 @@ export async function resolveStaticApiFallback(
               }),
             };
           }
-          const partNum = Number(p.partNumber ?? pIdx + 1) || pIdx + 1;
-          const cues = buildTimedFallbackCues({
-            episodeIndex: epIndex,
-            partNumber: partNum,
-            startSec: Number(p.startSec ?? 0),
-            endSec: Number(p.endSec ?? Number(p.startSec ?? 0) + 60),
-            lang,
-            uiLang: uiBase,
-            translateLine: (en) => {
-              const dictHit = translateLineWithDict(en, targetTrans);
-              if (dictHit) return dictHit;
-              const tr = liveTrMap.get(en.trim());
-              return tr ? { text: tr } : null;
-            },
-          });
           return {
             ...p,
-            hasSynthesizedLines: !rcTranscribeMatch,
-            lines: cues.map((c) => ({
-              ...c,
-              pron: localizeClientPhonetic(String(c.pron ?? ''), String(c.en ?? ''), lang, {
-                uiLang: uiBase,
-              }),
-            })),
+            hasSynthesizedLines: false,
+            lines: [],
           };
         }),
         prevId: idx > 0 ? data.episodes[idx - 1].id ?? null : null,

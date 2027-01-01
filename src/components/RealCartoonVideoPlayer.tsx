@@ -43,6 +43,7 @@ export interface RealCartoonVideoPlayerProps {
   idKey: string;
   lang?: string;
   episodeId?: string;
+  proxySrcOverride?: string;
   titleAr: string;
   seriesAr: string;
   videoUrl: string;
@@ -478,6 +479,7 @@ function InterlinearDialogueStack({
   }, [lines]);
 
   useEffect(() => {
+    if (activeLineIndex < 0 || !isPlaying) return;
     const container = scrollContainerRef.current;
     const row = lineRefs.current[activeLineIndex];
     if (!container || !row) return;
@@ -599,6 +601,7 @@ function InterlinearDialogueStack({
                     )}
                   >
                     <span
+                      data-no-ui-translate="true"
                       className={cn(
                         "text-[18px] font-bold leading-snug tracking-tight sm:text-[20px]",
                         isCurrentLine ? "text-foreground" : "text-foreground/88",
@@ -607,21 +610,36 @@ function InterlinearDialogueStack({
                       {token.text}
                     </span>
 
-                    {showPronunciation &&
-                      token.pron &&
-                      token.pron.trim() !== token.text.trim() &&
-                      token.pron.trim() !== (token.clean ?? "").trim() &&
-                      !/[\u3040-\u30FF\u4E00-\u9FFF]/.test(token.pron) && (
+                    {showPronunciation && (() => {
+                      const uiBase = (uiLang || "ar").split("-")[0].toLowerCase();
+                      const arabicScriptUi = ["ar", "fa", "ur", "ps", "ku"].includes(uiBase);
+                      const rawTokPron = (token.pron ?? "").trim();
+                      const cleanTokPron =
+                        !rawTokPron ||
+                        (!arabicScriptUi && /[\u0600-\u06FF]/.test(rawTokPron))
+                          ? localizeClientPhonetic("", token.clean || token.text, lang, { uiLang: uiBase })
+                          : rawTokPron;
+                      if (
+                        !cleanTokPron ||
+                        cleanTokPron === token.text.trim() ||
+                        cleanTokPron === (token.clean ?? "").trim() ||
+                        /[\u3040-\u30FF\u4E00-\u9FFF]/.test(cleanTokPron)
+                      ) {
+                        return null;
+                      }
+                      return (
                         <span
-                          dir="ltr"
+                          dir="auto"
+                          data-no-ui-translate="true"
                           className={cn(
                             "mt-0.5 text-[10px] font-semibold leading-none tracking-tight",
                             isHighlighted ? "text-primary" : "text-primary/80",
                           )}
                         >
-                          {token.pron}
+                          {cleanTokPron}
                         </span>
-                      )}
+                      );
+                    })()}
 
                     {showGlossText && (
                       <span
@@ -641,13 +659,18 @@ function InterlinearDialogueStack({
 
             {/* Localized Phonetic Pronunciation Line (with instant client fallback) */}
             {showPronunciation && (() => {
+              const uiBase = (uiLang || "ar").split("-")[0].toLowerCase();
+              const arabicScriptUi = ["ar", "fa", "ur", "ps", "ku"].includes(uiBase);
+              const rawLinePron = (line.pron ?? "").trim();
               const resolvedPron =
-                (line.pron ?? "").trim() ||
-                localizeClientPhonetic("", srcText, lang, { uiLang });
+                rawLinePron && (arabicScriptUi || !/[\u0600-\u06FF]/.test(rawLinePron))
+                  ? rawLinePron
+                  : localizeClientPhonetic("", srcText, lang, { uiLang: uiBase });
               if (!resolvedPron) return null;
               return (
                 <p
                   dir="auto"
+                  data-no-ui-translate="true"
                   className={cn(
                     "mt-1.5 text-[11.5px] font-medium leading-relaxed text-primary",
                     isRtlTarget ? "text-right" : "text-left",
@@ -768,10 +791,10 @@ function CinemaControlBar({
           className="mb-1.5 flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] text-foreground"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span dir="auto" className="font-bold text-foreground">{selectedWordInfo.token.text}</span>
+            <span dir="auto" data-no-ui-translate="true" className="font-bold text-foreground">{selectedWordInfo.token.text}</span>
             {selectedWordInfo.token.pron &&
               !/[\u3040-\u30FF\u4E00-\u9FFF]/.test(selectedWordInfo.token.pron) && (
-                <span dir="ltr" className="text-[10.5px] font-semibold text-primary">
+                <span dir="auto" data-no-ui-translate="true" className="text-[10.5px] font-semibold text-primary">
                   [{selectedWordInfo.token.pron}]
                 </span>
               )}
@@ -1524,6 +1547,7 @@ function VideoCartoonPlayerImpl({
   idKey,
   lang = "en",
   episodeId,
+  proxySrcOverride,
   titleAr,
   videoUrl,
   posterUrl,
@@ -1634,9 +1658,11 @@ function VideoCartoonPlayerImpl({
 
   const isRtlTarget = isTargetRtl(lang);
 
-  const proxySrc = episodeId
-    ? `/api/real-cartoons/${encodeURIComponent(episodeId)}/stream${lang && lang !== "en" ? `?lang=${encodeURIComponent(lang)}` : ""}`
-    : videoUrl;
+  const proxySrc = proxySrcOverride
+    ? proxySrcOverride
+    : episodeId
+      ? `/api/real-cartoons/${encodeURIComponent(episodeId)}/stream${lang && lang !== "en" ? `?lang=${encodeURIComponent(lang)}` : ""}`
+      : videoUrl;
   const streamSrc = useDirectUrl ? videoUrl : proxySrc;
 
   // --- Shared Line / Word Calculation ---
@@ -1653,6 +1679,11 @@ function VideoCartoonPlayerImpl({
   }, [absTime, lines]);
 
   const activeLine = lines[activeLineIndex] ?? lines[0];
+
+  const isSpeakingNow = useMemo(() => {
+    if (!lines.length || hasSynthesizedLines || !activeLine) return false;
+    return absTime >= activeLine.startSec - 0.12 && absTime <= activeLine.endSec + 0.2;
+  }, [absTime, activeLine, hasSynthesizedLines, lines.length]);
 
   const activeWordWeights = useMemo(() => {
     if (!activeLine) return { list: [] as number[], total: 0 };
@@ -1675,7 +1706,7 @@ function VideoCartoonPlayerImpl({
   }, [activeLine, lang]);
 
   const activeWordIndex = useMemo(() => {
-    if (!activeLine || !isPlaying || activeWordWeights.list.length === 0) return -1;
+    if (!isSpeakingNow || !activeLine || !isPlaying || activeWordWeights.list.length === 0) return -1;
     if (absTime < activeLine.startSec || absTime > activeLine.endSec) return -1;
     const span = Math.max(0.35, activeLine.endSec - activeLine.startSec);
     const ratio = Math.max(
@@ -1689,7 +1720,7 @@ function VideoCartoonPlayerImpl({
       if (target <= acc) return k;
     }
     return activeWordWeights.list.length - 1;
-  }, [activeLine, activeWordWeights, absTime, isPlaying]);
+  }, [activeLine, activeWordWeights, absTime, isPlaying, isSpeakingNow]);
 
   const currentSecInt = Math.max(0, Math.floor(absTime));
 
@@ -2186,7 +2217,7 @@ function VideoCartoonPlayerImpl({
 
     const tick = () => {
       const v = videoRef.current;
-      if (v) {
+      if (v && !v.paused && !v.seeking && !v.ended) {
         const seg = effectiveSegments[activeSegIdxRef.current] ?? effectiveSegments[0];
         const curRaw = v.currentTime;
         const now = Date.now();
@@ -2565,12 +2596,16 @@ function VideoCartoonPlayerImpl({
           </button>
         )}
 
-        {/* Live Bilingual On-Video Subtitle Overlay */}
-        {activeLine && (activeLine.en || activeLine.ar) && (
+        {/* Live Bilingual On-Video Subtitle Overlay (strictly synced to actual speech) */}
+        {isSpeakingNow && activeLine && (activeLine.en || activeLine.ar) && (
           <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex justify-center sm:inset-x-4 sm:bottom-3">
             <div className="max-w-[94%] rounded-xl bg-black/72 px-3 py-1.5 text-center text-white shadow-md backdrop-blur-xs">
               {activeLine.en && (
-                <p dir={isRtlTarget ? "rtl" : "ltr"} className="text-[12px] font-bold leading-snug sm:text-[13.5px]">
+                <p
+                  dir={isRtlTarget ? "rtl" : "ltr"}
+                  data-no-ui-translate="true"
+                  className="text-[12px] font-bold leading-snug sm:text-[13.5px]"
+                >
                   {activeLine.en}
                 </p>
               )}
@@ -2622,7 +2657,7 @@ function VideoCartoonPlayerImpl({
         <InterlinearDialogueStack
           lines={lines}
           lang={lang}
-          activeLineIndex={activeLineIndex}
+          activeLineIndex={isSpeakingNow ? activeLineIndex : -1}
           activeWordIndex={activeWordIndex}
           isPlaying={isPlaying}
           showWordGlosses={showWordGlosses}

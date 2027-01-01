@@ -801,7 +801,8 @@ export function MoviePlayerPage() {
             {/* Optional Pronunciation Line */}
             {showPron && activeLine.pron && (
               <p dir="auto" className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                النطق: {activeLine.pron}
+                <span>النطق: </span>
+                <span data-no-ui-translate="true">{activeLine.pron}</span>
               </p>
             )}
 

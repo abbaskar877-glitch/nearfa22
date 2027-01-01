@@ -68,6 +68,7 @@ import {
   evaluateReadingLocally,
   tokenizeReadingLine,
 } from "../lib/localReadingEvaluator";
+import { splitStoryIntoLines as splitAlignedStoryLines } from "../lib/storyLines";
 import { cn } from "../lib/utils";
 
 type PhoneticErrorType =
@@ -205,47 +206,13 @@ function getSpeechRecognitionLocale(lang: string): string {
   return map[lang] ?? "en-US";
 }
 
-function splitStoryIntoLines(story: StoryFull, lang: string): StoryLineItem[] {
-  const enParagraphs = story.version?.lines ?? [];
-  const arParagraphs = story.arabic?.lines ?? [];
-  const items: StoryLineItem[] = [];
-
-  for (let pIdx = 0; pIdx < enParagraphs.length; pIdx++) {
-    const rawPara = (enParagraphs[pIdx] ?? "").replace(/\\"/g, '"').replace(/\s+/g, " ").trim();
-    const arPara = (arParagraphs[pIdx] ?? "").replace(/\\"/g, '"').replace(/\s+/g, " ").trim();
-    if (!rawPara) continue;
-
-    const rawSentences = rawPara
-      .split(/(?<=[.!?…؟。！？]["'”’」』)]*)\s*/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    const isCjkNoSpace = lang === "ja" || lang === "zh" || lang === "yue" || lang === "th" || lang === "my" || lang === "km";
-    const merged: string[] = [];
-    for (const sentence of rawSentences) {
-      const isShort = isCjkNoSpace
-        ? sentence.replace(/\s+/g, "").length <= 8
-        : sentence.split(/\s+/).length <= 2;
-      if (merged.length > 0 && isShort) {
-        merged[merged.length - 1] = isCjkNoSpace
-          ? `${merged[merged.length - 1]}${sentence}`
-          : `${merged[merged.length - 1]} ${sentence}`;
-      } else {
-        merged.push(sentence);
-      }
-    }
-
-    for (const s of merged) {
-      items.push({
-        index: items.length,
-        en: s,
-        ar: arPara,
-        partIndex: pIdx,
-      });
-    }
-  }
-
-  return items;
+function splitStoryIntoLines(story: StoryFull, _lang: string): StoryLineItem[] {
+  return splitAlignedStoryLines(story).map((item) => ({
+    index: item.index,
+    en: item.text,
+    ar: item.arabic,
+    partIndex: item.paragraphIndex,
+  }));
 }
 
 function readSavedState(lang = "en"): { storyId?: string; lineIndex?: number } {

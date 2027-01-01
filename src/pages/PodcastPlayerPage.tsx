@@ -1219,7 +1219,7 @@ function PodcastPlayerPageInner() {
                           />
 
                           {showPron && line.pron && (
-                            <p dir="auto" className="mt-1.5 text-[13px] leading-6 text-foreground/80">
+                            <p dir="auto" data-no-ui-translate="true" className="mt-1.5 text-[13px] leading-6 text-foreground/80">
                               {line.pron}
                             </p>
                           )}
@@ -1255,7 +1255,7 @@ function PodcastPlayerPageInner() {
                       {v.term}
                     </p>
                     {v.pron && (
-                      <p dir="auto" className="text-xs text-primary/90">
+                      <p dir="auto" data-no-ui-translate="true" className="text-xs text-primary/90">
                         {v.pron}
                       </p>
                     )}

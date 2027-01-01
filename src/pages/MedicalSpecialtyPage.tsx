@@ -465,7 +465,7 @@ export function MedicalSpecialtyPage() {
                       >
                         {item.text}
                       </p>
-                      <p dir="auto" className="mt-0.5 break-words text-[11px] text-muted-foreground">
+                      <p dir="auto" data-no-ui-translate="true" className="mt-0.5 break-words text-[11px] text-muted-foreground">
                         {item.pron}
                       </p>
                       <p dir="auto" className="mt-0.5 break-words text-[11px] leading-relaxed text-foreground/90">

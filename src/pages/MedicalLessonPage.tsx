@@ -331,7 +331,7 @@ function MedicalSessionView({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {w.gloss}
-                    {w.pron && <span> · {w.pron}</span>}
+                    {w.pron && <span> · <span data-no-ui-translate="true">{w.pron}</span></span>}
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

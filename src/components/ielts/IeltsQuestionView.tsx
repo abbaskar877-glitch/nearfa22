@@ -1193,7 +1193,7 @@ export function IeltsQuestionView({
               </p>
               <p className="mt-0.5 text-xs font-semibold text-muted-foreground" dir="rtl">
                 <span dir="ltr">{q.item.partOfSpeech}</span> · اللفظ:{" "}
-                <span className="font-bold text-primary/90">
+                <span data-no-ui-translate="true" className="font-bold text-primary/90">
                   {formatReadablePron(q.item.ipa, q.item.term, "en")}
                 </span>
               </p>
@@ -1249,7 +1249,8 @@ export function IeltsQuestionView({
           <div className="min-w-0 flex-1" dir="ltr">
             <p className="text-2xl font-extrabold text-foreground">{q.item.term}</p>
             <p className="mt-0.5 text-xs font-bold text-primary/90" dir="rtl">
-              اللفظ: {formatReadablePron(q.item.ipa, q.item.term, "en")}
+              <span>اللفظ: </span>
+              <span data-no-ui-translate="true">{formatReadablePron(q.item.ipa, q.item.term, "en")}</span>
             </p>
             {q.sentenceContext && (
               <p className="mt-2 rounded-xl bg-muted/60 p-2.5 text-xs leading-relaxed text-foreground/90">

@@ -1230,7 +1230,7 @@ function NiNaDialogueInner() {
             </p>
             <p className="text-xs text-foreground/85">{card.meaningAr}</p>
             {card.phoneticAr && (
-              <p className="text-[11px] text-muted-foreground">{card.phoneticAr}</p>
+              <p data-no-ui-translate="true" className="text-[11px] text-muted-foreground">{card.phoneticAr}</p>
             )}
           </div>
 

@@ -164,7 +164,8 @@ export function IeltsVocabModule({
                     </span>
                   </div>
                   <p className="mt-0.5 text-[11px] font-bold text-primary/85" dir="rtl">
-                    اللفظ: {formatReadablePron(item.ipa, item.term, "en")}
+                    <span>اللفظ: </span>
+                    <span data-no-ui-translate="true">{formatReadablePron(item.ipa, item.term, "en")}</span>
                   </p>
                 </div>
 

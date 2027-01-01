@@ -932,6 +932,202 @@ function ipaWordToCyrillic(ipaWord: string): string {
   return out;
 }
 
+function ipaWordToKatakana(ipaWord: string): string {
+  const toks = tokenizeIpa(ipaWord).filter((t) => t !== " ");
+  if (!toks.length) return "";
+  const vowMap: Record<string, string[]> = {
+    a: ["ア", "カ", "ガ", "サ", "ザ", "タ", "ダ", "ナ", "ハ", "バ", "パ", "マ", "ヤ", "ラ", "ワ", "シャ", "ジャ", "チャ", "ファ", "ヴァ", "サ", "ザ", "ンガ"],
+    i: ["イ", "キ", "ギ", "シ", "ジ", "チ", "ディ", "ニ", "ヒ", "ビ", "ピ", "ミ", "イ", "リ", "ウィ", "シ", "ジ", "チ", "フィ", "ヴィ", "シ", "ジ", "ンギ"],
+    u: ["ウ", "ク", "グ", "ス", "ズ", "トゥ", "ドゥ", "ヌ", "フ", "ブ", "プ", "ム", "ユ", "ル", "ウ", "シュ", "ジュ", "チュ", "フ", "ヴ", "ス", "ズ", "ング"],
+    e: ["エ", "ケ", "ゲ", "セ", "ゼ", "テ", "デ", "ネ", "ヘ", "ベ", "ペ", "メ", "イェ", "レ", "ウェ", "シェ", "ジェ", "チェ", "フェ", "ヴェ", "セ", "ゼ", "ンゲ"],
+    o: ["オ", "コ", "ゴ", "ソ", "ゾ", "ト", "ド", "ノ", "ホ", "ボ", "ポ", "モ", "ヨ", "ロ", "ウォ", "ショ", "ジョ", "チョ", "フォ", "ヴォ", "ソ", "ゾ", "ンゴ"],
+  };
+  const consIdx: Record<string, number> = {
+    k: 1, ɡ: 2, s: 3, z: 4, t: 5, d: 6, n: 7, h: 8, b: 9, p: 10, m: 11, j: 12, r: 13, w: 14,
+    ʃ: 15, ʒ: 16, dʒ: 16, tʃ: 17, f: 18, v: 19, θ: 20, ð: 21, ŋ: 22, l: 13,
+  };
+  const codaMap: Record<string, string> = {
+    k: "ク", ɡ: "グ", s: "ス", z: "ズ", t: "ト", d: "ド", n: "ン", h: "ハ", b: "ブ", p: "プ", m: "ム",
+    r: "ー", l: "ル", ʃ: "シュ", ʒ: "ジュ", dʒ: "ジ", tʃ: "チ", f: "フ", v: "ヴ", θ: "ス", ð: "ズ", ŋ: "ング",
+  };
+  const vowelToBase = (v: string): string | null => {
+    switch (v) {
+      case "æ": case "a": case "ɑː": case "ɑ": case "ʌ": case "ə": return "a";
+      case "ɪ": case "iː": case "i": return "i";
+      case "ʊ": case "uː": case "u": return "u";
+      case "e": case "ɛ": return "e";
+      case "ɒ": case "ɔː": case "ɔ": return "o";
+      default: return null;
+    }
+  };
+  const diphToKata = (v: string): string | null => {
+    switch (v) {
+      case "eɪ": return "ei";
+      case "aɪ": return "ai";
+      case "ɔɪ": return "oi";
+      case "aʊ": return "au";
+      case "əʊ": case "oʊ": return "oo";
+      case "ɪə": return "ia";
+      case "eə": return "ea";
+      case "ʊə": return "ua";
+      case "juː": return "yuu";
+      case "ɜː": case "ɝ": return "aa";
+      case "ɚ": return "aa";
+      default: return null;
+    }
+  };
+
+  let out = "";
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    const next = toks[i + 1];
+    if (consIdx[t] !== undefined) {
+      const ci = consIdx[t];
+      if (t === "n" && (!next || consIdx[next] !== undefined)) {
+        out += "ン";
+        continue;
+      }
+      if (next === "juː") {
+        const yMap: Record<string, string> = {
+          k: "キュ", ɡ: "ギュ", n: "ニュ", h: "ヒュ", b: "ビュ", p: "ピュ", m: "ミュ", r: "リュ", l: "リュ", f: "フュ", v: "ヴュ", t: "チュ", d: "デュ", s: "シュ", z: "ジュ",
+        };
+        out += (yMap[t] || `${codaMap[t] ?? ""}ユ`) + "ー";
+        i++;
+        continue;
+      }
+      if (next && vowelToBase(next)) {
+        const vb = vowelToBase(next)!;
+        const isLong = next === "iː" || next === "uː" || next === "ɑː" || next === "ɔː";
+        out += vowMap[vb][ci] + (isLong ? "ー" : "");
+        i++;
+        continue;
+      }
+      if (next && diphToKata(next)) {
+        const d = diphToKata(next)!;
+        if (d === "ei") out += vowMap.e[ci] + "イ";
+        else if (d === "ai") out += vowMap.a[ci] + "イ";
+        else if (d === "oi") out += vowMap.o[ci] + "イ";
+        else if (d === "au") out += vowMap.a[ci] + "ウ";
+        else if (d === "oo") out += vowMap.o[ci] + "ー";
+        else if (d === "ia") out += vowMap.i[ci] + "ア";
+        else if (d === "ea") out += vowMap.e[ci] + "ア";
+        else if (d === "ua") out += vowMap.u[ci] + "ア";
+        else if (d === "aa") out += vowMap.a[ci] + "ー";
+        i++;
+        continue;
+      }
+      out += codaMap[t] ?? "";
+      continue;
+    }
+    const vb = vowelToBase(t);
+    if (vb) {
+      const isLong = t === "iː" || t === "uː" || t === "ɑː" || t === "ɔː";
+      out += vowMap[vb][0] + (isLong ? "ー" : "");
+      continue;
+    }
+    const d = diphToKata(t);
+    if (d) {
+      if (d === "ei") out += "エイ";
+      else if (d === "ai") out += "アイ";
+      else if (d === "oi") out += "オイ";
+      else if (d === "au") out += "アウ";
+      else if (d === "oo") out += "オー";
+      else if (d === "ia") out += "イア";
+      else if (d === "ea") out += "エア";
+      else if (d === "ua") out += "ウア";
+      else if (d === "yuu") out += "ユー";
+      else if (d === "aa") out += "アー";
+    }
+  }
+  return out.replace(/ーー+/g, "ー");
+}
+
+function latinSimpleToKatakana(raw: string): string {
+  const s = (raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/sh/g, "S")
+    .replace(/ch/g, "C")
+    .replace(/zh/g, "Z")
+    .replace(/ng/g, "N")
+    .replace(/tt/g, "t")
+    .replace(/pp/g, "p")
+    .replace(/kk/g, "k")
+    .replace(/ss/g, "s")
+    .replace(/yeo/g, "yo")
+    .replace(/yae/g, "ye")
+    .replace(/eo/g, "o")
+    .replace(/eu/g, "u")
+    .replace(/oo/g, "u")
+    .replace(/ee/g, "i")
+    .replace(/ou/g, "o")
+    .replace(/ah/g, "a")
+    .replace(/oh/g, "o")
+    .replace(/eh/g, "e")
+    .replace(/ey|ay/g, "ei")
+    .replace(/ai/g, "ai")
+    .replace(/aw/g, "o")
+    .replace(/oy/g, "oi")
+    .replace(/th/g, "s")
+    .replace(/dh/g, "z")
+    .replace(/ph/g, "f")
+    .replace(/kh/g, "h");
+  const rows: Record<string, Record<string, string>> = {
+    "": { a: "ア", i: "イ", u: "ウ", e: "エ", o: "オ" },
+    k: { a: "カ", i: "キ", u: "ク", e: "ケ", o: "コ" },
+    g: { a: "ガ", i: "ギ", u: "グ", e: "ゲ", o: "ゴ" },
+    s: { a: "サ", i: "シ", u: "ス", e: "セ", o: "ソ" },
+    z: { a: "ザ", i: "ジ", u: "ズ", e: "ゼ", o: "ゾ" },
+    t: { a: "タ", i: "ティ", u: "トゥ", e: "テ", o: "ト" },
+    d: { a: "ダ", i: "ディ", u: "ドゥ", e: "デ", o: "ド" },
+    n: { a: "ナ", i: "ニ", u: "ヌ", e: "ネ", o: "ノ" },
+    h: { a: "ハ", i: "ヒ", u: "フ", e: "ヘ", o: "ホ" },
+    b: { a: "バ", i: "ビ", u: "ブ", e: "ベ", o: "ボ" },
+    p: { a: "パ", i: "ピ", u: "プ", e: "ペ", o: "ポ" },
+    m: { a: "マ", i: "ミ", u: "ム", e: "メ", o: "モ" },
+    y: { a: "ヤ", i: "イ", u: "ユ", e: "イェ", o: "ヨ" },
+    r: { a: "ラ", i: "リ", u: "ル", e: "レ", o: "ロ" },
+    l: { a: "ラ", i: "リ", u: "ル", e: "レ", o: "ロ" },
+    w: { a: "ワ", i: "ウィ", u: "ウ", e: "ウェ", o: "ウォ" },
+    f: { a: "ファ", i: "フィ", u: "フ", e: "フェ", o: "フォ" },
+    v: { a: "ヴァ", i: "ヴィ", u: "ヴ", e: "ヴェ", o: "ヴォ" },
+    j: { a: "ジャ", i: "ジ", u: "ジュ", e: "ジェ", o: "ジョ" },
+    S: { a: "シャ", i: "シ", u: "シュ", e: "シェ", o: "ショ" },
+    C: { a: "チャ", i: "チ", u: "チュ", e: "チェ", o: "チョ" },
+    Z: { a: "ジャ", i: "ジ", u: "ジュ", e: "ジェ", o: "ジョ" },
+  };
+  const tailMap: Record<string, string> = {
+    k: "ク", g: "グ", s: "ス", z: "ズ", t: "ト", d: "ド", n: "ン", N: "ン", h: "フ", b: "ブ", p: "プ",
+    m: "ム", r: "ル", l: "ル", w: "ウ", f: "フ", v: "ヴ", j: "ジ", y: "イ", S: "シュ", C: "チ", Z: "ジュ", q: "ク", x: "クス", c: "ク",
+  };
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === "-" || ch === " " || /[.,!?'"()¡¿؟،؛]/.test(ch)) {
+      if (ch === " " || /[.,!?؟]/.test(ch)) out += ch;
+      i++;
+      continue;
+    }
+    const row = rows[ch] || (ch === "c" ? rows.k : ch === "q" ? rows.k : undefined);
+    const next = s[i + 1];
+    if (row && next && "aeiou".includes(next)) {
+      out += row[next];
+      i += 2;
+      continue;
+    }
+    if ("aeiou".includes(ch)) {
+      out += rows[""][ch];
+      i++;
+      continue;
+    }
+    out += tailMap[ch] ?? ch;
+    i++;
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
 export function ipaToPhoneticForUi(rawIpa: string, uiLang: string): string {
   const cleanIpa = (typeof rawIpa === "string" ? rawIpa : "").trim();
   if (!cleanIpa) return "";
@@ -948,6 +1144,9 @@ export function ipaToPhoneticForUi(rawIpa: string, uiLang: string): string {
   const mapped = parts.map((part) => {
     if (ARABIC_SCRIPT_UIS.has(base)) {
       return ipaWordToArabicWithHarakat(part);
+    }
+    if (base === "ja") {
+      return ipaWordToKatakana(part);
     }
     if (base === "az") {
       return ipaWordToAzerbaijani(part);
@@ -1064,6 +1263,8 @@ const AR_LATIN_OVERRIDES: Record<string, { latin: string; az: string; cyr: strin
   جيد: { latin: "jayyid", az: "ceyyid", cyr: "джайид" },
   مدينة: { latin: "madina", az: "mədinə", cyr: "мадина" },
   مدرسة: { latin: "madrasa", az: "mədrəsə", cyr: "мадраса" },
+  اليوم: { latin: "alyawm", az: "əlyəum", cyr: "аль-йаум" },
+  يوم: { latin: "yawm", az: "yəum", cyr: "йаум" },
 };
 
 function vocalizeArabicText(raw: string): string {
@@ -1131,7 +1332,7 @@ function transliterateArabicForUi(rawArabic: string, uiLang: string): string {
 
   return words
     .map((tok) => {
-      const m = tok.match(/^([^\u0600-\u06FF]*)([\u0600-\u06FF]+)([^\u0600-\u06FF]*)$/);
+      const m = tok.match(/^([^\u0621-\u064A\u064B-\u065F\u0671-\u06D3]*)([\u0621-\u064A\u064B-\u065F\u0671-\u06D3]+)([^\u0621-\u064A\u064B-\u065F\u0671-\u06D3]*)$/);
       if (!m) return tok;
       const [, pre, core, post] = m;
       const bare = core.replace(ARABIC_DIACRITIC_RE, "");
@@ -1176,6 +1377,8 @@ function transliterateArabicForUi(rawArabic: string, uiLang: string): string {
 // ---------- Simple Latin/Pinyin -> Target UI Script Converters ----------
 function latinSimpleToCyrillic(raw: string): string {
   return (raw || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/shch/g, "щ")
     .replace(/zh/g, "ж")
@@ -1184,12 +1387,22 @@ function latinSimpleToCyrillic(raw: string): string {
     .replace(/kh/g, "х")
     .replace(/th/g, "с")
     .replace(/dh/g, "з")
+    .replace(/ah(?![aeiouy])/g, "а")
+    .replace(/eh(?![aeiouy])/g, "е")
+    .replace(/oh(?![aeiouy])/g, "о")
+    .replace(/uh(?![aeiouy])/g, "а")
     .replace(/ng/g, "нг")
     .replace(/ts/g, "ц")
     .replace(/yu/g, "ю")
     .replace(/ya/g, "я")
+    .replace(/yeo/g, "ё")
+    .replace(/yae/g, "е")
     .replace(/ye/g, "е")
     .replace(/yo/g, "ё")
+    .replace(/eo/g, "о")
+    .replace(/eu/g, "ы")
+    .replace(/oo/g, "у")
+    .replace(/ee/g, "и")
     .replace(/ş/g, "ш")
     .replace(/ç/g, "ч")
     .replace(/ğ/g, "г")
@@ -1435,23 +1648,29 @@ export interface ResolvePhoneticOptions {
 function adaptNeutralLatinPhoneticToUi(rawLat: string, uiBase: string): string {
   const clean = (rawLat || "").trim();
   if (!clean) return "";
+  if (uiBase === "ja") return latinSimpleToKatakana(clean);
   if (uiBase === "az") return latinPhoneticToAzerbaijani(clean);
   if (CYRILLIC_UIS.has(uiBase)) return latinSimpleToCyrillic(clean);
   switch (uiBase) {
     case "de":
       return clean
-        .replace(/sh/gi, "sch")
-        .replace(/zh/gi, "dsch")
-        .replace(/ch/gi, "tsch")
+        .replace(/sh/gi, "\uE001")
+        .replace(/zh/gi, "\uE002")
+        .replace(/ch/gi, "\uE003")
+        .replace(/\uE001/g, "sch")
+        .replace(/\uE002/g, "dsch")
+        .replace(/\uE003/g, "tsch")
         .replace(/oo/gi, "u")
         .replace(/ee/gi, "ih")
         .replace(/eye/gi, "ei")
         .replace(/oy/gi, "eu");
     case "fr":
       return clean
-        .replace(/ch/gi, "tch")
-        .replace(/sh/gi, "ch")
+        .replace(/ch/gi, "\uE001")
+        .replace(/sh/gi, "\uE002")
         .replace(/zh/gi, "j")
+        .replace(/\uE001/g, "tch")
+        .replace(/\uE002/g, "ch")
         .replace(/oo/gi, "ou")
         .replace(/ee/gi, "i")
         .replace(/eye/gi, "aï");
@@ -1637,9 +1856,10 @@ export function resolvePhoneticForUiLang(opts: ResolvePhoneticOptions): string {
     if (adapted) return finalizeLatin(adapted);
   }
 
-  // 4. Learning Arabic -> transliterate Arabic accurately into target UI script (Az: "mərhəbən", En/De/Fr: "marhaban", Ru: "мархабан")
+  // 4. Learning Arabic -> transliterate Arabic accurately into target UI script (Az: "mərhəbən", En/De/Fr: "marhaban", Ru: "мархабан", Ja: Katakana)
   if (lBase === "ar" && targetClean && ARABIC_CHAR_RE.test(targetClean)) {
-    return transliterateArabicForUi(targetClean, effectiveUi);
+    const tr = transliterateArabicForUi(targetClean, effectiveUi);
+    return effectiveUi === "ja" ? latinSimpleToKatakana(tr) : tr;
   }
 
   // 5. Learning Persian -> Latin / Az / Cyrillic
@@ -1652,6 +1872,7 @@ export function resolvePhoneticForUiLang(opts: ResolvePhoneticOptions): string {
 
   // 6. Learning Japanese -> Pure Romaji
   if (lBase === "ja" && (targetClean || rawClean)) {
+    if (effectiveUi === "ja") return "";
     const tail = extractPureLatinTail(rawClean);
     const rawRomaji =
       tail ||
@@ -1661,7 +1882,10 @@ export function resolvePhoneticForUiLang(opts: ResolvePhoneticOptions): string {
         ? rawClean
         : "");
     try {
-      const rm = rawRomaji || (targetClean ? wanakana.toRomaji(targetClean).replace(/\s+/g, " ").trim() : "");
+      const converted = targetClean && !/[\u4e00-\u9faf]/.test(targetClean)
+        ? wanakana.toRomaji(targetClean).replace(/\s+/g, " ").trim()
+        : "";
+      const rm = rawRomaji || converted;
       if (rm && !/[\u4e00-\u9faf\u0600-\u06FF]/.test(rm)) {
         if (effectiveUi === "az") return latinPhoneticToAzerbaijani(rm);
         if (CYRILLIC_UIS.has(effectiveUi)) return latinSimpleToCyrillic(rm);
@@ -1674,9 +1898,10 @@ export function resolvePhoneticForUiLang(opts: ResolvePhoneticOptions): string {
 
   // 7. Learning Korean -> Pure Romaji
   if (lBase === "ko" && targetClean) {
-    if (effectiveUi === "ko") return targetClean;
+    if (effectiveUi === "ko") return "";
     const rm = hangulToRomajiLocal(targetClean);
     if (rm && !ARABIC_CHAR_RE.test(rm)) {
+      if (effectiveUi === "ja") return latinSimpleToKatakana(rm);
       if (effectiveUi === "az") return latinPhoneticToAzerbaijani(rm);
       if (CYRILLIC_UIS.has(effectiveUi)) return latinSimpleToCyrillic(rm);
       return finalizeLatin(rm);

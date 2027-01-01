@@ -521,6 +521,12 @@ export function StoryReaderPage() {
   }, [storageKey, stop]);
 
   useEffect(() => {
+    if (bookmark !== null && storyLines.length > 0 && bookmark >= storyLines.length) {
+      setBookmark(storyLines.length - 1);
+    }
+  }, [bookmark, storyLines.length]);
+
+  useEffect(() => {
     if (!story) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -955,6 +961,7 @@ export function StoryReaderPage() {
                             {showPron && item.pron && (
                               <p
                                 dir="auto"
+                                data-no-ui-translate="true"
                                 className="mt-0.5 text-[13px] leading-6 text-foreground/80"
                               >
                                 {item.pron}
@@ -1118,6 +1125,7 @@ export function StoryReaderPage() {
                     {showPron && item.pron && (
                       <p
                         dir="auto"
+                        data-no-ui-translate="true"
                         className="mt-1 text-[13px] leading-6 text-foreground/80"
                       >
                         {item.pron}
@@ -1325,7 +1333,7 @@ export function StoryReaderPage() {
                     {wordLookup.data.pron && (
                       <p>
                         <span className="text-xs font-semibold text-muted-foreground">النطق: </span>
-                        <span dir="auto" className="text-foreground/90">
+                        <span dir="auto" data-no-ui-translate="true" className="text-foreground/90">
                           {wordLookup.data.pron}
                         </span>
                       </p>
