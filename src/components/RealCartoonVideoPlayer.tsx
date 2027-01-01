@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import {
   AudioLines,
   ChevronsRight,
+  Download,
   Film,
   Info,
   LoaderCircle,
@@ -37,7 +38,33 @@ import {
 } from "../lib/prefs";
 import { createVocalIsolatorGraph, VocalIsolatorGraph } from "../lib/vocalIsolator";
 import { cn } from "../lib/utils";
+import teacherNaThumbImg from "../assets/images/teacher_na_v2_base_1798823146834.jpg";
 import { CartoonTheaterSvg, CartoonThumbnailSvg } from "./CartoonSceneArt";
+import {
+  DevVideoExportPopover,
+  type DevVideoExportConfig,
+} from "./DevVideoExportPopover";
+import { TeacherNaChalkboardModal } from "./TeacherNaChalkboardModal";
+
+const TEACHER_NA_AUTO_STORAGE_KEY = "nearfa-teacher-na-auto-v1";
+
+function loadTeacherNaAutoPref(): boolean {
+  try {
+    const raw = localStorage.getItem(TEACHER_NA_AUTO_STORAGE_KEY);
+    if (raw === "0") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function saveTeacherNaAutoPref(enabled: boolean) {
+  try {
+    localStorage.setItem(TEACHER_NA_AUTO_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
 
 export interface RealCartoonVideoPlayerProps {
   idKey: string;
@@ -74,6 +101,7 @@ export interface RealCartoonVideoPlayerProps {
   onRequestNextScene?: () => void;
   onStateChange?: (state: CartoonVideoPlayerState) => void;
   emptyDialogueNode?: ReactNode;
+  devExportConfig?: DevVideoExportConfig;
 }
 
 export function RealCartoonThumbnail({
@@ -732,6 +760,12 @@ interface BottomBarProps {
   onToggleAutoAdvance: () => void;
   onToggleTtsVoice: () => void;
   onToggleMusicIsolation?: () => void;
+  devExportOpen?: boolean;
+  onToggleDevExport?: () => void;
+  devExportPopover?: ReactNode;
+  teacherNaAuto?: boolean;
+  onToggleTeacherNaAuto?: () => void;
+  onOpenTeacherNaNow?: () => void;
 }
 
 function CinemaControlBar({
@@ -764,6 +798,12 @@ function CinemaControlBar({
   onToggleAutoAdvance,
   onToggleTtsVoice,
   onToggleMusicIsolation,
+  devExportOpen,
+  onToggleDevExport,
+  devExportPopover,
+  teacherNaAuto,
+  onToggleTeacherNaAuto,
+  onOpenTeacherNaNow,
 }: BottomBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
@@ -921,6 +961,28 @@ function CinemaControlBar({
             <Info className="size-3.5" />
           </button>
 
+          {/* Developer-Only Clip + Subtitles Exporter */}
+          {onToggleDevExport && (
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                onToggleDevExport();
+              }}
+              aria-expanded={Boolean(devExportOpen)}
+              aria-label="سحب مقطع فيديو مع الترجمة (للمطوّر)"
+              title="سحب مقطع فيديو مع الترجمة"
+              className={cn(
+                "grid size-8 shrink-0 place-items-center rounded-full border transition active:scale-95",
+                devExportOpen
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20",
+              )}
+            >
+              <Download className="size-3.5" />
+            </button>
+          )}
+
           {/* Settings Gear */}
           <button
             type="button"
@@ -938,6 +1000,55 @@ function CinemaControlBar({
           </button>
         </div>
       </div>
+
+      {/* Teacher Na Anime Chalkboard Row (toggleable ON/OFF + instant trigger) */}
+      {onToggleTeacherNaAuto && onOpenTeacherNaNow && (
+        <div
+          dir="rtl"
+          className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 pt-2"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <img
+              src={teacherNaThumbImg}
+              alt="الأستاذة نا"
+              referrerPolicy="no-referrer"
+              className="size-7 shrink-0 rounded-lg border border-primary/30 object-cover object-top"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-bold text-foreground">
+                الأستاذة نا (شرح فيديو كل 30 ثانية)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenTeacherNaNow}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary/35 bg-primary/10 px-2.5 text-[11px] font-bold text-primary transition hover:bg-primary/20 whitespace-nowrap"
+            >
+              اشرحي الآن
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(teacherNaAuto)}
+              onClick={onToggleTeacherNaAuto}
+              className={cn(
+                "inline-flex h-8 items-center rounded-lg border px-2.5 text-[11px] font-bold transition whitespace-nowrap",
+                teacherNaAuto
+                  ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                  : "border-border bg-muted/60 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {teacherNaAuto ? "مفعّلة" : "ملغية"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Developer-Only Video Export Popover */}
+      {devExportOpen && devExportPopover}
 
       {/* Floating Settings Popover opening cleanly over dialogue area */}
       {settingsOpen && (
@@ -1575,7 +1686,16 @@ function VideoCartoonPlayerImpl({
   onRequestNextScene,
   onStateChange,
   emptyDialogueNode,
+  devExportConfig,
 }: RealCartoonVideoPlayerProps) {
+  const [devExportOpen, setDevExportOpen] = useState(false);
+  const [teacherNaAuto, setTeacherNaAuto] = useState<boolean>(() => loadTeacherNaAutoPref());
+  const [teacherNaModal, setTeacherNaModal] = useState<{
+    open: boolean;
+    winStart: number;
+    winEnd: number;
+  }>({ open: false, winStart: 0, winEnd: 90 });
+  const teacherNaBucketsRef = useRef<Set<number>>(new Set());
   const effectiveSegments = useMemo<CartoonVideoSegment[]>(() => {
     if (Array.isArray(segments) && segments.length > 0) return segments;
     const span = Math.max(0.5, endSec - startSec);
@@ -2429,6 +2549,57 @@ function VideoCartoonPlayerImpl({
   };
 
   const relTime = Math.max(0, Math.min(durationSec, absTime));
+
+  useEffect(() => {
+    teacherNaBucketsRef.current.clear();
+    setTeacherNaModal({ open: false, winStart: 0, winEnd: 30 });
+  }, [episodeId, idKey]);
+
+  // Automatic 30-second Teacher Na Video Checkpoint when enabled
+  useEffect(() => {
+    if (!teacherNaAuto || !isPlaying || teacherNaModal.open) return;
+    if (relTime < 29.5) return;
+    const bucket = Math.floor(relTime / 30);
+    if (bucket < 1) return;
+    if (relTime - bucket * 30 > 4.0) return;
+    if (teacherNaBucketsRef.current.has(bucket)) return;
+
+    teacherNaBucketsRef.current.add(bucket);
+    pausePlayback();
+    setTeacherNaModal({
+      open: true,
+      winStart: Math.max(0, relTime - 30),
+      winEnd: relTime,
+    });
+  }, [isPlaying, pausePlayback, relTime, teacherNaAuto, teacherNaModal.open]);
+
+  const handleToggleTeacherNaAuto = useCallback(() => {
+    setTeacherNaAuto((prev) => {
+      const next = !prev;
+      saveTeacherNaAutoPref(next);
+      return next;
+    });
+  }, []);
+
+  const handleOpenTeacherNaNow = useCallback(() => {
+    pausePlayback();
+    const wEnd = Math.max(relTime, Math.min(durationSec, 30));
+    const wStart = Math.max(0, relTime - 30);
+    setTeacherNaModal({
+      open: true,
+      winStart: relTime < 8 ? 0 : wStart,
+      winEnd: relTime < 8 ? wEnd : relTime,
+    });
+  }, [durationSec, pausePlayback, relTime]);
+
+  const teacherNaWindowLines = useMemo(() => {
+    const matched = lines.filter(
+      (l) => l.en?.trim() && l.endSec >= teacherNaModal.winStart && l.startSec <= teacherNaModal.winEnd,
+    );
+    if (matched.length >= 2) return matched;
+    return lines.filter((l) => l.en?.trim()).slice(0, 14);
+  }, [lines, teacherNaModal.winEnd, teacherNaModal.winStart]);
+
   const isFinished =
     !isPlaying &&
     (videoRef.current?.ended || absTime >= durationSec - 0.15);
@@ -2683,6 +2854,28 @@ function VideoCartoonPlayerImpl({
         onToggleAutoAdvance={onToggleAutoAdvance}
         onToggleTtsVoice={handleToggleTtsVoice}
         onToggleMusicIsolation={handleToggleMusicIsolation}
+        teacherNaAuto={teacherNaAuto}
+        onToggleTeacherNaAuto={handleToggleTeacherNaAuto}
+        onOpenTeacherNaNow={handleOpenTeacherNaNow}
+        devExportOpen={devExportOpen}
+        onToggleDevExport={
+          devExportConfig ? () => setDevExportOpen((open) => !open) : undefined
+        }
+        devExportPopover={
+          devExportConfig ? (
+            <DevVideoExportPopover
+              config={devExportConfig}
+              currentVirtualTime={relTime}
+              totalDurationSec={durationSec}
+              segments={effectiveSegments}
+              lines={lines}
+              showTranslation={showTranslation}
+              showPronunciation={showPronunciation}
+              uiLang={getCurrentUiLang()}
+              onClose={() => setDevExportOpen(false)}
+            />
+          ) : undefined
+        }
       />
 
       {/* Below Controls: Interactive Stacked Interlinear Dialogue (scrolls completed lines UP) */}
@@ -2704,6 +2897,24 @@ function VideoCartoonPlayerImpl({
           emptyDialogueNode={emptyDialogueNode}
         />
       </div>
+
+      {/* Teacher Na Anime Chalkboard Classroom Overlay */}
+      <TeacherNaChalkboardModal
+        open={teacherNaModal.open}
+        title={titleAr}
+        lang={lang}
+        uiLang={getCurrentUiLang()}
+        windowStartSec={teacherNaModal.winStart}
+        windowEndSec={teacherNaModal.winEnd}
+        windowLines={teacherNaWindowLines}
+        autoEnabled={teacherNaAuto}
+        onToggleAuto={handleToggleTeacherNaAuto}
+        onResumeVideo={() => {
+          setTeacherNaModal((m) => ({ ...m, open: false }));
+          void seekAndPlay(relTime, true);
+        }}
+        onCloseOnly={() => setTeacherNaModal((m) => ({ ...m, open: false }))}
+      />
     </div>
   );
 }

@@ -320,6 +320,16 @@ export function AnimationPlayerPage() {
           }
         }}
         onEnded={handleVideoEnded}
+        devExportConfig={
+          isDev
+            ? {
+                source: "animation",
+                episodeId: episode.id,
+                lang: "en",
+                title: episode.title || episode.id,
+              }
+            : undefined
+        }
       />
     </main>
   );

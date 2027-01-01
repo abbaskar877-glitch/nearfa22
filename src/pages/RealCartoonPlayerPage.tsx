@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { RealCartoonVideoPlayer } from "../components/RealCartoonVideoPlayer";
 import { Button } from "../components/ui/button";
 import { getTodayDateKey } from "../lib/analytics";
+import { useAuth } from "../lib/auth";
 import {
   buildUnifiedEpisodeTimeline,
   CARTOONS_STAGE_SIZE,
@@ -14,6 +15,7 @@ import {
   type CartoonVideoPlayerState,
   type RealCartoonEpisodeFull,
 } from "../lib/cartoons";
+import { useDevUserPreview } from "../lib/communityStories";
 import { markDailyRoutineStep } from "../lib/dailyRoutine";
 import { recordGoalActivity } from "../lib/goals";
 import { emitNiEvent } from "../lib/niCompanion";
@@ -33,6 +35,8 @@ function RealCartoonPlayerPageInner() {
   const queryClient = useQueryClient();
   const initialAutoPlay = Boolean((location.state as { autoPlay?: boolean } | null)?.autoPlay);
   const [prefs] = usePrefs();
+  const { user } = useAuth();
+  const { isDev } = useDevUserPreview(user);
   const lang = prefs.active;
   const uiLang = prefs.uiLang || "ar";
 
@@ -418,6 +422,16 @@ function RealCartoonPlayerPageInner() {
           }
         }}
         onEnded={handleVideoEnded}
+        devExportConfig={
+          isDev
+            ? {
+                source: "cartoons",
+                episodeId: episode.id,
+                lang,
+                title: episode.title || episode.id,
+              }
+            : undefined
+        }
       />
     </main>
   );

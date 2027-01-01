@@ -68,13 +68,30 @@ let cachedStaticDatasetPromise: Promise<AnimationStaticDataset> | null = null;
 let cachedStaticIndexPromise: Promise<AnimationStaticIndex> | null = null;
 const clientTranslationCache = new Map<string, string>();
 
+function buildStaticCandidates(filename: string, relativeFallback: string): string[] {
+  const list: string[] = [];
+  if (typeof window !== "undefined" && /^https?:$/i.test(window.location.protocol)) {
+    const origin = window.location.origin;
+    const pathname = window.location.pathname || "/";
+    if (pathname.startsWith("/nearfa22/") || pathname === "/nearfa22") {
+      list.push(`${origin}/nearfa22/static-api/${filename}`);
+    }
+    list.push(`${origin}/static-api/${filename}`);
+  }
+  if (!list.includes(relativeFallback)) {
+    list.push(relativeFallback);
+  }
+  const rootPath = `/static-api/${filename}`;
+  if (typeof window === "undefined" && !list.includes(rootPath)) {
+    list.push(rootPath);
+  }
+  return list;
+}
+
 async function loadStaticAnimationIndex(): Promise<AnimationStaticIndex> {
   if (cachedStaticIndexPromise) return cachedStaticIndexPromise;
   const promise = (async () => {
-    const candidates = [STATIC_ANIMATION_INDEX_URL];
-    if (STATIC_ANIMATION_INDEX_URL !== "/static-api/animation-index.json") {
-      candidates.push("/static-api/animation-index.json");
-    }
+    const candidates = buildStaticCandidates("animation-index.json", STATIC_ANIMATION_INDEX_URL);
     let lastError = "STATIC_INDEX_FAILED";
     for (const url of candidates) {
       try {
@@ -134,10 +151,7 @@ async function loadStaticAnimationIndex(): Promise<AnimationStaticIndex> {
 async function loadStaticAnimationDataset(): Promise<AnimationStaticDataset> {
   if (cachedStaticDatasetPromise) return cachedStaticDatasetPromise;
   const promise = (async () => {
-    const candidates = [STATIC_ANIMATION_URL];
-    if (STATIC_ANIMATION_URL !== "/static-api/animation-clips.gzbin") {
-      candidates.push("/static-api/animation-clips.gzbin");
-    }
+    const candidates = buildStaticCandidates("animation-clips.gzbin", STATIC_ANIMATION_URL);
     let lastError = "STATIC_FETCH_FAILED";
     for (const url of candidates) {
       try {

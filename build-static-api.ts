@@ -193,6 +193,16 @@ async function main() {
   }
   fs.rmSync(OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(OUT_DIR, { recursive: true });
+  // Preserve prebuilt animation static files shipped in public/static-api (used when gitignored data/animation-clips.json.br is absent in CI)
+  const publicStaticApiDir = path.join(__dirname, 'public', 'static-api');
+  if (fs.existsSync(publicStaticApiDir)) {
+    for (const fileName of ['animation-index.json', 'animation-clips.gzbin']) {
+      const src = path.join(publicStaticApiDir, fileName);
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, path.join(OUT_DIR, fileName));
+      }
+    }
+  }
 
   let totalBytes = 0;
   let fileCount = 0;
@@ -816,7 +826,13 @@ async function main() {
       }),
     );
   } catch (err) {
-    console.warn('[static-api] animation-clips skipped:', err);
+    const hasIndex = fs.existsSync(path.join(OUT_DIR, 'animation-index.json'));
+    const hasGz = fs.existsSync(path.join(OUT_DIR, 'animation-clips.gzbin'));
+    if (hasIndex && hasGz) {
+      console.log('[static-api] animation-clips preserved from public/static-api');
+    } else {
+      console.warn('[static-api] animation-clips skipped:', err);
+    }
   }
 
   try {

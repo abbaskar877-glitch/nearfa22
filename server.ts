@@ -173,6 +173,10 @@ import {
   getSpeakingVideosCatalog,
 } from "./server/speakingVideosService.ts";
 import {
+  discussWithTeacherNa,
+  generateTeacherNaLesson,
+} from "./server/teacherNaService.ts";
+import {
   MAX_TRANSLATE_FILE_BYTES,
   inspectUploadedDocument,
   mapTranslateError,
@@ -221,6 +225,12 @@ import {
   getAnimationVideoUrlById,
   verifyAnimationStreamToken,
 } from "./server/animationService.ts";
+import {
+  isDevExportBusy,
+  normalizeExportLayout,
+  renderCartoonClipWithSubtitles,
+  type DevExportCue,
+} from "./server/devVideoExport.ts";
 import {
   appendModChatMessage,
   getModChatSnapshot,
@@ -4166,6 +4176,364 @@ async function startServer() {
     } catch (err) {
       console.error("[api/animation/:id] detail error:", err);
       res.status(500).json({ error: "تعذّر تحميل تفاصيل مقطع الأنميشن." });
+    }
+  });
+
+  // --- Developer-Only Video + Subtitles Clip Exporter (PRIMARY_ADMIN_EMAILS only) ---
+  app.post("/api/dev/export-cartoon-clip", async (req, res) => {
+    try {
+      const admin = await verifyPrimaryAdminRequest(req.header("authorization"));
+      if (!admin) {
+        res.status(403).json({ error: "صلاحية حصرية للمطوّر فقط." });
+        return;
+      }
+      if (isDevExportBusy()) {
+        res.status(429).json({ error: "يوجد فيديو آخر قيد التجهيز حالياً. انتظر ثوانٍ وحاول مجدداً." });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        source?: string;
+        episodeId?: string;
+        lang?: string;
+        startSec?: number;
+        durationSec?: number;
+        fullEpisode?: boolean;
+        layout?: string;
+        slices?: Array<{ rawStartSec?: number; durationSec?: number }>;
+        includeTranslation?: boolean;
+        includePronunciation?: boolean;
+        includeTeacherNa?: boolean;
+        antiCopyrightMode?: boolean;
+        style?: {
+          bgColor?: string;
+          textColor?: string;
+          pronColor?: string;
+          transColor?: string;
+          fontScale?: number;
+        };
+        cues?: Array<{
+          startSec?: number;
+          endSec?: number;
+          text?: string;
+          translation?: string;
+          pron?: string;
+        }>;
+      };
+
+      const source = body.source === "animation" ? "animation" : "cartoons";
+      const episodeId = String(body.episodeId || "").trim();
+      const lang = String(body.lang || "en").trim().toLowerCase();
+      if (!episodeId || episodeId.length > 160) {
+        res.status(400).json({ error: "معرّف الحلقة غير صالح." });
+        return;
+      }
+
+      let videoUrl: string | null = null;
+      let title = episodeId;
+      let isRtlTarget = ["ar", "fa", "ur", "ps", "ckb", "sd", "ug", "he"].includes(
+        lang.split("-")[0],
+      );
+
+      if (source === "animation") {
+        const ep = await getAnimationEpisodeById(episodeId);
+        if (ep) {
+          videoUrl = ep.videoUrl;
+          title = ep.title || ep.id;
+          isRtlTarget = false;
+        }
+      } else {
+        const isEnglish = lang === "en" || lang === "en-gb";
+        const ep = isEnglish
+          ? await getRealCartoonEpisodeById(episodeId)
+          : hasForeignCartoonsForLang(lang)
+            ? await getForeignCartoonEpisodeById(lang, episodeId)
+            : null;
+        if (ep) {
+          videoUrl = ep.videoUrl;
+          title = ep.title || ep.id;
+        }
+      }
+
+      if (!videoUrl) {
+        res.status(404).json({ error: "لم يتم العثور على رابط الفيديو لهذه الحلقة." });
+        return;
+      }
+
+      const fullEpisode = Boolean(body.fullEpisode);
+      const maxCap = fullEpisode ? 1200 : 120;
+      const startSec = Math.max(0, Number(body.startSec) || 0);
+      const durationSec = Math.min(maxCap, Math.max(5, Number(body.durationSec) || 60));
+      const slices = Array.isArray(body.slices)
+        ? body.slices
+            .slice(0, 18)
+            .map((s) => ({
+              rawStartSec: Math.max(0, Number(s?.rawStartSec) || 0),
+              durationSec: Math.max(0.5, Number(s?.durationSec) || 1),
+            }))
+        : undefined;
+
+      const rawCues = Array.isArray(body.cues) ? body.cues.slice(0, 950) : [];
+      const sanitizedCues: DevExportCue[] = rawCues
+        .map((c) => ({
+          startSec: Number(c?.startSec) || 0,
+          endSec: Number(c?.endSec) || 0,
+          text: String(c?.text || "").slice(0, 240),
+          translation: c?.translation ? String(c.translation).slice(0, 260) : "",
+          pron: c?.pron ? String(c.pron).slice(0, 220) : "",
+        }))
+        .filter((c) => c.text.trim().length > 0 && c.endSec > 0 && c.startSec < maxCap);
+
+      const abortController = new AbortController();
+      const onClose = () => {
+        if (!res.writableEnded) abortController.abort();
+      };
+      req.on("close", onClose);
+
+      let result;
+      try {
+        result = await renderCartoonClipWithSubtitles({
+          videoUrl,
+          title,
+          lang,
+          startSec,
+          durationSec,
+          slices,
+          fullEpisode,
+          layout: normalizeExportLayout(body.layout),
+          cues: sanitizedCues,
+          includeTranslation: body.includeTranslation !== false,
+          includePronunciation: Boolean(body.includePronunciation),
+          includeTeacherNa: Boolean(body.includeTeacherNa),
+          antiCopyrightMode: Boolean(body.antiCopyrightMode),
+          isRtlTarget,
+          style: body.style,
+          signal: abortController.signal,
+        });
+      } finally {
+        req.off("close", onClose);
+      }
+
+      res.setHeader("Content-Type", "video/mp4");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${result.downloadName.replace(/"/g, "")}"`,
+      );
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+
+      const stat = fs.statSync(result.filePath);
+      res.setHeader("Content-Length", String(stat.size));
+
+      const stream = fs.createReadStream(result.filePath);
+      let cleaned = false;
+      const done = () => {
+        if (cleaned) return;
+        cleaned = true;
+        result.cleanup();
+      };
+      stream.on("close", done);
+      stream.on("error", () => {
+        done();
+        if (!res.headersSent) {
+          res.status(500).json({ error: "تعذّر إرسال الفيديو." });
+        } else {
+          res.end();
+        }
+      });
+      res.on("close", done);
+      stream.pipe(res);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "EXPORT_FAILED";
+      console.error("[api/dev/export-cartoon-clip] error:", msg);
+      if (msg === "EXPORT_BUSY") {
+        res.status(429).json({ error: "يوجد فيديو آخر قيد التجهيز حالياً." });
+        return;
+      }
+      if (msg === "EXPORT_TIMEOUT") {
+        res.status(504).json({ error: "استغرق تجهيز الفيديو وقتاً طويلاً. جرّب مدة أقصر (30 ث أو دقيقة)." });
+        return;
+      }
+      if (msg === "EXPORT_CANCELLED") {
+        return;
+      }
+      res.status(500).json({ error: "تعذّر تصدير الفيديو مع الترجمة لهذه الحلقة." });
+    }
+  });
+
+  // --- Teacher Na Anime Chalkboard Lesson & Discussion Endpoints ---
+  app.post("/api/teacher-na/lesson", aiLimiter, dailyAiQuota, async (req, res) => {
+    try {
+      const body = (req.body || {}) as {
+        title?: string;
+        lang?: string;
+        uiLang?: string;
+        windowStartSec?: number;
+        windowEndSec?: number;
+        lines?: Array<{
+          en?: string;
+          ar?: string;
+          pron?: string;
+          startSec?: number;
+          endSec?: number;
+        }>;
+      };
+      const title = String(body.title || "مقطع فيديو").slice(0, 140);
+      const lang = String(body.lang || "en").slice(0, 16);
+      const uiLang = String(body.uiLang || "ar").slice(0, 16);
+      const windowStartSec = Math.max(0, Number(body.windowStartSec) || 0);
+      const windowEndSec = Math.max(windowStartSec + 5, Number(body.windowEndSec) || 90);
+      const lines = Array.isArray(body.lines)
+        ? body.lines
+            .slice(0, 45)
+            .map((l) => ({
+              en: String(l?.en || "").slice(0, 240),
+              ar: l?.ar ? String(l.ar).slice(0, 240) : undefined,
+              pron: l?.pron ? String(l.pron).slice(0, 240) : undefined,
+              startSec: Number(l?.startSec) || 0,
+              endSec: Number(l?.endSec) || 0,
+            }))
+            .filter((l) => l.en.trim().length > 0)
+        : [];
+
+      const lesson = await generateTeacherNaLesson({
+        title,
+        lang,
+        uiLang,
+        windowStartSec,
+        windowEndSec,
+        lines,
+      });
+      res.json(lesson);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      console.error("[api/teacher-na/lesson] error:", msg);
+      if (msg.includes("MISSING_GEMINI_API_KEY")) {
+        res.status(503).json({ error: "مفتاح Gemini API غير مضبوط. تحقّق من Settings > Secrets." });
+        return;
+      }
+      if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) {
+        res.status(429).json({ error: "تم تجاوز حد الطلبات مؤقتاً. انتظر لحظات وحاول مجدداً." });
+        return;
+      }
+      res.status(500).json({ error: "تعذّر تجهيز درس الأستاذة نا حالياً." });
+    }
+  });
+
+  app.post("/api/teacher-na/discuss", aiLimiter, dailyAiQuota, async (req, res) => {
+    try {
+      const body = (req.body || {}) as {
+        title?: string;
+        lang?: string;
+        lines?: Array<{ en?: string; ar?: string }>;
+        words?: Array<{ word?: string; meaningAr?: string }>;
+        history?: Array<{ role?: string; text?: string }>;
+        userMessage?: string;
+      };
+      const userMessage = String(body.userMessage || "").trim().slice(0, 500);
+      if (!userMessage) {
+        res.status(400).json({ error: "يرجى كتابة سؤالك للأستاذة نا أولاً." });
+        return;
+      }
+
+      const reply = await discussWithTeacherNa({
+        title: String(body.title || "مقطع فيديو").slice(0, 140),
+        lang: String(body.lang || "en").slice(0, 16),
+        lines: Array.isArray(body.lines)
+          ? body.lines.slice(0, 24).map((l) => ({
+              en: String(l?.en || "").slice(0, 220),
+              ar: l?.ar ? String(l.ar).slice(0, 220) : undefined,
+            }))
+          : [],
+        words: Array.isArray(body.words)
+          ? body.words.slice(0, 6).map((w) => ({
+              word: String(w?.word || "").slice(0, 80),
+              meaningAr: String(w?.meaningAr || "").slice(0, 120),
+            }))
+          : [],
+        history: Array.isArray(body.history)
+          ? body.history.slice(-8).map((h) => ({
+              role: h?.role === "user" ? "user" : "teacher",
+              text: String(h?.text || "").slice(0, 400),
+            }))
+          : [],
+        userMessage,
+      });
+
+      res.json(reply);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      console.error("[api/teacher-na/discuss] error:", msg);
+      if (msg.includes("MISSING_GEMINI_API_KEY")) {
+        res.status(503).json({ error: "مفتاح Gemini API غير مضبوط. تحقّق من Settings > Secrets." });
+        return;
+      }
+      res.status(500).json({ error: "تعذّر إرسال رسالتك للأستاذة نا. حاول مجدداً." });
+    }
+  });
+
+  // Developer-only raw full MP4 proxy stream download (for downloading the full source movie/episode directly)
+  app.get("/api/dev/download-full-video", async (req, res) => {
+    try {
+      const token =
+        typeof req.query.token === "string" && req.query.token.trim()
+          ? `Bearer ${req.query.token.trim()}`
+          : req.header("authorization");
+      const admin = await verifyPrimaryAdminRequest(token);
+      if (!admin) {
+        res.status(403).json({ error: "صلاحية حصرية للمطوّر فقط." });
+        return;
+      }
+      const source = req.query.source === "animation" ? "animation" : "cartoons";
+      const episodeId = String(req.query.episodeId || "").trim();
+      const lang = String(req.query.lang || "en").trim().toLowerCase();
+      if (!episodeId) {
+        res.status(400).json({ error: "معرّف الحلقة غير صالح." });
+        return;
+      }
+
+      let videoUrl: string | null = null;
+      let title = episodeId;
+      if (source === "animation") {
+        const ep = await getAnimationEpisodeById(episodeId);
+        if (ep) {
+          videoUrl = ep.videoUrl;
+          title = ep.title || ep.id;
+        }
+      } else {
+        const isEnglish = lang === "en" || lang === "en-gb";
+        const ep = isEnglish
+          ? await getRealCartoonEpisodeById(episodeId)
+          : hasForeignCartoonsForLang(lang)
+            ? await getForeignCartoonEpisodeById(lang, episodeId)
+            : null;
+        if (ep) {
+          videoUrl = ep.videoUrl;
+          title = ep.title || ep.id;
+        }
+      }
+      if (!videoUrl) {
+        res.status(404).json({ error: "لم يتم العثور على رابط الفيديو." });
+        return;
+      }
+
+      const safeName =
+        title
+          .replace(/[^a-zA-Z0-9_-]+/g, "-")
+          .replace(/-+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 40) || episodeId;
+
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeName}-full.mp4"`,
+      );
+      await handleAcceleratedCartoonStream(req, res, videoUrl);
+    } catch (err) {
+      console.error("[api/dev/download-full-video] error:", err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "تعذّر تحميل الفيديو الكامل." });
+      }
     }
   });
 
@@ -8689,7 +9057,7 @@ async function startServer() {
   let cachedAnimIndexGz: Buffer | null = null;
 
   app.get(
-    ["/static-api/animation-index.json", "/nearfa22/static-api/animation-index.json"],
+    /^\/(?:[^/]+\/)*static-api\/animation-index\.json$/i,
     (req, res, next) => {
       const candidates = [
         path.join(__dirname, "public", "static-api", "animation-index.json"),
@@ -8735,7 +9103,7 @@ async function startServer() {
   );
 
   app.get(
-    ["/static-api/animation-clips.gzbin", "/nearfa22/static-api/animation-clips.gzbin"],
+    /^\/(?:[^/]+\/)*static-api\/animation-clips\.gzbin$/i,
     (_req, res, next) => {
       const candidates = [
         path.join(__dirname, "public", "static-api", "animation-clips.gzbin"),
