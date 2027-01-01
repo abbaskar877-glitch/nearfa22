@@ -78,7 +78,8 @@ import {
   WHATS_NEW_UPDATES,
 } from "../components/WhatsNewModal";
 import { Button } from "../components/ui/button";
-import { canAccessYoutubeVideos } from "../data/youtubeCoursesData";
+import { canAccessYoutubeVideos, PRIMARY_YOUTUBE_CHANNEL } from "../data/youtubeCoursesData";
+import { useChannelSupervisorStatus } from "../lib/youtubeQuizStore";
 import { useAchievements } from "../lib/achievements";
 import {
   refreshAdminFirestoreStatsNow,
@@ -218,7 +219,12 @@ export function SettingsPage() {
   const userLocation = useUserLocation();
   const [locating, setLocating] = useState(false);
   const { isDev: isPrimaryDev } = useDevUserPreview(user);
-  const canSeeYoutubeVideos = canAccessYoutubeVideos(user, isPrimaryDev, profile?.name);
+  const { isSupervisor: isYoutubeSupervisor } = useChannelSupervisorStatus(
+    PRIMARY_YOUTUBE_CHANNEL.id,
+    user,
+  );
+  const canSeeYoutubeVideos =
+    canAccessYoutubeVideos(user, isPrimaryDev, profile?.name) || isYoutubeSupervisor;
   const hasGlassAccess = canUseGlassMode(user?.id, isPrimaryDev);
   const reportsOnlyMod = isReportsOnlyModerator(user);
   const { publishedForAll: nirPublishedForAll } = useNirPassVisibility(user);

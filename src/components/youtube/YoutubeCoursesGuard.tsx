@@ -3,20 +3,24 @@ import { Shield } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../lib/auth";
 import { useDevUserPreview } from "../../lib/communityStories";
-import { canAccessYoutubeVideos } from "../../data/youtubeCoursesData";
+import { canAccessYoutubeVideos, PRIMARY_YOUTUBE_CHANNEL } from "../../data/youtubeCoursesData";
+import { useChannelSupervisorStatus } from "../../lib/youtubeQuizStore";
 
-export function useYoutubeCoursesAccess() {
+export function useYoutubeCoursesAccess(channelId = PRIMARY_YOUTUBE_CHANNEL.id) {
   const { user, profile, ready } = useAuth();
   const { isDev, previewingAsUser } = useDevUserPreview(user);
-  const allowed = ready && !previewingAsUser
-    ? canAccessYoutubeVideos(user, isDev, profile?.name)
-    : ready && previewingAsUser
-      ? canAccessYoutubeVideos(user, false, profile?.name)
-      : false;
+  const { isSupervisor, loading: supLoading } = useChannelSupervisorStatus(channelId, user);
+  const effectiveDev = ready && isDev && !previewingAsUser;
+  const effectiveSupervisor = ready && !previewingAsUser && isSupervisor;
+  const allowed = ready && (
+    canAccessYoutubeVideos(user, effectiveDev, profile?.name) || effectiveSupervisor
+  );
   return {
-    ready,
+    ready: ready && (!user || !supLoading || allowed),
     allowed,
-    isDev: ready && isDev && !previewingAsUser,
+    isDev: effectiveDev,
+    isSupervisor: effectiveSupervisor,
+    canManageChannel: effectiveDev || effectiveSupervisor,
   };
 }
 

@@ -1376,6 +1376,67 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["messageId", "courseId", "studentId", "senderId", "senderRole", "text", "createdAt"]
+    },
+    "YoutubeChannelSupervisor": {
+      "title": "YoutubeChannelSupervisor",
+      "description": "Per-channel supervisor UID assigned exclusively by the primary developer admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 160 },
+        "assignedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "channelId", "displayName", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "YoutubeCustomVideo": {
+      "title": "YoutubeCustomVideo",
+      "description": "Custom YouTube video entry added by the developer or an assigned channel supervisor.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "watchUrl": { "type": "string", "minLength": 12, "maxLength": 240, "pattern": "^https://(www\\.)?(youtube\\.com|youtu\\.be)/.+" },
+        "thumbnailUrl": { "type": "string", "minLength": 10, "maxLength": 240, "pattern": "^https://.+" },
+        "category": { "type": "string", "enum": ["speaking", "listening", "vocabulary", "tips"] },
+        "isShort": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["videoId", "channelId", "title", "watchUrl", "thumbnailUrl", "category", "isShort", "createdBy", "createdAt", "updatedAt"]
+    },
+    "YoutubeVideoQuiz": {
+      "title": "YoutubeVideoQuiz",
+      "description": "Interactive checkpoint quiz questions (max 15) attached to a YouTube video.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questions": { "type": "array", "description": "Bounded array of up to 15 multiple-choice checkpoint questions." },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["videoId", "channelId", "questions", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "YoutubeQuizProgress": {
+      "title": "YoutubeQuizProgress",
+      "description": "Owner-only solved checkpoint question IDs for a YouTube video.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channelId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoId": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passedQuestionIds": { "type": "array", "description": "Bounded array of up to 15 solved question IDs." },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "channelId", "videoId", "passedQuestionIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -1538,6 +1599,22 @@
     "/courses/{courseId}/threads/{studentId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/CourseMessage" },
       "description": "Private student-to-instructor course messages strictly isolated per studentId."
+    },
+    "/yt_channels/{channelId}/supervisors/{userId}": {
+      "schema": { "$ref": "#/entities/YoutubeChannelSupervisor" },
+      "description": "Assigned supervisors for a YouTube channel; writable exclusively by the primary developer admin."
+    },
+    "/yt_channels/{channelId}/custom_videos/{videoId}": {
+      "schema": { "$ref": "#/entities/YoutubeCustomVideo" },
+      "description": "Custom YouTube videos added by the developer or an assigned channel supervisor."
+    },
+    "/yt_channels/{channelId}/video_quizzes/{videoId}": {
+      "schema": { "$ref": "#/entities/YoutubeVideoQuiz" },
+      "description": "Checkpoint quiz questions (up to 15 per video) gated inside the player; writable by admin or channel supervisor."
+    },
+    "/users/{userId}/yt_quiz_progress/{videoId}": {
+      "schema": { "$ref": "#/entities/YoutubeQuizProgress" },
+      "description": "Owner-only solved checkpoint question IDs per YouTube video."
     }
   }
 }

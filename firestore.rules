@@ -1891,5 +1891,186 @@ service cloud.firestore {
           && (isAdmin() || isCourseOwnerById(courseId));
       }
     }
+
+    // ------------------------------------------------------------------
+    // YouTube Channels: per-channel supervisors, custom videos, quizzes
+    // ------------------------------------------------------------------
+    function isValidYoutubeVideoId(id) {
+      return id is string && id.size() >= 6 && id.size() <= 20 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isChannelSupervisor(channelId) {
+      return isActiveAccount()
+        && isValidId(channelId)
+        && exists(/databases/$(database)/documents/yt_channels/$(channelId)/supervisors/$(request.auth.uid));
+    }
+
+    function isValidYoutubeSupervisor(data, channelId, userId) {
+      return data.keys().hasAll(['userId', 'channelId', 'displayName', 'assignedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'channelId', 'displayName', 'email', 'assignedBy', 'createdAt', 'updatedAt'])
+        && hasNoPrivilegeFields(data)
+        && data.userId == userId
+        && data.channelId == channelId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && isValidId(data.assignedBy);
+    }
+
+    function isValidYoutubeCustomVideo(data, channelId, videoId) {
+      return data.keys().hasAll([
+          'videoId', 'channelId', 'title', 'watchUrl', 'thumbnailUrl',
+          'category', 'isShort', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'videoId', 'channelId', 'title', 'description', 'watchUrl', 'thumbnailUrl',
+          'category', 'isShort', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && hasNoPrivilegeFields(data)
+        && data.videoId == videoId
+        && data.channelId == channelId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.watchUrl is string && data.watchUrl.size() >= 12 && data.watchUrl.size() <= 240
+        && data.watchUrl.matches('^https://(www\\.)?(youtube\\.com|youtu\\.be)/.+')
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() >= 10 && data.thumbnailUrl.size() <= 240
+        && data.thumbnailUrl.matches('^https://.+')
+        && data.category is string && data.category in ['speaking', 'listening', 'vocabulary', 'tips']
+        && data.isShort is bool
+        && isValidId(data.createdBy);
+    }
+
+    function isValidYoutubeVideoQuiz(data, channelId, videoId) {
+      return data.keys().hasAll(['videoId', 'channelId', 'questions', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['videoId', 'channelId', 'questions', 'updatedBy', 'createdAt', 'updatedAt'])
+        && hasNoPrivilegeFields(data)
+        && data.videoId == videoId
+        && data.channelId == channelId
+        && data.questions is list
+        && data.questions.size() <= 15
+        && (data.questions.size() == 0 || (
+          data.questions[0] is map
+          && data.questions[0].keys().hasAll(['id', 'text', 'options', 'correctIndex', 'atSecond', 'required'])
+          && data.questions[0].text is string && data.questions[0].text.size() >= 1 && data.questions[0].text.size() <= 300
+          && data.questions[0].options is list && data.questions[0].options.size() >= 2 && data.questions[0].options.size() <= 4
+          && data.questions[0].correctIndex is int && data.questions[0].correctIndex >= 0 && data.questions[0].correctIndex <= 3
+          && data.questions[0].atSecond is int && data.questions[0].atSecond >= -1 && data.questions[0].atSecond <= 36000
+          && data.questions[0].required is bool
+        ))
+        && isValidId(data.updatedBy);
+    }
+
+    function isValidYoutubeQuizProgress(data, userId, videoId) {
+      return data.keys().hasAll(['userId', 'channelId', 'videoId', 'passedQuestionIds', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'channelId', 'videoId', 'passedQuestionIds', 'updatedAt'])
+        && hasNoPrivilegeFields(data)
+        && data.userId == userId
+        && isValidId(data.channelId)
+        && data.videoId == videoId
+        && data.passedQuestionIds is list
+        && data.passedQuestionIds.size() <= 15
+        && (data.passedQuestionIds.size() == 0 || (data.passedQuestionIds[0] is string && data.passedQuestionIds[0].size() <= 64));
+    }
+
+    match /yt_channels/{channelId}/supervisors/{userId} {
+      allow get: if isValidId(channelId) && isValidId(userId) && (
+        isAdmin()
+        || (isActiveAccount() && request.auth.uid == userId)
+      );
+      allow list: if isValidId(channelId) && isAdmin();
+      allow create: if isPrimaryAdmin()
+        && isValidId(channelId)
+        && isValidId(userId)
+        && isValidYoutubeSupervisor(incoming(), channelId, userId)
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isPrimaryAdmin()
+        && isValidId(channelId)
+        && isValidId(userId)
+        && isValidYoutubeSupervisor(incoming(), channelId, userId)
+        && incoming().userId == existing().userId
+        && incoming().channelId == existing().channelId
+        && incoming().createdAt == existing().createdAt
+        && incoming().assignedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'assignedBy', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isPrimaryAdmin() && isValidId(channelId) && isValidId(userId);
+    }
+
+    match /yt_channels/{channelId}/custom_videos/{videoId} {
+      allow get: if isValidId(channelId) && isValidYoutubeVideoId(videoId) && (isAdmin() || isActiveAccount());
+      allow list: if isValidId(channelId) && (isAdmin() || isActiveAccount());
+      allow create: if isValidId(channelId)
+        && isValidYoutubeVideoId(videoId)
+        && (isAdmin() || isChannelSupervisor(channelId))
+        && isValidYoutubeCustomVideo(incoming(), channelId, videoId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(channelId)
+        && isValidYoutubeVideoId(videoId)
+        && (isAdmin() || isChannelSupervisor(channelId))
+        && isValidYoutubeCustomVideo(incoming(), channelId, videoId)
+        && incoming().videoId == existing().videoId
+        && incoming().channelId == existing().channelId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'watchUrl', 'thumbnailUrl', 'category', 'isShort', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(channelId) && isValidYoutubeVideoId(videoId)
+        && (isAdmin() || isChannelSupervisor(channelId));
+    }
+
+    match /yt_channels/{channelId}/video_quizzes/{videoId} {
+      allow get: if isValidId(channelId) && isValidYoutubeVideoId(videoId) && (isAdmin() || isActiveAccount());
+      allow list: if isValidId(channelId) && (isAdmin() || isActiveAccount());
+      allow create: if isValidId(channelId)
+        && isValidYoutubeVideoId(videoId)
+        && (isAdmin() || isChannelSupervisor(channelId))
+        && isValidYoutubeVideoQuiz(incoming(), channelId, videoId)
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(channelId)
+        && isValidYoutubeVideoId(videoId)
+        && (isAdmin() || isChannelSupervisor(channelId))
+        && isValidYoutubeVideoQuiz(incoming(), channelId, videoId)
+        && incoming().videoId == existing().videoId
+        && incoming().channelId == existing().channelId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['questions', 'updatedBy', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(channelId) && isValidYoutubeVideoId(videoId)
+        && (isAdmin() || isChannelSupervisor(channelId));
+    }
+
+    match /users/{userId}/yt_quiz_progress/{videoId} {
+      allow get: if isValidId(userId) && isValidYoutubeVideoId(videoId) && (
+        isAdmin()
+        || (isActiveAccount() && request.auth.uid == userId)
+      );
+      allow list: if isValidId(userId) && (
+        isAdmin()
+        || (isActiveAccount() && request.auth.uid == userId && existing().userId == request.auth.uid)
+      );
+      allow create: if isActiveAccount()
+        && isValidId(userId)
+        && isValidYoutubeVideoId(videoId)
+        && request.auth.uid == userId
+        && isValidYoutubeQuizProgress(incoming(), userId, videoId)
+        && incoming().updatedAt == request.time;
+      allow update: if isActiveAccount()
+        && isValidId(userId)
+        && isValidYoutubeVideoId(videoId)
+        && request.auth.uid == userId
+        && isValidYoutubeQuizProgress(incoming(), userId, videoId)
+        && incoming().userId == existing().userId
+        && incoming().channelId == existing().channelId
+        && incoming().videoId == existing().videoId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['passedQuestionIds', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isActiveAccount() && isValidId(userId) && isValidYoutubeVideoId(videoId) && request.auth.uid == userId;
+    }
   }
 }
