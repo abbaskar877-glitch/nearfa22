@@ -285,7 +285,9 @@ export function getAnimationList(opts: {
   }
 
   const total = pool.length;
-  const items = pool.slice(page * pageSize, (page + 1) * pageSize);
+  const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+  const safePage = Math.min(page, maxPage);
+  const items = pool.slice(safePage * pageSize, (safePage + 1) * pageSize);
 
   return {
     items,
@@ -293,7 +295,7 @@ export function getAnimationList(opts: {
     totalEpisodes: dataset.totalEpisodes,
     totalClips: dataset.totalClips,
     totalLines: dataset.totalLines ?? 0,
-    page,
+    page: safePage,
     pageSize,
     series: dataset.series,
     levelCounts,

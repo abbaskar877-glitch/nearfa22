@@ -8683,6 +8683,57 @@ async function startServer() {
     return next();
   });
 
+  let cachedAnimIndexPath = "";
+  let cachedAnimIndexMtime = 0;
+  let cachedAnimIndexRaw: Buffer | null = null;
+  let cachedAnimIndexGz: Buffer | null = null;
+
+  app.get(
+    ["/static-api/animation-index.json", "/nearfa22/static-api/animation-index.json"],
+    (req, res, next) => {
+      const candidates = [
+        path.join(__dirname, "public", "static-api", "animation-index.json"),
+        path.join(distDir, "static-api", "animation-index.json"),
+      ];
+      for (const filePath of candidates) {
+        if (fs.existsSync(filePath)) {
+          try {
+            const stat = fs.statSync(filePath);
+            if (
+              !cachedAnimIndexRaw ||
+              !cachedAnimIndexGz ||
+              cachedAnimIndexPath !== filePath ||
+              cachedAnimIndexMtime !== stat.mtimeMs
+            ) {
+              const raw = fs.readFileSync(filePath);
+              cachedAnimIndexRaw = raw;
+              cachedAnimIndexGz = zlib.gzipSync(raw, { level: 6 });
+              cachedAnimIndexPath = filePath;
+              cachedAnimIndexMtime = stat.mtimeMs;
+            }
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.setHeader("Cache-Control", "public, max-age=300");
+            res.setHeader("Vary", "Accept-Encoding");
+            const acceptEnc = String(req.headers["accept-encoding"] || "");
+            if (/\bgzip\b/i.test(acceptEnc)) {
+              res.setHeader("Content-Encoding", "gzip");
+              res.send(cachedAnimIndexGz);
+            } else {
+              res.send(cachedAnimIndexRaw);
+            }
+            return;
+          } catch {
+            res.setHeader("Content-Type", "application/json; charset=utf-8");
+            res.setHeader("Cache-Control", "public, max-age=300");
+            res.sendFile(filePath);
+            return;
+          }
+        }
+      }
+      next();
+    },
+  );
+
   app.get(
     ["/static-api/animation-clips.gzbin", "/nearfa22/static-api/animation-clips.gzbin"],
     (_req, res, next) => {

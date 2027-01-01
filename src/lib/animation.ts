@@ -46,13 +46,90 @@ interface AnimationStaticDataset {
   episodes?: AnimationEpisodeFull[];
 }
 
+interface AnimationStaticIndex {
+  generatedAt?: string;
+  totalEpisodes?: number;
+  totalClips?: number;
+  totalLines?: number;
+  levelCounts?: [number, number, number, number];
+  series?: AnimationSeriesMeta[];
+  items?: AnimationEpisodeSummary[];
+}
+
 const RAW_BASE = (import.meta.env.BASE_URL || "./").replace(/\/$/, "");
 const STATIC_ANIMATION_URL = RAW_BASE
   ? `${RAW_BASE}/static-api/animation-clips.gzbin`
   : "./static-api/animation-clips.gzbin";
+const STATIC_ANIMATION_INDEX_URL = RAW_BASE
+  ? `${RAW_BASE}/static-api/animation-index.json`
+  : "./static-api/animation-index.json";
 
 let cachedStaticDatasetPromise: Promise<AnimationStaticDataset> | null = null;
+let cachedStaticIndexPromise: Promise<AnimationStaticIndex> | null = null;
 const clientTranslationCache = new Map<string, string>();
+
+async function loadStaticAnimationIndex(): Promise<AnimationStaticIndex> {
+  if (cachedStaticIndexPromise) return cachedStaticIndexPromise;
+  const promise = (async () => {
+    const candidates = [STATIC_ANIMATION_INDEX_URL];
+    if (STATIC_ANIMATION_INDEX_URL !== "/static-api/animation-index.json") {
+      candidates.push("/static-api/animation-index.json");
+    }
+    let lastError = "STATIC_INDEX_FAILED";
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(12_000),
+        });
+        if (!res.ok) {
+          lastError = `STATIC_HTTP_${res.status}`;
+          continue;
+        }
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (ct.includes("text/html")) {
+          lastError = "STATIC_HTML_FALLBACK";
+          continue;
+        }
+        const text = await res.text();
+        if (text.trimStart().startsWith("<")) {
+          lastError = "STATIC_HTML_FALLBACK";
+          continue;
+        }
+        const parsed = JSON.parse(text) as AnimationStaticIndex;
+        if (Array.isArray(parsed.items) && parsed.items.length > 0) {
+          return parsed;
+        }
+        lastError = "STATIC_INDEX_EMPTY";
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : "STATIC_INDEX_FAILED";
+      }
+    }
+    // Fallback to full dataset if lightweight index is unavailable on older builds
+    try {
+      const dataset = await loadStaticAnimationDataset();
+      const episodes = dataset.episodes ?? [];
+      const items: AnimationEpisodeSummary[] = episodes.map(({ parts: _parts, ...rest }) => rest);
+      return {
+        generatedAt: dataset.generatedAt,
+        totalEpisodes: dataset.totalEpisodes ?? episodes.length,
+        totalClips: dataset.totalClips ?? 0,
+        totalLines: dataset.totalLines ?? 0,
+        levelCounts: dataset.levelCounts,
+        series: dataset.series ?? [],
+        items,
+      };
+    } catch {
+      throw new Error(lastError);
+    }
+  })();
+  promise.catch(() => {
+    cachedStaticIndexPromise = null;
+  });
+  cachedStaticIndexPromise = promise;
+  return promise;
+}
 
 async function loadStaticAnimationDataset(): Promise<AnimationStaticDataset> {
   if (cachedStaticDatasetPromise) return cachedStaticDatasetPromise;
@@ -64,7 +141,11 @@ async function loadStaticAnimationDataset(): Promise<AnimationStaticDataset> {
     let lastError = "STATIC_FETCH_FAILED";
     for (const url of candidates) {
       try {
-        const res = await fetch(url, { cache: "no-store", credentials: "same-origin" });
+        const res = await fetch(url, {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(25_000),
+        });
         if (!res.ok) {
           lastError = `STATIC_HTTP_${res.status}`;
           continue;
@@ -199,9 +280,8 @@ async function getStaticAnimationList(opts: {
   page?: number;
   pageSize?: number;
 }): Promise<AnimationListResponse> {
-  const dataset = await loadStaticAnimationDataset();
-  const episodes = dataset.episodes ?? [];
-  const summaries: AnimationEpisodeSummary[] = episodes.map(({ parts: _parts, ...rest }) => rest);
+  const index = await loadStaticAnimationIndex();
+  const summaries: AnimationEpisodeSummary[] = index.items ?? [];
 
   const seriesFilter = (opts.series ?? "all").trim();
   const level = typeof opts.level === "number" ? opts.level : -1;
@@ -236,17 +316,19 @@ async function getStaticAnimationList(opts: {
   }
 
   const total = pool.length;
-  const items = pool.slice(page * pageSize, (page + 1) * pageSize);
+  const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+  const safePage = Math.min(page, maxPage);
+  const items = pool.slice(safePage * pageSize, (safePage + 1) * pageSize);
 
   return {
     items,
     total,
-    totalEpisodes: dataset.totalEpisodes ?? episodes.length,
-    totalClips: dataset.totalClips ?? 0,
-    totalLines: dataset.totalLines ?? 0,
-    page,
+    totalEpisodes: index.totalEpisodes ?? summaries.length,
+    totalClips: index.totalClips ?? 0,
+    totalLines: index.totalLines ?? 0,
+    page: safePage,
     pageSize,
-    series: dataset.series ?? [],
+    series: index.series ?? [],
     levelCounts,
   };
 }
@@ -285,8 +367,10 @@ function shouldFallbackToStatic(error: unknown): boolean {
     msg.startsWith("NETWORK_ERR") ||
     msg.startsWith("HTTP_404") ||
     msg === "NON_JSON" ||
+    msg.startsWith("HTTP_500") ||
     msg.startsWith("HTTP_502") ||
-    msg.startsWith("HTTP_503")
+    msg.startsWith("HTTP_503") ||
+    msg.startsWith("HTTP_504")
   );
 }
 
@@ -325,9 +409,19 @@ async function fetchWithAnimationAuth(url: string, uiLang?: string): Promise<Res
     };
     if (uiLang) headers["X-UI-Lang"] = uiLang;
     try {
-      return await fetch(url, { headers, cache: "no-store", credentials: "same-origin" });
+      return await fetch(url, {
+        headers,
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(7000),
+      });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err || "network");
+      const msg =
+        err instanceof Error
+          ? err.name === "TimeoutError" || err.name === "AbortError"
+            ? "TIMEOUT"
+            : err.message
+          : String(err || "network");
       throw new Error(`NETWORK_ERR:${msg}`);
     }
   };

@@ -780,7 +780,7 @@ async function main() {
     console.warn('[static-api] real-cartoons skipped:', err);
   }
 
-  // 13b. Developer-Only Animation Clips (473 episodes, 1,547 scenes, 50,602 spoken English lines)
+  // 13b. Developer-Only Animation Clips (1,465 episodes, 3,577 scenes, 127,919 spoken English lines)
   try {
     const anim = readJsonCompressedStrict<{
       generatedAt?: string;
@@ -789,9 +789,21 @@ async function main() {
       totalLines?: number;
       levelCounts?: [number, number, number, number];
       series?: unknown[];
-      episodes?: Array<{ id?: string; [k: string]: unknown }>;
+      episodes?: Array<{ id?: string; parts?: unknown; [k: string]: unknown }>;
     }>(path.join(DATA_DIR, 'animation-clips.json'));
     const episodes = Array.isArray(anim.episodes) ? anim.episodes : [];
+    const items = episodes.map(({ parts: _parts, ...summary }) => summary);
+    track(
+      writeJson('animation-index.json', {
+        generatedAt: anim.generatedAt ?? '',
+        totalEpisodes: anim.totalEpisodes ?? episodes.length,
+        totalClips: anim.totalClips ?? 0,
+        totalLines: anim.totalLines ?? 0,
+        levelCounts: anim.levelCounts ?? [0, 0, 0, 0],
+        series: anim.series ?? [],
+        items,
+      }),
+    );
     track(
       writeGzJson('animation-clips.gzbin', {
         generatedAt: anim.generatedAt ?? '',
