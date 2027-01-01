@@ -88,10 +88,10 @@ export function ChannelAdsManagerModal({
     setSortOrder(String(Math.max(1, ads.length + 1)));
   };
 
-  const loadList = async () => {
+  const loadList = async (forceCloud = false) => {
     setLoading(true);
     try {
-      const res = await listChannelAds(user, { adminMode: true, forceCloud: true });
+      const res = await listChannelAds(user, { adminMode: true, forceCloud });
       setAds(res.ads);
     } finally {
       setLoading(false);

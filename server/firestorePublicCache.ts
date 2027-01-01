@@ -9,6 +9,89 @@ interface FirebaseClientCfg {
 
 let resolvedCfg: FirebaseClientCfg | null = null;
 
+// ---------- Disk-backed cache persistence (survives restarts / scale-to-zero) ----------
+const DISK_CACHE_PATH = path.join(process.cwd(), "data", "public-fs-cache.json");
+let diskCacheLoaded = false;
+let diskSaveTimer: NodeJS.Timeout | null = null;
+
+interface DiskCacheSnapshot {
+  publicBundle?: { at: number; data: PublicAppConfigBundle } | null;
+  channelAds?: { at: number; docs: CachedFirestoreDocRow[] } | null;
+  publicEvents?: { at: number; docs: CachedFirestoreDocRow[] } | null;
+  communityStoriesGoogle?: { at: number; docs: CachedFirestoreDocRow[] } | null;
+  communityStoriesQuick?: { at: number; docs: CachedFirestoreDocRow[] } | null;
+  lbDays?: Record<string, { at: number; entries: CachedFsLeaderboardEntry[] }>;
+}
+
+function ensureDiskCacheLoaded(): void {
+  if (diskCacheLoaded) return;
+  diskCacheLoaded = true;
+  try {
+    if (!fs.existsSync(DISK_CACHE_PATH)) return;
+    const raw = fs.readFileSync(DISK_CACHE_PATH, "utf8");
+    const parsed = JSON.parse(raw) as DiskCacheSnapshot;
+    if (!parsed || typeof parsed !== "object") return;
+    if (parsed.publicBundle?.at && parsed.publicBundle.data) {
+      cachedPublicBundle = parsed.publicBundle;
+    }
+    if (parsed.channelAds?.at && Array.isArray(parsed.channelAds.docs)) {
+      cachedChannelAds = parsed.channelAds;
+    }
+    if (parsed.publicEvents?.at && Array.isArray(parsed.publicEvents.docs)) {
+      cachedPublicEvents = parsed.publicEvents;
+    }
+    if (parsed.communityStoriesGoogle?.at && Array.isArray(parsed.communityStoriesGoogle.docs)) {
+      cachedCommunityStoriesGoogle = parsed.communityStoriesGoogle;
+    }
+    if (parsed.communityStoriesQuick?.at && Array.isArray(parsed.communityStoriesQuick.docs)) {
+      cachedCommunityStoriesQuick = parsed.communityStoriesQuick;
+    }
+    if (parsed.lbDays && typeof parsed.lbDays === "object") {
+      for (const [k, v] of Object.entries(parsed.lbDays)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v?.at && Array.isArray(v.entries)) {
+          lbDayCache.set(k, v);
+        }
+      }
+    }
+  } catch {
+    // non-fatal: proceed with empty cache
+  }
+}
+
+function scheduleDiskCacheSave(): void {
+  if (diskSaveTimer) return;
+  diskSaveTimer = setTimeout(() => {
+    diskSaveTimer = null;
+    try {
+      const lbDaysObj: Record<string, { at: number; entries: CachedFsLeaderboardEntry[] }> = {};
+      const entries = Array.from(lbDayCache.entries()).slice(-45);
+      for (const [k, v] of entries) {
+        lbDaysObj[k] = v;
+      }
+      const snapshot: DiskCacheSnapshot = {
+        publicBundle: cachedPublicBundle,
+        channelAds: cachedChannelAds,
+        publicEvents: cachedPublicEvents,
+        communityStoriesGoogle: cachedCommunityStoriesGoogle,
+        communityStoriesQuick: cachedCommunityStoriesQuick,
+        lbDays: lbDaysObj,
+      };
+      const serialized = JSON.stringify(snapshot);
+      // Guard disk footprint (keep <= 8 MB)
+      if (serialized.length > 8 * 1024 * 1024) return;
+      fs.mkdirSync(path.dirname(DISK_CACHE_PATH), { recursive: true });
+      const tmpPath = `${DISK_CACHE_PATH}.tmp`;
+      fs.writeFileSync(tmpPath, serialized, "utf8");
+      fs.renameSync(tmpPath, DISK_CACHE_PATH);
+    } catch {
+      // non-fatal
+    }
+  }, 3000);
+  if (typeof diskSaveTimer.unref === "function") {
+    diskSaveTimer.unref();
+  }
+}
+
 function readJsonIfExists(filePath: string): Record<string, unknown> | null {
   try {
     if (!fs.existsSync(filePath)) return null;
@@ -157,15 +240,18 @@ export interface PublicAppConfigBundle {
   fetchedAtMs: number;
 }
 
-const PUBLIC_BUNDLE_TTL_MS = 15 * 60 * 1000;
+const PUBLIC_BUNDLE_TTL_MS = 60 * 60 * 1000;
 let cachedPublicBundle: { at: number; data: PublicAppConfigBundle } | null = null;
 let inFlightPublicBundle: Promise<PublicAppConfigBundle | null> | null = null;
 
 export function invalidatePublicAppConfigCache(): void {
+  ensureDiskCacheLoaded();
   cachedPublicBundle = null;
+  scheduleDiskCacheSave();
 }
 
 export async function getCachedPublicAppConfigBundle(): Promise<PublicAppConfigBundle | null> {
+  ensureDiskCacheLoaded();
   const now = Date.now();
   if (cachedPublicBundle && now - cachedPublicBundle.at < PUBLIC_BUNDLE_TTL_MS) {
     return cachedPublicBundle.data;
@@ -190,6 +276,7 @@ export async function getCachedPublicAppConfigBundle(): Promise<PublicAppConfigB
       fetchedAtMs: Date.now(),
     };
     cachedPublicBundle = { at: bundle.fetchedAtMs, data: bundle };
+    scheduleDiskCacheSave();
     return bundle;
   })().finally(() => {
     inFlightPublicBundle = null;
@@ -208,17 +295,19 @@ export interface CachedFsLeaderboardEntry {
   updatedAtMs: number;
 }
 
-const LB_TODAY_CACHE_TTL_MS = 30 * 60 * 1000;
-const LB_PAST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const LB_TODAY_CACHE_TTL_MS = 60 * 60 * 1000;
+const LB_PAST_CACHE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 const lbDayCache = new Map<string, { at: number; entries: CachedFsLeaderboardEntry[] }>();
 const lbDayInFlight = new Map<string, Promise<CachedFsLeaderboardEntry[] | null>>();
 
 export function invalidateLeaderboardFsCache(dateKey?: string): void {
+  ensureDiskCacheLoaded();
   if (dateKey) {
     lbDayCache.delete(dateKey);
   } else {
     lbDayCache.clear();
   }
+  scheduleDiskCacheSave();
 }
 
 export async function getCachedFirestoreLeaderboardDay(
@@ -226,6 +315,7 @@ export async function getCachedFirestoreLeaderboardDay(
   todayDateKey: string,
   force = false,
 ): Promise<CachedFsLeaderboardEntry[] | null> {
+  ensureDiskCacheLoaded();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null;
   const isToday = dateKey === todayDateKey;
   const ttlMs = isToday ? LB_TODAY_CACHE_TTL_MS : LB_PAST_CACHE_TTL_MS;
@@ -265,7 +355,7 @@ export async function getCachedFirestoreLeaderboardDay(
                 value: { booleanValue: true },
               },
             },
-            limit: 300,
+            limit: 100,
           },
         }),
       });
@@ -319,6 +409,7 @@ export async function getCachedFirestoreLeaderboardDay(
         const oldestKey = lbDayCache.keys().next().value;
         if (oldestKey) lbDayCache.delete(oldestKey);
       }
+      scheduleDiskCacheSave();
       return entries;
     } catch {
       return existing?.entries ?? null;
@@ -392,12 +483,15 @@ let cachedChannelAds: { at: number; docs: CachedFirestoreDocRow[] } | null = nul
 let inFlightChannelAds: Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> | null = null;
 
 export function invalidateChannelAdsServerCache(): void {
+  ensureDiskCacheLoaded();
   cachedChannelAds = null;
+  scheduleDiskCacheSave();
 }
 
 export async function getCachedPublicChannelAds(
   force = false,
 ): Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> {
+  ensureDiskCacheLoaded();
   if (!force && cachedChannelAds && Date.now() - cachedChannelAds.at < CHANNEL_ADS_CACHE_TTL_MS) {
     return { docs: cachedChannelAds.docs, fetchedAtMs: cachedChannelAds.at };
   }
@@ -422,6 +516,7 @@ export async function getCachedPublicChannelAds(
     }
     const at = Date.now();
     cachedChannelAds = { at, docs };
+    scheduleDiskCacheSave();
     return { docs, fetchedAtMs: at };
   })().finally(() => {
     if (inFlightChannelAds === task) inFlightChannelAds = null;
@@ -437,12 +532,15 @@ let cachedPublicEvents: { at: number; docs: CachedFirestoreDocRow[] } | null = n
 let inFlightPublicEvents: Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> | null = null;
 
 export function invalidatePublicEventsServerCache(): void {
+  ensureDiskCacheLoaded();
   cachedPublicEvents = null;
+  scheduleDiskCacheSave();
 }
 
 export async function getCachedPublicAppEvents(
   force = false,
 ): Promise<{ docs: CachedFirestoreDocRow[]; fetchedAtMs: number } | null> {
+  ensureDiskCacheLoaded();
   if (!force && cachedPublicEvents && Date.now() - cachedPublicEvents.at < PUBLIC_EVENTS_CACHE_TTL_MS) {
     return { docs: cachedPublicEvents.docs, fetchedAtMs: cachedPublicEvents.at };
   }
@@ -481,6 +579,7 @@ export async function getCachedPublicAppEvents(
     }
     const at = Date.now();
     cachedPublicEvents = { at, docs };
+    scheduleDiskCacheSave();
     return { docs, fetchedAtMs: at };
   })().finally(() => {
     if (inFlightPublicEvents === task) inFlightPublicEvents = null;
@@ -490,15 +589,13 @@ export async function getCachedPublicAppEvents(
   return task;
 }
 
-// ---------- Published Community Stories Cache (60-min TTL; throttled invalidation) ----------
-const COMMUNITY_STORIES_SERVER_TTL_MS = 60 * 60 * 1000;
+// ---------- Published Community Stories Cache (Google 3h TTL; frozen Quick 7-day TTL; disk-backed) ----------
+const COMMUNITY_STORIES_GOOGLE_TTL_MS = 3 * 60 * 60 * 1000;
+const COMMUNITY_STORIES_QUICK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const COMMUNITY_STORIES_INVALIDATE_COOLDOWN_MS = 60 * 1000;
 let lastStoriesInvalidateMs = 0;
-let cachedCommunityStories: {
-  at: number;
-  googleDocs: CachedFirestoreDocRow[];
-  quickDocs: CachedFirestoreDocRow[];
-} | null = null;
+let cachedCommunityStoriesGoogle: { at: number; docs: CachedFirestoreDocRow[] } | null = null;
+let cachedCommunityStoriesQuick: { at: number; docs: CachedFirestoreDocRow[] } | null = null;
 let inFlightCommunityStories: Promise<{
   googleDocs: CachedFirestoreDocRow[];
   quickDocs: CachedFirestoreDocRow[];
@@ -506,12 +603,15 @@ let inFlightCommunityStories: Promise<{
 } | null> | null = null;
 
 export function invalidateCommunityStoriesServerCache(force = false): void {
+  ensureDiskCacheLoaded();
   const now = Date.now();
   if (!force && now - lastStoriesInvalidateMs < COMMUNITY_STORIES_INVALIDATE_COOLDOWN_MS) {
     return;
   }
   lastStoriesInvalidateMs = now;
-  cachedCommunityStories = null;
+  cachedCommunityStoriesGoogle = null;
+  if (force) cachedCommunityStoriesQuick = null;
+  scheduleDiskCacheSave();
 }
 
 export async function getCachedPublicCommunityStories(
@@ -521,64 +621,86 @@ export async function getCachedPublicCommunityStories(
   quickDocs: CachedFirestoreDocRow[];
   fetchedAtMs: number;
 } | null> {
-  if (
-    !force &&
-    cachedCommunityStories &&
-    Date.now() - cachedCommunityStories.at < COMMUNITY_STORIES_SERVER_TTL_MS
-  ) {
+  ensureDiskCacheLoaded();
+  const now = Date.now();
+  const needGoogle =
+    force ||
+    !cachedCommunityStoriesGoogle ||
+    now - cachedCommunityStoriesGoogle.at >= COMMUNITY_STORIES_GOOGLE_TTL_MS;
+  const needQuick =
+    !cachedCommunityStoriesQuick ||
+    now - cachedCommunityStoriesQuick.at >= COMMUNITY_STORIES_QUICK_TTL_MS;
+
+  if (!needGoogle && !needQuick && cachedCommunityStoriesGoogle && cachedCommunityStoriesQuick) {
     return {
-      googleDocs: cachedCommunityStories.googleDocs,
-      quickDocs: cachedCommunityStories.quickDocs,
-      fetchedAtMs: cachedCommunityStories.at,
+      googleDocs: cachedCommunityStoriesGoogle.docs,
+      quickDocs: cachedCommunityStoriesQuick.docs,
+      fetchedAtMs: Math.max(cachedCommunityStoriesGoogle.at, cachedCommunityStoriesQuick.at),
     };
   }
   if (!force && inFlightCommunityStories) return inFlightCommunityStories;
 
   const task = (async () => {
-    const [googleDocs, quickDocs] = await Promise.all([
-      runPublicCollectionQuery({
-        from: [{ collectionId: "community_stories" }],
-        where: {
-          fieldFilter: {
-            field: { fieldPath: "isPublished" },
-            op: "EQUAL",
-            value: { booleanValue: true },
-          },
-        },
-        limit: 60,
-      }),
-      runPublicCollectionQuery({
-        from: [{ collectionId: "community_stories_quick" }],
-        where: {
-          fieldFilter: {
-            field: { fieldPath: "isPublished" },
-            op: "EQUAL",
-            value: { booleanValue: true },
-          },
-        },
-        limit: 60,
-      }),
+    const [googleRes, quickRes] = await Promise.all([
+      needGoogle
+        ? runPublicCollectionQuery(
+            {
+              from: [{ collectionId: "community_stories" }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: "isPublished" },
+                  op: "EQUAL",
+                  value: { booleanValue: true },
+                },
+              },
+              limit: 40,
+            },
+            6500,
+          )
+        : Promise.resolve(cachedCommunityStoriesGoogle?.docs ?? []),
+      needQuick
+        ? runPublicCollectionQuery(
+            {
+              from: [{ collectionId: "community_stories_quick" }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: "isPublished" },
+                  op: "EQUAL",
+                  value: { booleanValue: true },
+                },
+              },
+              limit: 40,
+            },
+            6500,
+          )
+        : Promise.resolve(cachedCommunityStoriesQuick?.docs ?? []),
     ]);
 
-    if (googleDocs === null && quickDocs === null) {
-      return cachedCommunityStories
-        ? {
-            googleDocs: cachedCommunityStories.googleDocs,
-            quickDocs: cachedCommunityStories.quickDocs,
-            fetchedAtMs: cachedCommunityStories.at,
-          }
-        : null;
+    if (needGoogle && googleRes === null && needQuick && quickRes === null) {
+      if (cachedCommunityStoriesGoogle || cachedCommunityStoriesQuick) {
+        return {
+          googleDocs: cachedCommunityStoriesGoogle?.docs ?? [],
+          quickDocs: cachedCommunityStoriesQuick?.docs ?? [],
+          fetchedAtMs: Math.max(
+            cachedCommunityStoriesGoogle?.at ?? 0,
+            cachedCommunityStoriesQuick?.at ?? 0,
+          ),
+        };
+      }
+      return null;
     }
 
     const at = Date.now();
-    cachedCommunityStories = {
-      at,
-      googleDocs: googleDocs ?? cachedCommunityStories?.googleDocs ?? [],
-      quickDocs: quickDocs ?? cachedCommunityStories?.quickDocs ?? [],
-    };
+    if (needGoogle && googleRes !== null) {
+      cachedCommunityStoriesGoogle = { at, docs: googleRes };
+    }
+    if (needQuick && quickRes !== null) {
+      cachedCommunityStoriesQuick = { at, docs: quickRes };
+    }
+    scheduleDiskCacheSave();
     return {
-      googleDocs: cachedCommunityStories.googleDocs,
-      quickDocs: cachedCommunityStories.quickDocs,
+      googleDocs: cachedCommunityStoriesGoogle?.docs ?? [],
+      quickDocs: cachedCommunityStoriesQuick?.docs ?? [],
       fetchedAtMs: at,
     };
   })().finally(() => {

@@ -387,7 +387,7 @@ export async function fetchAdminTotalUsersCount(): Promise<number | null> {
   return count;
 }
 
-const ADMIN_DIR_CACHE_TTL_MS = 5 * 60 * 1000;
+const ADMIN_DIR_CACHE_TTL_MS = 30 * 60 * 1000;
 let cachedAdminDir: { at: number; items: AdminUserDirectoryItem[] } | null = null;
 
 export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<AdminUserDirectoryItem[]> {
@@ -528,18 +528,18 @@ export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<Ad
     }
   }
 
-  // Merge Firestore users, overrides, support threads & subscriptions
+  // Merge lightweight Firestore overrides, support threads & subscriptions
+  // (Never scan full `users` collection — each doc can carry base64 avatars/covers/reviewItems up to 500 KB!)
   let fsOk = false;
   if (db && !isFirestoreBlocked("admin_directory")) {
     try {
-      const [usersRes, overridesRes, threadsRes, subsRes] = await Promise.allSettled([
-        getDocs(query(collection(db, "users"), limit(500))),
-        getDocs(query(collection(db, "user_overrides"), limit(500))),
-        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(200))),
-        getDocs(query(collection(db, "subscriptions"), limit(300))),
+      const [overridesRes, threadsRes, subsRes] = await Promise.allSettled([
+        getDocs(query(collection(db, "user_overrides"), limit(150))),
+        getDocs(query(collection(db, "support_threads"), orderBy("updatedAt", "desc"), limit(80))),
+        getDocs(query(collection(db, "subscriptions"), limit(150))),
       ]);
 
-      for (const r of [usersRes, overridesRes, threadsRes, subsRes]) {
+      for (const r of [overridesRes, threadsRes, subsRes]) {
         if (r.status === "rejected") {
           recordFirestoreError(r.reason, "admin_directory");
         } else {
@@ -547,86 +547,9 @@ export async function fetchAdminUsersDirectory(forceRefresh = false): Promise<Ad
         }
       }
 
-      const usersSnap = usersRes.status === "fulfilled" ? usersRes.value : null;
       const overridesSnap = overridesRes.status === "fulfilled" ? overridesRes.value : null;
       const threadsSnap = threadsRes.status === "fulfilled" ? threadsRes.value : null;
       const subsSnap = subsRes.status === "fulfilled" ? subsRes.value : null;
-
-      usersSnap?.forEach((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const uid = String(data.userId ?? d.id);
-        if (!VALID_UID_RE.test(uid)) return;
-        const parsed = extractProgressDocSummary(data, todayKey);
-        const nm = sanitizeName(data.displayName || data.nameCustom) || "متعلّم nearfa";
-        const avatar =
-          typeof data.avatarSrc === "string" && data.avatarSrc
-            ? data.avatarSrc
-            : undefined;
-        const cover =
-          typeof data.coverSrc === "string" && data.coverSrc
-            ? data.coverSrc
-            : undefined;
-        const prev = byUid.get(uid);
-        if (!prev) {
-          byUid.set(uid, {
-            userId: uid,
-            displayName: nm,
-            ...(avatar ? { avatarUrl: avatar } : {}),
-            ...(cover ? { coverSrc: cover } : {}),
-            accountType: QUICK_ID_RE.test(uid) ? "quick" : "google",
-            activeLang: parsed.activeLang,
-            xp: parsed.xp,
-            level: parsed.level,
-            completedStages: parsed.completedStages,
-            streakDays: parsed.streakDays,
-            dailyCheckInStreak: parsed.dailyCheckInStreak,
-            dailyCheckInLastDate: parsed.dailyCheckInLastDate,
-            dailyCheckInTotal: parsed.dailyCheckInTotal,
-            nirPassPoints: parsed.nirPassPoints,
-            nirPassTier: parsed.nirPassTier,
-            nirPassClaimedMissions: parsed.nirPassClaimedMissions,
-            goalsTodayXp: parsed.goalsTodayXp,
-            goalsTodayStages: parsed.goalsTodayStages,
-            goalsTodayWordsSentences: parsed.goalsTodayWordsSentences,
-            goalsTodayStoriesPodcasts: parsed.goalsTodayStoriesPodcasts,
-            goalsTodayReviews: parsed.goalsTodayReviews,
-            goalsTotalXp: parsed.goalsTotalXp,
-            goalsActiveDays: parsed.goalsActiveDays,
-            overrideLevel: null,
-            unlockAllFeatures: false,
-            unlockedFeatures: [],
-            todayStudySeconds: 0,
-            isPro: false,
-            plan: "free",
-            isBanned: false,
-            lastSeenAt: Math.max(parsed.updatedAt, Number(data.clientUpdatedAt) || 0),
-          });
-        } else {
-          if (prev.displayName === "متعلّم nearfa" && nm) prev.displayName = nm;
-          if (!prev.avatarUrl && avatar) prev.avatarUrl = avatar;
-          if (!prev.coverSrc && cover) prev.coverSrc = cover;
-          prev.xp = Math.max(prev.xp, parsed.xp);
-          prev.level = Math.max(prev.level, parsed.level);
-          prev.completedStages = Math.max(prev.completedStages, parsed.completedStages);
-          prev.streakDays = Math.max(prev.streakDays, parsed.streakDays);
-          prev.dailyCheckInStreak = Math.max(prev.dailyCheckInStreak, parsed.dailyCheckInStreak);
-          prev.dailyCheckInTotal = Math.max(prev.dailyCheckInTotal, parsed.dailyCheckInTotal);
-          prev.nirPassPoints = Math.max(prev.nirPassPoints, parsed.nirPassPoints);
-          prev.nirPassTier = Math.max(prev.nirPassTier, parsed.nirPassTier);
-          prev.nirPassClaimedMissions = Math.max(prev.nirPassClaimedMissions, parsed.nirPassClaimedMissions);
-          prev.goalsTodayXp = Math.max(prev.goalsTodayXp, parsed.goalsTodayXp);
-          prev.goalsTodayStages = Math.max(prev.goalsTodayStages, parsed.goalsTodayStages);
-          prev.goalsTodayWordsSentences = Math.max(prev.goalsTodayWordsSentences, parsed.goalsTodayWordsSentences);
-          prev.goalsTodayStoriesPodcasts = Math.max(prev.goalsTodayStoriesPodcasts, parsed.goalsTodayStoriesPodcasts);
-          prev.goalsTodayReviews = Math.max(prev.goalsTodayReviews, parsed.goalsTodayReviews);
-          prev.goalsTotalXp = Math.max(prev.goalsTotalXp, parsed.goalsTotalXp);
-          prev.goalsActiveDays = Math.max(prev.goalsActiveDays, parsed.goalsActiveDays);
-          if (!prev.dailyCheckInLastDate && parsed.dailyCheckInLastDate) {
-            prev.dailyCheckInLastDate = parsed.dailyCheckInLastDate;
-          }
-          prev.lastSeenAt = Math.max(prev.lastSeenAt, parsed.updatedAt, Number(data.clientUpdatedAt) || 0);
-        }
-      });
 
       overridesSnap?.forEach((d) => {
         const clean = sanitizeUserOverrides(d.data());

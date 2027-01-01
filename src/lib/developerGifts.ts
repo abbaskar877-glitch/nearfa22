@@ -343,38 +343,13 @@ export async function searchUsersForGiftAdmin(
     return cachedGiftSearchPool ? filterCandidates(cachedGiftSearchPool.items) : [];
   }
 
-  const [usersRes, presenceRes, threadsRes, subsRes] = await Promise.allSettled([
-    getDocs(query(collection(db, "users"), limit(300))),
-    getDocs(query(collection(db, "live_presence"), limit(200))),
-    getDocs(query(collection(db, "support_threads"), limit(200))),
-    getDocs(query(collection(db, "subscriptions"), limit(200))),
+  const [presenceRes, threadsRes, subsRes] = await Promise.allSettled([
+    getDocs(query(collection(db, "live_presence"), limit(120))),
+    getDocs(query(collection(db, "support_threads"), limit(80))),
+    getDocs(query(collection(db, "subscriptions"), limit(120))),
   ]);
-  for (const r of [usersRes, presenceRes, threadsRes, subsRes]) {
+  for (const r of [presenceRes, threadsRes, subsRes]) {
     if (r.status === "rejected") recordFirestoreError(r.reason, "developer_gifts_search");
-  }
-
-  if (usersRes.status === "fulfilled") {
-    for (const snap of usersRes.value.docs) {
-      const d = snap.data() as Record<string, unknown>;
-      const userId = String(d.userId ?? snap.id);
-      if (!userId || userId === "guest") continue;
-      const nameRaw =
-        typeof d.displayName === "string" && d.displayName
-          ? d.displayName
-          : typeof d.nameCustom === "string" && d.nameCustom
-            ? d.nameCustom
-            : "متعلّم";
-      byId.set(userId, {
-        userId,
-        displayName: nameRaw,
-        email: typeof d.email === "string" ? d.email : undefined,
-        accountType: userId.startsWith("u_") ? "quick" : "google",
-        activeLang: typeof d.activeLang === "string" ? d.activeLang : "en",
-        xp: Math.max(0, Math.floor(Number(d.xp) || 0)),
-        isPro: false,
-        lastSeenAt: Math.max(toEpochMs(d.updatedAt), toEpochMs(d.clientUpdatedAt)),
-      });
-    }
   }
 
   if (presenceRes.status === "fulfilled") {

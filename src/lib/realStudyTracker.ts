@@ -1781,6 +1781,7 @@ function writeRawFsDayCache(dateKey: string, entries: RawMergedEntry[]): void {
 async function fetchFirestoreLeaderboardEntries(
   dateKey: string,
   allowForceCloud = false,
+  skipDirectFallback = false,
 ): Promise<RawMergedEntry[]> {
   const isToday = dateKey === getTodayDateKey();
   const ttlMs = isToday ? LB_FS_READ_TODAY_TTL_MS : LB_FS_READ_PAST_TTL_MS;
@@ -1790,7 +1791,7 @@ async function fetchFirestoreLeaderboardEntries(
     return cached.entries;
   }
 
-  // Try shared Express server cache first (10m TTL today / 24h past days across all users => ~99% fewer client Firestore reads)
+  // Try shared Express server cache first (disk-backed: 60m today / 14d past days across all users)
   try {
     const serverCacheUrl = `/api/leaderboard/fs-cache?date=${encodeURIComponent(dateKey)}${
       canForce ? "&force=1" : ""
@@ -1798,7 +1799,7 @@ async function fetchFirestoreLeaderboardEntries(
     const res = await fetchWithTimeout(
       serverCacheUrl,
       { cache: canForce ? "no-store" : "default" },
-      4000,
+      7000,
     );
     const ct = res.headers.get("content-type") || "";
     if (res.ok && ct.includes("application/json")) {
@@ -1847,7 +1848,7 @@ async function fetchFirestoreLeaderboardEntries(
     // fall back to direct Firestore query if server cache is unreachable
   }
 
-  if (!db || isFirestoreBlocked("leaderboard_read")) {
+  if (skipDirectFallback || !db || isFirestoreBlocked("leaderboard_read")) {
     return cached?.entries ?? [];
   }
   if (!canForce && cached && Date.now() - cached.at < LB_FS_FALLBACK_STALE_OK_MS) {
@@ -2121,14 +2122,14 @@ export async function fetchTop300ForPeriod(
   })();
 
   const firestoreMultiDayPromise = (async (): Promise<RawMergedEntry[]> => {
-    if (!db) return [];
     const byUser = new Map<string, RawMergedEntry>();
-    const chunkSize = 10;
+    const chunkSize = 5;
     for (let i = 0; i < recentKeys.length; i += chunkSize) {
       const slice = recentKeys.slice(i, i + chunkSize);
       const settled = await Promise.allSettled(
         slice.map((dk) =>
-          fetchFirestoreLeaderboardEntries(dk, allowForce && dk === dateKey),
+          // Never allow direct client Firestore fallback for multi-day past reads; rely on disk-backed server cache
+          fetchFirestoreLeaderboardEntries(dk, allowForce && dk === dateKey, dk !== dateKey),
         ),
       );
       for (const s of settled) {

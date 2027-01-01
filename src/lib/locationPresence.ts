@@ -640,12 +640,10 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
       db &&
       !isFirestoreBlocked("live_presence")
     ) {
-      const [presenceRes, usersRes] = await Promise.allSettled([
-        getDocs(query(collection(db, "live_presence"), limit(300))),
-        getDocs(query(collection(db, "users"), limit(300))),
+      const [presenceRes] = await Promise.allSettled([
+        getDocs(query(collection(db, "live_presence"), limit(150))),
       ]);
       if (presenceRes.status === "rejected") recordFirestoreError(presenceRes.reason, "live_presence");
-      if (usersRes.status === "rejected") recordFirestoreError(usersRes.reason, "users_admin");
 
       if (presenceRes.status === "fulfilled") {
         firestoreSucceeded = true;
@@ -710,57 +708,6 @@ export async function fetchAdminLiveUsers(user: AuthUser | null): Promise<AdminL
               lastSeenAt,
               isOnline: fsIsOnline || Boolean(existing?.isOnline && now - existing.lastSeenAt <= ONLINE_WINDOW_MS),
               todayActiveSeconds: existing?.todayActiveSeconds ?? 0,
-            });
-          }
-        });
-      }
-
-      if (usersRes.status === "fulfilled") {
-        firestoreSucceeded = true;
-        firestoreUsersCount = usersRes.value.size;
-        usersRes.value.forEach((d) => {
-          const data = d.data() as Record<string, unknown>;
-          const uid = typeof data.userId === "string" ? data.userId : d.id;
-          if (!uid || uid === "guest") return;
-          const existing = merged.get(uid);
-          const avatarSrc =
-            typeof data.avatarSrc === "string" && data.avatarSrc ? data.avatarSrc : undefined;
-          const displayName =
-            (typeof data.displayName === "string" && data.displayName.trim()) ||
-            (typeof data.nameCustom === "string" && data.nameCustom.trim()) ||
-            "متعلّم nearfa";
-          const tsObj = data.updatedAt as Timestamp | undefined;
-          const updatedMs =
-            Number(data.clientUpdatedAt) ||
-            (tsObj && typeof tsObj.toMillis === "function" ? tsObj.toMillis() : 0);
-
-          if (existing) {
-            if (!existing.avatarUrl && avatarSrc) existing.avatarUrl = avatarSrc;
-            if (existing.displayName === "متعلّم nearfa" && displayName) {
-              existing.displayName = displayName;
-            }
-            if (updatedMs > existing.lastSeenAt) {
-              existing.lastSeenAt = updatedMs;
-            }
-          } else {
-            merged.set(uid, {
-              userId: uid,
-              displayName,
-              avatarUrl: avatarSrc,
-              accountType: uid.startsWith("u_") ? "quick" : "google",
-              countryCode: "UN",
-              countryNameAr: "غير محدد",
-              locationSource: "timezone",
-              permissionState: "prompt",
-              currentPath: "/",
-              learningLang:
-                typeof data.activeLang === "string" && data.activeLang ? data.activeLang : "en",
-              deviceType: "phone",
-              dateKey: updatedMs > 0 ? new Date(updatedMs).toISOString().slice(0, 10) : "",
-              firstSeenTodayAt: updatedMs,
-              lastSeenAt: updatedMs,
-              isOnline: false,
-              todayActiveSeconds: 0,
             });
           }
         });

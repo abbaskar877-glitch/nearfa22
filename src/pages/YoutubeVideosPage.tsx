@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   StickyNote,
   Trash2,
   UserPlus,
@@ -27,6 +28,7 @@ import speakingIllustration from "../assets/images/yt_course_speaking_1798765249
 import grammarIllustration from "../assets/images/yt_course_grammar_1798765248863.jpg";
 import listeningIllustration from "../assets/images/yt_course_listening_1798765249041.jpg";
 import { ChannelSupervisorsModal } from "../components/youtube/ChannelSupervisorsModal";
+import { SupervisorDashboardSheet } from "../components/youtube/SupervisorDashboardSheet";
 import { VideoQuizEditorModal } from "../components/youtube/VideoQuizEditorModal";
 import {
   YoutubeCoursesGuard,
@@ -114,6 +116,7 @@ function YoutubeVideosPageInner() {
   const [contactOpen, setContactOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [supervisorsOpen, setSupervisorsOpen] = useState(false);
+  const [dashboardOpen, setDashboardOpen] = useState(false);
   const [quizTarget, setQuizTarget] = useState<YoutubeVideoItem | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [savingVideo, setSavingVideo] = useState(false);
@@ -625,6 +628,14 @@ function YoutubeVideosPageInner() {
               {/* Quick Management Strip for Dev / Supervisor only */}
               {canManageChannel && (
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDashboardOpen(true)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#231914] px-4 text-xs font-extrabold text-[#FAF4EC] shadow-xs transition hover:opacity-92 active:scale-95 dark:bg-[#EE7341]"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                    <span>لوحة المشرف</span>
+                  </button>
                   {isDev && (
                     <button
                       type="button"
@@ -679,6 +690,26 @@ function YoutubeVideosPageInner() {
                   ))}
                 </div>
               </div>
+
+              {canManageChannel && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6D4C0] bg-[#FCF8F3] px-3.5 py-2.5 dark:border-[#3A2B22] dark:bg-[#1E1612]">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#4A382C] dark:text-[#E9DACB]">
+                    <ShieldCheck className="size-4 text-[#EE7341]" />
+                    <span>
+                      {videos.filter((v) => (quizzes[v.id]?.length ?? 0) > 0).length} من{" "}
+                      {videos.length} مقاطع بها أسئلة
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDashboardOpen(true)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#231914] px-3.5 text-[11px] font-extrabold text-[#FAF4EC] transition hover:opacity-92 active:scale-95 dark:bg-[#EE7341]"
+                  >
+                    <SlidersHorizontal className="size-3.5" />
+                    <span>لوحة المشرف</span>
+                  </button>
+                </div>
+              )}
 
               {filteredVideos.length === 0 ? (
                 <div className="rounded-3xl border border-dashed border-[#DFCEBA] bg-white p-12 text-center dark:border-[#3A2B22] dark:bg-[#1E1612]">
@@ -861,6 +892,19 @@ function YoutubeVideosPageInner() {
                 <Youtube className="size-4 text-[#CC2929]" />
                 <span>فتح القناة على يوتيوب</span>
               </a>
+              {canManageChannel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setDashboardOpen(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-3 text-[#C85626] hover:bg-[#EE7341]/10 dark:text-[#F4A27B]"
+                >
+                  <SlidersHorizontal className="size-4" />
+                  <span>لوحة تحكم المشرف</span>
+                </button>
+              )}
               {isDev && (
                 <button
                   type="button"
@@ -897,6 +941,19 @@ function YoutubeVideosPageInner() {
         <ChannelSupervisorsModal
           channel={channel}
           onClose={() => setSupervisorsOpen(false)}
+        />
+      )}
+
+      {/* Supervisor Control Panel Sheet */}
+      {dashboardOpen && canManageChannel && (
+        <SupervisorDashboardSheet
+          channel={channel}
+          videos={videos}
+          quizzes={quizzes}
+          isDev={isDev}
+          onClose={() => setDashboardOpen(false)}
+          onAddVideo={() => setAddModalOpen(true)}
+          onManageSupervisors={() => setSupervisorsOpen(true)}
         />
       )}
 

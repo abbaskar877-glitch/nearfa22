@@ -15,13 +15,15 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   StickyNote,
   Trash2,
   Youtube,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { VideoQuizEditorModal } from "../components/youtube/VideoQuizEditorModal";
+import { SupervisorDashboardSheet } from "../components/youtube/SupervisorDashboardSheet";
+import { VideoQuizBuilder } from "../components/youtube/VideoQuizBuilder";
 import {
   YoutubeCoursesGuard,
   useYoutubeCoursesAccess,
@@ -124,7 +126,7 @@ function YoutubeVideoPlayerInner() {
   const { videoId } = useParams<{ videoId: string }>();
   const navigate = useNavigate();
   const { channel, videos: feedVideos, saved } = useYoutubeCoursesCatalog();
-  const { canManageChannel } = useYoutubeCoursesAccess(channel.id);
+  const { isDev, canManageChannel } = useYoutubeCoursesAccess(channel.id);
   const { customVideos } = useChannelCustomVideos(channel.id);
   const { quizzes } = useChannelQuizzes(channel.id);
 
@@ -160,7 +162,7 @@ function YoutubeVideoPlayerInner() {
   const [tab, setTab] = useState<PlayerTab>("playlist");
   const [portraitMode, setPortraitMode] = useState(false);
   const [noteInput, setNoteInput] = useState("");
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [dashboardOpen, setDashboardOpen] = useState(false);
   const [studentPreview, setStudentPreview] = useState(false);
   const [currentSecond, setCurrentSecond] = useState(0);
 
@@ -472,11 +474,11 @@ function YoutubeVideoPlayerInner() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEditorOpen(true)}
-                  className="inline-flex h-9 items-center gap-1 rounded-full bg-[#231914] px-3 text-[11px] font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D]"
+                  onClick={() => setDashboardOpen(true)}
+                  className="inline-flex h-9 items-center gap-1 rounded-full bg-[#231914] px-3 text-[11px] font-extrabold text-[#FAF4EC] transition hover:opacity-92 active:scale-95 dark:bg-[#B86A3D]"
                 >
-                  <HelpCircle className="size-3.5" />
-                  <span>الأسئلة ({questions.length})</span>
+                  <SlidersHorizontal className="size-3.5" />
+                  <span>لوحة المشرف ({questions.length})</span>
                 </button>
               </>
             )}
@@ -609,7 +611,7 @@ function YoutubeVideoPlayerInner() {
                   type="button"
                   onClick={() => {
                     if (canManageChannel && !studentPreview) {
-                      setEditorOpen(true);
+                      setDashboardOpen(true);
                     } else if (!solved) {
                       try {
                         playerRef.current?.pauseVideo?.();
@@ -826,18 +828,50 @@ function YoutubeVideoPlayerInner() {
 
           {tab === "questions" && (
             <div className="space-y-3">
-              {canManageChannel && (
-                <button
-                  type="button"
-                  onClick={() => setEditorOpen(true)}
-                  className="flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl bg-[#231914] text-xs font-extrabold text-[#FAF4EC] dark:bg-[#B86A3D]"
-                >
-                  <HelpCircle className="size-4" />
-                  <span>إدارة أسئلة المقطع (إضافة / تعديل)</span>
-                </button>
-              )}
+              {canManageChannel && !studentPreview ? (
+                <div className="rounded-3xl border border-[#E6D9C9] bg-[#FCF8F3] p-4 dark:border-[#33251D] dark:bg-[#1E1612]">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EEE3D6] pb-3 dark:border-[#2E2119]">
+                    <div className="flex items-center gap-2">
+                      <span className="grid size-8 place-items-center rounded-xl bg-[#B86A3D]/12 text-[#9E522B] dark:text-[#E5B885]">
+                        <HelpCircle className="size-4" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-extrabold">إدارة أسئلة المقطع</p>
+                        <p className="text-[10.5px] text-muted-foreground">
+                          أضف وعدّل الأسئلة مباشرة أثناء تشغيل الفيديو
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDashboardOpen(true)}
+                      className="inline-flex h-8 items-center gap-1 rounded-full border border-[#DFCEBA] bg-white px-3 text-[11px] font-bold text-[#4A382C] hover:border-[#B86A3D] dark:border-[#3A2B22] dark:bg-[#231914] dark:text-[#E9DACB]"
+                    >
+                      <SlidersHorizontal className="size-3" />
+                      <span>كل المقاطع</span>
+                    </button>
+                  </div>
 
-              {questions.length === 0 ? (
+                  <VideoQuizBuilder
+                    key={video.id}
+                    channelId={channel.id}
+                    videoId={video.id}
+                    initialQuestions={questions}
+                    currentPlayerSecond={currentSecond}
+                    autoOpenFormWhenEmpty
+                    onPreviewQuestion={(q) => {
+                      try {
+                        playerRef.current?.pauseVideo?.();
+                      } catch {
+                        // ignore
+                      }
+                      setActiveQuestion(q);
+                      setSelectedOpt(null);
+                      setAnswerState("idle");
+                    }}
+                  />
+                </div>
+              ) : questions.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[#DFCEBA] bg-white p-8 text-center text-xs text-muted-foreground dark:border-[#3A2B22] dark:bg-[#1E1612]">
                   لا توجد أسئلة مضافة لهذا المقطع بعد.
                 </div>
@@ -945,14 +979,15 @@ function YoutubeVideoPlayerInner() {
         </section>
       </main>
 
-      {editorOpen && canManageChannel && (
-        <VideoQuizEditorModal
-          channelId={channel.id}
-          videoId={video.id}
-          videoTitle={video.title}
-          initialQuestions={questions}
+      {dashboardOpen && canManageChannel && (
+        <SupervisorDashboardSheet
+          channel={channel}
+          videos={videos}
+          quizzes={quizzes}
+          isDev={isDev}
+          initialVideoId={video.id}
           currentPlayerSecond={currentSecond}
-          onClose={() => setEditorOpen(false)}
+          onClose={() => setDashboardOpen(false)}
         />
       )}
     </div>

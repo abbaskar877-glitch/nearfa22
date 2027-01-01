@@ -1119,7 +1119,7 @@ export async function listCommunityStories(
         fetch("/api/public/community-stories", {
           cache: options?.forceRefresh ? "no-store" : "default",
         }),
-        3200,
+        7500,
         null,
       );
       if (!res || !res.ok) return false;
@@ -1172,7 +1172,7 @@ export async function listCommunityStories(
   const loadGoogleFirestoreFallback = async () => {
     try {
       const colRef = collection(db, "community_stories");
-      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(60)));
+      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(25)));
       pubSnap.forEach((docSnap) => {
         const mapped = mapFirestoreSummary(
           docSnap.id,
@@ -1191,7 +1191,7 @@ export async function listCommunityStories(
   const loadQuickFirestoreFallback = async () => {
     try {
       const colRef = collection(db, "community_stories_quick");
-      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(60)));
+      const pubSnap = await getDocs(query(colRef, where("isPublished", "==", true), limit(25)));
       pubSnap.forEach((docSnap) => {
         const mapped = mapFirestoreSummary(
           docSnap.id,
