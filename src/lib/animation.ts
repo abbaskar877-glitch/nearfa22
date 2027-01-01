@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { auth } from "./firebase";
+import { isKnownStaticHost, LIVE_API_ORIGIN } from "./staticApiFallback";
 import type {
   RealCartoonEpisodeFull,
   RealCartoonEpisodeSummary,
@@ -50,7 +51,18 @@ async function fetchWithAnimationAuth(url: string, uiLang?: string): Promise<Res
   }
 
   const doFetch = async (forceRefresh: boolean) => {
-    const token = await fbUser.getIdToken(forceRefresh);
+    let token = "";
+    try {
+      token = await fbUser.getIdToken(forceRefresh);
+    } catch (err) {
+      const code =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code?: unknown }).code)
+          : err instanceof Error
+            ? err.message
+            : "unknown";
+      throw new Error(`TOKEN_ERR:${code}`);
+    }
     if (!token) {
       throw new Error("NO_AUTH");
     }
@@ -58,7 +70,12 @@ async function fetchWithAnimationAuth(url: string, uiLang?: string): Promise<Res
       Authorization: `Bearer ${token}`,
     };
     if (uiLang) headers["X-UI-Lang"] = uiLang;
-    return fetch(url, { headers, cache: "no-store" });
+    try {
+      return await fetch(url, { headers, cache: "no-store", credentials: "omit" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || "network");
+      throw new Error(`NETWORK_ERR:${msg}`);
+    }
   };
 
   let res = await doFetch(false);
@@ -115,7 +132,15 @@ export async function fetchAnimationEpisode(
   uiLang?: string,
 ): Promise<AnimationEpisodeFull> {
   const res = await fetchWithAnimationAuth(`/api/animation/${encodeURIComponent(id)}`, uiLang);
-  return (await res.json()) as AnimationEpisodeFull;
+  const data = (await res.json()) as AnimationEpisodeFull;
+  if (
+    data.signedStreamUrl &&
+    data.signedStreamUrl.startsWith("/api/") &&
+    isKnownStaticHost()
+  ) {
+    data.signedStreamUrl = `${LIVE_API_ORIGIN}${data.signedStreamUrl}`;
+  }
+  return data;
 }
 
 function shouldRetryAnimationError(failureCount: number, error: unknown): boolean {

@@ -867,6 +867,55 @@ async function startServer() {
 
   // Strict CORS allowlist across /api/* driven by ALLOWED_ORIGINS, APP_URL, same-origin host,
   // and localhost/127.0.0.1 in development only. Never echoes "*" or grants credentials to unlisted origins.
+  // Scoped Bearer-token-only CORS for developer-exclusive /api/animation* routes
+  // (enables GitHub Pages / static wrappers to reach the live server without wildcard or cookies).
+  app.use((req, res, next) => {
+    const cleanPath = (req.path || "").toLowerCase();
+    if (cleanPath === "/api/animation" || cleanPath.startsWith("/api/animation/")) {
+      const rawOrigin = req.header("origin");
+      if (rawOrigin) {
+        const verdict = evaluateApiCorsOrigin(rawOrigin, req.header("host"));
+        let allowedOrigin: string | null = verdict.allowed ? verdict.matchedOrigin ?? null : null;
+        if (!allowedOrigin) {
+          try {
+            const parsed = new URL(rawOrigin.trim());
+            const host = parsed.hostname.toLowerCase();
+            const isTrustedStaticOrPreview =
+              parsed.protocol === "https:" &&
+              (/^[a-z0-9-]+\.github\.io$/.test(host) ||
+                /^ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/.test(host));
+            if (isTrustedStaticOrPreview) {
+              allowedOrigin = parsed.origin;
+            }
+          } catch {
+            // ignore malformed origin
+          }
+        }
+        if (allowedOrigin) {
+          res.setHeader("Vary", "Origin");
+          res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+          res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+          res.setHeader(
+            "Access-Control-Allow-Headers",
+            "Content-Type, Authorization, X-UI-Lang, Range",
+          );
+          res.setHeader(
+            "Access-Control-Expose-Headers",
+            "Content-Range, Accept-Ranges, Content-Length",
+          );
+          res.setHeader("Access-Control-Max-Age", "86400");
+          if (req.method === "OPTIONS") {
+            res.sendStatus(204);
+            return;
+          }
+          next();
+          return;
+        }
+      }
+    }
+    next();
+  });
+
   app.use((req, res, next) => {
     if (req.path.startsWith("/api/")) {
       res.setHeader("Vary", "Origin");

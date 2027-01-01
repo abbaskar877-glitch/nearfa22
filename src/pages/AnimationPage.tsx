@@ -154,23 +154,24 @@ export function AnimationPage() {
           </div>
         </div>
 
-        <label className="flex w-full shrink-0 items-center gap-1.5 rounded-xl border border-border bg-card px-3 sm:w-56">
-          <Search className="size-3.5 shrink-0 text-muted-foreground" />
+        <div className="relative w-full shrink-0 sm:w-56">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
+            type="search"
             aria-label="بحث في الأنميشن"
             placeholder="بحث…"
             value={search}
             maxLength={120}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-10 min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+            className="h-10 w-full rounded-xl border border-border bg-card pe-9 ps-9 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50"
           />
           {busy && (
             <LoaderCircle
               aria-label="جارِ التحميل"
-              className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+              className="pointer-events-none absolute end-3 top-1/2 size-3.5 -translate-y-1/2 animate-spin text-muted-foreground"
             />
           )}
-        </label>
+        </div>
       </header>
 
       {/* Series Filter Strip */}
@@ -270,7 +271,7 @@ export function AnimationPage() {
           <p className="mt-1 text-xs text-muted-foreground">
             {(() => {
               const raw = query.error instanceof Error ? query.error.message : "";
-              if (raw === "NO_AUTH" || raw.startsWith("HTTP_401") || raw.startsWith("HTTP_403")) {
+              if (raw === "NO_AUTH" || raw.startsWith("TOKEN_ERR") || raw.startsWith("HTTP_401") || raw.startsWith("HTTP_403")) {
                 return "انتهت صلاحية الجلسة أو الحساب غير مصرح له. جرّب إعادة المحاولة أو تحديث الصفحة.";
               }
               if (raw.startsWith("HTTP_404") || raw === "NON_JSON") {
@@ -282,6 +283,11 @@ export function AnimationPage() {
               return "تحقق من الاتصال بالإنترنت وحاول مجدداً.";
             })()}
           </p>
+          {query.error instanceof Error && query.error.message && (
+            <p dir="ltr" className="mt-2 font-mono text-[10.5px] text-muted-foreground/80">
+              {query.error.message.slice(0, 120)}
+            </p>
+          )}
           <Button size="sm" className="mt-4 h-9 rounded-xl" onClick={() => void query.refetch()}>
             إعادة المحاولة
           </Button>

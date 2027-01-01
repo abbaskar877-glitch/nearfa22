@@ -164,7 +164,7 @@ let sentenceIndexCache: {
   wordToIdx: Map<string, number[]>;
 } | null = null;
 
-function isKnownStaticHost(): boolean {
+export function isKnownStaticHost(): boolean {
   if (typeof window === 'undefined') return false;
   return /(^|\.)github\.io$/i.test(window.location.hostname) || window.location.protocol === 'file:';
 }

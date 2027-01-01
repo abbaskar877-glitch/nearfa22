@@ -166,6 +166,8 @@ export function AnimationPlayerPage() {
   }
 
   if (query.isError || !episode || !timeline) {
+    const rawErr = query.error instanceof Error ? query.error.message : "";
+    const isNotFound = !query.isError || rawErr.startsWith("HTTP_404");
     return (
       <main className="mx-auto min-h-screen max-w-2xl px-3 pb-10 pt-4 sm:px-5">
         <header className="flex items-center gap-2.5">
@@ -177,13 +179,29 @@ export function AnimationPlayerPage() {
           <h1 className="text-sm font-bold">تعلم عن طريق الانميشن</h1>
         </header>
         <div className="py-16 text-center">
-          <h2 className="text-base font-bold">المقطع غير موجود</h2>
+          <h2 className="text-base font-bold">
+            {isNotFound ? "المقطع غير موجود" : "تعذّر تحميل المقطع"}
+          </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            تعذّر العثور على هذا المقطع في مكتبة الأنميشن.
+            {isNotFound
+              ? "تعذّر العثور على هذا المقطع في مكتبة الأنميشن."
+              : "تحقق من الاتصال أو أعد المحاولة."}
           </p>
-          <Button asChild size="sm" className="mt-4 h-10 text-xs">
-            <Link to="/animation">العودة لمكتبة الأنميشن</Link>
-          </Button>
+          {rawErr && (
+            <p dir="ltr" className="mt-2 font-mono text-[10.5px] text-muted-foreground/80">
+              {rawErr.slice(0, 120)}
+            </p>
+          )}
+          <div className="mt-4 flex items-center justify-center gap-2">
+            {!isNotFound && (
+              <Button size="sm" className="h-10 text-xs" onClick={() => void query.refetch()}>
+                إعادة المحاولة
+              </Button>
+            )}
+            <Button asChild variant={isNotFound ? "default" : "secondary"} size="sm" className="h-10 text-xs">
+              <Link to="/animation">العودة لمكتبة الأنميشن</Link>
+            </Button>
+          </div>
         </div>
       </main>
     );
