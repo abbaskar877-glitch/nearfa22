@@ -484,13 +484,15 @@ function InterlinearDialogueStack({
     const row = lineRefs.current[activeLineIndex];
     if (!container || !row) return;
     if (activeLineIndex === 0) {
-      container.scrollTo({ top: 0, behavior: "smooth" });
+      if (container.scrollTop > 2) {
+        container.scrollTo({ top: 0, behavior: "smooth" });
+      }
       return;
     }
     const containerRect = container.getBoundingClientRect();
     const rowRect = row.getBoundingClientRect();
-    const targetTop = Math.max(0, container.scrollTop + (rowRect.top - containerRect.top) - 8);
-    if (rowRect.top < containerRect.top + 4 || rowRect.bottom > containerRect.bottom - 12) {
+    const targetTop = Math.max(0, container.scrollTop + (rowRect.top - containerRect.top) - 4);
+    if (Math.abs(container.scrollTop - targetTop) > 2) {
       container.scrollTo({
         top: targetTop,
         behavior: "smooth",
@@ -505,8 +507,8 @@ function InterlinearDialogueStack({
     if (!container || !wordEl) return;
     const cRect = container.getBoundingClientRect();
     const wRect = wordEl.getBoundingClientRect();
-    if (wRect.top < cRect.top + 10 || wRect.bottom > cRect.bottom - 24) {
-      const targetTop = Math.max(0, container.scrollTop + (wRect.top - cRect.top) - cRect.height * 0.35);
+    if (wRect.bottom > cRect.bottom - 16) {
+      const targetTop = Math.max(0, container.scrollTop + (wRect.bottom - cRect.bottom) + 20);
       container.scrollTo({ top: targetTop, behavior: "smooth" });
     }
   }, [activeLineIndex, activeWordIndex, isPlaying]);
@@ -525,7 +527,7 @@ function InterlinearDialogueStack({
   return (
     <div
       ref={scrollContainerRef}
-      className="no-scrollbar relative max-h-[470px] space-y-1 overflow-y-auto px-2 pb-14 pt-2 sm:max-h-[540px] sm:px-4 sm:pt-3"
+      className="no-scrollbar relative max-h-[470px] space-y-1 overflow-y-auto px-2 pb-72 pt-1 sm:max-h-[540px] sm:px-4 sm:pt-2"
     >
       {lines.map((line, lineIdx) => {
         const isCurrentLine = lineIdx === activeLineIndex;
